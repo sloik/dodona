@@ -70,20 +70,25 @@ def repo_files(pattern: str = "**/*"):
             if p.is_file() and not SKIPPED_PARTS & set(p.relative_to(ROOT).parts)]
 
 
-def tracked_files() -> list[str] | None:
-    """The files git tracks, or None where there is no git or no repository. A git that fails is a problem,
-    never an empty listing: a tree that could not be listed was not seen to be clean."""
-    import shutil
-    import subprocess
+def tracked_modes() -> dict[str, str] | None:
+    """The paths git tracks, each with its mode: 100644 or 100755 for a plain file, 120000 for a link, 160000 for a submodule. None where there
+    is no git or no repository. A git that fails is a problem, never an empty listing: a tree that could not be listed was not seen to be clean."""
     if not shutil.which("git") or not (ROOT / ".git").exists():
         return None
-    listing = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True)
+    listing = subprocess.run(["git", "ls-files", "--stage", "-z"], cwd=ROOT, capture_output=True)
     if listing.returncode != 0:
         said = listing.stderr.decode("utf-8", "replace").strip().splitlines()
         problems.append(f"git ls-files exited with {listing.returncode} ({said[-1] if said else 'nothing said'}), "
                         "so the tracked files were not checked")
         return None
-    return [name for name in listing.stdout.decode("utf-8", "surrogateescape").split("\0") if name]
+    entries = (entry.partition("\t") for entry in listing.stdout.decode("utf-8", "surrogateescape").split("\0") if entry)
+    return {path: about.partition(" ")[0] for about, _, path in entries}
+
+
+def tracked_files() -> list[str] | None:
+    """The paths git tracks, or None where `tracked_modes` can't tell."""
+    tracked = tracked_modes()
+    return None if tracked is None else list(tracked)
 
 
 
@@ -2837,28 +2842,43 @@ def gap_ruff_f401_stays_enabled() -> None:
 
 # What the scripts here import that is neither Python's own nor in this repository, with what those bring along. pip is started with -m.
 LIBRARIES = {"attr", "attrs", "jsonschema", "jsonschema_specifications", "pip", "referencing", "rpds", "ruamel", "typing_extensions"}
+# What Python 3.12 to 3.15 or jsonschema look for and go on without, and what Python has but leaves out of its list. Listened to with its audit event `import`.
+LOOKED_FOR = {"_missing_stdlib_info", "_wmi", "fqdn", "idna", "isoduration", "jsonpointer", "rfc3339_validator", "rfc3986_validator", "rfc3987", "rfc3987_syntax",
+              "uri_template", "webcolors"}
 MODULE_NAMES_LINT = ('"$RUNNER_TEMP/lint/bin/ruff" check --no-cache --output-format=full --isolated --ignore-noqa --no-respect-gitignore '
                      "--target-version py312 --select A005 --config 'lint.flake8-builtins.strict-checking = true' .")
+# ruff reads no link, no submodule and no compiled file. An empty listing is no clean one.
+TRACKED_KINDS_LINT = ("git ls-files --stage | awk '$1 !~ /^100/ || /\\.(pyc|pyd|pyw|so)\"?$/ "
+                      "{ print \"not a plain file, or one that no check reads: \" $0; found = 1 } END { exit found || !NR }'")
 
 
-def stand_in_problems(paths: list[str]) -> list[str]:
-    """Tracked files that could run in the place of a module that a script here imports. Python looks beside the script, and for a program without
-    a file in the folder where it starts, before it looks into its own library. Scripts here put more folders of this repository first."""
-    folders = {path.rpartition("/")[0] for path in paths if path.endswith(".py")} | {""}
-    found, places = set(), {}
-    for path in paths:
+def stand_in_problems(tracked: dict[str, str]) -> list[str]:
+    """Tracked paths, each given with git's mode, that could run in the place of a module that a script here imports. Python looks beside the script, and
+    for a program without a file in the folder where it starts, before it looks into its own library. Scripts here put more folders of this repository
+    first. In a folder, a package goes before a built module, that before a file with the text, and that before a compiled one."""
+    folders = {path.rpartition("/")[0] for path in tracked if path.endswith(".py")} | {""}
+    foreign, found, modules, bare = sys.stdlib_module_names | LIBRARIES | LOOKED_FOR, set(), {}, {}
+    for path, mode in tracked.items():
         parts = path.split("/")
-        if path.endswith(".pyc") or "__pycache__" in parts:
-            found.add(f"{path} is compiled, and could run in the place of a module whose text says something else")
+        if not mode.startswith("100"):
+            found.add(f"{path} is a {'link' if mode == '120000' else 'submodule'}, and whatever it leads to could run in the place of a module")
+        if path.endswith((".pyc", ".pyd", ".pyw", ".so")):
+            found.add(f"{path} is a file that Python could load and no check reads, and it could run in the place of a module whose text says something else")
         for depth, part in enumerate(parts):
             folder, name, last = "/".join(parts[:depth]), part.split(".")[0], depth == len(parts) - 1
-            if folder not in folders or last and not part.endswith((".py", ".pyw", ".pyd", ".so")):
+            if folder not in folders or last and "." in part and not part.endswith(".py"):
                 continue
-            if name in sys.stdlib_module_names or name in LIBRARIES:
+            if name in foreign or name.startswith("_sysconfigdata"):
                 found.add(f"{path} could run in the place of the module {name}")  # a folder too: it is a package, or stands in for a module this system lacks
-            if last or f"{'/'.join(parts[:depth + 1])}/__init__.py" in paths:
-                places.setdefault(name, set()).add("providers" if folder.startswith("providers/") else folder)  # each provider is a program of its own
-    return sorted(found) + [f"{name} is a module in {' and in '.join(sorted(where))}, so a script can get either" for name, where in sorted(places.items()) if len(where) > 1]
+            place = f"{'providers/*' if folder.startswith('providers/') else folder}/{part}"  # each provider is a program of its own
+            if last and part.endswith(".py") or f"{'/'.join(parts[:depth + 1])}/__init__.py" in tracked:
+                modules.setdefault(name, set()).add(place)
+                if not folder:
+                    found.add(f"{path} is a module in the first folder, where a program without a file looks for every module")
+            elif last:
+                bare.setdefault(name, set()).add(place)
+    places = {name: where | bare.get(name, set()) for name, where in modules.items()}
+    return sorted(found) + [f"{name} stands at {' and at '.join(sorted(where))}, so a script can get either" for name, where in sorted(places.items()) if len(where) > 1]
 
 
 def unknown_libraries(texts: dict[str, str]) -> list[str]:
@@ -2872,26 +2892,69 @@ def unknown_libraries(texts: dict[str, str]) -> list[str]:
     return sorted(found)
 
 
+def tracked_kinds_step_misjudges(run: str) -> list[str]:
+    """The lint step that refuses links, submodules and compiled files, run in a small repository for each kind: what it judges wrongly."""
+    wrong = []
+    with tempfile.TemporaryDirectory() as folder:
+        quiet = {"cwd": folder, "capture_output": True, "encoding": "utf-8", "env": {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}}
+        subprocess.run(["git", "init", "-q"], check=True, **quiet)
+        words = subprocess.run(["git", "hash-object", "-w", "--stdin"], input="words\n", check=True, **quiet).stdout.strip()
+        plain = {"tools/one.py": "100644", "tools/two.py": "100755"}
+        for what, more, passes in (("plain files", {}, True), ("a link", {"tools/json": "120000"}, False), ("a submodule", {"docs/words": "160000"}, False),
+                                   ("a built module", {"tools/json.so": "100644"}, False), ("one that was built for Windows", {"tools/json.pyd": "100644"}, False),
+                                   ("one that only Windows takes", {"tools/json.pyw": "100644"}, False),
+                                   ("a compiled file with a name that git puts in quotes", {"tools/__pycache__/\u00fc.cpython-312.pyc": "100644"}, False), ("nothing at all", None, False)):
+            entries = {} if more is None else plain | more
+            subprocess.run(["git", "read-tree", "--empty"], check=True, **quiet)
+            subprocess.run(["git", "update-index", "--index-info"], input="".join(f"{mode} {words}\t{path}\n" for path, mode in entries.items()), check=True, **quiet)
+            done = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", run], **quiet)
+            if (done.returncode == 0) is not passes:
+                wrong.append(f"{'refuses' if passes else 'takes'} {what}: exit {done.returncode} {(done.stdout + done.stderr).strip()[-200:]}")
+    return wrong
+
+
 def gap_no_file_stands_in_for_a_module() -> None:
     """A file named like a module that a script imports runs in its place, in every script of that folder. The shards and what vouches for them run
-    outside the checkout (decision 0089). The evidence, the trace and this check run in it, so no such file may get into main. ruff looks for them
-    too: it is a program of its own, which such a file cannot take over."""
-    paths = tracked_files()
-    if paths is None:
+    outside the checkout (decision 0089). The evidence, the trace and this check run in it, so no such file may get into main. This check went by the
+    names of files alone, so a link to a folder passed. What could take this check over too is also looked for in lint, by programs of their own."""
+    tracked = tracked_modes()
+    if tracked is None:
         problems.append("stand-ins: git does not list the tracked files")
         return
+    known = stand_in_problems(tracked)
     problems.extend(f"stand-ins: {found}" for found in (
-        *stand_in_problems(paths), *unknown_libraries({path: (ROOT / path).read_text(encoding="utf-8") for path in paths if path.endswith(".py")})))
-    for what, path in (("a module of Python's own beside the scripts", "tools/json.py"), ("one that is a package", ".github/site/argparse/__init__.py"),
-                       ("a folder in the place of one that this system lacks", "tools/msvcrt/words.txt"), ("one in the first folder", "json.py"),
-                       ("one that was built", "tools/fnmatch.so"), ("one that only Windows takes", "tools/glob.pyw"), ("a library", "tools/referencing.py"), ("pip", "pip/__main__.py"),
-                       ("a compiled file", "tools/__pycache__/canonical.cpython-312.pyc"), ("a module of another folder", "tools/cite_run.py")):
-        if not stand_in_problems([*paths, path]):
+        *known, *unknown_libraries({path: (ROOT / path).read_text(encoding="utf-8") for path, mode in tracked.items() if path.endswith(".py") and mode.startswith("100")})))
+    plain, link, submodule = "100644", "120000", "160000"
+    for what, path, mode, said in (
+            ("a module of Python's own beside the scripts", "tools/json.py", plain, "the module json"),
+            ("one that is a package", ".github/site/argparse/__init__.py", plain, "the module argparse"),
+            ("a folder in the place of one that this system lacks", "tools/msvcrt/words.txt", plain, "the module msvcrt"),
+            ("a library", "tools/referencing.py", plain, "the module referencing"),
+            ("pip", "pip/__main__.py", plain, "the module pip"),
+            ("a module that a library only tries to import", "tools/webcolors.py", plain, "the module webcolors"),
+            ("one of Python's own that its list leaves out", "tools/_sysconfigdata__linux_x86_64-linux-gnu.py", plain, "the module _sysconfigdata"),
+            ("a file that could become a link with one change of its mode", "tools/json", plain, "the module json"),
+            ("a module in the first folder", "words.py", plain, "the first folder"),
+            ("a package in the first folder", "words/__init__.py", plain, "the first folder"),
+            ("a module of another folder", "tools/cite_run.py", plain, "cite_run stands at"),
+            ("a package with the name of another folder's module", "tools/cite_run/__init__.py", plain, "cite_run stands at"),
+            ("a package beside the module of its name, which it wins over", "tools/canonical/__init__.py", plain, "canonical stands at"),
+            ("the same in a provider", "providers/tlc/provider/__init__.py", plain, "provider stands at"),
+            ("a file without a suffix, with the name of another folder's module", "tools/cite_run", plain, "cite_run stands at"),
+            ("a module that was built", "conformance/words.so", plain, "no check reads"), ("one that was built for Windows", "conformance/words.pyd", plain, "no check reads"),
+            ("one that only Windows takes", "conformance/words.pyw", plain, "no check reads"),
+            ("a compiled file", "tools/__pycache__/canonical.cpython-312.pyc", plain, "no check reads"),
+            ("a link with the name of a module", "tools/json", link, "is a link"), ("a link with any other name", "docs/words", link, "is a link"),
+            ("a submodule", "docs/words", submodule, "is a submodule")):
+        if not any(said in found for found in stand_in_problems(tracked | {path: mode}) if found not in known):
             problems.append(f"stand-ins check: {what} ({path}) was not noticed")
-    if stand_in_problems([*paths, "providers/another/provider.py", "docs/json.md", "tools/json.txt"]) != stand_in_problems(paths):
+    harmless = {"providers/another/provider.py": plain, "docs/json.md": plain, "tools/json.txt": "100755", "tools/WORDS": plain}
+    if stand_in_problems(tracked | harmless) != known:
         problems.append("stand-ins check: a file that nothing imports was refused")
     if not unknown_libraries({"tools/one.py": "def late():\n    import requests.sessions\n"}):
         problems.append("stand-ins check: a library that nobody named was not noticed")
+    if os.name == "posix" and shutil.which("bash"):  # the step is bash for a Linux runner
+        problems.extend(f"stand-ins: the lint step that asks git {wrong}" for wrong in tracked_kinds_step_misjudges(TRACKED_KINDS_LINT))
     try:
         steps = workflow_jobs(pinned_workflow_reader()().load((ROOT / ".github/workflows/lint.yml").read_text(encoding="utf-8")))["python-and-workflows"]["steps"]
     except Exception as err:  # noqa: BLE001 - an unreadable lint job leaves its commands unjudged
@@ -2899,6 +2962,9 @@ def gap_no_file_stands_in_for_a_module() -> None:
         return
     if [set(step) for step in steps if step.get("run") == MODULE_NAMES_LINT] != [{"name", "run"}]:
         problems.append("stand-ins: the Python lint must look for modules named like Python's own, with no setting or waiver from the checkout")
+    asking = [step for step in steps if step.get("run") == TRACKED_KINDS_LINT]
+    if [set(step) for step in asking] != [{"name", "shell", "run"}] or asking[0]["shell"] != "bash":
+        problems.append("stand-ins: the Python lint must refuse every tracked link, submodule and compiled file, by asking git")
 
 
 def eslint_scope_problem(config: str) -> str | None:
@@ -4886,6 +4952,8 @@ SOME_CASES_PLANTS = {
         "a report of other cases counts": (" or only and (not isinstance(ran, list) or sorted(map(str, ran)) != sorted(only)):", ":", OTHER_CASES, "a report of other cases counts"),
         "a whole run may report some cases": ('if ("only" in report) is not bool(only) or only and (', "if only and (", OTHER_CASES, "a report of some cases counts for a whole run"),
         "fewer cases may run than were asked for": ('    if only and total != len(only):\n        return "unfinished", []\n', "", OTHER_CASES, "fewer cases count than were asked for"),
+        "a case that was skipped counts as judged": ("skipped < 0 or cases != total + skipped:\n            return \"unfinished\", []\n",
+            "skipped < 0 or cases != total + skipped:\n            return \"unfinished\", []\n        total = cases\n", OTHER_CASES, "a case that was skipped counts as judged"),
         "some cases may pass for all": ("if not only and result.returncode == 0 and", "if result.returncode == 0 and", OTHER_CASES, "some cases pass for all"),
         "all cases run again": ("repeat, repeated = judge_once(label, tool, extra, binary, only=cases if label in CHOOSES else None)", "repeat, repeated = judge_once(label, tool, extra, binary)",
             REJECTED_AGAIN, "run_status_cases.py is not asked for some cases"),
@@ -4918,10 +4986,14 @@ def gap_a_run_of_some_cases_never_passes_for_all() -> None:
     judges = ("tools/run_kit.py", "tools/run_check_cases.py", "tools/run_status_cases.py", "tools/run_run_cases.py")
     may = {*judges, "tools/kit_adequacy.py", "kernel2/plant.js", "tools/check_repo.py", "kernel2/test-plant.js"}
 
+    def starts(name: str) -> bool:
+        """Whether a file of this name can start a program. A document, a recorded output and data can't, but a package.json can."""
+        return not name.endswith((".md", ".txt", ".exit", ".json")) or name.endswith("package.json")
+
     def asking(texts: dict) -> set[str]:
-        """The files that name one of these judges and its option."""
-        return {name for name, text in texts.items() if re.search(r"--only\b(?!-)", text) and any(pathlib.PurePosixPath(judge).name in text for judge in judges)}
-    texts = {name: (ROOT / name).read_text(encoding="utf-8") for name in tracked_files() or () if name.endswith((".py", ".js", ".yml")) and (ROOT / name).is_file()}
+        """The files that can start one of these judges, by its name as a program or as a module, and that name its option."""
+        return {name for name, text in texts.items() if starts(name) and re.search(r"--only\b(?!-)", text) and any(pathlib.PurePosixPath(judge).stem in text for judge in judges)}
+    texts = {name: (ROOT / name).read_text(encoding="utf-8", errors="replace") for name in tracked_files() or () if starts(name) and (ROOT / name).is_file()}
     found = asking(texts)
     problems.extend(f"{name}: names --only beside a judge of the kit. Such a run judges a part of the cases, and only a planted-defect runner may ask for it"
                     for name in sorted(found - may))
@@ -4930,6 +5002,13 @@ def gap_a_run_of_some_cases_never_passes_for_all() -> None:
     checks = texts.get(".github/workflows/checks.yml", "")
     if checks.count("tools/run_kit.py -- node ") != 1 or not asking({"checks.yml": checks.replace("tools/run_kit.py -- node ", "tools/run_kit.py --only -- node ")}):
         problems.append("the check of who asks for a run of some cases does not notice a workflow that runs the scenarios with --only")
+    command = "python tools/run_status_cases.py --only -- node kernel2/dodona-kernel2.js status\n"
+    others = {name: command for name in (".github/workflows/other.yaml", "tools/other.cjs", "tools/other", "tools/package.json")}
+    others["tools/other.py"] = "import run_kit\nrun_kit.main(['--only', '--', 'kernel', 'scenario'])\n"
+    if missed := sorted(others.keys() - asking(others)):
+        problems.append(f"the check of who asks for a run of some cases does not look into {', '.join(missed)}")
+    if asking({"docs/other.md": command}):
+        problems.append("the check of who asks for a run of some cases takes a page that explains the option for a program")
     for file, plants in SOME_CASES_PLANTS.items():
         unnoticed_plants(file, plants, [SomeCasesTests, KitAdequacyTests], lambda planted: patch.dict(globals(), {planted.__name__: planted}))
 
@@ -13878,6 +13957,8 @@ class SomeCasesTests(unittest.TestCase):
                 self.assertEqual(read(set(), both, [early, late], status=0, all_matched=True), ("unfinished", []), "some cases pass for all")
                 one = {"cases": 1, "judged": 1} if count == "judged" else {"scenarios": 1}
                 self.assertEqual(read({early, late}, both, [early, late], matched=0, rejected=[late], **one), ("unfinished", []), "fewer cases count than were asked for")
+                for wrong in (set(), {late}) if count == "judged" else ():
+                    self.assertEqual(read(wrong, both, [early, late], judged=1, skipped=1, matched=1 - len(wrong)), ("unfinished", []), "a case that was skipped counts as judged")
 
 
 class KitAdequacyTests(unittest.TestCase):

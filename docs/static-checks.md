@@ -6,6 +6,7 @@ Linters that read the code without running it, one for each language and format 
 |---|---|---|---|
 | `lint (Python and workflows)` | ruff 0.17.6 | [ruff.toml](../ruff.toml) | every Python file |
 | `lint (Python and workflows)` | ruff 0.17.6 | `A005` alone: no file has the name of one of Python's own modules ([decision 0089](../decisions/0089-a-pull-requests-planted-defect-run-may-be-cited-when-git-shows-its-files.md)). No setting, `noqa` comment or ignored path of the repository counts here | the name of every Python file |
+| `lint (Python and workflows)` | git and awk, as the runner has them | no link, no submodule and no compiled file is tracked. Each could run in the place of one of Python's modules, and ruff reads none of them (decision 0089) | the mode and the name of every tracked path |
 | `lint (Python and workflows)` | actionlint 1.7.12, built with Go 1.27.5 and run with the runner image's shellcheck | [.github/actionlint.yaml](../.github/actionlint.yaml) | `.github/workflows/` |
 | `lint (Python and workflows)` | zizmor 1.32.0 | [.github/zizmor.yml](../.github/zizmor.yml) | `.github/workflows/` |
 | `lint (JavaScript)` | ESLint 10.17.0 | [eslint.config.mjs](../eslint.config.mjs) | `kernel2/`, and each of its files with one planted defect in it |
@@ -29,6 +30,7 @@ From the root of the repository, with the same versions:
 python -m pip install --no-deps --require-hashes -r .github/lint-tools.txt
 ruff check .
 ruff check --isolated --ignore-noqa --no-respect-gitignore --target-version py312 --select A005 --config "lint.flake8-builtins.strict-checking = true" .
+git ls-files --stage | awk '$1 !~ /^100/ || /\.(pyc|pyd|pyw|so)"?$/ { print "not a plain file, or one that no check reads: " $0; found = 1 } END { exit found || !NR }'
 zizmor .github/workflows
 actionlint
 npm ci --prefix .github/eslint --ignore-scripts --no-audit --no-fund

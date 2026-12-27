@@ -198,6 +198,12 @@ test('a judge that was asked for some cases counts only with a report of exactly
   assert.deepEqual(read({}, null), { verdict: 'rejected', cases: ['plan/a'] });
   assert.deepEqual(read({ only: ['plan/a'] }, null), { verdict: 'unfinished' });
   assert.deepEqual(read({}, null, [], 2), { verdict: 'unfinished' });
+  // A case that was asked for and skipped was not judged, whatever the other one said.
+  const skips = (skipped, rejected, status) => plant.scenarioVerdict(
+    caseReport(rejected, { cases: 2, judged: 2 - skipped, skipped }, { status, fields: { all_matched: false, only: ['a', 'b'] } }), 'judged', ['a', 'b']);
+  assert.deepEqual(skips(0, [], 2), { verdict: 'accepted' });
+  assert.deepEqual(skips(1, [], 2), { verdict: 'unfinished' });
+  assert.deepEqual(skips(1, ['a'], 1), { verdict: 'unfinished' });
 });
 
 test('the scenario judge itself judges what the runner asks for alone, and never says that all is well', (t) => {
