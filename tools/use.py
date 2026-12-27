@@ -154,6 +154,24 @@ def listed(path: pathlib.Path, place: str) -> str | None:
         return f"a part of {place} cannot be read"
 
 
+def version_of(program: str) -> str | None:
+    """The version that a program says it has, or None if it names none."""
+    said = subprocess.run([program, "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    version = re.search(r"[0-9]+(\.[0-9]+)+", said.stdout + said.stderr)
+    return version and version[0]
+
+
+def version_now(tool: dict) -> str:
+    """A tool can be updated in place after the site file was written, and its version decides which checks get it. So it is asked again.
+    A version that you stated stays, and so does the one of a tool that stands in the project."""
+    if "asked" not in tool:
+        return tool["version"]
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        if version := version_of(tool["asked"]):
+            return version
+    raise Refused(f"{tool['asked']} no longer says its version. Write {SITE.as_posix()} again with `use.py site`")
+
+
 def tool_here(name: str, named: str | None, stated: str | None = None) -> dict:
     """Where a tool is, and the version it says it has, or the one you state for a tool that can't say it."""
     found, state_it = named or shutil.which(name), f"If that is the right one, say it with --tool-version {name}=VERSION"
@@ -179,13 +197,14 @@ def tool_here(name: str, named: str | None, stated: str | None = None) -> dict:
     if stated is not None:
         return {"name": name, "version": stated, "path": str(path)}
     try:
-        said = subprocess.run([str(program), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+        version = version_of(str(program))
     except OSError as err:
         raise Refused(f"{program} cannot be started by itself ({type(err).__name__}), so it cannot say its version. {state_it}") from err
-    version = re.search(r"[0-9]+(\.[0-9]+)+", said.stdout + said.stderr)
+    except subprocess.TimeoutExpired as err:
+        raise Refused(f"{program} --version did not end within a minute. {state_it}") from err
     if version is None:
         raise Refused(f"{program} --version names no version. {state_it}")
-    return {"name": name, "version": version[0], "path": str(path)}
+    return {"name": name, "version": version, "path": str(path), "asked": str(program)}
 
 
 def stands_here(project: pathlib.Path, name: str, place: str) -> dict | str:
@@ -284,7 +303,7 @@ def request(project: pathlib.Path, site: dict) -> tuple[dict, str]:
     policy = policy_input.from_bytes(held(project / "policy.toml", "Without a policy nothing is required, and nothing can pass"), check_schema=True)
     where, anchor = reference(project, site["reference_line"])
     try:
-        tools = [{"name": tool["name"], "version": tool["version"], "digest": measured(pathlib.Path(tool["path"]), identity)} for tool in site["tools"]]
+        tools = [{"name": tool["name"], "version": version_now(tool), "digest": measured(pathlib.Path(tool["path"]), identity)} for tool in site["tools"]]
     except Unseen as err:
         raise Refused(f"{err}. If a tool has moved or changed, write {SITE.as_posix()} again with `use.py site`") from err
     against = {"reference_policy_identity": None} if anchor is None else {"reference_policy_identity": canonical.identity(anchor), "reference_policy": anchor}

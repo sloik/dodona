@@ -8513,6 +8513,10 @@ OWN_PROVIDER_PLANTS = {
     "it holds no tool against what the project asks for": ('for table in config.get("tool", []) if', "for table in [] if", "test_a_tool_outside_a_providers_constraint_is_refused"),
     "it holds what stands in the project against its provider's constraint": (' if "constraint" in tool and "in_project" not in tool]}', ' if "constraint" in tool]}',
                                                                               "test_a_tool_outside_a_providers_constraint_is_refused"),
+    "it goes on with the version from the day the site file was written": ('"version": version_now(tool)', '"version": tool["version"]',
+                                                                          "test_a_tool_that_was_updated_in_place_says_its_new_version"),
+    "it asks a tool for the version that you stated": ('if "asked" not in tool:', 'if not tool.setdefault("asked", tool["path"]):',
+                                                       "test_a_tool_that_was_updated_in_place_says_its_new_version"),
     "it takes a constraint that no kernel can read": ("        if fits is None:\n            raise Refused(", "        if fits is None:\n            print(", "test_a_tool_outside_a_providers_constraint_is_refused"),
 }
 if sys.platform != "win32":  # where a link needs a right that not every account has
@@ -17683,7 +17687,8 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             with self.assertRaisesRegex(self.use.Refused, "cannot be measured whole: the link .*saw leads out of it$"):
                 self.use.tool_here("ruler", str(self.top / "tool"))
         self.assertEqual(self.use.tool_here("python", sys.executable), {"name": "python", "version": ".".join(map(str, sys.version_info[:3])),
-                                                                        "path": str(pathlib.Path(sys.executable).resolve())})
+                                                                        "path": str(pathlib.Path(sys.executable).resolve()),
+                                                                        "asked": str(pathlib.Path(sys.executable).resolve())})
 
     def test_a_tool_that_cannot_say_its_version_has_it_from_you(self):
         # a runner as the provider guide lays it out, a file that no system starts by itself, and a program without --version, as Go's is
@@ -17694,7 +17699,8 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         archive.write_bytes(b"PK")
         self.enterContext(contextlib.redirect_stderr(io.StringIO()))  # that a file is small is said, and tested above
         for place, starts in ((runner, contextlib.nullcontext()), (archive, contextlib.nullcontext()),
-                              *((archive, patch.object(self.use.subprocess, "run", return_value=each)) for each in (mute, foreign))):
+                              *((archive, patch.object(self.use.subprocess, "run", return_value=each)) for each in (mute, foreign)),
+                              (archive, patch.object(self.use.subprocess, "run", side_effect=subprocess.TimeoutExpired("ruler", 60)))):
             with self.subTest(place=place.name, starts=starts):
                 with starts, self.assertRaisesRegex(self.use.Refused, "say it with --tool-version ruler=VERSION"):
                     self.use.tool_here("ruler", str(place))
@@ -17708,6 +17714,18 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             (runner / "saw").symlink_to(self.project)
             with self.assertRaisesRegex(self.use.Refused, "cannot be measured whole: the link .*saw leads out of it$"):
                 self.use.tool_here("ruler", str(runner), "1.0")
+
+    def test_a_tool_that_was_updated_in_place_says_its_new_version(self):
+        """The site file kept the version from the day it was written, and that version decides which checks get the tool (decision 0092)."""
+        itself, now = str(pathlib.Path(sys.executable).resolve()), ".".join(map(str, sys.version_info[:3]))
+        site = {"tools": [{"name": "python", "version": "2.7", "path": itself, "asked": itself}, {"name": "ruler", "version": "1.0", "path": itself}],
+                "reference_line": "main", "providers": {}}
+        tools = self.use.request(self.project, site)[0]["site"]["tools"]
+        self.assertEqual([(tool["name"], tool["version"]) for tool in tools], [("python", now), ("ruler", "1.0")])  # what you stated stays
+        for said in ({"return_value": None}, {"side_effect": OSError()}, {"side_effect": subprocess.TimeoutExpired("python", 60)}):
+            with self.subTest(said=said), patch.object(self.use, "version_of", **said), \
+                    self.assertRaisesRegex(self.use.Refused, "no longer says its version. Write out/site.json again with `use.py site`$"):
+                self.use.request(self.project, site)
 
     # On Windows a carriage return comes before each line feed of a printed text, and what is read as text is read in the
     # system's own encoding. With this first line both are so on every system.
