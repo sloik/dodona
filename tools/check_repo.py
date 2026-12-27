@@ -13425,7 +13425,10 @@ def gap_the_update_bot_names_itself_in_its_commits() -> None:
     them without rewriting them. So that required check would have stopped every update it proposes."""
     import sessions
 
+    line = "Session: renovate"
     starts = sessions.starts_of((ROOT / sessions.CONFIGURATION).read_text(encoding="utf-8"))
+    if sessions.named_in(f"Update a dependency\n\n{line}", starts) != ["renovate"]:
+        problems.append(f"the reader of decision 0079 finds no session named renovate in a commit with the line {line!r}")
 
     def bodies(value) -> list:
         """What the configuration, or a rule in it for some packages, puts under the title of a commit."""
@@ -13436,18 +13439,19 @@ def gap_the_update_bot_names_itself_in_its_commits() -> None:
         if "commitBody" not in settings:
             return "says nothing that goes into every commit (`commitBody`)"
         for body in bodies(settings):
-            if len(sessions.named_in(f"Update a dependency\n\n{body}", starts)) != 1:
-                return f"puts {body!r} into a commit, and that names no session"
+            if body != line:  # Renovate reads it as a template, so a condition in it can drop the line from some commits
+                return f"puts {body!r} into a commit. Only {line!r} alone is sure to name the bot in each of them"
         return None
 
     own = json.loads((ROOT / "renovate.json").read_text(encoding="utf-8"))
     if problem := wrong(own):
         problems.append(f"renovate.json {problem}: decision 0079 asks each commit for its session")
-    good = {"commitBody": "Session: a-bot"}
-    if problem := wrong({**good, "packageRules": [{"commitBody": "Why.\n\nSession: a-bot"}]}):
+    good = {"commitBody": line}
+    if problem := wrong({**good, "packageRules": [good]}):
         problems.append(f"the check of the update bot's commits refuses a sound configuration: it {problem}")
     for what, settings in {"no line": {}, "a line only for some packages": {"packageRules": [good]}, "a word where a name belongs": {"commitBody": "Session: unknown"},
-                           "a label that nobody reads": {"commitBody": "Made by: a-bot"}, "no name for some packages": {**good, "packageRules": [{"commitBody": ""}]}}.items():
+                           "a label that nobody reads": {"commitBody": "Made by: renovate"}, "no name for some packages": {**good, "packageRules": [{"commitBody": ""}]},
+                           "a name for some versions only": {"commitBody": f"{{{{#if isMajor}}}}\n{line}\n{{{{/if}}}}"}, "the name of another bot": {"commitBody": "Session: a-bot"}}.items():
         if wrong(settings) is None:
             problems.append(f"the check of the update bot's commits accepts {what}")
 
