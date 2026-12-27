@@ -6,9 +6,10 @@ questions, the reports, the expected answers and the scorer; the session that ra
 that one of them could not read.
 
 A reader is a model in a new process, started in an empty folder with no tools, no settings and none of this project's
-text. It is given one question and one report, and answers once. Three hosted models read: Haiku 5.5 ten times for
-every report, Sonnet 5.6 and Opus 5.6 five times. The exact names, the runtime, the prompt, the SHA-256 of every text
-given and all 360 answers are in
+text. It is given one question and one report, and answers once. Three hosted models read. Haiku 5.5 read all 22
+reports ten times. Sonnet 5.6 and Opus 5.6 read 14 of them five times, and not the five that were tried on the way or
+the three that `tools/use.py` prints. The exact names, the runtime, the prompt, the SHA-256 of every text given and all
+360 answers are in
 [`reader-trial-record.json`](../../conformance/project/reader-trial-record.json).
 
 ## What was found
@@ -26,7 +27,10 @@ given and all 360 answers are in
 
 `tools/status.py --from-native-report` now gives `not_passed_because`: a line for each thing that keeps the project
 from `passed`, and an empty list for a passed project. With it the smallest model answers 10 of 10 about the held-back
-project, and nothing else got worse. Passing the unapplied field on as it is (`tried-1`) helped little: 6 of 10.
+project, and nothing else got worse. Passing the unapplied field on as it is (`tried-1`) helped little: 6 of 10. A review
+on 27 December found two kinds of thing without a line: an intent below a required one that isn't delivered, and a check
+that passed and doesn't count because no mistake is planted for it. Both have one now. None of the reports read here
+holds either, so their texts are the same.
 
 What `tools/use.py status` prints, which is what an agent in another project reads, already says the reason in a line
 of its own. The smallest model read it right in 30 of 30 answers.

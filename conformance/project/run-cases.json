@@ -26287,6 +26287,214 @@
    }
   },
   {
+   "from": "a confirmed intent whose checks pass makes the project pass",
+   "case": {
+    "name": "a change of policy refused while its run goes on does not count",
+    "why": "Decision 0084: the approval stood when the run began and has ended when it reports. The report follows the owner's ledger as it is then.",
+    "owner_ledger": {
+     "entries": [
+      {
+       "kind": "act",
+       "body": {
+        "ticket": "t-1",
+        "kind": "confirm-baseline",
+        "target": "$baseline:i1",
+        "lineage": {
+         "intent": "i1",
+         "kind": "confirm-baseline"
+        },
+        "result": "agreed",
+        "actor": {
+         "id": "owner",
+         "session": "s-owner"
+        },
+        "worker": {
+         "id": "worker",
+         "session": "s-worker"
+        }
+       }
+      },
+      {
+       "kind": "act",
+       "body": {
+        "ticket": "t-p",
+        "kind": "change-policy",
+        "target": "sha256:a37f2abe99782461dadbbf98beb021daf61f316ab6deb96dfb864f280f6b9564",
+        "result": "agreed",
+        "actor": {
+         "id": "reviewer",
+         "session": "s-r"
+        },
+        "worker": {
+         "id": "author",
+         "session": "s-a"
+        }
+       }
+      }
+     ]
+    },
+    "run_input_edit": [
+     [
+      [
+       "reference_policy_identity"
+      ],
+      "sha256:614c0b4c064803f695e961dd986a9df5ab0b17a8b6df2a911a9723d1d0accec7"
+     ],
+     [
+      [
+       "reference_policy"
+      ],
+      {
+       "required": [
+        "i1"
+       ],
+       "min_hard_gates": 2,
+       "floors": {
+        "change-policy": "helper"
+       },
+       "not_applied": []
+      }
+     ]
+    ],
+    "executor": {
+     "recover_after_batches": 0,
+     "changes_after_batch": {
+      "1": {
+       "path": "records/owner.ledger",
+       "text": "dodona1 322 49e9a83914fddd3219e734b6d1e9f5a1ca8df12ee4b17341ca82cb4ffc784b84 {\"body\":{\"actor\":{\"id\":\"owner\",\"session\":\"s-owner\"},\"kind\":\"confirm-baseline\",\"lineage\":{\"intent\":\"i1\",\"kind\":\"confirm-baseline\"},\"result\":\"agreed\",\"target\":\"sha256:a6b5ff64d91a7d030736d4e53e191b15f615336fa72bfb702cc1e0186721d54d\",\"ticket\":\"t-1\",\"worker\":{\"id\":\"worker\",\"session\":\"s-worker\"}},\"kind\":\"act\",\"previous\":null}\ndodona1 330 f0d4ed8603ddfcf36aee33b970e611ce7fb3610c196e4a3e35f56a42dc8f4eb5 {\"body\":{\"actor\":{\"id\":\"reviewer\",\"session\":\"s-r\"},\"kind\":\"change-policy\",\"result\":\"agreed\",\"target\":\"sha256:a37f2abe99782461dadbbf98beb021daf61f316ab6deb96dfb864f280f6b9564\",\"ticket\":\"t-p\",\"worker\":{\"id\":\"author\",\"session\":\"s-a\"}},\"kind\":\"act\",\"previous\":\"sha256:49e9a83914fddd3219e734b6d1e9f5a1ca8df12ee4b17341ca82cb4ffc784b84\"}\ndodona1 329 ba2ec8ad9d1799da244fc0c84ef66a76527629f5ac44d9cebf00f3f1c0bf95e4 {\"body\":{\"actor\":{\"id\":\"author\",\"session\":\"s-a\"},\"kind\":\"change-policy\",\"result\":\"refused\",\"target\":\"sha256:a37f2abe99782461dadbbf98beb021daf61f316ab6deb96dfb864f280f6b9564\",\"ticket\":\"t-q\",\"worker\":{\"id\":\"author\",\"session\":\"s-a\"}},\"kind\":\"act\",\"previous\":\"sha256:f0d4ed8603ddfcf36aee33b970e611ce7fb3610c196e4a3e35f56a42dc8f4eb5\"}\n"
+      }
+     }
+    },
+    "expect": {
+     "batches": 1,
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "checked": 2,
+      "passed": 2
+     },
+     "project_doubts": [
+      "the policy differs from its reference and no change of policy counts"
+     ],
+     "project_status": "unknown",
+     "policy_comparison": {
+      "judged_identity": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9",
+      "reference_identity": "sha256:614c0b4c064803f695e961dd986a9df5ab0b17a8b6df2a911a9723d1d0accec7",
+      "comparison": "differs",
+      "change_identity": "sha256:a37f2abe99782461dadbbf98beb021daf61f316ab6deb96dfb864f280f6b9564"
+     }
+    }
+   }
+  },
+  {
+   "from": "a confirmed intent whose checks pass makes the project pass",
+   "case": {
+    "name": "a change of policy approved while its run goes on counts",
+    "why": "Decision 0084: the report follows the owner's ledger as it is at the end of the run, in this direction too.",
+    "owner_ledger": {
+     "entries": [
+      {
+       "kind": "act",
+       "body": {
+        "ticket": "t-1",
+        "kind": "confirm-baseline",
+        "target": "$baseline:i1",
+        "lineage": {
+         "intent": "i1",
+         "kind": "confirm-baseline"
+        },
+        "result": "agreed",
+        "actor": {
+         "id": "owner",
+         "session": "s-owner"
+        },
+        "worker": {
+         "id": "worker",
+         "session": "s-worker"
+        }
+       }
+      },
+      {
+       "kind": "act",
+       "body": {
+        "ticket": "t-o",
+        "kind": "change-policy",
+        "target": "sha256:a37f2abe99782461dadbbf98beb021daf61f316ab6deb96dfb864f280f6b9564",
+        "result": "agreed",
+        "actor": {
+         "id": "author",
+         "session": "s-a"
+        },
+        "worker": {
+         "id": "author",
+         "session": "s-a"
+        }
+       }
+      }
+     ]
+    },
+    "run_input_edit": [
+     [
+      [
+       "reference_policy_identity"
+      ],
+      "sha256:614c0b4c064803f695e961dd986a9df5ab0b17a8b6df2a911a9723d1d0accec7"
+     ],
+     [
+      [
+       "reference_policy"
+      ],
+      {
+       "required": [
+        "i1"
+       ],
+       "min_hard_gates": 2,
+       "floors": {
+        "change-policy": "helper"
+       },
+       "not_applied": []
+      }
+     ]
+    ],
+    "executor": {
+     "recover_after_batches": 0,
+     "changes_after_batch": {
+      "1": {
+       "path": "records/owner.ledger",
+       "text": "dodona1 322 49e9a83914fddd3219e734b6d1e9f5a1ca8df12ee4b17341ca82cb4ffc784b84 {\"body\":{\"actor\":{\"id\":\"owner\",\"session\":\"s-owner\"},\"kind\":\"confirm-baseline\",\"lineage\":{\"intent\":\"i1\",\"kind\":\"confirm-baseline\"},\"result\":\"agreed\",\"target\":\"sha256:a6b5ff64d91a7d030736d4e53e191b15f615336fa72bfb702cc1e0186721d54d\",\"ticket\":\"t-1\",\"worker\":{\"id\":\"worker\",\"session\":\"s-worker\"}},\"kind\":\"act\",\"previous\":null}\ndodona1 328 84f0488ca0d3b49d580f73cea69e2b698ca4b2767cd04f7e4197db49caba8bb7 {\"body\":{\"actor\":{\"id\":\"author\",\"session\":\"s-a\"},\"kind\":\"change-policy\",\"result\":\"agreed\",\"target\":\"sha256:a37f2abe99782461dadbbf98beb021daf61f316ab6deb96dfb864f280f6b9564\",\"ticket\":\"t-o\",\"worker\":{\"id\":\"author\",\"session\":\"s-a\"}},\"kind\":\"act\",\"previous\":\"sha256:49e9a83914fddd3219e734b6d1e9f5a1ca8df12ee4b17341ca82cb4ffc784b84\"}\ndodona1 330 4ad59ad165cf41994b33d5cb371f25a6cf3a5f013da62c8cbc10545bc7aa6010 {\"body\":{\"actor\":{\"id\":\"reviewer\",\"session\":\"s-r\"},\"kind\":\"change-policy\",\"result\":\"agreed\",\"target\":\"sha256:a37f2abe99782461dadbbf98beb021daf61f316ab6deb96dfb864f280f6b9564\",\"ticket\":\"t-p\",\"worker\":{\"id\":\"author\",\"session\":\"s-a\"}},\"kind\":\"act\",\"previous\":\"sha256:84f0488ca0d3b49d580f73cea69e2b698ca4b2767cd04f7e4197db49caba8bb7\"}\n"
+      }
+     }
+    },
+    "expect": {
+     "batches": 1,
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "checked": 2,
+      "passed": 2
+     },
+     "project_doubts": [],
+     "project_status": "passed",
+     "policy_comparison": {
+      "judged_identity": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9",
+      "reference_identity": "sha256:614c0b4c064803f695e961dd986a9df5ab0b17a8b6df2a911a9723d1d0accec7",
+      "comparison": "differs",
+      "change_identity": "sha256:a37f2abe99782461dadbbf98beb021daf61f316ab6deb96dfb864f280f6b9564"
+     }
+    }
+   }
+  },
+  {
    "from": "an error is no evidence, but the ledger says how the check ended",
    "case": {
     "name": "checks without a verdict are listed by how each ended",

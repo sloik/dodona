@@ -537,7 +537,7 @@ Only a provider that passes all three parts passes the kit. One that offers no `
 
 The kit asks for every capability of the protocol, whether you offer it or not. Its requests are well-formed, name small text files that exist in the folder, and mean nothing to your tool: an `error` such as `invalid-request` is a good answer, and so is a `result` that lists nothing. If you answer a check with `next`, the kit runs nothing; it sends back the report of a run that exited with status 1 and printed nothing, and you must answer that too.
 
-To have your answers judged, name what your machine has in a site file:
+To have your answers judged, name what your machine has in a site file. It needs two different kernels, and the kit says which part of the file it can't use:
 
 ```text
 {
@@ -655,6 +655,8 @@ The exit status is 0 when every rule held and 1 when one was broken. A complete 
 **Where it goes.** Copy the provider's folder into the project's `providers/` and leave the fixture out. Its program has to be called `provider.py`, because the command starts that name, with Python. A provider in another language can't be used with it yet. Every file in the folder counts as the provider's code, the runner included.
 
 **What it reads.** In the project's `dodona.toml`, `provider` is the name your manifest gives, and `match` names the files ([configuration](configuration.md)). Leave out of `match` what you don't want checked. A file that your provider rejects is a doubt, and with a doubt no project is `passed`.
+
+**What it passes over.** dodona knows only the checks you name, so it can't tell that a test file is missing from them. One provider took files called `*Tests.swift`. A test class in a file with another name was left out, and the report said nothing. So look into each file that may hold a test, not only at its name, and put one that you can't run into `rejected` with a reason. Then let your test tool run everything once and compare its number of tests with yours.
 
 **Where its tools are.** The command takes each tool from the PATH, or from where you say it is, and asks it for its version with `--version`. It refuses a version outside the [`constraint`](configuration.md#version-constraints) in your manifest. A tool that can't answer needs its version from you: a runner, a `.jar`, or a program without `--version`, as Go's is. The paths your provider names start where you point: if it starts `bin/python3`, name the folder that holds `bin`. A compiled runner is named by its binary. Build that outside `providers/`, for example into `out/`, and again after every change to its source. Nothing compares the two, so without a new build the old one runs. A tool that [stands in the project](#what-the-manifest-fields-do-today) is taken from there and has no version. If it isn't there or can't be measured whole, the site file leaves it out, and the command says why.
 

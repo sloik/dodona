@@ -157,6 +157,7 @@ def fault(items: list[dict], place: str) -> str | None:
         named = next(filter(broken, above), err.at)
         return {"bad-path": f"{place}/{named} is not a name that every platform can store ({broken(named)})",
                 "colliding-paths": f"{place}/{err.at} is there twice",
+                "link-not-utf8": f"the text of the link {place}/{err.at} is not UTF-8",
                 "link-leaves-the-tree": f"the link {place}/{err.at} leads out of it"}.get(str(err), f"{place}/{err.at} is neither a file nor a link")
     return None
 
@@ -347,10 +348,11 @@ def compared(answer: dict, where: str, there: dict | None) -> str:
             return f"policy the same as on {where}"
         case "differs":
             differs, doubts = f"policy not the same as on {where}", set(answer["project_doubts"])
-            if NOT_APPROVED in doubts and there and "change-policy" in out_of_reach(there):
+            if NOT_APPROVED in doubts and "change-policy" in out_of_reach(there):
                 return f"{differs}. No approval can let it count: the policy there asks more of one {AT_MOST}. It counts once the policy there is the same"
             if NOT_APPROVED in doubts:
-                return f"{differs}. To let it count, an act of kind change-policy in the owner's ledger has to name {comparison['change_identity']}"
+                return (f"{differs}. To let it count, an act of kind change-policy in the owner's ledger has to name {comparison['change_identity']}. "
+                        f"The policy there asks for {there['floors']['change-policy']} or better, and a later act of that kind can take it back (decision 0084)")
             return differs if NOT_COMPARED in doubts else (
                 f"{differs}. An approval in the owner's ledger lets it count. The policy there says how far apart from the work that has to be, "
                 "and nothing but the approval says that it was (decision 0074)")

@@ -10,8 +10,10 @@ import json
 import os
 import pathlib
 import posixpath
+import re
 import stat
 import sys
+import unicodedata
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import canonical  # noqa: E402
@@ -19,6 +21,7 @@ import pathcheck  # noqa: E402
 
 
 FOLLOWED = 64  # links on one way: no system follows more, so a longer way, or a ring, leads nowhere
+DRIVE = re.compile("[A-Za-z]:(?!:)")  # Windows: C:/lib, and C:lib in the folder in use there. B::Deparse is a name
 
 
 class Unusable(Exception):
@@ -28,16 +31,41 @@ class Unusable(Exception):
         super().__init__(reason)
         self.at = at
 
+    @property
+    def told(self) -> str:
+        """The reason and the path, in ASCII: a name that is no text can stand in no message."""
+        return str(self) if self.at is None else f"{self} at {self.at!a}"
+
 
 def outside(path: str, target: str) -> bool:
     """Whether the text of the link at `path` leads out of the tree, on any platform."""
     landed = posixpath.normpath(posixpath.join(posixpath.dirname(path), target))
-    return target.startswith("/") or target[1:2] == ":" or "\\" in target or landed == ".." or landed.startswith("../")
+    return target.startswith("/") or DRIVE.match(target) is not None or "\\" in target or landed == ".." or landed.startswith("../")
 
 
-def leads_out(path: str, links: dict[str, str]) -> bool:
-    """Whether the link at `path` leads out of the tree when it is followed, through every other link on the way."""
-    at, ahead, followed = path.split("/")[:-1], links[path].split("/")[::-1], 1
+# The kinds of disk there are, by what they take for one name. Upper and lower case may make two names or not, and so may a letter with its
+# accent together and apart: only the same text is one name, or the accent doesn't matter, or case doesn't, or neither does.
+DISKS = (str, lambda path: unicodedata.normalize("NFC", path), str.casefold, pathcheck.fold)
+
+
+class Links(dict):
+    """The text of each link of a tree, by its path."""
+
+    def __init__(self, items: list[dict]):
+        super().__init__((item["path"], item["target"]) for item in items if item["kind"] == "link")
+        self.found = []  # on each kind of disk. If two links have one name for a disk, they aren't on that disk
+        for name in DISKS:
+            times = collections.Counter(map(name, self))
+            self.found.append((name, {name(path): target for path, target in self.items() if times[name(path)] == 1}))
+
+
+def leads_out(path: str, links: Links) -> bool:
+    """Whether the link at `path` leads out of the tree when it is followed, through every other link on the way, on any kind of disk."""
+    return any(leaves(path, links[path], name, found) for name, found in links.found)
+
+
+def leaves(path: str, target: str, name, found: dict[str, str]) -> bool:
+    at, ahead, followed = path.split("/")[:-1], target.split("/")[::-1], 1
     while ahead:
         part = ahead.pop()
         if part == "..":
@@ -46,7 +74,7 @@ def leads_out(path: str, links: dict[str, str]) -> bool:
             at.pop()
         elif part not in ("", "."):
             at.append(part)
-            if (onward := links.get("/".join(at))) is not None:
+            if (onward := found.get(name("/".join(at)))) is not None:
                 if followed == FOLLOWED:
                     return False
                 followed += 1
@@ -69,9 +97,11 @@ def digest(items: list[dict]) -> str:
     for item in items:
         if item["kind"] not in ("file", "program", "link"):
             raise Unusable("not-a-file-or-link", item["path"])
+        if item["kind"] == "link" and item["target"] != item["target"].encode("utf-8", errors="ignore").decode("utf-8"):
+            raise Unusable("link-not-utf8", item["path"])
         if item["kind"] == "link" and outside(item["path"], item["target"]):
             raise Unusable("link-leaves-the-tree", item["path"])
-    links = {item["path"]: item["target"] for item in items if item["kind"] == "link"}
+    links = Links(items)
     for path in links:
         if leads_out(path, links):
             raise Unusable("link-leaves-the-tree", path)
