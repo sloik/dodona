@@ -1531,8 +1531,8 @@
       "name": "manifest: a tool's name may hold any character",
       "model_case": "(host checks)",
       "file": "host-rules.js",
-      "find": "isString(tool.name) && TOOL_NAME.test(tool.name))) return 'bad-manifest';",
-      "replace": "isString(tool.name))) return 'bad-manifest';"
+      "find": "isString(tool.name) && TOOL_NAME.test(tool.name)\n",
+      "replace": "isString(tool.name)\n"
     },
     {
       "name": "check: an answer's id is not compared",
@@ -2207,8 +2207,8 @@
       "name": "status step 3: a provider the site does not have is not refused",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "  const bindings = readProject(raw);",
-      "replace": "  const bindings = readProject(raw).filter((binding) => Object.hasOwn(site.providers, binding.provider)\n    || !binding.capabilities.some((capability) => SERVED.includes(capability)));",
+      "find": "  const { bindings, projectName } = project;",
+      "replace": "  const { projectName } = project;\n  const bindings = project.bindings.filter((binding) => Object.hasOwn(site.providers, binding.provider)\n    || !binding.capabilities.some((capability) => SERVED.includes(capability)));\n  project.bindings = bindings;",
       "witness": "run_status_cases: a provider the site does not have"
     },
     {
@@ -2758,8 +2758,8 @@
       "name": "status step 6: the key holds every site tool, not only those the manifest names",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "tools: site.tools.filter((tool) => uses.has(tool.name)).map(",
-      "replace": "tools: site.tools.map("
+      "find": "            tools: given.map((tool) => ({ name: tool.name, digest: tool.digest })),\n",
+      "replace": "            tools: site.tools.map((tool) => ({ name: tool.name, digest: tool.digest })),\n"
     },
     {
       "name": "ledger: an entry nested deeper than 64 levels is read",
@@ -4554,16 +4554,16 @@
       "witness": "run_status_cases: a definition rejected for several reasons is listed with each of them once",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "why: canonicalSet(refused) };",
-      "replace": "why: canonicalSet([...new Map(refused.map((why) => [`${why.binding} ${why.name}`, why])).values()]) };"
+      "find": "why: canonicalSet(refused), ",
+      "replace": "why: canonicalSet([...new Map(refused.map((why) => [`${why.binding} ${why.name}`, why])).values()]), "
     },
     {
       "name": "status: what was rejected is listed as it came",
       "witness": "run_status_cases: a definition rejected for several reasons is listed with each of them once",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "why: canonicalSet(refused) };",
-      "replace": "why: refused };"
+      "find": "why: canonicalSet(refused), ",
+      "replace": "why: refused, "
     },
     {
       "name": "status: which binding rejected a definition is not told",
@@ -5516,6 +5516,262 @@
       "file": "check.js",
       "find": "if (VERDICTS.includes(final.verdict)) answer.reach = final.reach === undefined ? 'not-stated' : final.reach;",
       "replace": "if (VERDICTS.includes(final.verdict)) answer.reach = final.reach === undefined ? 'not-stated' : { finished: final.reach.finished, stated: {} };"
+    },
+    {
+      "name": "version constraints: numbers are compared as machine numbers",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "    if (here.length !== there.length) return here.length - there.length;\n    if (here !== there) return here < there ? -1 : 1;\n",
+      "replace": "    if (Number(here) !== Number(there)) return Number(here) - Number(there);\n"
+    },
+    {
+      "name": "version constraints: numbers are compared as text",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "    if (here.length !== there.length) return here.length - there.length;\n",
+      "replace": ""
+    },
+    {
+      "name": "version constraints: zeros in front of a number count",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "number.replace(/^0+/, '')",
+      "replace": "number"
+    },
+    {
+      "name": "version constraints: a number that a version lacks is no zero",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "[mine[at] ?? '', theirs[at] ?? '']",
+      "replace": "[mine[at] ?? ' ', theirs[at] ?? ' ']"
+    },
+    {
+      "name": "version constraints: a floor is taken for a version",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "    return !floor && (operator === '=' ? place === 0 : place < 0);\n",
+      "replace": "    return operator === '=' ? place === 0 : place < 0;\n"
+    },
+    {
+      "name": "version constraints: a floor is never accepted",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "  const floor = version.startsWith('>=');\n",
+      "replace": "  const floor = false;\n"
+    },
+    {
+      "name": "version constraints: the version named by >= is not accepted",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "return place >= 0;",
+      "replace": "return place > 0;"
+    },
+    {
+      "name": "version constraints: the version named by < is accepted",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "place === 0 : place < 0);",
+      "replace": "place === 0 : place <= 0);"
+    },
+    {
+      "name": "version constraints: one clause that holds is enough",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "  return clauses.every(([, operator, limit]) => {\n",
+      "replace": "  return clauses.some(([, operator, limit]) => {\n"
+    },
+    {
+      "name": "version constraints: a clause outside the grammar is passed over",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "constraint.split(',').map((clause) => CLAUSE.exec(clause));\n",
+      "replace": "constraint.split(',').map((clause) => CLAUSE.exec(clause)).filter((clause) => clause !== null);\n"
+    },
+    {
+      "name": "version constraints: a version outside the grammar is compared",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "  if (!VERSION.test(lowest) || clauses.includes(null)) return false;\n",
+      "replace": "  if (clauses.includes(null)) return false;\n"
+    },
+    {
+      "name": "version constraints: any digit of Unicode is one",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "const VERSION = /^[0-9]+(?:\\.[0-9]+)*$/;",
+      "replace": "const VERSION = /^\\p{Nd}+(?:\\.\\p{Nd}+)*$/u;"
+    },
+    {
+      "name": "version constraints: a line may end a version",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "const VERSION = /^[0-9]+(?:\\.[0-9]+)*$/;",
+      "replace": "const VERSION = /^[0-9]+(?:\\.[0-9]+)*$/m;"
+    },
+    {
+      "name": "version constraints: the provider's are not compared",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a pass does not count while its tool's version is ruled out by the provider",
+      "file": "project-status.js",
+      "find": "entries.filter((entry) => Object.hasOwn(entry, 'constraint') && !Object.hasOwn(entry, 'in_project'))",
+      "replace": "entries.filter(() => false)"
+    },
+    {
+      "name": "version constraints: the project's are not compared",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a pass does not count while its tool's version is ruled out by the project",
+      "file": "project-status.js",
+      "find": "declared.filter((entry) => entry.name === tool.name)",
+      "replace": "declared.filter(() => false)"
+    },
+    {
+      "name": "version constraints: the project's count for every tool",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a tool without a constraint is given whatever its version says",
+      "file": "project-status.js",
+      "find": "declared.filter((entry) => entry.name === tool.name)",
+      "replace": "declared.filter(() => true)"
+    },
+    {
+      "name": "version constraints: only a manifest's first entry of a name counts",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: every entry of a manifest with a tool's name has to accept its version",
+      "file": "project-status.js",
+      "find": "    const entries = manifest.tools.filter((entry) => entry.name === tool.name);\n",
+      "replace": "    const entries = manifest.tools.filter((entry) => entry.name === tool.name).slice(0, 1);\n"
+    },
+    {
+      "name": "version constraints: only the first [[tool]] of a name counts",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: every [[tool]] with a tool's name has to accept its version",
+      "file": "project-status.js",
+      "find": "declared.filter((entry) => entry.name === tool.name).map(",
+      "replace": "declared.filter((entry) => entry.name === tool.name).slice(0, 1).map("
+    },
+    {
+      "name": "version constraints: the one beside in_project is compared",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a tool that stands in the project has no version to compare",
+      "file": "project-status.js",
+      "find": " && !Object.hasOwn(entry, 'in_project'))",
+      "replace": ")"
+    },
+    {
+      "name": "version constraints: a tool that stands in the project is given whatever the project says",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: the project's own constraint holds for a tool that stands in it too",
+      "file": "project-status.js",
+      "find": "    return entries.length > 0 && against.length === 0;\n",
+      "replace": "    return entries.length > 0 && (against.length === 0 || entries.some((entry) => Object.hasOwn(entry, 'in_project')));\n"
+    },
+    {
+      "name": "version constraints: a tool that no provider names is reported",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: only a tool that the site has can be ruled out",
+      "file": "project-status.js",
+      "find": "const against = entries.length > 0 ? limits.filter((limit) => !versions.accepts(limit.constraint, tool.version)) : [];",
+      "replace": "const against = limits.filter((limit) => !versions.accepts(limit.constraint, tool.version));"
+    },
+    {
+      "name": "version constraints: a tool that is ruled out stays in the key",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a pass that was made without a tool counts while the site's version of it is ruled out",
+      "file": "project-status.js",
+      "find": "            tools: given.map((tool) => ({ name: tool.name, digest: tool.digest })),\n",
+      "replace": "            tools: site.tools.filter((tool) => manifest.tools.some((entry) => entry.name === tool.name)).map((tool) => ({ name: tool.name, digest: tool.digest })),\n"
+    },
+    {
+      "name": "version constraints: a check is started with a tool that is ruled out",
+      "model_case": null,
+      "witness": "run_run_cases: a check is asked without a tool that the project's constraint rules out",
+      "file": "project-status.js",
+      "find": "        tools: given.map((tool) => ({ name: tool.name, version: tool.version, digest: tool.digest })),\n",
+      "replace": "        tools: site.tools.filter((tool) => manifest.tools.some((entry) => entry.name === tool.name)).map((tool) => ({ name: tool.name, version: tool.version, digest: tool.digest })),\n"
+    },
+    {
+      "name": "version constraints: only the first that rules a tool out is reported",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: the provider and the project can both rule a tool out",
+      "file": "project-status.js",
+      "find": "    ruledOut.push(...against.map(",
+      "replace": "    ruledOut.push(...against.slice(0, 1).map("
+    },
+    {
+      "name": "version constraints: what rules a tool out is reported as it came",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: the provider and the project can both rule a tool out",
+      "file": "project-status.js",
+      "find": "notGiven: canonicalSet(ruledOut) };",
+      "replace": "notGiven: ruledOut };"
+    },
+    {
+      "name": "version constraints: a tool that is left out is not reported",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a pass does not count while its tool's version is ruled out by the provider",
+      "file": "project-status.js",
+      "find": "    not_given: obligations.notGiven,\n",
+      "replace": "    not_given: [],\n"
+    },
+    {
+      "name": "version constraints: the report names the wrong side",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a pass does not count while its tool's version is ruled out by the project",
+      "file": "project-status.js",
+      "find": "({ constraint: entry.constraint, by: 'project' })",
+      "replace": "({ constraint: entry.constraint, by: 'provider' })"
+    },
+    {
+      "name": "version constraints: a [[tool]] may lack a name",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a [[tool]] without a name",
+      "file": "project-status.js",
+      "find": "tools.every((tool) => isString(tool.name) && isString(tool.constraint))",
+      "replace": "tools.every((tool) => isString(tool.constraint))"
+    },
+    {
+      "name": "version constraints: a [[tool]] may lack a constraint",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a [[tool]] without a constraint",
+      "file": "project-status.js",
+      "find": "tools.every((tool) => isString(tool.name) && isString(tool.constraint))",
+      "replace": "tools.every((tool) => isString(tool.name) && (tool.constraint === undefined || isString(tool.constraint)))"
+    },
+    {
+      "name": "version constraints: a manifest's may not be left out",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a tool without a constraint is given whatever its version says",
+      "file": "host-rules.js",
+      "find": "(!('constraint' in tool) || isString(tool.constraint))",
+      "replace": "isString(tool.constraint)"
+    },
+    {
+      "name": "version constraints: a manifest's may be a number",
+      "model_case": null,
+      "witness": "run_check_cases: tool-constraint-not-text (exited) [103ee6a51e947ac9]",
+      "file": "host-rules.js",
+      "find": "(!('constraint' in tool) || isString(tool.constraint))",
+      "replace": "(!('constraint' in tool) || !isObject(tool.constraint))"
+    },
+    {
+      "name": "version constraints: a manifest's may be null",
+      "model_case": null,
+      "witness": "run_check_cases: tool-constraint-null (exited) [6b0d80c92e07b285]",
+      "file": "host-rules.js",
+      "find": "(!('constraint' in tool) || isString(tool.constraint))",
+      "replace": "(tool.constraint == null || isString(tool.constraint))"
     }
   ],
   "unit_defects": [

@@ -1920,7 +1920,7 @@ test('the run command checks, records and reports as status does, with counts', 
     asked.transcript = 'transcript.json';
     const out = command('run', Buffer.from(JSON.stringify(asked)), root);
     assert.deepEqual(Object.keys(out), ['judged', 'report', 'coverage', 'policy_source', 'ledger', 'not_served', 'not_checkable',
-      'not_checkable_why', 'not_matched', 'policy_not_applied', 'project_doubts', 'project_status', 'counts', 'not_answered']);
+      'not_checkable_why', 'not_matched', 'not_given', 'policy_not_applied', 'project_doubts', 'project_status', 'counts', 'not_answered']);
     assert.deepEqual(out.counts, { obligations: 2, reused: 0, checked: 2, ...COUNT_ZERO, passed: 1, failed: 1, not_checkable: 1 });
     const { counts, not_answered: silent, ...reported } = out;
     countsAddUp(counts);

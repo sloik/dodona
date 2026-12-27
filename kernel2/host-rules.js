@@ -90,7 +90,8 @@ function manifestProblem(manifest) {
   const check = manifest.capabilities.find((entry) => entry.capability === 'obligation.check');
   if (check !== undefined && 'strength' in check
     && !(isObject(check.strength) && isString(check.strength.class) && RANKS.includes(check.strength.rank))) return 'bad-manifest';
-  if (!Array.isArray(manifest.tools) || !manifest.tools.every((tool) => isObject(tool) && isString(tool.name) && TOOL_NAME.test(tool.name))) return 'bad-manifest';
+  if (!Array.isArray(manifest.tools) || !manifest.tools.every((tool) => isObject(tool) && isString(tool.name) && TOOL_NAME.test(tool.name)
+    && (!('constraint' in tool) || isString(tool.constraint)))) return 'bad-manifest';
   return null;
 }
 

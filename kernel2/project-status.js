@@ -5,8 +5,8 @@
 //
 // In:  one JSON object on standard input (the contract gives its fields).
 // Out: {"judged", "report", "coverage", "policy_source", "ledger", "not_served",
-//       "not_checkable", "not_checkable_why", "not_matched", "policy_not_applied", "project_doubts",
-//       "project_status"},
+//       "not_checkable", "not_checkable_why", "not_matched", "not_given", "policy_not_applied",
+//       "project_doubts", "project_status"},
 //      or {"refused": REASON, "detail": TEXT}. Either way the command exits 0.
 //
 // The steps run in the contract's order; the first rule broken gives the reason and
@@ -28,6 +28,7 @@ const { validDeclaration, validPolicy } = require('./varying');
 const hostRules = require('./host-rules');
 const { ECHO } = require('./session');
 const { runScenario } = require('./scenario');
+const versions = require('./versions');
 const { floorFor, gradeAct } = require('./acts');
 
 const PROTOCOL = '0.2';
@@ -346,9 +347,11 @@ function readProjectFile(raw) {
     if (!binding.match.every(isPattern)) throw new Stop('bad-project', `binding ${binding.name}: a match pattern outside the pattern language`);
   }
   if (new Set(bindings.map((binding) => binding.name)).size !== bindings.length) throw new Stop('bad-project', 'two bindings have one name');
+  const tools = arrays.tool.map((table) => ({ name: table.get('name'), constraint: table.get('constraint') }));
+  if (!tools.every((tool) => isString(tool.name) && isString(tool.constraint))) throw new Stop('bad-project', 'a tool needs a name and a constraint, both text');
   // The project's name selects a scoped criterion's patterns (decision 0048).
   const name = project !== null && isString(project.get('name')) ? project.get('name') : null;
-  return { bindings, projectName: name };
+  return { bindings, tools, projectName: name };
 }
 
 function readProject(raw) {
@@ -568,13 +571,30 @@ function fillLists(item, every) {
   }
 }
 
+// Decision 0092. The site's tools that a check of this binding is given, in the site's
+// order: those the provider's manifest names, less each one that a constraint rules out,
+// the provider's own or the project's. Every constraint that did so goes to `ruledOut`.
+function toolsGiven(site, binding, manifest, declared, ruledOut) {
+  return site.tools.filter((tool) => {
+    const entries = manifest.tools.filter((entry) => entry.name === tool.name);
+    // A tool that stands in the project has no version of its own (decision 0088).
+    const limits = entries.filter((entry) => Object.hasOwn(entry, 'constraint') && !Object.hasOwn(entry, 'in_project'))
+      .map((entry) => ({ constraint: entry.constraint, by: 'provider' }))
+      .concat(declared.filter((entry) => entry.name === tool.name).map((entry) => ({ constraint: entry.constraint, by: 'project' })));
+    const against = entries.length > 0 ? limits.filter((limit) => !versions.accepts(limit.constraint, tool.version)) : [];
+    ruledOut.push(...against.map((limit) => ({ binding: binding.name, tool: tool.name, version: tool.version, ...limit })));
+    return entries.length > 0 && against.length === 0;
+  });
+}
+
 // `kept`, given only by the run command, is a list each session of a binding that lists
 // obligation.check is added to as soon as its answer is read, so that whoever holds the
 // list can end it on any later refusal as well as at the end of the run.
-async function obligationsOf(root, site, digests, bindings, claims, kept = null, record = null) {
+async function obligationsOf(root, site, digests, { bindings, tools: declared }, claims, kept = null, record = null) {
   const found = new Map();
   const listed = [];
   const refused = [];
+  const ruledOut = [];
   for (const binding of bindings.filter((b) => b.capabilities.includes('obligation.enumerate')).sort(byName)) {
     const files = claims.get(binding.name);
     const identities = new Map(files.map((file) => [file.path, file.identity]));
@@ -601,7 +621,7 @@ async function obligationsOf(root, site, digests, bindings, claims, kept = null,
       if (![...item.specified_by, ...item.targets].every((rel) => inputs.has(rel))) throw new Stop('unknown-file', item.name);
     }
     const version = `${manifest.version}+${digests.get(binding.provider)}+${site.runner}`;
-    const uses = new Set(manifest.tools.map((tool) => tool.name));
+    const given = toolsGiven(site, binding, manifest, declared, ruledOut);
     // Decision 0086: a key holds one digest for each list of files, the identity of the sorted list.
     const contentsOf = (paths) => identityOf(sortedSet(paths.map((rel) => identities.get(rel))));
     const closureOf = (paths) => identityOf(sortedSet(paths.map((rel) => identityOf({ path: rel, identity: identities.get(rel) }))));
@@ -617,8 +637,7 @@ async function obligationsOf(root, site, digests, bindings, claims, kept = null,
             specified_by: contentsOf(item.specified_by),
             targets: contentsOf(item.targets),
             closure: item.inputs === every ? everyClosure : closureOf(item.inputs),
-            // Only the site's tools the provider's manifest names, in the site's order.
-            tools: site.tools.filter((tool) => uses.has(tool.name)).map((tool) => ({ name: tool.name, digest: tool.digest })),
+            tools: given.map((tool) => ({ name: tool.name, digest: tool.digest })),
             config: identityOf(item.config),
             expect: item.expect,
           },
@@ -635,13 +654,12 @@ async function obligationsOf(root, site, digests, bindings, claims, kept = null,
       // obligations as enumerated, the provider as measured, the site's platform as given.
       // A check's inputs are F, its own obligation's `inputs` taken from request.files,
       // never every file the binding claims.
-      const named = site.tools.filter((tool) => uses.has(tool.name));
       Object.assign(session, {
         request,
         obligations: items,
         provider: { name: manifest.name, version, protocol: manifest.protocol },
         code: digests.get(binding.provider),
-        tools: named.map((tool) => ({ name: tool.name, version: tool.version, digest: tool.digest })),
+        tools: given.map((tool) => ({ name: tool.name, version: tool.version, digest: tool.digest })),
         platform: site.platform,
         deadline_ms: site.deadline_ms,
         offers_check: manifest.capabilities.some((entry) => entry.capability === 'obligation.check'),
@@ -655,7 +673,7 @@ async function obligationsOf(root, site, digests, bindings, claims, kept = null,
     }
   }
   listed.sort((a, b) => compareUnits(a.binding, b.binding) || compareUnits(a.name, b.name));
-  return { found, listed, unchecked: sortedSet(refused.map((why) => why.name)), why: canonicalSet(refused) };
+  return { found, listed, unchecked: sortedSet(refused.map((why) => why.name)), why: canonicalSet(refused), notGiven: canonicalSet(ruledOut) };
 }
 
 // Step 7. Intents.
@@ -1052,8 +1070,8 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
   } catch (error) {
     throw new Stop('unreadable-file', `${asked.project}: ${error.code || error.message}`);
   }
-  const bindings = readProject(raw);
-  const { projectName } = readProjectFile(raw);
+  const project = readProjectFile(raw);
+  const { bindings, projectName } = project;
   // Step 3.
   const notServed = [];
   for (const binding of bindings) {
@@ -1083,7 +1101,7 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
   }
   const definitions = await definitionsOf(root, site, bindings, claims, record);
   // Steps 5 to 7.
-  const obligations = await obligationsOf(root, site, digests, bindings, claims, kept, record);
+  const obligations = await obligationsOf(root, site, digests, project, claims, kept, record);
   const { intents, parent, touches, unread, authored, unknownScope, unresolvedScope, unmatched, missing } = await intentsOf(
     root, site, bindings, obligations.listed, claims, record, definitions !== null, projectName,
   );
@@ -1222,6 +1240,7 @@ function reportOf(asked, {
     not_checkable: obligations.unchecked,
     not_checkable_why: obligations.why,
     not_matched: missing,
+    not_given: obligations.notGiven,
     policy_not_applied: asked.policy.not_applied,
     project_doubts: doubts,
     project_status: doubts.length > 0 && (status === 'passed' || status === 'nothing-required') ? 'unknown' : status,
