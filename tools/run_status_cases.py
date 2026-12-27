@@ -427,9 +427,10 @@ def refused_otherwise(expect: dict, got: dict, asked: dict) -> list[str]:
     """What is wrong with a refusal, going by the fixture alone."""
     if not refusal(got) or got["refused"] != expect["refused"]:
         return [f"expected exactly refused {expect['refused']} with a detail, got {json.dumps(got)[:200]}"]
-    messages = {record.removesuffix(".record.jsonl"): [[message["type"], message["capability"]] for message in sent] for record, sent in asked.items()}
-    if "provider_messages" in expect and not same(messages, expect["provider_messages"]):
-        return [f"the providers were sent other messages than the fixture says: {messages}"]
+    if "provider_messages" in expect:
+        messages = {record.removesuffix(".record.jsonl"): [[message["type"], message["capability"]] for message in sent] for record, sent in asked.items()}
+        if not same(messages, expect["provider_messages"]):
+            return [f"the providers were sent other messages than the fixture says: {messages}"]
     return []
 
 

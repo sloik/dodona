@@ -12775,30 +12775,36 @@ def gap_every_expectation_of_a_case_is_compared() -> None:
         for case in cases:
             problems.extend(f"{judge.CASES.name}: the case {case['name']!r} expects {field}, and tools/{name}.py does not compare that"
                             for field in judge.not_compared(case["expect"]))
-        strange = {**cases[0], "expect": {**cases[0]["expect"], "nobody": 1}}
-        try:
-            judge.judge(strange, spec["site"], *[["never-started"]] * (3 if judge is run_run_cases else 2))
-            problems.append(f"tools/{name}.py judges a case that expects something it does not know")
-        except run_status_cases.Unfinished as err:
-            if "nobody" not in str(err):
-                problems.append(f"tools/{name}.py does not name the expectation it does not know: {err}")
-        except OSError as err:
-            problems.append(f"tools/{name}.py starts a case that expects something it does not know: {err}")
+        strange = [{"nobody": 1}, {"refused": "bad-input", "nobody": 1}, *({part: {"nobody": 1}} for part in judge.PARTS if part != "deadline_phase")]
+        if judge is run_run_cases:
+            strange += [{"sample_results": 1}, {"refused": "deadline", "deadline_phase": {"nobody": 1}}]
+        for expect in strange:
+            wanted = "sample_results" if "sample_results" in expect else "nobody"
+            try:
+                judge.judge({**cases[0], "expect": expect}, spec["site"], *[["never-started"]] * (3 if judge is run_run_cases else 2))
+                said = "it judged the case"
+            except (OSError, KeyError, ValueError, run_status_cases.Unfinished) as err:
+                said = f"{type(err).__name__}: {err}"
+            if not said.startswith("Unfinished: the case expects what this judge does not compare: ") or wanted not in said:
+                problems.append(f"tools/{name}.py does not stop at a case that expects {expect}: {said[:200]}")
         known = {("report", field) for field in judge.EXPECTED_OF_A_REPORT} | {("refusal", field) for field in judge.EXPECTED_OF_A_REFUSAL}
         if judge is run_run_cases:  # these are compared by the function that the status judge uses, and are shown there
             known -= {("report", field) for field in run_status_cases.EXPECTED_OF_A_REPORT}
-        left = (known | set().union(*map(kinds, cases))) - elsewhere
-        usable = sorted((case for case in cases if not special & case.keys() and not elsewhere & kinds(case)), key=lambda case: len(json.dumps(case)))
+        # Up to three different values of each kind: a comparison may matter only for some of them.
+        values: dict = {kind: set() for kind in (known | set().union(*map(kinds, cases))) - elsewhere}
+        usable = [(case, {(kind, json.dumps(case["expect"][kind[1]], sort_keys=True)) for kind in kinds(case)}) for case in
+                  sorted(cases, key=lambda case: len(json.dumps(case))) if not special & case.keys() and not elsewhere & kinds(case)]
         chosen = []
-        while left:
-            best = max(usable, key=lambda case: len({kind for kind in kinds(case) & left if case["expect"][kind[1]] not in (None, [], {})}))
-            if not kinds(best) & left:
-                best = next((case for case in usable if kinds(case) & left), None)
-            if best is None:
-                problems.append(f"{judge.CASES.name} has no case that shows whether tools/{name}.py compares {', '.join(sorted(field for _, field in left))}")
+        while usable:
+            gains = [sum(len(values[kind]) < 3 and value not in values[kind] for kind, value in has) for _, has in usable]
+            if not max(gains):
                 break
-            chosen.append(best)
-            left -= kinds(best)
+            case, has = usable[gains.index(max(gains))]
+            chosen.append(case)
+            for kind, value in has:
+                values[kind].add(value)
+        if missing := sorted(field for (_, field), seen in values.items() if not seen):
+            problems.append(f"{judge.CASES.name} has no case that shows whether tools/{name}.py compares {', '.join(missing)}")
         try:
             with concurrent.futures.ThreadPoolExecutor(4) as pool:
                 compared = list(pool.map(lambda case: _compared_with_the_reference(judge, case, spec["site"]), chosen))
