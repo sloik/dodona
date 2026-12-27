@@ -225,6 +225,13 @@ def limit_cases(scenario: str, folder: pathlib.Path) -> list[tuple[str, str, byt
         (f"a canonical text nested {w + 1} levels deep with a key repeated is duplicate-key", "canonical",
          deep_and_repeated.encode(), {"refused": "duplicate-key"}),
         ("a preimage nested 100,000 levels deep is too-deep", "key", key_at(100_000), {"refused": "too-deep"}),
+        # Bytes that no vector can hold, because a vector is a text (canonical encoding, rule 10).
+        ("a canonical text of one byte that is not UTF-8 is not-json", "canonical", b"\xc0", {"refused": "not-json"}),
+        ("a canonical text with a repeated key before a byte that is not UTF-8 is not-json", "canonical", b'{"a": 1, "a": "\xff"}', {"refused": "not-json"}),
+        ("a canonical text with half a pair written as bytes is not-json", "canonical", b'["\xed\xa0\xbd"]', {"refused": "not-json"}),
+        ("a preimage with a byte that is not UTF-8 is not-json", "key", b'{"inputs": {"x-note": "\xff"}}', {"refused": "not-json"}),
+        ("a preimage that breaks off after a repeated key is not-json", "key", b'{"kind": "check", "kind": "check"', {"refused": "not-json"}),
+        ("a preimage with a repeated key before a fraction is duplicate-key", "key", b'{"kind": 1, "kind": 1.5}', {"refused": "duplicate-key"}),
         (f"a check nested {w} levels deep is judged on its shape", "check", check_at(w),
          {"outcome": "refused", "reason": "unknown-file"}),
         (f"a check nested {w + 1} levels deep is bad-input", "check", check_at(w + 1),

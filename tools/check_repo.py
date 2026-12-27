@@ -10737,6 +10737,83 @@ def gap_other_judges_compare_by_type() -> None:
         problems.append("kernel differential: an answer that names a key twice was read as an answer")
 
 
+# Puts many readings to the second kernel's modules in one process: [[command, input in base64], ...] on standard input.
+READ_MANY = """
+const folder = process.argv[1];
+const { canonicalize } = require(`${folder}/canonical`);
+const { coreKey } = require(`${folder}/identity`);
+const answers = JSON.parse(require('node:fs').readFileSync(0, 'utf8')).map(([command, data]) => {
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.from(data, 'base64'));
+  } catch {
+    return { refused: 'not-json' };
+  }
+  try {
+    return command === 'key' ? coreKey(text) : canonicalize(text, { maxDepth: 64 });
+  } catch (error) {
+    return { crashed: String(error) };
+  }
+});
+process.stdout.write(JSON.stringify(answers));
+"""
+
+
+def gap_a_refused_text_has_one_reason() -> None:
+    """Both kernels refused the same texts and preimages, but gave different reasons for some of them. Nothing had asked them for a text
+    with two faults (issue 530). The reference reads too now. It has to give the answer of every vector, the random texts of the
+    comparison have to tell each planted reader from it, and the comparison has to notice a mistake that both kernels share."""
+    import base64
+    import random
+    import kernel_differential as comparison
+    for name, command in (("canonical", "canonical"), ("core-key", "key"), ("core-key-more", "key")):
+        vectors = json.loads((ROOT / "conformance" / "vectors" / f"{name}.json").read_text(encoding="utf-8"))
+        for row in vectors["accept"] + vectors["reject"]:
+            text = row["text"] if "text" in row else json.dumps(row["value"] if command == "canonical" else row["preimage"])
+            want = {"refused": row["reason"]} if "reason" in row else {field: row[field] for field in ("canonical", "sha256", "core_key") if field in row}
+            if (said := comparison.by_the_rules(command, text.encode("utf-8"))) != want:
+                problems.append(f"conformance/vectors/{name}.json: {row['name']}: the reference answers {said}")
+
+    asked = comparison.readings(random.Random(comparison.SEED), comparison.READINGS)
+    right = [comparison.by_the_rules(*each) for each in asked]
+    question = json.dumps([[command, base64.b64encode(data).decode("ascii")] for command, data in asked])
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = pathlib.Path(tmp) / "kernel2"
+        shutil.copytree(ROOT / "kernel2", folder, ignore=shutil.ignore_patterns("*.json", "*.md"))
+
+        def answers() -> list:
+            run = subprocess.run(["node", "-e", READ_MANY, str(folder)], input=question, capture_output=True, encoding="utf-8")
+            return json.loads(run.stdout) if run.returncode == 0 else [run.stderr[-300:]]
+        if (now := answers()) != right:
+            first = next((number for number, (one, two) in enumerate(zip(now, right)) if one != two), 0)
+            problems.append(f"the second kernel and the reference read a text differently: {asked[first]}: {now[first]}, {right[first]}")
+        rows = [row for row in json.loads((ROOT / "kernel2/defects.json").read_text(encoding="utf-8"))["defects"]
+                if row["file"] in ("strict-json.js", "canonical.js", "identity.js")]
+        if len(rows) < 15:
+            problems.append("kernel2/defects.json: fewer than 15 planted defects in how a text is read")
+        for row in rows:
+            source = (ROOT / "kernel2" / row["file"]).read_text(encoding="utf-8")
+            (folder / row["file"]).write_text(source.replace(row["find"], row["replace"]), encoding="utf-8")
+            if answers() == right:
+                problems.append(f"tools/kernel_differential.py: no text that it makes shows the planted defect: {row['name']}")
+            (folder / row["file"]).write_text(source, encoding="utf-8")
+
+    def wrong(command: str, data: bytes) -> dict:
+        said = comparison.by_the_rules(command, data)
+        return {"refused": "invalid-string"} if said == {"refused": "not-json"} else said
+    honest = comparison.by_the_rules
+    for label, first, second, texts, expected in (
+            ("two readers without a fault", honest, honest, 60, 0), ("a first reader with one", wrong, honest, 60, 1),
+            ("a second reader with one", honest, wrong, 60, 1), ("two readers with the same one", wrong, wrong, 60, 1),
+            ("no text at all", honest, honest, 0, 1)):
+        def put(command: list, data: bytes, readers={"first": first, "second": second}) -> dict:
+            return {"results": []} if command[1] == "scenario" else readers[command[0]](command[1], data)
+        words = ["kernel_differential.py", "--rounds", "1", "--texts", str(texts), "--a", "first", "--b", "second"]
+        with patch.object(comparison, "put", put), patch.object(sys, "argv", words), contextlib.redirect_stdout(io.StringIO()):
+            if comparison.main() != expected:
+                problems.append(f"tools/kernel_differential.py: {label}: did not exit {expected}")
+
+
 def unlocked_installs(text: str) -> list[str]:
     """The lines of a workflow that install a package without requiring the hash of every file installed."""
     return [line.strip() for line in text.splitlines()
@@ -13613,7 +13690,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_status_statements_match_the_tree,
               gap_push_checks_are_not_cancelled,
               gap_model_judge_refuses_an_empty_run,
-              gap_other_judges_compare_by_type,
+              gap_other_judges_compare_by_type, gap_a_refused_text_has_one_reason,
               gap_workflow_installs_are_hash_locked,
               gap_reconciler_refuses_a_malformed_revision,
               gap_reconciler_traces_the_newest_revision_first,

@@ -339,20 +339,29 @@ def not_json(text):
     raise ValueError("malformed")  # NaN and Infinity are not JSON, whatever Python's reader allows
 
 
+# What a check calls each reason of the canonical encoding (conformance/README.md, "Reading in a check").
+WIRE_REASONS = {"not-json": "malformed", "duplicate-key": "duplicate-key", "not-an-integer": "not-an-integer",
+                "integer-out-of-range": "not-an-integer", "invalid-string": "encoding"}
+
+
 def strict_load(raw: bytes, limit: int | None = 64):
     """Read one JSON text as the canonical encoding writes it, or raise Refused with the reason. Nesting deeper
-    than `limit` is `too-deep`; with no limit, only what the reader cannot hold is."""
+    than `limit` is `too-deep`; with no limit, only what the reader cannot hold is. Which fault of several gives the
+    reason is rule 10 of the encoding, and it is looked for only in a text that is refused."""
     try:
-        value = json.loads(raw.decode("utf-8"), object_pairs_hook=no_repeats, parse_float=no_fractions, parse_int=safe_integer,
-                           parse_constant=not_json)
+        text = raw.decode("utf-8")
     except UnicodeDecodeError:
         raise Refused("encoding") from None
+    try:
+        try:
+            value = json.loads(text, object_pairs_hook=no_repeats, parse_float=no_fractions, parse_int=safe_integer, parse_constant=not_json)
+            faulty = half_pair(value)
+        except ValueError:
+            faulty = True
+        if faulty:
+            raise Refused(WIRE_REASONS[canonical.fault(text)])
     except RecursionError:
         raise Refused("too-deep") from None  # nested beyond what the reader can hold, so far beyond 64
-    except ValueError as err:
-        raise Refused(str(err) if str(err) in ("duplicate-key", "not-an-integer") else "malformed") from None
-    if half_pair(value):
-        raise Refused("encoding")
     if limit is not None and depth(value) > limit:
         raise Refused("too-deep")
     return value

@@ -379,6 +379,10 @@ def main() -> None:
                "lone-surrogate": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"x": "\\ud800"}}',
                "result-without-a-body": '{"type": "result", "id": "%s", "capability": "obligation.check"}',
                "too-deep": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"next": null, "x": ' + '[' * 70 + ']' * 70 + '}}',
+               "broken-off-after-a-repeated-key": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"x": 1, "x": 2}',
+               "half-a-pair-in-a-broken-line": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"x": "\\ud800", y}}',
+               "repeated-key-before-a-fraction": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"x": 1, "x": 1.5}}',
+               "fraction-before-half-a-pair": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"x": 1.5, "y": "\\ud800"}}',
                "nan-in-an-answer": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"x": NaN}}',
                "deep-and-duplicate": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": ' + '{"x": ' * 65 + '1' + '}' * 65 + ', "body": {}}'}
         if MODE in raw and body.get("op") == "start":

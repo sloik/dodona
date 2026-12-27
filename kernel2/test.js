@@ -37,6 +37,18 @@ test('strict reader refuses what JSON.parse would let through', () => {
   assert.equal(strictJson.read('[1,]').refused, 'not-json');
   assert.equal(strictJson.read('').refused, 'not-json');
   assert.equal(strictJson.read('[1.5, x]').refused, 'not-json'); // syntax beats the number
+  // Not JSON, whatever was wrong before; otherwise the first fault in reading order (issue 530).
+  for (const [text, reason] of [['{"a":1,"a":2', 'not-json'], ['["\\ud83d', 'not-json'], ['{"a":1,"a":1.5}', 'duplicate-key'],
+    ['{"a":1,"a":{"b":["\\ud83d"]}}', 'duplicate-key'], ['{"a":1.5,"a":1}', 'not-an-integer'], ['["\\ud83d",1.5]', 'invalid-string']]) {
+    assert.equal(strictJson.read(text).refused, reason, text);
+  }
+});
+
+test('core key: a preimage is an object, and a set holds texts only (issue 530)', () => {
+  for (const text of ['[]', '0', 'null', '"x"']) assert.deepEqual(identity.coreKey(text), { refused: 'not-an-object' }, text);
+  for (const set of ['[null]', '[1]', '["a",1]', '[["a"],["b"]]']) {
+    assert.deepEqual(identity.coreKey(`{"inputs":{"targets":${set}}}`), { refused: 'unsorted-set' }, set);
+  }
 });
 
 test('canonical form sorts keys by UTF-16 code units', () => {

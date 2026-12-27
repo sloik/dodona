@@ -6210,6 +6210,110 @@
       "file": "src/status.rs",
       "find": "let strongest = counting.iter().map(|b| isolation_rank(b.opt(\"isolation\"))).max().unwrap_or(0);",
       "replace": "let strongest = (ledger.iter().filter(|(k, _)| k == \"evidence\").map(|(_, b)| b).filter(|b| counts(b, name, key.as_deref(), own, policy)).collect::<Vec<_>>()).iter().map(|b| isolation_rank(b.opt(\"isolation\"))).max().unwrap_or(0);"
+    },
+    {
+      "name": "reading: a fault gives the reason though the text is not JSON",
+      "model_case": null,
+      "witness": "input-judge: a preimage that breaks off after a repeated key is not-json",
+      "file": "src/json.rs",
+      "find": "    let (v, deepest) = p.read(limit)?;\n",
+      "replace": "    let read = p.read(limit);\n    let (v, deepest) = read.map_err(|reason| p.fault.unwrap_or(reason))?;\n"
+    },
+    {
+      "name": "reading: a repeated key counts after the value that follows it",
+      "model_case": null,
+      "witness": "input-judge: a preimage with a repeated key before a fraction is duplicate-key",
+      "file": "src/json.rs",
+      "find": "            self.note(\"duplicate-key\");\n",
+      "replace": "            {\n                // Looks at a number that follows before it notes the key.\n                let mut ahead = Parser {\n                    s: self.s,\n                    pos: self.pos,\n                    fault: None,\n                };\n                ahead.ws();\n                ahead.take(b':');\n                ahead.ws();\n                if matches!(ahead.peek(), Some(b'-' | b'0'..=b'9')) {\n                    let _ = ahead.number();\n                }\n                self.fault = self.fault.or(ahead.fault);\n                self.note(\"duplicate-key\");\n            }\n"
+    },
+    {
+      "name": "reading: the last fault of a text counts",
+      "model_case": null,
+      "witness": "input-judge: a preimage with a repeated key before a fraction is duplicate-key",
+      "file": "src/json.rs",
+      "find": "self.fault.get_or_insert(reason);",
+      "replace": "self.fault = Some(reason);"
+    },
+    {
+      "name": "reading: depth counts before every other fault",
+      "model_case": null,
+      "witness": "input-judge: a canonical text nested 65 levels deep with a key repeated is duplicate-key",
+      "file": "src/json.rs",
+      "find": "    if let Some(reason) = p.fault {\n",
+      "replace": "    if deepest > limit {\n        return Err(\"too-deep\");\n    }\n    if let Some(reason) = p.fault {\n"
+    },
+    {
+      "name": "reading: bytes that are not UTF-8 have another reason",
+      "model_case": null,
+      "witness": "input-judge: a canonical text of one byte that is not UTF-8 is not-json",
+      "file": "src/json.rs",
+      "find": "std::str::from_utf8(bytes).map_err(|_| \"not-json\")?",
+      "replace": "std::str::from_utf8(bytes).map_err(|_| \"invalid-string\")?"
+    },
+    {
+      "name": "core key: a preimage that is no object has a key",
+      "model_case": null,
+      "witness": "core-key-judge: a preimage that is a list",
+      "file": "src/canonical.rs",
+      "find": "    if !matches!(v, Value::Object(_)) {\n        return Err(\"not-an-object\");\n",
+      "replace": "    if !matches!(v, Value::Object(_)) {\n        return Ok(identity(v));\n"
+    },
+    {
+      "name": "core key: one member that is no text makes a sorted set",
+      "model_case": null,
+      "witness": "core-key-judge: targets: one member that is null",
+      "file": "src/canonical.rs",
+      "find": "let sorted = texts && ",
+      "replace": "let sorted = (texts || a.len() == 1) && "
+    },
+    {
+      "name": "core key: an unknown field counts before a platform",
+      "model_case": null,
+      "witness": "core-key-judge: a platform, a field that the definition does not have, and a set that is not sorted",
+      "file": "src/canonical.rs",
+      "find": "    if v.opt(\"platform\").is_some() || inputs.is_some_and(|i| i.opt(\"platform\").is_some()) {\n",
+      "replace": "    if matches!(v, Value::Object(o) if o.iter().any(|(k, _)| k != \"platform\" && !PREIMAGE.contains(&k.as_str()))) {\n        return Err(\"unknown-field\");\n    }\n    if v.opt(\"platform\").is_some() || inputs.is_some_and(|i| i.opt(\"platform\").is_some()) {\n"
+    },
+    {
+      "name": "core key: a set counts before an unknown field",
+      "model_case": null,
+      "witness": "core-key-judge: a field that the definition does not have, and a set that is not sorted",
+      "file": "src/canonical.rs",
+      "find": "    let unknown = unknown_field(v);\n",
+      "replace": "    if matches!(inputs.and_then(|i| i.opt(\"closure\")), Some(Value::Array(a)) if a.windows(2).any(|w| matches!((&w[0], &w[1]), (Value::String(x), Value::String(y)) if json::key_order(x, y) != Ordering::Less))) {\n        return Err(\"unsorted-set\");\n    }\n    let unknown = unknown_field(v);\n"
+    },
+    {
+      "name": "strict reading: a repeated key ends the reading of a line",
+      "model_case": null,
+      "witness": "host-check-judge: broken-off-after-a-repeated-key (exited) [f8d6f9909fe43ca5]",
+      "file": "src/jsonread.rs",
+      "find": "            self.note(\"duplicate-key\");\n",
+      "replace": "            return Err(\"duplicate-key\");\n"
+    },
+    {
+      "name": "strict reading: half a pair ends the reading of a line",
+      "model_case": null,
+      "witness": "host-check-judge: half-a-pair-in-a-broken-line (exited) [228ca1b9797465d6]",
+      "file": "src/jsonread.rs",
+      "find": "                '\"' => return Ok(out),\n",
+      "replace": "                '\"' if self.fault == Some(\"invalid-string\") => return Err(\"invalid-string\"),\n                '\"' => return Ok(out),\n"
+    },
+    {
+      "name": "strict reading: the last fault of a line counts",
+      "model_case": null,
+      "witness": "host-check-judge: repeated-key-before-a-fraction (exited) [fec8fc07cd65e4b0]",
+      "file": "src/jsonread.rs",
+      "find": "self.fault.get_or_insert(reason);",
+      "replace": "self.fault = Some(reason);"
+    },
+    {
+      "name": "strict reading: a repeated key counts after the value that follows it",
+      "model_case": null,
+      "witness": "host-check-judge: repeated-key-before-a-fraction (exited) [fec8fc07cd65e4b0]",
+      "file": "src/jsonread.rs",
+      "find": "            self.note(\"duplicate-key\");\n",
+      "replace": "            {\n                // Looks at a number that follows before it notes the key.\n                let mut ahead = Parser {\n                    s: self.s,\n                    pos: self.pos,\n                    strict: self.strict,\n                    fault: None,\n                };\n                ahead.ws();\n                ahead.take(b':');\n                ahead.ws();\n                if matches!(ahead.peek(), Some(b'-' | b'0'..=b'9')) {\n                    let _ = ahead.number();\n                }\n                self.fault = self.fault.or(ahead.fault);\n                self.note(\"duplicate-key\");\n            }\n"
     }
   ],
   "unit_defects": [

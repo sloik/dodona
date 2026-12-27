@@ -1112,6 +1112,38 @@
       "why": "NaN is not JSON: an answer holding it is not a message."
     },
     {
+      "mode": "broken-off-after-a-repeated-key",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "malformed",
+      "runs": 0,
+      "why": "A line that is not JSON is malformed, whatever else is wrong with it."
+    },
+    {
+      "mode": "half-a-pair-in-a-broken-line",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "malformed",
+      "runs": 0,
+      "why": "A line that is not JSON is malformed, whatever else is wrong with it."
+    },
+    {
+      "mode": "repeated-key-before-a-fraction",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "duplicate-key",
+      "runs": 0,
+      "why": "The first fault in reading order counts, and a repeated key stands before the value that follows it."
+    },
+    {
+      "mode": "fraction-before-half-a-pair",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "not-an-integer",
+      "runs": 0,
+      "why": "The first fault in reading order counts."
+    },
+    {
       "mode": "well-behaved",
       "run": "report-crlf",
       "outcome": "verdict",

@@ -6,7 +6,9 @@ It is an independent implementation: it was written from the project's documents
 
 It does what the kit can judge: obligation and intent status, the planner, assurance, trees, attempts, platforms, decisions, the canonical encoding and the path check, and, as a host, a provider session and one check taken through a provider and an executor to a verdict ([decision 0033](../decisions/0033-a-kernel-hosts-providers.md)), and the status of a whole project from its project file, its providers and its ledgers ([decision 0034](../decisions/0034-a-kernel-runs-a-project-and-reports-its-status.md)). It is not a usable dodona.
 
-The `key` command refuses with `unknown-field` any field the core-key preimage definition closes: at the top level, in `provider`, and in each entry of `inputs.tools` and `inputs.artifacts`, `x-` names included. Only `inputs` accepts names that start with `x-`, as the record schema does. The same check decides whether status counts an evidence record.
+`strict-json.js` reads every input. A text that is not JSON is refused as that, whatever else is wrong with it, and otherwise the first fault in reading order gives the reason (rule 10 of the [canonical encoding](../protocol/canonical-encoding.md)).
+
+The `key` command refuses a preimage that is not an object with `not-an-object`, and a set that holds anything but texts with `unsorted-set`. It refuses with `unknown-field` any field the core-key preimage definition closes: at the top level, in `provider`, and in each entry of `inputs.tools` and `inputs.artifacts`, `x-` names included. Only `inputs` accepts names that start with `x-`, as the record schema does. The same check decides whether status counts an evidence record.
 
 Native evidence records the submitted key and canonical digest of each accepted run report in order. It includes the measured capture digest when a report names one. Retained ledgers without these receipts remain readable.
 

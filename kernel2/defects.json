@@ -6564,6 +6564,78 @@
       "file": "status.js",
       "find": "judged.isolation = vocabulary.strongestIsolation(records.map((body) => body.isolation));",
       "replace": "judged.isolation = vocabulary.strongestIsolation(ledger.filter(({ kind }) => kind === 'evidence').map(({ body }) => body).filter((body) => isObject(body) && body.obligation === name && [state.self.writer, ...state.policy.trusted_writers].includes(body.writer) && body.platform === state.self.platform && body.core_key === identityOf(details.preimage)).map((body) => body.isolation));"
+    },
+    {
+      "name": "reading: a fault gives the reason though the text is not JSON",
+      "model_case": null,
+      "witness": "run_input_cases: a preimage that breaks off after a repeated key is not-json",
+      "file": "strict-json.js",
+      "find": "return { refused: 'not-json' };",
+      "replace": "return { refused: problem === null ? 'not-json' : problem };"
+    },
+    {
+      "name": "reading: a repeated key counts after the value that follows it",
+      "model_case": null,
+      "witness": "run_input_cases: a preimage with a repeated key before a fraction is duplicate-key",
+      "file": "strict-json.js",
+      "find": "    if (frame.members.has(frame.key)) note('duplicate-key'); // where it is written again, before its value\n    skipSpace();\n    if (text[at] !== ':') fail();\n    at += 1;\n    return startValue();\n",
+      "replace": "    const again = frame.members.has(frame.key);\n    skipSpace();\n    if (text[at] !== ':') fail();\n    at += 1;\n    const value = startValue();\n    if (again) note('duplicate-key');\n    return value;\n"
+    },
+    {
+      "name": "reading: the last fault of a text counts",
+      "model_case": null,
+      "witness": "run_input_cases: a preimage with a repeated key before a fraction is duplicate-key",
+      "file": "strict-json.js",
+      "find": "if (problem === null) problem = reason;",
+      "replace": "problem = reason;"
+    },
+    {
+      "name": "reading: depth counts before every other fault",
+      "model_case": null,
+      "witness": "run_input_cases: a canonical text nested 65 levels deep with a key repeated is duplicate-key",
+      "file": "strict-json.js",
+      "find": "if (deepest > maxDepth) note('too-deep');",
+      "replace": "if (deepest > maxDepth) problem = 'too-deep';"
+    },
+    {
+      "name": "reading: bytes that are not UTF-8 have another reason",
+      "model_case": null,
+      "witness": "run_input_cases: a canonical text of one byte that is not UTF-8 is not-json",
+      "file": "dodona-kernel2.js",
+      "find": "return text === null ? { refused: 'not-json' } : canonicalize(text",
+      "replace": "return text === null ? { refused: 'invalid-string' } : canonicalize(text"
+    },
+    {
+      "name": "core key: a preimage that is no object has a key",
+      "model_case": null,
+      "witness": "run_key_vectors: a preimage that is a list",
+      "file": "identity.js",
+      "find": "if (!(preimage instanceof Map)) return { refused: 'not-an-object' };",
+      "replace": "if (!(preimage instanceof Map)) return { core_key: `sha256:${canonical.canonicalize(text).sha256}` };"
+    },
+    {
+      "name": "core key: one member that is no text makes a sorted set",
+      "model_case": null,
+      "witness": "run_key_vectors: targets: one member that is null",
+      "file": "identity.js",
+      "find": "(item, position) => typeof item === 'string'\n",
+      "replace": "(item, position) => (typeof item === 'string' || list.length === 1)\n"
+    },
+    {
+      "name": "core key: an unknown field counts before a platform",
+      "model_case": null,
+      "witness": "run_key_vectors: a platform, a field that the definition does not have, and a set that is not sorted",
+      "file": "identity.js",
+      "find": "  if (preimage.has('platform') || (inputs instanceof Map && inputs.has('platform'))) return { refused: 'platform-in-core-key' };\n",
+      "replace": "  if (hasUnknownField(preimage, [...TOP_FIELDS, 'platform'])) return { refused: 'unknown-field' };\n  if (preimage.has('platform') || (inputs instanceof Map && inputs.has('platform'))) return { refused: 'platform-in-core-key' };\n"
+    },
+    {
+      "name": "core key: a set counts before an unknown field",
+      "model_case": null,
+      "witness": "run_key_vectors: a field that the definition does not have, and a set that is not sorted",
+      "file": "identity.js",
+      "find": "  if (hasUnknownField(preimage, TOP_FIELDS)\n",
+      "replace": "  if (inputs instanceof Map && Array.isArray(inputs.get('closure')) && !isStrictlyIncreasing(inputs.get('closure'))) return { refused: 'unsorted-set' };\n  if (hasUnknownField(preimage, TOP_FIELDS)\n"
     }
   ],
   "unit_defects": [

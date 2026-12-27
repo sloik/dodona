@@ -23,7 +23,7 @@ Stage-0 helpers ([decision 0023](../decisions/0023-stage-0-checks-run-in-ci-with
 | [host.py](host.py) | Runs this project's checks through a provider, an executor and a kernel, in three steps |
 | [intents.py](intents.py) | Reads the intent files one way only, and writes each one's criteria table |
 | [keep.py](keep.py) | Moves what one model run keeps for the next, and reports about reuse |
-| [kernel_differential.py](kernel_differential.py) | Compares two kernels on inputs the conformance kit does not contain |
+| [kernel_differential.py](kernel_differential.py) | Compares two kernels on inputs the conformance kit does not contain, and how they read a text with the reference as well |
 | [kit_adequacy.py](kit_adequacy.py) | Plants each listed defect in the first kernel and requires the kit to reject it; its `unit_defects` are planted for the unit test each names and counted separately |
 | [recover_plant_batches.py](recover_plant_batches.py) | Recovers owned workspaces left by stopped mutation batches |
 | [ledger.py](ledger.py) | Reads and writes the reference ledger format |
