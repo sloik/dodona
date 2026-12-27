@@ -361,6 +361,7 @@ policy the same as on refs/heads/main
 | project `failed` | Something it requires has failed |
 | project `nothing-required` | `policy.toml` requires no intent. That is never a pass |
 | project `unknown` | Anything else. Each doubt, each missing result and each missing agreement is named |
+| `no check of binding … gets the tool …` | The version in your site file is one that the provider or a `[[tool]]` in `dodona.toml` rules out, or one that can't be compared with what they ask for. A check that needs the tool gets no answer, and what it passed with that version doesn't count |
 | `binding … takes for granted, its provider says: …` | What every result of that binding rests on and dodona hasn't checked, in its provider's words. Indented under a check, it is about the results of that check |
 | `policy the same as on …` | Where the policy was read that yours was compared with: `refs/heads/` is your own copy, `refs/remotes/origin/` is `origin`'s as last fetched. If it says `compared with nothing`, a doubt says so too, and the project doesn't pass. The same goes for `not the same`, unless somebody approved the change in `owner.ledger`. The line then says so, and [you should look at the change yourself](#what-this-does-not-show) |
 
