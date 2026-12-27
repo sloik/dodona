@@ -8506,6 +8506,8 @@ OWN_PROVIDER_PLANTS = {
     "it loses the version on the way": ("stated.get(name)", "None", "test_a_provider_with_a_runner_comes_to_its_verdicts"),
     "it passes over the version of a tool nobody uses": ("sorted({*named, *stated} - set(wanted))", "sorted(set(named) - set(wanted))",
                                                          "test_the_site_file_names_this_machine_and_nothing_that_is_not_used"),
+    "it names a folder that no run has": ("if FOLDER.fullmatch(path.parent.name):", "if True:", "test_what_did_not_pass_names_the_file_with_what_it_printed"),
+    "it takes an earlier failure for the last one": ('"" if each is failures[0] else " at an earlier failure"', '""', "test_what_did_not_pass_names_the_file_with_what_it_printed"),
     "it refuses a line's end and doesn't say so": ('    "framing": "A line', '    "other": "A line', "test_a_provider_whose_lines_the_protocol_refuses_is_told_why"),
     "it refuses a changed echo and doesn't say so": ('    "bad-manifest": "The', '    "other": "The', "test_a_provider_whose_lines_the_protocol_refuses_is_told_why"),
 }
@@ -17179,15 +17181,24 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         trusting = later(result(now, "failed", "c", writer="a colleague"))
         trusting["judged"]["policy"] = {"required": ["0001"], "trusted_writers": ["a colleague"]}
         self.assertEqual(told("status", trusting), ["check t failed", f"  what it printed is in {where('c')}", "check u passed"])
-        self.assertEqual(told("status", later(result(now, "failed", "8"))), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])  # what the later one printed is gone
+        # What the later one printed is gone, or something else stands there now. An earlier failure can have printed something else, so the report says whose it is.
+        for left in ("", "8"):
+            keep(*left)
+            answer = later(result(now, "failed", "8", runs=[{"number": 1, "key": "sha256:" + "8" * 64, "output": "sha256:" + "8" * 64}]))
+            with self.subTest(left=left):
+                self.assertEqual(told("status", answer), ["check t failed", f"  what it printed at an earlier failure is in {where('a')}", "check u passed"])
         # The kernel passes over a row that is no result, and so does the report. The project stays what the kernel says it is.
+        # A failure that names no run of its own, or not in a way that can be read, counts all the same, and it is the last one.
         whole = result(now, "failed", "c")["do"]["append"]["body"]
-        for body in ({}, None, [], 7, "x", whole | {"runs": [{}]}, whole | {"runs": None}, whole | {"runs": 7}, whole | {"runs": [None]}, whole | {"runs": [{**whole["runs"][0], "key": 7}]}, whole | {"runs": [{**whole["runs"][0], "key": "c" * 64}]},
-                     whole | {"runs": [{**whole["runs"][0], "number": "1"}]}, whole | {"runs": [{"number": 1, "key": whole["runs"][0]["key"]}]}, whole | {"writer": ["local"]},
-                     whole | {"core_key": None}, whole | {"preimage": None}, whole | {"obligation": ["t"]}, *({name: held for name, held in whole.items() if name != left} for left in whole)):
+        run = whole["runs"][0]
+        no_result = [{}, None, [], 7, "x", whole | {"writer": ["local"]}, whole | {"core_key": None}, whole | {"preimage": None}, whole | {"obligation": ["t"]},
+                     *({name: held for name, held in whole.items() if name != left} for left in whole if left != "runs")]
+        names_no_run = [{name: held for name, held in whole.items() if name != "runs"},
+                        *(whole | {"runs": runs} for runs in ([{}], None, 7, [None], [{**run, "key": 7}], [{**run, "key": "c" * 64}], [{**run, "number": "1"}], [{"number": 1, "key": run["key"]}]))]
+        for body, when in (*((body, "") for body in no_result), *((body, " at an earlier failure") for body in names_no_run)):
             with self.subTest(body=body):
                 junk = later({"do": {"append": {"kind": "evidence", "body": body}}})
-                self.assertEqual(told("status", junk), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])
+                self.assertEqual(told("status", junk), ["check t failed", f"  what it printed{when} is in {where('a')}", "check u passed"])
                 self.assertEqual(self.said("status", answer=junk)[0], 1)
 
         # A folder can be written again. What stands there is named only if the result says that it printed exactly this.
@@ -17208,7 +17219,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             with self.subTest(err=err), patch.object(pathlib.Path, "read_bytes", refuses):
                 self.assertEqual(told("status", failed), ["check t failed", "check u passed"])
                 self.assertEqual(self.said("status", answer=failed)[0], 1)
-        with patch.object(pathlib.Path, "glob", return_value=[runs / "r1-gone/captured.txt", captured]):
+        with patch.object(pathlib.Path, "glob", return_value=[runs / f"r1-{'0' * 16}/captured.txt", captured]):  # the first is gone meanwhile
             self.assertEqual(list(self.use.kept(self.project)), [captured.parent.name])
 
         # A check without an answer has no result to name its run, so what this run wrote and no result names is told.
@@ -17222,7 +17233,10 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             keep("e", "9")  # one that is run again, and one that an earlier run left
             (self.project / "kernel.py").write_text(self.KERNEL + "import os\nfor at, mark in enumerate('afe', 1):\n    folder = pathlib.Path('out/pinned-runs/r1-' + mark * 16)\n"
                                                     "    folder.mkdir(exist_ok=True)\n    (folder / 'captured.txt').write_text('not ok ' + mark)\n    os.utime(folder / 'captured.txt', (at, at))\n"
-                                                    "pathlib.Path('out/pinned-runs/r1-' + '7' * 16 + '/captured.txt').mkdir(parents=True, exist_ok=True)\n", encoding="utf-8")  # the last one is a folder, no file
+                                                    "pathlib.Path('out/pinned-runs/r1-' + '7' * 16 + '/captured.txt').mkdir(parents=True, exist_ok=True)\n"  # this one is a folder, no file
+                                                    # and what the executor names otherwise is nobody's run, whoever wrote it meanwhile
+                                                    "for name in ('r1-by-hand', 'r1-0123456789ABCDEF', 'r1-0123456789abcde', 'r1x-0123456789abcdef'):\n    folder = pathlib.Path('out/pinned-runs', name)\n"
+                                                    "    folder.mkdir(exist_ok=True)\n    (folder / 'captured.txt').write_text('not ok')\n", encoding="utf-8")
             answer = later(result(now, "failed", "f", **row)) | {"not_answered": ended, "counts": {**self.COUNTS, "obligations": 4, "checked": 1 + len(ended), "failed": 1, "error": len(ended)}}
             with self.subTest(row=row):  # in the order they ran
                 self.assertEqual(told("run", answer), ["check t failed", f"  what it printed is in {where('a')}", "check u passed", f"  what {words} printed is in {where('f', 'e')}"])
