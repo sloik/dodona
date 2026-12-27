@@ -127,3 +127,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0088](0088-installed-packages-are-a-tool-that-stands-in-the-projects-own-folder.md) | Installed packages are a tool that stands in the project's own folder | accepted |
 | [0089](0089-a-pull-requests-planted-defect-run-may-be-cited-when-git-shows-its-files.md) | A pull request's planted-defect run may be cited when git shows its files | proposed |
 | [0090](0090-a-name-inside-a-tool-may-be-long-hold-a-colon-and-differ-from-another-only-in-case.md) | A name inside a tool may be long, hold a colon, and differ from another only in case | proposed |
+| [0096](0096-a-planted-defect-is-judged-by-the-cases-it-names.md) | A planted defect is judged by the cases it names | proposed |

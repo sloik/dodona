@@ -4946,6 +4946,8 @@ SOME_CASES_PLANTS = {
         "a report of other cases counts": (" or only and (not isinstance(ran, list) or sorted(map(str, ran)) != sorted(only)):", ":", OTHER_CASES, "a report of other cases counts"),
         "a whole run may report some cases": ('if ("only" in report) is not bool(only) or only and (', "if only and (", OTHER_CASES, "a report of some cases counts for a whole run"),
         "fewer cases may run than were asked for": ('    if only and total != len(only):\n        return "unfinished", []\n', "", OTHER_CASES, "fewer cases count than were asked for"),
+        "a case that was skipped counts as judged": ("skipped < 0 or cases != total + skipped:\n            return \"unfinished\", []\n",
+            "skipped < 0 or cases != total + skipped:\n            return \"unfinished\", []\n        total = cases\n", OTHER_CASES, "a case that was skipped counts as judged"),
         "some cases may pass for all": ("if not only and result.returncode == 0 and", "if result.returncode == 0 and", OTHER_CASES, "some cases pass for all"),
         "all cases run again": ("repeat, repeated = judge_once(label, tool, extra, binary, only=cases if label in CHOOSES else None)", "repeat, repeated = judge_once(label, tool, extra, binary)",
             REJECTED_AGAIN, "run_status_cases.py is not asked for some cases"),
@@ -4978,10 +4980,14 @@ def gap_a_run_of_some_cases_never_passes_for_all() -> None:
     judges = ("tools/run_kit.py", "tools/run_check_cases.py", "tools/run_status_cases.py", "tools/run_run_cases.py")
     may = {*judges, "tools/kit_adequacy.py", "kernel2/plant.js", "tools/check_repo.py", "kernel2/test-plant.js"}
 
+    def starts(name: str) -> bool:
+        """Whether a file of this name can start a program. A document, a recorded output and data can't, but a package.json can."""
+        return not name.endswith((".md", ".txt", ".exit", ".json")) or name.endswith("package.json")
+
     def asking(texts: dict) -> set[str]:
-        """The files that name one of these judges and its option."""
-        return {name for name, text in texts.items() if re.search(r"--only\b(?!-)", text) and any(pathlib.PurePosixPath(judge).name in text for judge in judges)}
-    texts = {name: (ROOT / name).read_text(encoding="utf-8") for name in tracked_files() or () if name.endswith((".py", ".js", ".yml")) and (ROOT / name).is_file()}
+        """The files that can start one of these judges, by its name as a program or as a module, and that name its option."""
+        return {name for name, text in texts.items() if starts(name) and re.search(r"--only\b(?!-)", text) and any(pathlib.PurePosixPath(judge).stem in text for judge in judges)}
+    texts = {name: (ROOT / name).read_text(encoding="utf-8", errors="replace") for name in tracked_files() or () if starts(name) and (ROOT / name).is_file()}
     found = asking(texts)
     problems.extend(f"{name}: names --only beside a judge of the kit. Such a run judges a part of the cases, and only a planted-defect runner may ask for it"
                     for name in sorted(found - may))
@@ -4990,6 +4996,13 @@ def gap_a_run_of_some_cases_never_passes_for_all() -> None:
     checks = texts.get(".github/workflows/checks.yml", "")
     if checks.count("tools/run_kit.py -- node ") != 1 or not asking({"checks.yml": checks.replace("tools/run_kit.py -- node ", "tools/run_kit.py --only -- node ")}):
         problems.append("the check of who asks for a run of some cases does not notice a workflow that runs the scenarios with --only")
+    command = "python tools/run_status_cases.py --only -- node kernel2/dodona-kernel2.js status\n"
+    others = {name: command for name in (".github/workflows/other.yaml", "tools/other.cjs", "tools/other", "tools/package.json")}
+    others["tools/other.py"] = "import run_kit\nrun_kit.main(['--only', '--', 'kernel', 'scenario'])\n"
+    if missed := sorted(others.keys() - asking(others)):
+        problems.append(f"the check of who asks for a run of some cases does not look into {', '.join(missed)}")
+    if asking({"docs/other.md": command}):
+        problems.append("the check of who asks for a run of some cases takes a page that explains the option for a program")
     for file, plants in SOME_CASES_PLANTS.items():
         unnoticed_plants(file, plants, [SomeCasesTests, KitAdequacyTests], lambda planted: patch.dict(globals(), {planted.__name__: planted}))
 
@@ -13901,6 +13914,8 @@ class SomeCasesTests(unittest.TestCase):
                 self.assertEqual(read(set(), both, [early, late], status=0, all_matched=True), ("unfinished", []), "some cases pass for all")
                 one = {"cases": 1, "judged": 1} if count == "judged" else {"scenarios": 1}
                 self.assertEqual(read({early, late}, both, [early, late], matched=0, rejected=[late], **one), ("unfinished", []), "fewer cases count than were asked for")
+                for wrong in (set(), {late}) if count == "judged" else ():
+                    self.assertEqual(read(wrong, both, [early, late], judged=1, skipped=1, matched=1 - len(wrong)), ("unfinished", []), "a case that was skipped counts as judged")
 
 
 class KitAdequacyTests(unittest.TestCase):
