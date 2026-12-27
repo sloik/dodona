@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import importlib.util
+import itertools
 import json
 import os
 import pathlib
@@ -62,7 +63,10 @@ from run_provider_kit import observed_identity as identity, this_platform  # noq
 
 SITE, VALIDATOR = pathlib.Path("out/site.json"), pathlib.Path("out/python")
 RUNS, PRINTED = "out/pinned-runs/", "captured.txt"  # where the executor keeps a folder for each run, and in it what the run printed
+FOLDER = re.compile(r"r[0-9]+-[0-9a-f]{16}")  # what the executor calls such a folder: the number of the run and the start of its key
 KEY = re.compile(r"sha256:[0-9a-f]{64}")
+VERSION = r"[0-9]+(?:\.[0-9]+)*"  # of a tool, as a lock holds one and as a constraint names it (docs/configuration.md, Version constraints)
+CLAUSE = re.compile(f"(=|>=|<)({VERSION})")  # of a constraint
 ASKED_FOR = {"obligation.enumerate", "intent.index"}  # the capabilities a kernel's status asks a provider for
 SMALL = 1 << 20  # bytes; a program below this is almost always only the start of one
 WHY = {  # what the host's code for a refused provider means, where a provider that works elsewhere can run into it on Windows
@@ -75,6 +79,9 @@ IN_WORDS = {"never-run": "never-run: no result yet for these exact files, tools 
 A_DAY = 86_400_000  # ms, the longest a kernel can be asked to wait for one batch (decision 0038)
 # A policy that differs and has neither of these doubts was let in by an approval (decision 0055 rules 1 and 2).
 NOT_COMPARED, NOT_APPROVED = "the policy was not compared with the reference it names", "the policy differs from its reference and no change of policy counts"
+# The most that an act can show today: nothing here can vouch for its writer's words (conformance/README.md, project status scenarios).
+IN_REACH, ON_ITS_WORD = ("self", "helper"), "declared"
+AT_MOST = "than any act can show today (level helper, source declared at most)"
 
 
 class Refused(Exception):
@@ -116,8 +123,24 @@ def providers_here(project: pathlib.Path) -> dict[str, dict]:
         name = session.manifest["name"]
         if name in here:
             raise Refused(f"two folders of providers/ hold a provider called {name}")
-        here[name] = {"command": command, "tools": {tool["name"]: tool.get("in_project") for tool in session.manifest.get("tools", [])}}
+        tools = session.manifest.get("tools", [])
+        here[name] = {"command": command, "tools": {tool["name"]: tool.get("in_project") for tool in tools}, "asks": {tool["name"]: tool["constraint"] for tool in tools}}
     return here
+
+
+def satisfies(version: str, constraint: str) -> bool | None:
+    """Whether a constraint accepts this version, or None if one of the two is not what it should be, so that nothing can be compared."""
+    def numbers(text: str) -> list[tuple[int, str]]:  # each by its length and then its digits, so that one of any length is compared exactly
+        return [(len(digits), digits) for digits in (number.lstrip("0") for number in text.split("."))]
+
+    def order(other: str) -> int:
+        pairs = itertools.zip_longest(numbers(version), numbers(other), fillvalue=(0, ""))
+        return next(((here > there) - (here < there) for here, there in pairs if here != there), 0)
+
+    clauses = [CLAUSE.fullmatch(clause) for clause in constraint.split(",")]
+    if not all(clauses) or not re.fullmatch(VERSION, version):
+        return None
+    return all({"=": order(clause[2]) == 0, ">=": order(clause[2]) >= 0, "<": order(clause[2]) < 0}[clause[1]] for clause in clauses)
 
 
 def fault(items: list[dict], place: str) -> str | None:
@@ -151,7 +174,7 @@ def listed(path: pathlib.Path, place: str) -> str | None:
 def tool_here(name: str, named: str | None, stated: str | None = None) -> dict:
     """Where a tool is, and the version it says it has, or the one you state for a tool that can't say it."""
     found, state_it = named or shutil.which(name), f"If that is the right one, say it with --tool-version {name}=VERSION"
-    if stated is not None and not re.fullmatch(r"[0-9]+(\.[0-9]+)*", stated):  # as a lock holds one, and a constraint is read against it
+    if stated is not None and not re.fullmatch(VERSION, stated):
         raise Refused(f"{stated} is no version: it has to be numbers with dots between them, such as 1.0")
     if found is None:
         raise Refused(f"there is no {name} on the PATH. Name it with --tool {name}=PATH")
@@ -176,7 +199,7 @@ def tool_here(name: str, named: str | None, stated: str | None = None) -> dict:
         said = subprocess.run([str(program), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     except OSError as err:
         raise Refused(f"{program} cannot be started by itself ({type(err).__name__}), so it cannot say its version. {state_it}") from err
-    version = re.search(r"\d+(\.\d+)+", said.stdout + said.stderr)
+    version = re.search(r"[0-9]+(\.[0-9]+)+", said.stdout + said.stderr)
     if version is None:
         raise Refused(f"{program} --version names no version. {state_it}")
     return {"name": name, "version": version[0], "path": str(path)}
@@ -201,6 +224,7 @@ def write_site(project: pathlib.Path, named: dict[str, str], stated: dict[str, s
         raise Refused(f"dodona.toml names {', '.join(lacking)}, and no folder in providers/ holds it. Copy it there from dodona's own providers/, "
                       "or put your own there as providers/FOLDER/provider.py")
     wanted: dict[str, str | None] = {}  # each tool, and where in the project it stands if it does
+    asks = [(name, tool, constraint) for name in needed for tool, constraint in here[name].pop("asks", {}).items()]
     for name in needed:
         for tool, place in here[name].pop("tools").items():
             if wanted.setdefault(tool, place) != place:
@@ -214,6 +238,17 @@ def write_site(project: pathlib.Path, named: dict[str, str], stated: dict[str, s
         raise Refused("there is no node on the PATH, and the kernel used here needs one")
     found = {name: tool_here(name, named.get(name), stated.get(name)) if place is None else stands_here(project, name, place) for name, place in sorted(wanted.items())}
     tools = [tool for tool in found.values() if isinstance(tool, dict)]
+    unread = []
+    for name, tool, constraint in asks:
+        if wanted[tool] is not None:
+            continue  # what stands in the project has no version
+        version = found[tool]["version"]
+        fits = satisfies(version, constraint)
+        if fits is False:
+            raise Refused(f"{tool} is {version}, and {name} says that it works with {constraint}. Name another with --tool {tool}=PATH"
+                          + ("" if tool in stated else f", or its version with --tool-version {tool}=VERSION if that is not the right one"))
+        if fits is None:
+            unread.append(f"{name} asks for {tool} in the version {constraint}, which is no constraint, so nobody compared it with {version}")
     site = {"kernel": [node, str(ROOT / "kernel2" / "dodona-kernel2.js")],
             "executor": [sys.executable, str(ROOT / "conformance" / "provider" / "pinned_executor.py"), SITE.as_posix()],
             "tools": tools, "providers": {name: here[name] for name in needed}, "reference_line": line,
@@ -224,6 +259,8 @@ def write_site(project: pathlib.Path, named: dict[str, str], stated: dict[str, s
     for name, why_not in found.items():
         if isinstance(why_not, str):
             print(one_line(f"it leaves out {name}: {why_not}"))
+    for line in unread:
+        print(one_line(line))
 
 
 def site_here(project: pathlib.Path) -> dict:
@@ -293,21 +330,30 @@ def ended(answer: dict) -> int:
     return 2 if "refused" in answer else 0
 
 
+def out_of_reach(policy: dict) -> list[str]:
+    """The kinds of act of which this policy asks more than any act can show today, so that none of them counts (issue 458)."""
+    vouched = {kind for kind, field in policy_input.SOURCES.items() if policy.get(field, ON_ITS_WORD) != ON_ITS_WORD}
+    return sorted(kind for kind, level in policy["floors"].items() if level not in IN_REACH or kind in vouched)
+
+
+def unreached(policy: dict) -> list[str]:
+    return [f"policy.toml asks more of an act of kind {kind} {AT_MOST}. So none counts until [separation.floor.{kind}] asks for no more than that"
+            for kind in out_of_reach(policy)]
+
+
 def compared(answer: dict, where: str, there: dict | None) -> str:
-    """The report's last line: which policy this one was compared with, and whether it is the same. `there` is the one it was compared with."""
+    """The report's last line: which policy this one was compared with, and whether it is the same. `there` is that policy."""
     where, comparison = one_line(where), answer.get("policy_comparison", {})
     match comparison.get("comparison"):
         case "same":
             return f"policy the same as on {where}"
         case "differs":
             differs, doubts = f"policy not the same as on {where}", set(answer["project_doubts"])
+            if NOT_APPROVED in doubts and "change-policy" in out_of_reach(there):
+                return f"{differs}. No approval can let it count: the policy there asks more of one {AT_MOST}. It counts once the policy there is the same"
             if NOT_APPROVED in doubts:
-                floor = there["floors"].get("change-policy", "helper")
-                if floor not in ("self", "helper") or there.get("change_policy_source", "declared") != "declared":  # an act here shows only what it declares
-                    return (f"{differs}. The policy there asks for more than an act in the owner's ledger can show yet, so no act lets this one count (decision 0074). "
-                            "It counts once it stands there too")
                 return (f"{differs}. To let it count, an act of kind change-policy in the owner's ledger has to name {comparison['change_identity']}. "
-                        f"The policy there asks for {floor} or better, and a later act of that kind can take it back (decision 0084)")
+                        f"The policy there asks for {there['floors']['change-policy']} or better, and a later act of that kind can take it back (decision 0084)")
             return differs if NOT_COMPARED in doubts else (
                 f"{differs}. An approval in the owner's ledger lets it count. The policy there says how far apart from the work that has to be, "
                 "and nothing but the approval says that it was (decision 0074)")
@@ -333,11 +379,12 @@ def why(check: dict) -> str:
 def kept(project: pathlib.Path) -> dict[str, int]:
     """The folder of each run whose output is still there, and when it was written."""
     found = {}
-    for path in project.glob(f"{RUNS}r*-*/{PRINTED}"):
-        with contextlib.suppress(OSError):  # it went away meanwhile
-            about = path.stat()
-            if stat.S_ISREG(about.st_mode):
-                found[path.parent.name] = about.st_mtime_ns
+    for path in project.glob(f"{RUNS}*/{PRINTED}"):
+        if FOLDER.fullmatch(path.parent.name):  # any other folder is no run's, and its name could hold a line of its own
+            with contextlib.suppress(OSError):  # it went away meanwhile
+                about = path.stat()
+                if stat.S_ISREG(about.st_mode):
+                    found[path.parent.name] = about.st_mtime_ns
     return found
 
 
@@ -379,10 +426,10 @@ def output(folders: list[str]) -> str:
     return " and ".join(f"{RUNS}{folder}/{PRINTED}" for folder in folders)
 
 
-def short(answer: dict, where: str, there: dict | None, notes: list[str], project: pathlib.Path, before: dict[str, int]) -> list[str]:
+def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[str, int]) -> list[str]:
     """The report as an agent reads it first: every status, for whatever is not passed the reason, and what the model asks of
     each intent's headline: how strong the evidence is and how far apart the work and its judging were (MODEL.md, Separation).
-    `before` holds the runs whose output was there when this began."""
+    `notes` are the lines that the kernel doesn't know of. `before` holds the runs whose output was there when this began."""
     report, clean = answer["report"], status.printable_label
     lines = [f"project {answer['project_status']}"] + [f"  doubt: {doubt}" for doubt in answer["project_doubts"]]
     lines += [f"policy.toml states {clean(field)}, and no rule applies it" for field in answer["policy_not_applied"]]
@@ -411,9 +458,12 @@ def short(answer: dict, where: str, there: dict | None, notes: list[str], projec
         if asks and name in rested_on and item["status"] == "passed" and item.get("non_vacuous") in vacuous:
             lines.append(f"  {vacuous[item['non_vacuous']]}")
         if item["status"] == "failed":
-            failures = (each for each in reversed(results) if each["obligation"] == name and each["verdict"] == "failed")
-            if folders := next(filter(None, (printed(project, each) for each in failures)), []):
-                lines.append(f"  what it printed is in {output(folders)}")
+            failures = [each for each in reversed(results) if each["obligation"] == name and each["verdict"] == "failed"]
+            for each in failures:
+                if folders := printed(project, each):
+                    when = "" if each is failures[0] else " at an earlier failure"  # the last one can have printed something else
+                    lines.append(f"  what it printed{when} is in {output(folders)}")
+                    break
     for name in answer["not_checkable"]:
         refusals = [row for row in answer["not_checkable_why"] if row["name"] == name]
         several = len({row["binding"] for row in refusals}) > 1
@@ -428,7 +478,7 @@ def short(answer: dict, where: str, there: dict | None, notes: list[str], projec
         there, named = kept(project), {folder for each in results for folder in runs_of(each)}
         if folders := sorted((folder for folder, at in there.items() if before.get(folder) != at and folder not in named), key=lambda folder: (there[folder], folder)):
             lines.append(f"  what {'it' if len(answer['not_answered']) == 1 else 'they'} printed is in {output(folders)}")
-    return [*lines, *notes, compared(answer, where, there)]
+    return [*lines, *notes]
 
 
 def main() -> int:
@@ -472,12 +522,12 @@ def main() -> int:
         answer = ask(site, args.verb, json.dumps(asked).encode("utf-8"), project)
         if "refused" in answer:
             raise Refused(f"the kernel refuses this project: {answer['refused']}: {answer['detail']}")
-        there = asked.get("reference_policy")
+        notes = [*arrived(project, site), *unreached(asked["policy"]), compared(answer, where, asked.get("reference_policy"))]
         if args.json:
             print(json.dumps(answer))
-            print("\n".join([*arrived(project, site), compared(answer, where, there)]), file=sys.stderr)
+            print("\n".join(notes), file=sys.stderr)
         else:
-            print("\n".join(short(answer, where, there, arrived(project, site), project, before)))
+            print("\n".join(short(answer, notes, project, before)))
         return ended(answer)
     except (Refused, host.Refused, policy_input.NotValid, ValueError, OSError, subprocess.SubprocessError) as err:
         print(f"refused: {one_line(str(err))}", file=sys.stderr)

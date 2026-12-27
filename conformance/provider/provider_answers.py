@@ -23,7 +23,7 @@ answer holds, so this is not told apart.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 import json
 import os
 import pathlib
@@ -75,17 +75,35 @@ def words(value) -> bool:
     return isinstance(value, list) and bool(value) and all(isinstance(word, str) and word for word in value)
 
 
-def site_has_its_shape(site) -> bool:
-    """Whether a site file says what this machine has, as the text above and the provider guide show it, and nothing else."""
-    try:
+def site_misfit(site) -> str | None:
+    """The first thing in a site file that is not as the text above and the provider guide show it. None if it says what this
+    machine has, and nothing else."""
+    def parts(where: str, one, *names: str) -> Iterator[str]:
+        if not isinstance(one, dict):
+            yield f"{where} is no object with {', '.join(names)}"
+        yield from (f"{where} has no {name}" for name in names if name not in one)
+        yield from (f"{where} has {name!r}, which the kit does not know" for name in one if name not in names)
+
+    def misfits() -> Iterator[str]:  # only the first is ever asked for, so each may rely on those before it
+        yield from parts("the file", site, "kernels", "executor", "tools")
         kernels, executor, tools = site["kernels"], site["executor"], site["tools"]
-        return (set(site) == {"kernels", "executor", "tools"} and set(kernels) == set(KERNELS)
-                and all(set(kernels[name]) == {"command", "path"} and words(kernels[name]["command"]) and words([kernels[name]["path"]]) for name in KERNELS)
-                and set(executor) == {"command", "supplied_by"} and words(executor["command"]) and words([executor["supplied_by"].strip()])
-                and all(set(tool) == {"name", "version", "path"} and words([tool[key] for key in ("name", "version", "path")]) for tool in tools)
-                and len({tool["name"] for tool in tools}) == len(tools))
-    except (KeyError, TypeError, AttributeError):
-        return False
+        yield from (f"{misfit}. The kit asks two kernels, called {' and '.join(KERNELS)}" for misfit in parts("kernels", kernels, *KERNELS))
+        for name in KERNELS:
+            yield from parts(f"the {name} kernel", kernels[name], "command", "path")
+        yield from parts("executor", executor, "command", "supplied_by")
+        yield from (f"the command of {who} is no list of words" for who, one in (*((f"the {name} kernel", kernels[name]) for name in KERNELS), ("executor", executor))
+                    if not words(one["command"]))
+        if not isinstance(tools, list):
+            yield "tools is no list"
+        for number, tool in enumerate(tools, 1):
+            yield from parts(f"tool {number}", tool, "name", "version", "path")
+        texts = {f"the path of the {name} kernel": kernels[name]["path"] for name in KERNELS} | {"supplied_by": executor["supplied_by"]}
+        texts |= {f"the {key} of tool {number}": tool[key] for number, tool in enumerate(tools, 1) for key in ("name", "version", "path")}
+        yield from (f"{what} is no text, or says nothing" for what, text in texts.items() if not isinstance(text, str) or not text.strip())
+        names = [tool["name"] for tool in tools]
+        yield from (f"the tool {name} is there twice" for name in names if names.count(name) > 1)
+
+    return next(misfits(), None)
 
 
 def meet(one: str, other: str) -> bool:
@@ -205,8 +223,8 @@ class Answers:
             site = host.strict_load(self.site_file.read_bytes())
         except (OSError, host.Refused) as err:
             raise Unseen(f"the site file could not be read: {type(err).__name__}") from err
-        if not site_has_its_shape(site):
-            raise Unseen("the site file does not have its shape")
+        if misfit := site_misfit(site):
+            raise Unseen(f"the site file is not as the provider guide shows it: {misfit}")
         kernels, executor, tools = site["kernels"], site["executor"], site["tools"]
         self.site = {"kernels": {name: absolute(kernels[name]["command"]) for name in KERNELS}, "executor": absolute(executor["command"])}
         identities = {name: measured(pathlib.Path(kernels[name]["path"]), self.identity) for name in KERNELS}
