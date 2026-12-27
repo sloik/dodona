@@ -1187,8 +1187,8 @@
       "witness": "status/names_the_scenario_does_not_define",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "unwrap_or(&(\"unknown\", 0))",
-      "replace": "unwrap_or(&(\"passed\", 0))"
+      "find": "                    let (status, level) = found(o);\n",
+      "replace": "                    if !statuses.contains_key(o.str()) {\n                        return (\"passed\", 0);\n                    }\n                    let (status, level) = found(o);\n"
     },
     {
       "name": "status: an undefined required intent is ignored",
@@ -1971,8 +1971,8 @@
       "witness": "host-check-judge: manifest-without-tools (exited) [a7515b6c56545e58]",
       "model_case": null,
       "file": "src/host.rs",
-      "find": "if !objects_with(manifest.opt(\"tools\"), &[\"name\"])",
-      "replace": "if manifest.opt(\"tools\").is_some() && !objects_with(manifest.opt(\"tools\"), &[\"name\"])"
+      "find": "    let manifest = m.opt(\"manifest\")?;\n    if !objects_with(manifest.opt(\"capabilities\"), &[\"capability\"]) {\n",
+      "replace": "    let mut whole = m.opt(\"manifest\")?.clone();\n    if let Value::Object(members) = &mut whole {\n        if !members.iter().any(|(key, _)| key == \"tools\") {\n            members.push((\"tools\".to_owned(), Value::Array(Vec::new())));\n        }\n    }\n    let manifest = &whole;\n    if !objects_with(manifest.opt(\"capabilities\"), &[\"capability\"]) {\n"
     },
     {
       "name": "host executor: a report ended by CR LF taken",
@@ -2507,7 +2507,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        return stop(\"duplicate-intent\", names[k].to_owned());\n",
-      "replace": "        return intents(input, &[], claims, listed, require_touches, project_name);\n",
+      "replace": "        return intents(input, &[], claims, listed, require_touches, project_name, granted);\n",
       "witness": "status-judge: an intent twice"
     },
     {
@@ -2523,7 +2523,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                return stop(\"intent-cycle\", (*name).to_owned());\n",
-      "replace": "                return intents(input, &[], claims, listed, require_touches, project_name);\n",
+      "replace": "                return intents(input, &[], claims, listed, require_touches, project_name, granted);\n",
       "witness": "status-judge: intents in a cycle"
     },
     {
@@ -2531,7 +2531,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "            return stop(\"duplicate-criterion\", i.get(\"name\").str().to_owned());\n",
-      "replace": "            return intents(input, &[], claims, listed, require_touches, project_name);\n",
+      "replace": "            return intents(input, &[], claims, listed, require_touches, project_name, granted);\n",
       "witness": "status-judge: a criterion id twice"
     },
     {
@@ -4293,7 +4293,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "            let mut why = vec![\n                (\"binding\", json::string(&binding.name)),\n",
-      "replace": "            let mut why = vec![\n                (\"binding\", json::string(&bindings[0].name)),\n"
+      "replace": "            let mut why = vec![\n                (\"binding\", json::string(&project.bindings[0].name)),\n"
     },
     {
       "name": "status: a pattern that matches nothing raises no doubt",
