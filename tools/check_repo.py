@@ -13881,9 +13881,11 @@ def whose_work_problems(entries: list[dict], page: str) -> list[str]:
         elif (names := sessions.listed(worker)) is None:
             found.append(f"{ticket} says {worker!r} where the sessions stand that did the work, and that is no list of sessions")
         else:
-            judges = act["actor"]["session"].removeprefix("reviewers:").split("+")
-            if not all(map(sessions.is_name, judges)):
-                found.append(f"{ticket} is by {act['actor']['session']!r}, which is neither a session nor a list of them")
+            by = act["actor"]["session"]
+            several = sessions.listed(by, "reviewers:") or [] if act["kind"] == "confirm-baseline" else []
+            judges = [by] if sessions.is_name(by) else several if len(several) > 1 else []
+            if not judges:
+                found.append(f"{ticket} is by {by!r}, which is neither a session nor the list of a confirmation's reviewers")
             if own := sorted(set(judges) & set(names)):
                 found.append(f"{ticket} is by {own[0]}, which did some of the work it judges")
             if len(shown) != 1 or not re.fullmatch(r"\d+", shown[0], re.ASCII):
@@ -13923,6 +13925,10 @@ def gap_every_entry_says_whose_work_it_judges() -> None:
             ("a session named twice", "no list of sessions", [act("owner-1", "workers:a+a"), *matches], [one, two]),
             ("a name that begins like a list", "no list of sessions", [act("owner-1", "workers:a+reviewers:b"), *matches], [one, two]),
             ("a judge that is no session", "neither a session nor", [act("owner-1", actor="reviewers:c+d "), *matches], [one, two]),
+            ("two judges without the word for them", "neither a session nor", [act("owner-1", actor="c+d"), *matches], [one, two]),
+            ("a list of one reviewer", "neither a session nor", [act("owner-1", actor="reviewers:c"), *matches], [one, two]),
+            ("one reviewer named twice", "neither a session nor", [act("owner-1", actor="reviewers:c+c"), *matches], [one, two]),
+            ("a match checked by a list", "neither a session nor", [act("owner-1", actor="reviewers:c+d", kind="match-check")], [one]),
             ("a reviewer among the workers", "is by c", [act("owner-1", "workers:a+c"), *matches], [one, two]),
             ("a checks reviewer alone among the workers", "is by b", [act("owner-1", actor="b", kind="match-check")], [one]),
             ("an entry without a row", "owner-1 needs one row", sound, [two]),
