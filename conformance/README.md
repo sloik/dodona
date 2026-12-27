@@ -265,7 +265,7 @@ The facts:
 | fresh | `fresh_context` is true | `fresh_context` |
 | kept | `transcript` is present | `transcript` |
 | tested | `known_bad.supplied_by` is `kernel` or `owner`; `rejected_wrong` and `accepted_right` are both true; and `given` holds an item with role `known-wrong` and content `known_bad.wrong`, and one with role `known-right` and content `known_bad.right` | `known_bad`, `given` |
-| other make | `actor.make` and `worker.make` both give `vendor` and `family`, both `vendor/family` names appear in `makes`, and they are in different groups | `actor`, `worker` |
+| other make | `actor.make` and `worker.make` both give `vendor` and `family`, both `vendor/family` names appear in `makes`, and they are in different groups. A deterministic tool is not a make, so its record gives none ([decision 0050](../decisions/0050-which-text-governs-where-the-normative-texts-disagree.md), row 5) | `actor`, `worker` |
 
 `claims` is `self` if distinct does not hold; otherwise `helper`; `apart` if started, briefed, given, fresh and kept also hold; `tested` if tested holds as well; `cross-make` if other make holds as well. Each level needs every fact of the levels below it.
 

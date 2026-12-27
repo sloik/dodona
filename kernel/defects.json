@@ -6314,6 +6314,14 @@
       "file": "src/jsonread.rs",
       "find": "            self.note(\"duplicate-key\");\n",
       "replace": "            {\n                // Looks at a number that follows before it notes the key.\n                let mut ahead = Parser {\n                    s: self.s,\n                    pos: self.pos,\n                    strict: self.strict,\n                    fault: None,\n                };\n                ahead.ws();\n                ahead.take(b':');\n                ahead.ws();\n                if matches!(ahead.peek(), Some(b'-' | b'0'..=b'9')) {\n                    let _ = ahead.number();\n                }\n                self.fault = self.fault.or(ahead.fault);\n                self.note(\"duplicate-key\");\n            }\n"
+    },
+    {
+      "name": "acts: a checker that names no make counts as another make",
+      "model_case": null,
+      "witness": "acts/a_deterministic_tool_is_not_a_make",
+      "file": "src/acts.rs",
+      "find": "matches!((group(a), group(w)), (Some(x), Some(y)) if x != y);",
+      "replace": "match (group(a), group(w)) {\n        (Some(x), Some(y)) => x != y,\n        (None, Some(_)) => a.opt(\"make\").is_none(),\n        _ => false,\n    };"
     }
   ],
   "unit_defects": [

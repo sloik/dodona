@@ -24,7 +24,7 @@ dodona is a tool an AI agent can ask that question, so nobody has to take the ag
 
 ## What the kit checks
 
-- **Behavior.** Both kernels answer the same [257 scenarios](conformance/kernel/). The kit compares each step with its expected result.
+- **Behavior.** Both kernels answer the same [258 scenarios](conformance/kernel/). The kit compares each step with its expected result.
 
 - **Encoding and identity.** The [160 encoding, path and key vectors](conformance/vectors/) cover canonical encoding, path checks and the keys used to identify evidence.
 

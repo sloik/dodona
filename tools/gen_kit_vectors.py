@@ -194,6 +194,12 @@ def acts() -> None:
                want("tested", "tested", "attested")),
               (attest(act(actor=dict(full["actor"], make={"vendor": "vendor-z", "family": "unknown"}))),
                want("tested", "tested", "attested"))])
+    without_make = {side: {k: v for k, v in full[side].items() if k != "make"} for side in ("actor", "worker")}
+    scenario("a_deterministic_tool_is_not_a_make", "A deterministic tool is not a make: its result is evidence, and that has a scale of its own (decision 0050, row 5). Its record names no make, or names the tool, which policy does not list. With every fact vouched for, the grade stops at tested, on whichever side the tool stands.", [],
+             [(attest(act(actor=without_make["actor"])), want("tested", "tested", "attested")),
+              (attest(act(actor=dict(full["actor"], make={"vendor": "a-type-checker", "family": "4"}))), want("tested", "tested", "attested")),
+              (attest(act(worker=without_make["worker"])), want("tested", "tested", "attested")),
+              (attest(act(**without_make)), want("tested", "tested", "attested"))])
     scenario("a_make_group_must_be_a_list", "A group of makes that is not a list of names is ignored, and a name matches only a name equal to it. Written as plain strings, the groups list nobody, so no make is shown to be other and the grade stops at tested.", [],
              [(attest(full), want("tested", "tested", "attested")),
               (attest(act(actor=dict(full["actor"], make={"vendor": "vendor", "family": "b"}))), want("tested", "tested", "attested"))],

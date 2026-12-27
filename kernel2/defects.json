@@ -6636,6 +6636,14 @@
       "file": "identity.js",
       "find": "  if (hasUnknownField(preimage, TOP_FIELDS)\n",
       "replace": "  if (inputs instanceof Map && Array.isArray(inputs.get('closure')) && !isStrictlyIncreasing(inputs.get('closure'))) return { refused: 'unsorted-set' };\n  if (hasUnknownField(preimage, TOP_FIELDS)\n"
+    },
+    {
+      "name": "acts: a checker that names no make counts as another make",
+      "model_case": null,
+      "witness": "run_kit: acts/a_deterministic_tool_is_not_a_make",
+      "file": "acts.js",
+      "find": "otherMake: actorMake !== null && workerMake !== null\n      && groupOf(makes, actorMake) >= 0 && groupOf(makes, workerMake) >= 0\n",
+      "replace": "otherMake: workerMake !== null\n      && (actorMake === null || groupOf(makes, actorMake) >= 0) && groupOf(makes, workerMake) >= 0\n"
     }
   ],
   "unit_defects": [
