@@ -8135,9 +8135,13 @@ def gap_staged_claims_list_only_their_own_checks() -> None:
     named = ("kernel2/test-plant.js", "kernel2/test.js", "conformance/project/output-trial.test.js")
     catalogue = json.loads(committed(commit, claims.SCENARIOS))
     catalogue["sampled"]["C20"] += [{"path": path, "line": "'use strict';"} for path in named]
+    both, tracked = f"{named[0]}.txt", claims.tracked_files(commit)
 
-    with tempfile.TemporaryDirectory(prefix="dodona-staged-claims-") as work, patch.object(
-            claims, "checkout_file", lambda commit, path: json.dumps(catalogue).encode() if path == claims.SCENARIOS else committed(commit, path)):
+    def checkout(commit: str, path: str) -> bytes:
+        return json.dumps(catalogue).encode() if path == claims.SCENARIOS else b"'use strict';\n" if path == both else committed(commit, path)
+
+    with tempfile.TemporaryDirectory(prefix="dodona-staged-claims-") as work, patch.object(claims, "checkout_file", checkout), patch.object(
+            claims, "tracked_files", lambda commit: tracked | {both}):
         root = pathlib.Path(work)
         staged = claims.stage_inputs(commit, root)
         own = {*claims.OBLIGATIONS.values(), *(name for names in planted_defects(root, claims.OBLIGATIONS).values() for name in names)}
@@ -8169,6 +8173,14 @@ def gap_staged_claims_list_only_their_own_checks() -> None:
             if listed() == own:
                 problems.append(f"claim coverage: {path} staged under its own name was not noticed")
             (root / path).rename(data)
+        # A claim on PATH.txt beside one on PATH: one text would overwrite the other, and both claims would be read from it.
+        catalogue["sampled"]["C20"].append({"path": both, "line": "'use strict';"})
+        try:
+            claims.stage_inputs(commit, root / "again")
+            problems.append(f"claim coverage: {named[0]} and {both} were staged under one name")
+        except ValueError as error:
+            if "under one name" not in str(error):
+                problems.append(f"claim coverage: {named[0]} and {both} were refused for another reason: {error}")
 
 
 def late_evidence_problems(jobs: dict) -> list[str]:

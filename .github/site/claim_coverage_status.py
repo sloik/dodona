@@ -100,6 +100,10 @@ def stage_inputs(commit: str, root: Path, *, include_project_inputs: bool = Fals
     if not inputs | set(SIDECARS) <= tracked:
         raise ValueError("claim coverage inputs are missing or are not regular Git files: "
                          + ", ".join(sorted((inputs | set(SIDECARS)) - tracked)))
+    sources: dict[str, str] = {}
+    for path in sorted(inputs):
+        if sources.setdefault(staged_as(path), path) != path:
+            raise ValueError(f"{sources[staged_as(path)]} and {path} would be staged under one name")
     identities = {}
     for path in sorted(inputs):
         raw = scenarios if path == SCENARIOS else checkout_file(commit, path)
