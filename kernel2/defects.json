@@ -2515,7 +2515,7 @@
       "witness": "run_status_cases: two bindings whose checks read the same file",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "  for (const capability of ONE_READER) {\n",
+      "find": "  for (const capability of SERVED.filter((c) => c !== SHARED)) {\n",
       "replace": "  for (const capability of SERVED) {\n"
     },
     {
@@ -2523,16 +2523,16 @@
       "witness": "run_status_cases: two bindings claiming one file for definition.index",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "const ONE_READER = ['definition.index', 'intent.index'];",
-      "replace": "const ONE_READER = ['intent.index'];"
+      "find": "  for (const capability of SERVED.filter((c) => c !== SHARED)) {\n",
+      "replace": "  for (const capability of SERVED.filter((c) => c === 'intent.index')) {\n"
     },
     {
       "name": "status step 4: two bindings may read the goals of one file",
       "witness": "run_status_cases: two bindings claiming one file for one capability",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "const ONE_READER = ['definition.index', 'intent.index'];",
-      "replace": "const ONE_READER = ['definition.index'];"
+      "find": "  for (const capability of SERVED.filter((c) => c !== SHARED)) {\n",
+      "replace": "  for (const capability of SERVED.filter((c) => c === 'definition.index')) {\n"
     },
     {
       "name": "status step 5: hello offers a smaller line limit",

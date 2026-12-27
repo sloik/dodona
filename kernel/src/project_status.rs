@@ -32,8 +32,8 @@ use std::time::{Duration, Instant};
 
 /// What this command serves.
 const SERVED: [&str; 3] = ["definition.index", "obligation.enumerate", "intent.index"];
-/// What a file holds is said by one binding. Any number of them may check it (decision 0101).
-const ONE_READER: [&str; 2] = ["definition.index", "intent.index"];
+/// Any number of bindings may check a file. All else that is served reads it for one binding (decision 0101).
+const SHARED: &str = "obligation.enumerate";
 /// The separation levels a floor may name.
 const LEVELS: [&str; 6] = [
     "self",
@@ -2597,7 +2597,7 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
             claims.push((b.name.clone(), claimed(&files, &b.patterns)?));
         }
     }
-    for capability in ONE_READER {
+    for capability in SERVED.into_iter().filter(|c| *c != SHARED) {
         let mut owners: Vec<(&str, &str)> = Vec::new();
         for (b, (name, files)) in served.iter().zip(&claims) {
             if !b.serves(capability) {

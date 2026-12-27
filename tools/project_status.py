@@ -25,7 +25,7 @@ import ledger  # noqa: E402
 from policy_input import FLOOR_DEFAULTS  # noqa: E402
 
 SERVED = ("definition.index", "obligation.enumerate", "intent.index")
-ONE_READER = ("definition.index", "intent.index")  # what a file holds is said once; any number of bindings may check it (decision 0101)
+SHARED = "obligation.enumerate"  # any number of bindings may check a file; all else that is served reads it for one binding (decision 0101)
 ENUMERATED: dict = {}  # step 5: each obligation's binding, as enumerated, and the files of F, for a run command
 TRANSCRIPT: list = []  # every message sent to and read from a provider, in order, for a run command that keeps one
 KEEP_OPEN: dict | None = None  # a run command sets this: step 5's sessions of bindings that check are kept open
@@ -938,7 +938,7 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
             raise Stop("no-provider", b["provider"])
     # Step 4.
     claims = {b["name"]: claimed(root, b.get("match", [])) for b in served}
-    for capability in ONE_READER:
+    for capability in (c for c in SERVED if c != SHARED):
         owners: dict = {}
         for b in served:
             if capability in b["capabilities"]:

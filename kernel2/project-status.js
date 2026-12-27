@@ -35,7 +35,7 @@ const MAX_LINE_BYTES = 1048576;
 const MAX_LOG_BYTES = 1048576;
 const MOST_DEADLINE_MS = 86400000;
 const SERVED = ['definition.index', 'obligation.enumerate', 'intent.index'];
-const ONE_READER = ['definition.index', 'intent.index']; // what a file holds is said once; any number of bindings may check it (decision 0101)
+const SHARED = 'obligation.enumerate'; // any number of bindings may check a file; all else that is served reads it for one binding (decision 0101)
 const LEVELS = ['self', 'helper', 'apart', 'tested', 'cross-make', 'credentialed'];
 const FLOOR_KINDS = ['confirm-baseline', 'match-check', 'grant-amendment', 'close-deferred', 'change-policy'];
 const POLICY_FIELDS = ['floors', 'min_hard_gates', 'not_applied', 'required'];
@@ -1073,7 +1073,7 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
     const files = regularFiles(root);
     for (const binding of served) claims.set(binding.name, claimedFiles(root, files, binding.match));
   }
-  for (const capability of ONE_READER) {
+  for (const capability of SERVED.filter((c) => c !== SHARED)) {
     const owners = new Map();
     for (const binding of served.filter((b) => b.capabilities.includes(capability))) {
       for (const file of claims.get(binding.name)) {

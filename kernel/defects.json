@@ -2275,7 +2275,7 @@
       "witness": "status-judge: two bindings whose checks read the same file",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "    for capability in ONE_READER {\n",
+      "find": "    for capability in SERVED.into_iter().filter(|c| *c != SHARED) {\n",
       "replace": "    for capability in SERVED {\n"
     },
     {
@@ -2283,16 +2283,16 @@
       "witness": "status-judge: two bindings claiming one file for definition.index",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "const ONE_READER: [&str; 2] = [\"definition.index\", \"intent.index\"];\n",
-      "replace": "const ONE_READER: [&str; 2] = [\"intent.index\", \"intent.index\"];\n"
+      "find": "    for capability in SERVED.into_iter().filter(|c| *c != SHARED) {\n",
+      "replace": "    for capability in SERVED.into_iter().filter(|c| *c == \"intent.index\") {\n"
     },
     {
       "name": "status step 4: two bindings may read the goals of one file",
       "witness": "status-judge: two bindings claiming one file for one capability",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "const ONE_READER: [&str; 2] = [\"definition.index\", \"intent.index\"];\n",
-      "replace": "const ONE_READER: [&str; 2] = [\"definition.index\", \"definition.index\"];\n"
+      "find": "    for capability in SERVED.into_iter().filter(|c| *c != SHARED) {\n",
+      "replace": "    for capability in SERVED.into_iter().filter(|c| *c == \"definition.index\") {\n"
     },
     {
       "name": "status step 4: a folder that cannot be listed is skipped",

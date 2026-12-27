@@ -30,7 +30,7 @@ That is the wrong way to fail. A file that is left out isn't part of any key, so
 
 **2. Two stars beside anything else in a segment are refused** as `bad-project`: `src/**.js`, `a**/b`. Tools read these in different ways, and in dodona they would mean no more than `*`.
 
-**3. Everything else stays.** `*` and `[a-b]` don't cross a `/`. No pattern takes a link, or anything below a folder named `.git`. A file that two bindings take for the same capability is `overlapping-bindings`, also when `**` brought it in.
+**3. Everything else stays.** `*` and `[a-b]` don't cross a `/`. No pattern takes a link, or anything below a folder named `.git`. A file that two bindings take for the same capability is `overlapping-bindings`, also when `**` brought it in. ([Amended by 0101](0101-two-bindings-may-check-the-same-file.md), once that record is accepted and built: any number of bindings may take a file for `obligation.enumerate`.)
 
 ## What this does not settle
 
