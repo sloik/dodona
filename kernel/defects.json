@@ -3869,6 +3869,70 @@
       "replace": "            Some(\"refused\") if this_change || body.text(\"target\").is_none() => approved = false,\n"
     },
     {
+      "name": "status: what an ended approval of a change of policy reached still counts",
+      "witness": "status-judge: after a refusal the author alone cannot approve the change of policy again",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            Some(\"agreed\") => approved = this_change && (approved ||",
+      "replace": "            Some(\"agreed\") => approved = this_change && (approved ||\n                entries.iter().any(|entry| { let act = entry.get(\"body\"); act.text(\"kind\") == Some(\"change-policy\") && act.text(\"target\") == body.text(\"target\")\n                    && act.text(\"result\") == Some(\"agreed\") && crate::acts::grade(act, reference).level >= floor }) ||"
+    },
+    {
+      "name": "status: an approval of another change of policy ends the ones after it too",
+      "witness": "status-judge: a change of policy counts after another one was approved",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    !approved\n",
+      "replace": "    !approved || entries.iter().any(|entry| { let act = entry.get(\"body\"); act.text(\"kind\") == Some(\"change-policy\") && act.text(\"result\") == Some(\"agreed\")\n        && act.text(\"target\") != comparison.text(\"change_identity\") })\n"
+    },
+    {
+      "name": "status: an act of any kind ends the approval of a change of policy",
+      "witness": "status-judge: a confirmation after the approval of a change of policy does not end it",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        if body.text(\"kind\") != Some(\"change-policy\") {",
+      "replace": "        if body.text(\"kind\") != Some(\"change-policy\") && body.text(\"target\") == comparison.text(\"change_identity\") {"
+    },
+    {
+      "name": "status: an act of any kind approves the change of policy it names",
+      "witness": "status-judge: a confirmation that names a change of policy does not approve it",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        if body.text(\"kind\") != Some(\"change-policy\") {",
+      "replace": "        if body.text(\"kind\") != Some(\"change-policy\") && body.text(\"target\") != comparison.text(\"change_identity\") {"
+    },
+    {
+      "name": "status: an entry that is no act approves a change of policy",
+      "witness": "status-judge: an entry that is no act approves no change of policy",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    for entry in entries.iter().filter(|entry| entry.text(\"kind\") == Some(\"act\")) {",
+      "replace": "    for entry in entries {"
+    },
+    {
+      "name": "status: an attempt still open takes the approval of a change of policy back",
+      "witness": "status-judge: an attempt at a change of policy with no result yet takes no approval back",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            Some(\"refused\") if this_change =>",
+      "replace": "            _ if this_change =>"
+    },
+    {
+      "name": "status: a malformed act ends no approval of a change of policy",
+      "witness": "status-judge: a malformed act that agrees to another change of policy ends the approval",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            Some(\"agreed\") => approved = this_change && (approved ||",
+      "replace": "            Some(\"agreed\") => approved = (this_change || (approved && crate::acts::malformed(body))) && (approved ||"
+    },
+    {
+      "name": "run judges a change of policy by the owner's ledger as it was before the checks ran",
+      "witness": "run-receipts-judge: a change of policy refused while its run goes on does not count",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        s.read = read;\n",
+      "replace": "        s.read = Ledgers { entries: std::mem::take(&mut s.read.entries), ..read };\n"
+    },
+    {
       "name": "status: both reference doubts are raised at once",
       "witness": "status-judge: a policy that names another line and differs raises only the reference doubt",
       "model_case": null,

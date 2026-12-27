@@ -739,6 +739,18 @@ const tap = (passed) => done(passed ? 0 : 1,
 const unitBatch = (t, unit, options = {}) => batch(t,
   { run_kit: [kit([]), kit(['plan/a']), kit(['plan/a'])], unit }, { manifest: unitManifest, ...options });
 
+test('a defect of either list goes in only where its text stands exactly once', (t) => {
+  // At the first of two places the judges would see another fault than the one the name says.
+  for (const [find, once] of [['b = 2', true], [' = ', false], ['c = 3', false]]) {
+    const defect = { name: 'one place', file: 'rule.js', find, replace: 'b = 0' };
+    const kept = batch(t, { run_kit: [kit([]), kit(['plan/a']), kit(['plan/a'])] }, { manifest: JSON.stringify({ defects: [defect] }) });
+    assert.deepEqual([kept.code, kept.report.caught, kept.report.stale, kept.seen.length], once ? [0, 1, 0, 3] : [1, 0, 1, 1], find);
+    const unit = batch(t, { run_kit: [kit([])], unit: [done(0), tap(true), tap(false), tap(false)] },
+      { manifest: JSON.stringify({ defects: [], unit_defects: [{ ...defect, unit_witness: 'test.js: the named witness' }] }) });
+    assert.deepEqual([unit.code, unit.report.unit_caught, unit.report.unit_stale], once ? [0, 1, 0] : [1, 0, 1], find);
+  }
+});
+
 test('a unit defect is caught by its named test and counted apart from the kit', (t) => {
   const run = unitBatch(t, [done(0), tap(true), tap(false), tap(false)]);
   assert.equal(run.code, 0);

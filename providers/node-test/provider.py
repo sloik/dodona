@@ -47,7 +47,7 @@ SIDECAR = re.compile(r"(.+)\.defects\.json")  # X.defects.json, beside X.js
 FIELDS = {"name", "test", "file", "find", "replace"}
 # The packages an installer put into the project, as a tool (decision 0088), and what a run may say of a path inside a tool.
 PACKAGES, INSTALLED = "node-packages", "node_modules"
-NAMEABLE = re.compile(r"[A-Za-z0-9._-]+")
+NAMEABLE = re.compile(r"[A-Za-z0-9._-]{1,100}")
 # How a run gets them. Node looks for a package only in a folder of this name above the file that asks, so a runner links it into the
 # folder the test runs in, and takes the link away again before anything is deleted there. A test may have put something of its own
 # in that place. That is no link, and it goes with the folder it is in. A run can name only a file of a tool, so the last argument

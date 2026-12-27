@@ -4222,6 +4222,70 @@
       "replace": "    else if (body.result === 'refused' && (thisChange || body.target === undefined)) approved = false;\n"
     },
     {
+      "name": "status: what an ended approval of a change of policy reached still counts",
+      "witness": "run_status_cases: after a refusal the author alone cannot approve the change of policy again",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (body.result === 'agreed') approved = thisChange && (approved ||",
+      "replace": "    if (body.result === 'agreed') approved = thisChange && (approved || entries.some(({ body: act }) => isObject(act) && act.kind === 'change-policy' && act.target === body.target && act.result === 'agreed' && LEVELS.indexOf(levelOf(act, reference)) >= floor) ||"
+    },
+    {
+      "name": "status: an approval of another change of policy ends the ones after it too",
+      "witness": "run_status_cases: a change of policy counts after another one was approved",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  return !approved;",
+      "replace": "  return !approved || entries.some(({ body }) => isObject(body) && body.kind === 'change-policy' && body.result === 'agreed' && body.target !== comparison.change_identity);"
+    },
+    {
+      "name": "status: an act of any kind ends the approval of a change of policy",
+      "witness": "run_status_cases: a confirmation after the approval of a change of policy does not end it",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (kind !== 'act' || !isObject(body) || body.kind !== 'change-policy') continue;",
+      "replace": "    if (kind !== 'act' || !isObject(body) || (body.kind !== 'change-policy' && body.target === comparison.change_identity)) continue;"
+    },
+    {
+      "name": "status: an act of any kind approves the change of policy it names",
+      "witness": "run_status_cases: a confirmation that names a change of policy does not approve it",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (kind !== 'act' || !isObject(body) || body.kind !== 'change-policy') continue;",
+      "replace": "    if (kind !== 'act' || !isObject(body) || (body.kind !== 'change-policy' && body.target !== comparison.change_identity)) continue;"
+    },
+    {
+      "name": "status: an entry that is no act approves a change of policy",
+      "witness": "run_status_cases: an entry that is no act approves no change of policy",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (kind !== 'act' || !isObject(body) || body.kind !== 'change-policy') continue;",
+      "replace": "    if (!isObject(body) || body.kind !== 'change-policy') continue;"
+    },
+    {
+      "name": "status: an attempt still open takes the approval of a change of policy back",
+      "witness": "run_status_cases: an attempt at a change of policy with no result yet takes no approval back",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    else if (body.result === 'refused' && thisChange) approved = false;",
+      "replace": "    else if (thisChange) approved = false;"
+    },
+    {
+      "name": "status: a malformed act ends no approval of a change of policy",
+      "witness": "run_status_cases: a malformed act that agrees to another change of policy ends the approval",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (body.result === 'agreed') approved = thisChange && (approved ||",
+      "replace": "    if (body.result === 'agreed') approved = (thisChange || (approved && require('./acts').isMalformed(body))) && (approved ||"
+    },
+    {
+      "name": "run judges a change of policy by the owner's ledger as it was before the checks ran",
+      "witness": "run_run_cases: a change of policy refused while its run goes on does not count",
+      "model_case": null,
+      "file": "project-status.js",
+      "find": "  return { ...snapshot, judged, report: ownReport(judged), read };",
+      "replace": "  return { ...snapshot, judged, report: ownReport(judged), read: { ...read, entries: snapshot.read.entries } };"
+    },
+    {
       "name": "status: both reference doubts are raised at once",
       "witness": "run_status_cases: a policy that names another line and differs raises only the reference doubt",
       "model_case": "(project status)",
