@@ -6938,12 +6938,27 @@ def gap_full_qualification_job_limit() -> None:
         minutes = job.get("timeout-minutes")
         return isinstance(minutes, int) and minutes == 60
 
+    def states_limit(row: str, minutes: int) -> bool:
+        # A second limit here went stale when the Windows jobs changed. They have their own row.
+        return re.findall(r"(?<!\w)([+-]?\d+(?:\.\d+)?)[\s-]+minutes?\b", row, re.I) == [str(minutes)]
+
     workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
     jobs = workflow_jobs(pinned_workflow_reader()().load(workflow))
-    if not has_hour(jobs.get("checks", {})):
+    full = jobs.get("checks", {})
+    name = gap_full_qualification_job_limit.__name__
+    guide = (ROOT / "docs/gap-checks.md").read_text(encoding="utf-8")
+    rows = [line for line in guide.splitlines() if re.match(rf"\s*\|\s*`{name}`\s*\|", line)]
+    if not has_hour(full):
         problems.append("checks.yml: full qualification must set a 60-minute job limit")
+    elif len(rows) != 1 or not states_limit(rows[0], full["timeout-minutes"]):
+        problems.append(f"docs/gap-checks.md: {name} must give one limit, {full['timeout-minutes']} minutes as in checks.yml")
     if has_hour({}) or any(has_hour({"timeout-minutes": value}) for value in (30, 61, "60", 60.0)):
         problems.append("the full qualification check accepted a missing or changed job limit")
+    good = "Each full job has 60 minutes."
+    stale = good + " Each Windows component keeps its 30 minutes."
+    wrong = (stale, good + " " + good, "", "1.60 minutes", "-60 minutes")
+    if not states_limit(good, 60) or states_limit(good, 30) or any(states_limit(row, 60) for row in wrong):
+        problems.append("the full qualification check misread the limit in the guide")
 
 
 def windows_qualification_problems(jobs: dict) -> list[str]:
