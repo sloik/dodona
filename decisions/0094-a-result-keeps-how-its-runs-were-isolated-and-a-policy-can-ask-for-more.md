@@ -35,8 +35,8 @@ That word is worth nothing today:
 1. **What an executor promises with each word,** for one run:
    - `none`: nothing. The run may have started in the project's own folder.
    - `best-effort`: three things.
-     - The run starts in a folder that was made for it alone. That folder holds the run's inputs, with the bytes that their identities name, and nothing else.
-     - No folder above it is the project's or holds one of its files. So a tool that looks upwards for its settings finds none of the project's.
+     - The run starts in a folder that was made for it alone. That folder holds the run's inputs, as files with the bytes that their identities name, and nothing else. A link isn't such a file: a program that follows it is somewhere else.
+     - No folder above it is the project's or holds one of its files, except the executor's own program. So a tool that looks upwards for its settings finds none of the project's.
      - Of the environment it gets `PATH`, `HOME`, `LANG`, `TMPDIR`, `TEMP`, `TMP` and `SYSTEMROOT`, and what the system adds by itself.
 
      Everything else is neither hidden nor watched: files under an absolute path, the home folder, the folders of other runs, the network and the clock.
@@ -44,11 +44,11 @@ That word is worth nothing today:
 2. **It is the executor's word.** A kernel passes it on and checks nothing about it. An executor that can't keep a promise for a run says a weaker word for that run. A missing or unknown word counts as `none`.
 3. **The evidence keeps it.** `isolation` is the weakest level among the runs of that check. It isn't part of the key.
 4. **The report shows it** for each check for which results count: the strongest level among them. So it says that at least one of them was made with this much.
-5. **A policy can ask for a minimum.** With `minimum.isolation`, a pass below it counts for no criterion, and the pass of a planted defect's check below it shows nothing. A failure or a conflict counts whatever its level. `none` asks for nothing.
+5. **A policy can ask for a minimum.** With `minimum.isolation`, a pass below it counts for no criterion, and the pass of a planted defect's check below it shows nothing. Nor does it lend a check its strength: once another pass reaches the minimum, the level and the reach that are shown come from such passes alone. A failure or a conflict counts whatever its level. `none` asks for nothing.
 6. **`run` checks such a pass again,** once in each run, as it does with a check that ended in an error. Without that, a pass from before the policy would hold its criterion back until one of its files changes.
-7. **The minimum is part of what a sample is taken for.** A criterion on something that varies counts several results of one check. With a minimum, those from before it don't count towards that criterion, and a new one counts only if it reaches the minimum.
+7. **The minimum is part of what a sample is taken for.** A criterion on something that varies counts several results of one check. With a minimum, those from before it don't count towards that criterion, and a new pass counts only if it reaches the minimum. A failure is a result of the sample whatever its level. Otherwise a policy that asks for more would pass a project that fails without it, and an executor could make failures vanish by saying `none`.
 8. **The kit judges an executor.** It has one start a program that looks around and prints what it finds, and compares that with the word in the report. It can show that a promise was broken. It can't show that one is always kept, and least of all `enforced`.
-9. **`tools/use.py` prints** how many checks have which level, and names each check that the minimum holds back.
+9. **`tools/use.py` prints** how many checks have which level, and names each check that the minimum holds back or that each run repeats because of it.
 
 ## What this does not decide
 
@@ -79,11 +79,13 @@ That word is worth nothing today:
   - the strongest run of a check is kept instead of the weakest;
   - a missing or unknown word is taken for a promise;
   - the level of a result that doesn't count is shown;
-  - a pass below the minimum counts for a criterion, for a sample or as the showing of a planted defect;
-  - a failure is hidden because it is below the minimum;
+  - a pass below the minimum counts for a criterion, for a sample or as the showing of a planted defect, or one planted defect at the minimum is enough where a check has two;
+  - a pass below the minimum lends its level or its reach to a check that another pass has brought to the minimum;
+  - a failure is hidden because it is below the minimum, also where it is one of a sample's results;
+  - a sample taken for a weaker minimum counts;
   - a pass below the minimum isn't checked again, or is checked again within the same run;
   - a pass at the minimum is checked again.
-- New executors for the kit, each of which has to be caught: one that starts a run in the project or below it, hands on every variable, adds a file, leaves something from the run before, runs an input with other bytes, or says `enforced` while a file outside can be read.
+- New executors for the kit, each of which has to be caught: one that starts a run in the project or below it, hands on every variable, adds a file, a link or an empty folder, leaves something from the run before, keeps a folder for each key, runs an input with other bytes, or says `enforced` while a file outside can be read. And some that keep their word, which the kit must not refuse: one that hands on fewer variables, and one whose run may look at nothing above its folder.
 
 ## What would show this wrong
 

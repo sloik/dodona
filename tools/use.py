@@ -495,8 +495,9 @@ def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[st
     results = [each for each in results_of(answer["judged"]) if each["core_key"] == keys.get(each["obligation"])]  # of the files as they are now
     for name, item in sorted(report["obligations"].items()):
         lines.append(f"check {clean(name)} {item['status']}" + (f" ({IN_WORDS.get(item['reason'], item['reason'])})" if "reason" in item else "") + why(item))
-        if name in loose and (name in waited_for or asks and guards.get(name) in rested_on):
-            lines.append(f"  it {'does not count' if name in waited_for else 'shows nothing'}: policy.toml asks for {loose[name]}. Each run checks it again")
+        if name in loose:  # each run repeats such a check, also where nothing waits for it
+            held_back = "it does not count: " if name in waited_for else "it shows nothing: " if asks and guards.get(name) in rested_on else ""
+            lines.append(f"  {held_back}policy.toml asks for {loose[name]}. Each run checks it again")
         if asks and name in rested_on and item["status"] == "passed" and item.get("non_vacuous") in ("none-planted", "not-shown"):
             lines.append("  it does not count: " + ("no mistake is planted for it, and policy.toml asks for one" if item["non_vacuous"] == "none-planted" else status.not_shown(answer, name)))
         if item.get("trusted_base", {}).get("items"):

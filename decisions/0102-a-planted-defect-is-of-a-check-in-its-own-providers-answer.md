@@ -35,13 +35,13 @@ The protocol has always said that this name belongs to the same binding, and tha
 
 Other mistakes showed nothing false, but nobody heard of them either. If the name is misspelt, the check stays `none-planted`.
 
-The two providers that come with dodona make none of these mistakes. Whoever writes a provider for another tool can.
+The providers that come with dodona make none of these mistakes. Whoever writes a provider for another tool can.
 
 ## Decision
 
 1. **`defect_of` names an obligation of the same answer** to `obligation.enumerate`. The order doesn't matter. Any other name refuses the project with `unknown-obligation`.
 
-   **The names lead to a check.** The obligation may be a planted defect too: a second defect shows that the first is found for the right reason, and one of dodona's own model checks is such a one. It counts for no check. But from one planted defect to the next, the names have to come to an obligation that isn't one. If they lead back to where they began, the project is refused with `unknown-obligation` as well.
+   **The names lead to a check.** The obligation may be a planted defect too: a second defect shows that the first is found for the right reason, and one of dodona's own model checks is such a one. It counts for no check. But from one planted defect to the next, the names have to come to an obligation that isn't one. If they go round in a circle, the project is refused with `unknown-obligation` as well, also when the defect that they began with is no part of the circle.
 
    **One exception,** so that one broken check doesn't take the whole report away: the name may stand in the answer's `rejected`. Then the planted defect keeps its own result and shows nothing. If any binding gives a check of that name, the project is refused all the same, because the defect would show that one.
 2. **`expect` is `violated` with a `defect_of`, and `holds` without one.** Anything else is `bad-answer`, also a third word: until now a misspelt one was taken for `holds`.
@@ -54,7 +54,7 @@ The two providers that come with dodona make none of these mistakes. Whoever wri
 
 ## What this does not settle
 
-- **Whether the defect is a good one.** A provider can plant something that has little to do with what the check is about. The kernel only knows that the check noticed it.
+- **Whether the defect is a good one.** A provider can plant something that has little to do with what the check is about. The kernel only knows that the check noticed it. Its key holds the check's name, not the check's own files and settings. So if a provider doesn't list what both of them read among the planted defect's inputs, the defect isn't run again when the check changes.
 - **A second defect that isn't caught.** Then the first one may have been found for the wrong reason. The report says that the second failed, and the check still counts as shown.
 - **A goal that rests only on planted defects.** It is met when they pass, even if the check itself never ran. That was so before, and one of dodona's own goals does it on purpose. But a confirmation covers only the names of a goal's checks. If one of them becomes a planted defect under the same name, the goal still counts it ([issue 539](https://github.com/sloik/dodona/issues/539)).
 - **A misspelt field.** Both kernels read past a field that the protocol doesn't know. If a provider writes `reject` for `rejected`, nobody hears of a check that it couldn't make ([issue 540](https://github.com/sloik/dodona/issues/540)).
@@ -71,8 +71,8 @@ The two providers that come with dodona make none of these mistakes. Whoever wri
 
 The cases come first and are seen to fail.
 
-1. **Seventeen status cases:** each way to name a wrong check, a name that comes later in the answer, a planted defect of a planted defect, a circle, a rejected check, three ways to break rule 2, the order of the refusals, and a key written out by hand.
-2. **Seventeen planted defects for each kernel,** one for each part of the rules that could be left out or turned round.
+1. **Twenty status cases:** each way to name a wrong check, a name that comes later in the answer, a planted defect of a planted defect, a circle and a way into one, a rejected check, three ways to break rule 2, the order of the refusals, and a key written out by hand.
+2. **Twenty planted defects for each kernel,** one for each part of the rules that could be left out or turned round.
 3. **One run case** in which a planted defect is checked and its result shows the check.
 4. **`tools/host.py` makes keys too,** for dodona's older report on its model checks. It shares the function with the reference, so the two can't differ.
 5. **The provider kit's rule about a fixture follows.** It refused a planted defect of a planted defect in the small project that a provider's author writes. Now the names only have to come to an obligation that isn't one, as in rule 1.

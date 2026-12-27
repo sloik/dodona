@@ -621,8 +621,8 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
                 isolation = min(map(ps.isolation_rank, words[name]), default=0)
                 records.append(("evidence", dict(identity, verdict=ended, strength=strength, **said, isolation=ps.ISOLATION[isolation],
                                                 level=host.LEVEL_OF_RANK.get(strength.get("rank"), "asserted"), runs=receipts[name])))
-                # Rule 7: what a sample is taken for includes the minimum, so a result below it is none of its results.
-                if name in assignments and receipts[name] and isolation >= ps.isolation_rank(minimum):
+                # Rule 7: what a sample is taken for includes the minimum, so a pass below it is none of its results. A failure is one.
+                if name in assignments and receipts[name] and (ended == "failed" or isolation >= ps.isolation_rank(minimum)):
                     assignment = assignments[name]
                     receipt = canonical.identity({"assignment": assignment, "runs": receipts[name]})
                     records.append(("sample-result", {"assignment": assignment, "writer": writer, "receipt": receipt, "verdict": ended}))

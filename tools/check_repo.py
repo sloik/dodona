@@ -14262,49 +14262,67 @@ def gap_every_expectation_of_a_case_is_compared() -> None:
 
 
 EXECUTOR_KIT_PLANTS = {  # a mistake in the kit's judge, and the planted executor whose verdict has to show it
-    "it does not look at the files of a run": ('    if said["files"] != want:', "    if False:", "adds a file"),
+    "it does not look at the files of a run": ('    if said["entries"] != want:', "    if False:", "adds a file"),
     "it does not look above the run's folder": ('    if said["marks_above"]:', "    if False:", "starts below the project"),
     "it does not look at the variables": ("""    if stray := sorted(set(said["variables"]) - set(INHERITED) - system):""", "    if stray := []:", "hands on every variable"),
-    "it takes a run with other bytes": ('{"named-bytes": "a run was given an input of other bytes"} if run is other', "{} if run is other", "gives a run other bytes"),
+    "it takes a run with other bytes": ('settle("named-bytes", report, place, "a run was given an input of other bytes")', 'settle("named-bytes", report, place, None)', "gives a run other bytes"),
     "it believes a run that says enforced": ("        if said[able]:", "        if False:", "says enforced and holds nothing back"),
-    "it judges what was not promised": ("if WORDS.index(promised(report)) < WORDS.index(least) or ", "if ", "says none and starts in the project"),
+    "it judges what was not promised": ("if WORDS.index(promised(report)) >= WORDS.index(RULES[rule][0]) and not ", "if not ", "says none and starts in the project"),
     "it takes a missing word for a promise": ("""in WORDS else "none\"""", """in WORDS else "best-effort\"""", "says no word"),
-    "it tries one place for temporary files only": ("""{**os.environ, **STRAY, **inside})):""", """{**os.environ, **STRAY})):""",
-                                                     "does not notice that its folder lies in the project"),
-    "it gives each run a project of its own": ("[plain, plain, other], env)", "[plain, other, other], env)", "keeps one folder for all runs"),
+    "it tries one place for temporary files only": ("{**os.environ, **STRAY, **inside}, (three,))", "{**os.environ, **STRAY}, (three,))", "does not notice that its folder lies in the project"),
+    "it gives each run a batch of its own": ("three, again = [plain, plain, other], [plain]", "three, again = [plain, other], [plain]", "keeps one folder for all runs"),
+    "it gives a run's key once only": ("**STRAY}, (three, again)),", "**STRAY}, (three,)),", "keeps a folder for each key"),
+    "it takes the word of a run that was refused": ('settle("named-bytes", weakest, place, None)', "[settle(rule, report, place, None) for rule in RULES]",
+                                                    "says enforced only of the run that it refuses"),
+    "it takes a variable that Python adds for one that was handed on": ('(INHERITED, ("PATH", "SYSTEMROOT"))', "(INHERITED,)", "hands on what a program needs to start and no more"),
+    "it forgets a broken promise when a later batch can't be judged": ('{rule: end if end.startswith("BROKEN") else "NOT RUN"', '{rule: "NOT RUN"',
+                                                                       "hands on every variable, and stops where its folder would lie in the project"),
+    "it calls a rule held although a batch could not be judged": ("    if gaps:  # what", "    if False:  # what", "hands on every variable, and stops where its folder would lie in the project"),
+}
+EXECUTOR_PROBE_PLANTS = {  # the same for the program that looks around
+    "it leaves out a link": ('            found[name] = "a link"', "            continue", "adds a link to the project"),
+    "it leaves out an empty folder": (' or {name: "an empty folder"}', "", "adds an empty folder"),
+    "it ends where it may not look": ("    except OSError:", "    except FileNotFoundError:", "lets a run look nowhere above its folder"),
 }
 
 
 def gap_an_executor_keeps_the_word_it_gives() -> None:
     """An executor says how well it shuts a run off, and nothing said what that means or tried it (decision 0094). Two of this
-    repository's executors promised `best-effort` also where the project stood above the run, and one handed on every variable."""
+    repository's executors promised `best-effort` also where the project stood above the run, and one handed on every variable.
+    The kit then said `held` of executors that broke their word in a way it did not look for, and where it had looked at nothing."""
     kit = ROOT / "conformance" / "provider" / "run_executor_kit.py"
-    source = kit.read_text(encoding="utf-8")
+    probe = kit.with_name("executor_probe.py")
+    sources = {place: place.read_text(encoding="utf-8") for place in (kit, probe)}
 
-    def loaded(text: str) -> types.ModuleType:
+    def loaded(texts: dict[pathlib.Path, str], folder: pathlib.Path) -> types.ModuleType:
         module = types.ModuleType("run_executor_kit_tried")
         module.__file__ = str(kit)
-        exec(compile(text, str(kit), "exec"), module.__dict__)
+        exec(compile(texts[kit], str(kit), "exec"), module.__dict__)
+        module.PROBE = folder / "tried.py"
+        module.PROBE.write_text(texts[probe], encoding="utf-8")
         return module
 
-    def self_test(text: str, names: list[str]) -> str:
+    def self_test(names: list[str], **changed: str) -> str:
         """What the self-test found wrong, or nothing."""
         said = io.StringIO()
-        with contextlib.redirect_stdout(said):
-            status = loaded(text).self_test(names)
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(said), mock.patch.dict(os.environ, {"LANG": "C.UTF-8"}):
+            status = loaded(sources | {place: changed[place.stem] for place in sources if place.stem in changed}, pathlib.Path(folder)).self_test(names)
         return said.getvalue().strip() if status else ""
 
-    if said := self_test(source, []):
+    if said := self_test([]):
         problems.append(f"the executor kit judges a planted executor wrongly: {said[:600]}")
-    for plant, (find, replace, name) in EXECUTOR_KIT_PLANTS.items():
-        if source.count(find) != 1:
-            problems.append(f"executor kit: the planted mistake no longer applies: {plant}")
-        elif not self_test(source.replace(find, replace), [name]):
-            problems.append(f"executor kit: no planted executor shows this mistake: {plant}")
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-        ended, words = loaded(source).judged([sys.executable, str(kit.with_name("pinned_executor.py")), "{site}"], pathlib.Path(folder).resolve())
-    if set(ended.values()) != {"held", "not promised"} or list(words.values()) != ["best-effort", "none"]:
-        problems.append(f"conformance/provider/pinned_executor.py does not keep the word it gives: {ended}, {words}")
+    for place, plants in ((kit, EXECUTOR_KIT_PLANTS), (probe, EXECUTOR_PROBE_PLANTS)):
+        for plant, (find, replace, name) in plants.items():
+            if "that Python adds" in plant and os.name == "nt":
+                continue  # it adds none there
+            if sources[place].count(find) != 1:
+                problems.append(f"{place.name}: the planted mistake no longer applies: {plant}")
+            elif not self_test([name], **{place.stem: sources[place].replace(find, replace)}):
+                problems.append(f"{place.name}: no planted executor shows this mistake: {plant}")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, tempfile.TemporaryDirectory() as beside:
+        ended, words, gaps = loaded(sources, pathlib.Path(beside)).judged([sys.executable, str(kit.with_name("pinned_executor.py")), "{site}"], pathlib.Path(folder).resolve())
+    if set(ended.values()) != {"held", "not promised"} or list(words.values()) != ["best-effort", "none"] or gaps:
+        problems.append(f"conformance/provider/pinned_executor.py does not keep the word it gives: {ended}, {words}, {gaps}")
 
 
 def variables_of_a_case(driver: str) -> list[str]:
@@ -19422,7 +19440,8 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             return lines[lines.index(f"check {min(checks)} {checks[min(checks)][0]}"):-1]
 
         counted = "isolation of the runs, by their executors' own word: "
-        held = "  it does not count: policy.toml asks for isolation best-effort, and its runs had none. Each run checks it again"
+        again = "policy.toml asks for isolation best-effort, and its runs had none. Each run checks it again"
+        held, repeated = f"  it does not count: {again}", f"  {again}"
         self.assertEqual(told({"s": ("conflict", "enforced"), "t": ("passed", "best-effort"), "u": ("failed", "none"), "v": ("passed", "none"), "w": ("unknown",)}),
                          ["check s conflict", "check t passed", "check u failed", "check v passed", "check w unknown", counted + "enforced for 1 check, best-effort for 1 check, none for 2 checks"])
         self.assertEqual(told({"t": ("passed",)}), ["check t passed"])  # an answer from before the word was kept
@@ -19433,17 +19452,17 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             with self.subTest(asks=asks, verdict=verdict, had=had):
                 self.assertEqual(told({"t": (verdict, had)}, asks), [f"check t {verdict}", *wanted, f"{counted}{had} for 1 check"])
         one, two = f"{counted}none for 1 check", f"{counted}best-effort for 1 check, none for 1 check"
-        self.assertEqual(told({"t": ("passed", "none")}, "best-effort", rests_on=("s",)), ["check t passed", one])  # nothing rests on it, so nothing is held back
+        self.assertEqual(told({"t": ("passed", "none")}, "best-effort", rests_on=("s",)), ["check t passed", repeated, one])  # nothing rests on it, so nothing is held back, but each run repeats it
         # Samples are held back while they are pending. Complete ones don't rest on the check's other results, and neither does a failure.
-        for samples, wanted in (("pending", [held]), ("none", [held]), ("passed", []), ("failed", []), ("conflict", [])):
+        for samples, wanted in (("pending", [held]), ("none", [held]), ("passed", [repeated]), ("failed", [repeated]), ("conflict", [repeated])):
             with self.subTest(samples=samples):
                 self.assertEqual(told({"t": ("passed", "none")}, "best-effort", samples=samples), ["check t passed", *wanted, one])
         # The planted check passed, so it isn't the one to look at for a mistake that went unnoticed. It counts only where the policy asks for it.
         planted = {"p": ("passed", "none"), "t": ("passed", "best-effort", "not-shown")}
         self.assertEqual(told(planted, "best-effort", True, {"p": "t"}), [
-            "check p passed", "  it shows nothing: policy.toml asks for isolation best-effort, and its runs had none. Each run checks it again",
+            "check p passed", f"  it shows nothing: {again}",
             "check t passed", "  it does not count: a check with a mistake planted for it had too little isolation", two])
-        self.assertEqual(told(planted, "best-effort", False, {"p": "t"}), ["check p passed", "check t passed", two])
+        self.assertEqual(told(planted, "best-effort", False, {"p": "t"}), ["check p passed", repeated, "check t passed", two])
         self.assertEqual(told(planted | {"q": ("failed", "none")}, "best-effort", True, {"p": "t", "q": "t"})[-2:],
                          ["  it does not count: a check with a mistake planted for it has not passed", f"{counted}best-effort for 1 check, none for 2 checks"])
 

@@ -1,0 +1,450 @@
+{
+  "kind": "status",
+  "name": "a_sample_for_a_weaker_isolation_minimum_does_not_count",
+  "claim": "C24",
+  "covers": [],
+  "why": "Decision 0094, rule 7: which minimum a sample was taken for is part of it, not only that there was one. Five passes that were taken for best-effort leave the sample empty once the policy asks for enforced.",
+  "self": {
+    "writer": "kernel-a",
+    "platform": "p1"
+  },
+  "policy": {
+    "min_hard_gates": 1,
+    "required": [
+      "i1"
+    ],
+    "trusted_writers": [],
+    "floors": {
+      "confirm-baseline": "helper",
+      "match-check": "self",
+      "grant-amendment": "apart"
+    },
+    "attestors": {
+      "harness-1": "6b65792d666f722d7468652d6b69742d6f6e6c792d6e6f742d612d736563726574"
+    },
+    "makes": [
+      [
+        "vendor-a/family-x",
+        "vendor-a/family-x-small"
+      ],
+      [
+        "vendor-b/family-y"
+      ]
+    ],
+    "min_isolation": "enforced"
+  },
+  "obligations": {
+    "ob-a": {
+      "preimage": {
+        "obligation": "sha256:042a022299a9ace7de8d960a2ec8533d627b4b2c375629cf05de0df8894cd907",
+        "kind": "check",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:1cb781ea5c85eae8d095acf5fa607d855a1c34f4bd39ff86afc7a79720955291"
+          ],
+          "closure": [
+            "sha256:1cb781ea5c85eae8d095acf5fa607d855a1c34f4bd39ff86afc7a79720955291",
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      }
+    },
+    "ob-b": {
+      "preimage": {
+        "obligation": "sha256:042a022299a9ace7de8d960a2ec8533d627b4b2c375629cf05de0df8894cd907",
+        "kind": "check",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:5cdc5e62e9ab46c230bc591c0e9c56de6e2c40300fee21b5b9d352380e7ed4e1"
+          ],
+          "closure": [
+            "sha256:5cdc5e62e9ab46c230bc591c0e9c56de6e2c40300fee21b5b9d352380e7ed4e1",
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      }
+    }
+  },
+  "intents": {
+    "i1": {
+      "owner": "owner-1",
+      "worker": "worker-1",
+      "children": [],
+      "criteria": {
+        "c1": {
+          "gate": "hard",
+          "checked_by": [
+            "ob-a"
+          ],
+          "varying": {
+            "ob-a": {
+              "runs": 5,
+              "agree": 4
+            }
+          }
+        },
+        "c2": {
+          "gate": "hard",
+          "checked_by": [
+            "ob-b"
+          ]
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "do": {
+        "append": {
+          "kind": "act",
+          "body": {
+            "ticket": "t-1",
+            "kind": "confirm-baseline",
+            "target": "sha256:eaee04d5034f7f5fdf9a594c95974fe28b007acc49480c3cc7823742dfdfbf93",
+            "lineage": {
+              "intent": "i1",
+              "kind": "confirm-baseline"
+            },
+            "result": "agreed",
+            "actor": {
+              "id": "owner-1",
+              "session": "s-owner",
+              "started_by": "harness-1"
+            },
+            "worker": {
+              "id": "worker-1",
+              "session": "s-100"
+            },
+            "brief": {
+              "issued_by": "kernel",
+              "content": "sha256:ec3f4a4cd18a80ef0278399034b7262590a4c80ed67cadddb91c6e8769e387b9"
+            },
+            "given": [
+              {
+                "role": "criteria",
+                "content": "sha256:262d517bffd06484e2341b4a379c7f4fa4be9284a9a82631c03420953d60bd67"
+              }
+            ],
+            "fresh_context": true,
+            "transcript": "sha256:54e6289e14c7b0e7ad9acc2dfc4c1e3d027d0eef7f5c4c3fe7c292761d0e06a6"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "varying_samples": {
+              "c1": {
+                "ob-a": {
+                  "target": "sha256:5c9c8ad32758510908f4812cd4b3cabb6ea18fb5db795587f2280e7ee83a536b",
+                  "runs": 0,
+                  "agree": 0,
+                  "verdict": "pending"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "sample-assignment",
+          "body": {
+            "target": "sha256:9b7299d31e7630f0b43c0e9e854626cd99c6ebde582c606a21d3ee9b37d66267",
+            "slot": 1,
+            "writer": "kernel-a"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "sample-result",
+          "body": {
+            "assignment": "sha256:4f2797ead99b1eee012a3400cc89bafab9a6cc5a13063a2122b905372dccb089",
+            "writer": "kernel-a",
+            "receipt": "sha256:a02c0eac6af9e35c86ab9380467ec399c4ac9ce514a8f05bb30103faeaa0cc85",
+            "verdict": "passed"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "varying_samples": {
+              "c1": {
+                "ob-a": {
+                  "target": "sha256:5c9c8ad32758510908f4812cd4b3cabb6ea18fb5db795587f2280e7ee83a536b",
+                  "runs": 0,
+                  "agree": 0,
+                  "verdict": "pending"
+                }
+              }
+            }
+          }
+        },
+        "project": {
+          "status": "unknown"
+        }
+      }
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "sample-assignment",
+          "body": {
+            "target": "sha256:9b7299d31e7630f0b43c0e9e854626cd99c6ebde582c606a21d3ee9b37d66267",
+            "slot": 2,
+            "writer": "kernel-a"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "sample-result",
+          "body": {
+            "assignment": "sha256:d897cea229bb600a8dc4eaef55dae4b588db6152303b432f329314161ce37702",
+            "writer": "kernel-a",
+            "receipt": "sha256:018f02989e45c29bc45e9f2b10a710172369fc50aec020426209c939f41b7f15",
+            "verdict": "passed"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "varying_samples": {
+              "c1": {
+                "ob-a": {
+                  "target": "sha256:5c9c8ad32758510908f4812cd4b3cabb6ea18fb5db795587f2280e7ee83a536b",
+                  "runs": 0,
+                  "agree": 0,
+                  "verdict": "pending"
+                }
+              }
+            }
+          }
+        },
+        "project": {
+          "status": "unknown"
+        }
+      }
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "sample-assignment",
+          "body": {
+            "target": "sha256:9b7299d31e7630f0b43c0e9e854626cd99c6ebde582c606a21d3ee9b37d66267",
+            "slot": 3,
+            "writer": "kernel-a"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "sample-result",
+          "body": {
+            "assignment": "sha256:8d694dcfdb1d62c436ad849ab489209f8cb7eb0903c16c360cce449ecfef8fb8",
+            "writer": "kernel-a",
+            "receipt": "sha256:a60d32220dd3807840fe8aa2b5dbe7f60607941e94102ea7bf510eb07247820d",
+            "verdict": "passed"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "varying_samples": {
+              "c1": {
+                "ob-a": {
+                  "target": "sha256:5c9c8ad32758510908f4812cd4b3cabb6ea18fb5db795587f2280e7ee83a536b",
+                  "runs": 0,
+                  "agree": 0,
+                  "verdict": "pending"
+                }
+              }
+            }
+          }
+        },
+        "project": {
+          "status": "unknown"
+        }
+      }
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "sample-assignment",
+          "body": {
+            "target": "sha256:9b7299d31e7630f0b43c0e9e854626cd99c6ebde582c606a21d3ee9b37d66267",
+            "slot": 4,
+            "writer": "kernel-a"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "sample-result",
+          "body": {
+            "assignment": "sha256:2431876fe57cc6fdb3c9d619f38ee7e5aeae27d0f25d41c28fd4688cec2c23f1",
+            "writer": "kernel-a",
+            "receipt": "sha256:1144037ee7d0f13e9ef1c2984aa07cf3a6b50cb85c35f53eabfe66b6e6e6c477",
+            "verdict": "passed"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "varying_samples": {
+              "c1": {
+                "ob-a": {
+                  "target": "sha256:5c9c8ad32758510908f4812cd4b3cabb6ea18fb5db795587f2280e7ee83a536b",
+                  "runs": 0,
+                  "agree": 0,
+                  "verdict": "pending"
+                }
+              }
+            }
+          }
+        },
+        "project": {
+          "status": "unknown"
+        }
+      }
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "sample-assignment",
+          "body": {
+            "target": "sha256:9b7299d31e7630f0b43c0e9e854626cd99c6ebde582c606a21d3ee9b37d66267",
+            "slot": 5,
+            "writer": "kernel-a"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "sample-result",
+          "body": {
+            "assignment": "sha256:0c5fcd9fc13e3a486be62cf7f36febca6812bd54aaa97e6aec061b092e8750f3",
+            "writer": "kernel-a",
+            "receipt": "sha256:0aa4d5e65329ae780e69a3d45c27744058619dd5639a62e2ae926ea8f463ce52",
+            "verdict": "passed"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "varying_samples": {
+              "c1": {
+                "ob-a": {
+                  "target": "sha256:5c9c8ad32758510908f4812cd4b3cabb6ea18fb5db795587f2280e7ee83a536b",
+                  "runs": 0,
+                  "agree": 0,
+                  "verdict": "pending"
+                }
+              }
+            }
+          }
+        },
+        "project": {
+          "status": "unknown"
+        }
+      }
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "sample-assignment",
+          "body": {
+            "target": "sha256:5c9c8ad32758510908f4812cd4b3cabb6ea18fb5db795587f2280e7ee83a536b",
+            "slot": 1,
+            "writer": "kernel-a"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "sample-result",
+          "body": {
+            "assignment": "sha256:362d722244f54a35d16270675ccd6038e2c6b3feb4a1e910a74f136cd6eb12a9",
+            "writer": "kernel-a",
+            "receipt": "sha256:7d329c96e4b4453eccdb3b8209a3431eb503fdcb19a7ab05312de24d041a62a7",
+            "verdict": "passed"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "varying_samples": {
+              "c1": {
+                "ob-a": {
+                  "target": "sha256:5c9c8ad32758510908f4812cd4b3cabb6ea18fb5db795587f2280e7ee83a536b",
+                  "runs": 1,
+                  "agree": 1,
+                  "verdict": "pending"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

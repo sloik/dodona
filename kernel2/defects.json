@@ -841,8 +841,8 @@
       "witness": "run_kit: status/the_headline_shows_the_weakest_link",
       "model_case": "(round 3)",
       "file": "status.js",
-      "find": "put(levels, name, obligationLevel(judged.status, records));",
-      "replace": "put(levels, name, obligationLevel(judged.status, records.concat(ledger.filter((e) => e.kind === 'evidence' && e.body.obligation === name && e.body.core_key === identityOf(details.preimage)).map((e) => e.body))));"
+      "find": "put(levels, name, obligationLevel(judged.status, deciding));",
+      "replace": "put(levels, name, obligationLevel(judged.status, deciding.concat(ledger.filter((e) => e.kind === 'evidence' && e.body.obligation === name && e.body.core_key === identityOf(details.preimage)).map((e) => e.body))));"
     },
     {
       "name": "a refused exception is counted",
@@ -2831,6 +2831,30 @@
       "replace": "    if (giver && of === '') throw new Stop('unknown-obligation'"
     },
     {
+      "name": "status step 5: only a circle that leads back to where it began is refused",
+      "witness": "run_status_cases: a planted defect that leads into a circle that it is no part of",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "      if (walk.has(name)) throw new Stop('unknown-obligation'",
+      "replace": "      if (walk.has(name) && name !== first) break;\n      if (walk.has(name)) throw new Stop('unknown-obligation'"
+    },
+    {
+      "name": "status step 5: circles are judged before the next binding is asked",
+      "witness": "run_status_cases: planted defects in a circle beside a later answer that is refused",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    // Decision 0082 rule 1: the provider's own words, unchanged. Nothing here reads them.\n",
+      "replace": "    for (const { name: first } of items) {\n      const walk = new Set();\n      for (let name = first; found.has(name) && isPlanted(found.get(name)); name = found.get(name).defect_of) {\n        if (walk.has(name)) throw new Stop('unknown-obligation', name);\n        walk.add(name);\n      }\n    }\n    // Decision 0082 rule 1: the provider's own words, unchanged. Nothing here reads them.\n"
+    },
+    {
+      "name": "status step 5: a rejected name may be another binding's planted defect",
+      "witness": "run_status_cases: a planted defect of a name that its own binding rejects and another one gives to a planted defect",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (giver) throw new Stop('unknown-obligation'",
+      "replace": "    if (giver && !isPlanted(found.get(of))) throw new Stop('unknown-obligation'"
+    },
+    {
       "name": "status step 5: the name of a rejected check is looked for only in the bindings before",
       "witness": "run_status_cases: the same where the binding that rejects the check comes first",
       "model_case": "(project status)",
@@ -3783,7 +3807,7 @@
       "name": "run: a terminal sample result is not retained",
       "model_case": null,
       "file": "project-run.js",
-      "find": "if (assignment && end.runs.length > 0 && isolationRank(end.isolation) >= isolationRank(own(snapshot.judged.policy, 'min_isolation'))) {",
+      "find": "if (assignment && end.runs.length > 0 && counts) {",
       "replace": "if (false) {",
       "witness": "run_run_cases: run records a distinct slot on each invocation until its sample is complete"
     },
@@ -5372,7 +5396,7 @@
       "witness": "run_kit: status/a_result_shows_how_far_it_looked",
       "model_case": null,
       "file": "status.js",
-      "find": "} else if (judged.status !== 'conflict') judged.reach = statedReach(records);",
+      "find": "} else if (judged.status !== 'conflict') judged.reach = statedReach(deciding);",
       "replace": "}"
     },
     {
@@ -5380,16 +5404,16 @@
       "witness": "run_kit: status/a_result_shows_how_far_it_looked",
       "model_case": null,
       "file": "status.js",
-      "find": "} else if (judged.status !== 'conflict') judged.reach = statedReach(records);",
-      "replace": "} else if (judged.status === 'passed') judged.reach = statedReach(records);"
+      "find": "} else if (judged.status !== 'conflict') judged.reach = statedReach(deciding);",
+      "replace": "} else if (judged.status === 'passed') judged.reach = statedReach(deciding);"
     },
     {
       "name": "status: records that disagree show how far one of them looked",
       "witness": "run_status_cases: two ledgers are read in order",
       "model_case": null,
       "file": "status.js",
-      "find": "} else if (judged.status !== 'conflict') judged.reach = statedReach(records);",
-      "replace": "} else judged.reach = statedReach(records);"
+      "find": "} else if (judged.status !== 'conflict') judged.reach = statedReach(deciding);",
+      "replace": "} else judged.reach = statedReach(deciding);"
     },
     {
       "name": "status: a result that does not say how far it looked is shown as finished",
@@ -6460,8 +6484,8 @@
       "model_case": null,
       "witness": "run_status_cases: a result says what it takes for granted, and its provider what all its results do",
       "file": "status.js",
-      "find": "    put(levels, name, obligationLevel(judged.status, records));\n",
-      "replace": "    put(levels, name, judged.trusted_base?.items.length > 0 ? 'asserted' : obligationLevel(judged.status, records));\n"
+      "find": "    put(levels, name, obligationLevel(judged.status, deciding));\n",
+      "replace": "    put(levels, name, judged.trusted_base?.items.length > 0 ? 'asserted' : obligationLevel(judged.status, deciding));\n"
     },
     {
       "name": "trusted base: a manifest may leave its list out",
@@ -6912,20 +6936,20 @@
       "replace": "return (['error', 'unavailable'].includes(end.outcome) || (end.outcome === 'passed' && isolationRank(end.isolation) < isolationRank(own(snapshot.judged.policy, 'min_isolation')))) && !endedByTeardown(end);"
     },
     {
-      "name": "isolation: a result below the minimum fills a slot of a sample",
+      "name": "isolation: a pass below the minimum fills a slot of a sample",
       "model_case": null,
-      "witness": "run_run_cases: a result below the isolation minimum is none of a sample's",
+      "witness": "run_run_cases: a pass below the isolation minimum is none of a sample's",
       "file": "project-run.js",
-      "find": "if (assignment && end.runs.length > 0 && isolationRank(end.isolation) >= isolationRank(own(snapshot.judged.policy, 'min_isolation'))) {",
-      "replace": "if (assignment && end.runs.length > 0) {"
+      "find": "const counts = end.outcome === 'failed' || isolationRank(end.isolation) >= isolationRank(own(snapshot.judged.policy, 'min_isolation'));",
+      "replace": "const counts = true;"
     },
     {
       "name": "isolation: a result at the minimum fills no slot of a sample",
       "model_case": null,
       "witness": "run_run_cases: a result at the isolation minimum is one of a sample's",
       "file": "project-run.js",
-      "find": "if (assignment && end.runs.length > 0 && isolationRank(end.isolation) >= isolationRank(own(snapshot.judged.policy, 'min_isolation'))) {",
-      "replace": "if (assignment && end.runs.length > 0 && isolationRank(end.isolation) > isolationRank(own(snapshot.judged.policy, 'min_isolation'))) {"
+      "find": "const counts = end.outcome === 'failed' || isolationRank(end.isolation) >= isolationRank(own(snapshot.judged.policy, 'min_isolation'));",
+      "replace": "const counts = end.outcome === 'failed' || isolationRank(end.isolation) > isolationRank(own(snapshot.judged.policy, 'min_isolation'));"
     },
     {
       "name": "run: a receipt leaves out the exit status",
@@ -6974,6 +6998,70 @@
       "file": "status.js",
       "find": "judged.isolation = vocabulary.strongestIsolation(records.map((body) => body.isolation));",
       "replace": "judged.isolation = vocabulary.strongestIsolation(ledger.filter(({ kind }) => kind === 'evidence').map(({ body }) => body).filter((body) => isObject(body) && body.obligation === name && [state.self.writer, ...state.policy.trusted_writers].includes(body.writer) && body.platform === state.self.platform && body.core_key === identityOf(details.preimage)).map((body) => body.isolation));"
+    },
+    {
+      "name": "isolation: a pass below the minimum lends its level to a criterion",
+      "model_case": null,
+      "witness": "run_kit: status/with_an_isolation_minimum_the_level_shown_is_that_of_a_pass_that_reaches_it",
+      "file": "status.js",
+      "find": "put(levels, name, obligationLevel(judged.status, deciding));",
+      "replace": "put(levels, name, obligationLevel(judged.status, records));"
+    },
+    {
+      "name": "isolation: a pass below the minimum lends its reach to its check",
+      "model_case": null,
+      "witness": "run_kit: status/with_an_isolation_minimum_the_level_shown_is_that_of_a_pass_that_reaches_it",
+      "file": "status.js",
+      "find": "judged.reach = statedReach(deciding);",
+      "replace": "judged.reach = statedReach(records);"
+    },
+    {
+      "name": "isolation: of a check that failed only the results at the minimum give the reach",
+      "model_case": null,
+      "witness": "run_kit: status/with_an_isolation_minimum_the_level_shown_is_that_of_a_pass_that_reaches_it",
+      "file": "status.js",
+      "find": "const enough = status === 'passed' ? records.filter(",
+      "replace": "const enough = status !== null ? records.filter("
+    },
+    {
+      "name": "isolation: a sample taken for a weaker minimum counts",
+      "model_case": null,
+      "witness": "run_kit: status/a_sample_for_a_weaker_isolation_minimum_does_not_count",
+      "file": "status.js",
+      "find": "> 0 ? { min_isolation: policy.min_isolation } : {}) }) : null;",
+      "replace": "> 0 ? { min_isolation: 'best-effort' } : {}) }) : null;"
+    },
+    {
+      "name": "isolation: one planted defect at the minimum is enough",
+      "model_case": null,
+      "witness": "run_kit: status/every_planted_defect_of_a_check_has_to_reach_the_isolation_minimum",
+      "file": "status.js",
+      "find": "defects.every((defect) => defect.status === 'passed' && isolatedEnough(defect, state.policy))",
+      "replace": "defects.every((defect) => defect.status === 'passed') && defects.some((defect) => isolatedEnough(defect, state.policy))"
+    },
+    {
+      "name": "isolation: a failure below the minimum fills no slot of a sample",
+      "model_case": null,
+      "witness": "run_run_cases: a failure below the isolation minimum is one of a sample's",
+      "file": "project-run.js",
+      "find": "const counts = end.outcome === 'failed' || isolationRank(end.isolation) >= isolationRank(own(snapshot.judged.policy, 'min_isolation'));",
+      "replace": "const counts = isolationRank(end.isolation) >= isolationRank(own(snapshot.judged.policy, 'min_isolation'));"
+    },
+    {
+      "name": "isolation: a conflict below the minimum is checked again",
+      "model_case": null,
+      "witness": "run_run_cases: a conflict below the isolation minimum is not checked again",
+      "file": "project-run.js",
+      "find": "const below = status === 'passed' && isolationRank(own(entry, 'isolation')) < minimum;",
+      "replace": "const below = ['passed', 'conflict'].includes(status) && isolationRank(own(entry, 'isolation')) < minimum;"
+    },
+    {
+      "name": "isolation: a planted defect's pass below the minimum is not checked again",
+      "model_case": null,
+      "witness": "run_run_cases: a planted defect's pass below the isolation minimum is checked again",
+      "file": "project-run.js",
+      "find": "const below = status === 'passed' && isolationRank(own(entry, 'isolation')) < minimum;",
+      "replace": "const below = status === 'passed' && own(entry, 'non_vacuous') !== undefined && isolationRank(own(entry, 'isolation')) < minimum;"
     },
     {
       "name": "reading: a fault gives the reason though the text is not JSON",

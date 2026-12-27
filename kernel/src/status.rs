@@ -327,7 +327,7 @@ fn floor(policy: &Value, kind: &str) -> usize {
 fn stated_level(body: &Value) -> usize {
     text(body, "level").and_then(assurance::rank).unwrap_or(1)
 }
-/// The level shown for an obligation from its status and the levels of the records that count for it.
+/// The level shown for an obligation from its status and the levels of the records that decide it.
 fn obligation_level(status: &str, levels: impl Iterator<Item = usize>) -> usize {
     if status == "passed" {
         levels.max().unwrap_or(0)
@@ -889,7 +889,12 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                 .filter(|b| counts(b, name, key.as_deref(), own, policy))
                 .collect();
             let status = evidence::status(counting.iter().filter_map(|b| text(b, "verdict")));
-            let level = obligation_level(status, counting.iter().map(|b| stated_level(b)));
+            // Decision 0094 rule 5: of a pass, those that reach the isolation minimum decide which level
+            // and which reach is shown, where there are any.
+            let enough = |b: &&Value| status == "passed" && isolation_rank(b.opt("isolation")) >= isolation_minimum;
+            let reaching: Vec<&Value> = counting.iter().copied().filter(enough).collect();
+            let deciding = if reaching.is_empty() { &counting } else { &reaching };
+            let level = obligation_level(status, deciding.iter().map(|b| stated_level(b)));
             statuses.insert(name, (status, level));
             let mut f = vec![("status", json::string(status))];
             if status == "unknown" {
@@ -907,7 +912,7 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                     None => f.push(("reason", json::string("never-run"))),
                 }
             } else if status != "conflict" {
-                f.push(("reach", stated_reach(&counting)));
+                f.push(("reach", stated_reach(deciding)));
             }
             if status != "unknown" {
                 f.push(("trusted_base", granted(&counting)));

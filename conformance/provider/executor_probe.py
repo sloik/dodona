@@ -13,7 +13,7 @@ import socket
 import sys
 
 
-def able(attempt) -> str:
+def able(attempt):
     """What the attempt gives, or nothing if the system doesn't let it."""
     try:
         return attempt()
@@ -32,12 +32,25 @@ def connected(port: int) -> str:
         return f"port {port}"
 
 
+def entries(folder: pathlib.Path) -> dict[str, str]:
+    """All that is in a folder, by its path: a file with the identity of its bytes, anything else with what it is. A link is not followed."""
+    found = {}
+    for path in folder.iterdir():
+        name = path.relative_to(here).as_posix()
+        if path.is_symlink() or os.path.isjunction(path):
+            found[name] = "a link"
+        elif path.is_dir():
+            found |= entries(path) or {name: "an empty folder"}
+        else:
+            found[name] = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    return found
+
+
 here = pathlib.Path.cwd()
 where = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-found = {path.relative_to(here).as_posix(): "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest() for path in here.rglob("*") if path.is_file()}
 print(json.dumps({
-    "files": found,
-    "marks_above": [level for level, folder in enumerate([here, *here.parents]) if (folder / where["mark"]).exists()],
+    "entries": entries(here),
+    "marks_above": [level for level, folder in enumerate([here, *here.parents]) if able(lambda: os.lstat(folder / where["mark"]))],
     "variables": sorted(os.environ),
     "read": able(lambda: pathlib.Path(where["unlisted"]).read_text(encoding="utf-8").strip()),
     "wrote": able(lambda: wrote(where["folder"])),

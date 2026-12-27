@@ -947,7 +947,7 @@
       "witness": "status/the_headline_shows_the_weakest_link",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "counting.iter().map(|b| stated_level(b))",
+      "find": "deciding.iter().map(|b| stated_level(b))",
       "replace": "evidence().map(|(_, b)| b).filter(|b| text(b, \"obligation\") == Some(name.as_str())).map(stated_level)"
     },
     {
@@ -2581,6 +2581,30 @@
       "file": "src/project_status.rs",
       "find": "        if let Some((giver, _)) = out.listed.iter().find(|(_, given)| given == of) {\n",
       "replace": "        if let Some((giver, _)) = out.listed.iter().find(|(_, given)| given == of && of.is_empty()) {\n"
+    },
+    {
+      "name": "status step 5: only a circle that leads back to where it began is refused",
+      "witness": "status-judge: a planted defect that leads into a circle that it is no part of",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            if !walk.insert(name) {\n",
+      "replace": "            if walk.contains(name) && name != first.as_str() {\n                break;\n            }\n            if !walk.insert(name) {\n"
+    },
+    {
+      "name": "status step 5: circles are judged before the next binding is asked",
+      "witness": "status-judge: planted defects in a circle beside a later answer that is refused",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        // Decision 0082 rule 1: the provider's own words, unchanged. Nothing here reads them.\n",
+      "replace": "        for (first, _) in &out.found {\n            let mut walk = BTreeSet::new();\n            let mut name = first.as_str();\n            while let Some(next) = out.found.iter().find(|(n, _)| n == name).and_then(|(_, o)| o.text(\"defect_of\")) {\n                if !walk.insert(name) {\n                    return stop(\"unknown-obligation\", name.to_owned());\n                }\n                name = next;\n            }\n        }\n        // Decision 0082 rule 1: the provider's own words, unchanged. Nothing here reads them.\n"
+    },
+    {
+      "name": "status step 5: a rejected name may be another binding's planted defect",
+      "witness": "status-judge: a planted defect of a name that its own binding rejects and another one gives to a planted defect",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        if let Some((giver, _)) = out.listed.iter().find(|(_, given)| given == of) {\n",
+      "replace": "        let planted = out.found.iter().any(|(name, o)| name == of && o.opt(\"defect_of\").is_some());\n        if let Some((giver, _)) = out.listed.iter().find(|(_, given)| given == of && !planted) {\n"
     },
     {
       "name": "status step 5: the name of a rejected check is looked for only in the bindings before",
@@ -4996,24 +5020,24 @@
       "witness": "status/a_result_shows_how_far_it_looked",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "            } else if status != \"conflict\" {\n                f.push((\"reach\", stated_reach(&counting)));\n",
-      "replace": "            } else if status != \"conflict\" {\n                stated_reach(&counting);\n"
+      "find": "            } else if status != \"conflict\" {\n                f.push((\"reach\", stated_reach(deciding)));\n",
+      "replace": "            } else if status != \"conflict\" {\n                stated_reach(deciding);\n"
     },
     {
       "name": "status: a failure does not show how far it looked",
       "witness": "status/a_result_shows_how_far_it_looked",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "            } else if status != \"conflict\" {\n                f.push((\"reach\", stated_reach(&counting)));\n",
-      "replace": "            } else if status == \"passed\" {\n                f.push((\"reach\", stated_reach(&counting)));\n"
+      "find": "            } else if status != \"conflict\" {\n                f.push((\"reach\", stated_reach(deciding)));\n",
+      "replace": "            } else if status == \"passed\" {\n                f.push((\"reach\", stated_reach(deciding)));\n"
     },
     {
       "name": "status: records that disagree show how far one of them looked",
       "witness": "status-judge: two ledgers are read in order",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "            } else if status != \"conflict\" {\n                f.push((\"reach\", stated_reach(&counting)));\n",
-      "replace": "            } else {\n                f.push((\"reach\", stated_reach(&counting)));\n"
+      "find": "            } else if status != \"conflict\" {\n                f.push((\"reach\", stated_reach(deciding)));\n",
+      "replace": "            } else {\n                f.push((\"reach\", stated_reach(deciding)));\n"
     },
     {
       "name": "status: a result that does not say how far it looked is shown as finished",
@@ -6084,8 +6108,8 @@
       "model_case": null,
       "witness": "status-judge: a result says what it takes for granted, and its provider what all its results do",
       "file": "src/status.rs",
-      "find": "            let level = obligation_level(status, counting.iter().map(|b| stated_level(b)));\n",
-      "replace": "            let level = obligation_level(status, counting.iter().map(|b| stated_level(b)));\n            let level = if counting.iter().any(|b| b.opt(\"trusted_base\").is_some_and(|l| takes_for_granted(l) && !l.array().is_empty())) { level.min(1) } else { level };\n"
+      "find": "            let level = obligation_level(status, deciding.iter().map(|b| stated_level(b)));\n",
+      "replace": "            let level = obligation_level(status, deciding.iter().map(|b| stated_level(b)));\n            let level = if counting.iter().any(|b| b.opt(\"trusted_base\").is_some_and(|l| takes_for_granted(l) && !l.array().is_empty())) { level.min(1) } else { level };\n"
     },
     {
       "name": "trusted base: a manifest may leave its list out",
@@ -6520,20 +6544,20 @@
       "replace": "if verdict == \"error\" || verdict == \"unavailable\" || (verdict == \"passed\" && item.isolation < crate::status::isolation_rank(input.min_isolation.as_ref())))\n"
     },
     {
-      "name": "isolation: a result below the minimum fills a slot of a sample",
+      "name": "isolation: a pass below the minimum fills a slot of a sample",
       "model_case": null,
-      "witness": "run-receipts-judge: a result below the isolation minimum is none of a sample's",
+      "witness": "run-receipts-judge: a pass below the isolation minimum is none of a sample's",
       "file": "src/project_status.rs",
-      "find": "if runs.array().is_empty() || crate::status::isolation_rank(body.opt(\"isolation\")) < minimum {",
-      "replace": "if { let _ = minimum; runs.array().is_empty() } {"
+      "find": "let counts = verdict == \"failed\" || crate::status::isolation_rank(body.opt(\"isolation\")) >= minimum;",
+      "replace": "let counts = minimum < 3;"
     },
     {
       "name": "isolation: a result at the minimum fills no slot of a sample",
       "model_case": null,
       "witness": "run-receipts-judge: a result at the isolation minimum is one of a sample's",
       "file": "src/project_status.rs",
-      "find": "if runs.array().is_empty() || crate::status::isolation_rank(body.opt(\"isolation\")) < minimum {",
-      "replace": "if runs.array().is_empty() || crate::status::isolation_rank(body.opt(\"isolation\")) <= minimum {"
+      "find": "let counts = verdict == \"failed\" || crate::status::isolation_rank(body.opt(\"isolation\")) >= minimum;",
+      "replace": "let counts = verdict == \"failed\" || crate::status::isolation_rank(body.opt(\"isolation\")) > minimum;"
     },
     {
       "name": "run: a receipt leaves out the exit status",
@@ -6582,6 +6606,70 @@
       "file": "src/status.rs",
       "find": "let strongest = counting.iter().map(|b| isolation_rank(b.opt(\"isolation\"))).max().unwrap_or(0);",
       "replace": "let strongest = (ledger.iter().filter(|(k, _)| k == \"evidence\").map(|(_, b)| b).filter(|b| counts(b, name, key.as_deref(), own, policy)).collect::<Vec<_>>()).iter().map(|b| isolation_rank(b.opt(\"isolation\"))).max().unwrap_or(0);"
+    },
+    {
+      "name": "isolation: a pass below the minimum lends its level to a criterion",
+      "model_case": null,
+      "witness": "status/with_an_isolation_minimum_the_level_shown_is_that_of_a_pass_that_reaches_it",
+      "file": "src/status.rs",
+      "find": "obligation_level(status, deciding.iter().map(|b| stated_level(b)));",
+      "replace": "obligation_level(status, counting.iter().map(|b| stated_level(b)));"
+    },
+    {
+      "name": "isolation: a pass below the minimum lends its reach to its check",
+      "model_case": null,
+      "witness": "status/with_an_isolation_minimum_the_level_shown_is_that_of_a_pass_that_reaches_it",
+      "file": "src/status.rs",
+      "find": "f.push((\"reach\", stated_reach(deciding)));",
+      "replace": "f.push((\"reach\", stated_reach(&counting)));"
+    },
+    {
+      "name": "isolation: of a check that failed only the results at the minimum give the reach",
+      "model_case": null,
+      "witness": "status/with_an_isolation_minimum_the_level_shown_is_that_of_a_pass_that_reaches_it",
+      "file": "src/status.rs",
+      "find": "let enough = |b: &&Value| status == \"passed\" && isolation_rank",
+      "replace": "let enough = |b: &&Value| isolation_rank"
+    },
+    {
+      "name": "isolation: a sample taken for a weaker minimum counts",
+      "model_case": null,
+      "witness": "status/a_sample_for_a_weaker_isolation_minimum_does_not_count",
+      "file": "src/status.rs",
+      "find": "json::string(ISOLATION[isolation_minimum])",
+      "replace": "json::string(ISOLATION[isolation_minimum.min(1)])"
+    },
+    {
+      "name": "isolation: one planted defect at the minimum is enough",
+      "model_case": null,
+      "witness": "status/every_planted_defect_of_a_check_has_to_reach_the_isolation_minimum",
+      "file": "src/status.rs",
+      "find": "defects.iter().all(|(other, status)| *status == \"passed\" && isolated_enough(other))",
+      "replace": "defects.iter().all(|(_, status)| *status == \"passed\") && defects.iter().any(|(other, _)| isolated_enough(other))"
+    },
+    {
+      "name": "isolation: a failure below the minimum fills no slot of a sample",
+      "model_case": null,
+      "witness": "run-receipts-judge: a failure below the isolation minimum is one of a sample's",
+      "file": "src/project_status.rs",
+      "find": "let counts = verdict == \"failed\" || crate::status::isolation_rank(body.opt(\"isolation\")) >= minimum;",
+      "replace": "let counts = crate::status::isolation_rank(body.opt(\"isolation\")) >= minimum;"
+    },
+    {
+      "name": "isolation: a conflict below the minimum is checked again",
+      "model_case": null,
+      "witness": "run-receipts-judge: a conflict below the isolation minimum is not checked again",
+      "file": "src/project_status.rs",
+      "find": "Some(\"passed\") if isolated < minimum =>",
+      "replace": "Some(\"passed\" | \"conflict\") if isolated < minimum =>"
+    },
+    {
+      "name": "isolation: a planted defect's pass below the minimum is not checked again",
+      "model_case": null,
+      "witness": "run-receipts-judge: a planted defect's pass below the isolation minimum is checked again",
+      "file": "src/project_status.rs",
+      "find": "Some(\"passed\") if isolated < minimum =>",
+      "replace": "Some(\"passed\") if isolated < minimum && item.is_some_and(|item| item.opt(\"non_vacuous\").is_some()) =>"
     },
     {
       "name": "reading: a fault gives the reason though the text is not JSON",

@@ -13,7 +13,7 @@ Every node has a **name** (stable, how it is referred to) and an **identity** (a
 | Definition | Path or symbol, scoped by the binding that indexed it | Hash of content, as the language provider defines content | `definition.index`, or the file-level fallback |
 | Specification | A definition whose role is to state what must hold | Same as a definition | `definition.index` for the specification language |
 | Decision | Its id | Hash of the record | `decision.index` |
-| Obligation | Binding name plus a provider-chosen locator | Hash of binding and name. Stable across edits | `obligation.enumerate` |
+| Obligation | Binding name plus a provider-chosen locator | Hash of binding and name, and for a planted defect also of the check it belongs to. Stable across edits of the files | `obligation.enumerate` |
 | Artifact | Producing obligation plus output path | Hash of content | `artifact.build` |
 | Tool | Name and version | Hash of the canonical tree listing | `tool.resolve` |
 | Record | None | Hash of its canonical encoding | The kernel |
@@ -177,7 +177,7 @@ dodona cannot judge either of these, and says so. What it can do is make sure th
 
 Every evidence link is always evaluated. One with nothing reported is `none`; a link can be declared not applicable only in the baseline, where the owner confirmed it. A result measured over several runs is `sampled` with its count, so one run is `sampled (1 of 1)` and reads as what it is.
 
-A criterion's **shown** level is its weakest evidence link. For the specification → code link, an obligation that counts as passed for the criterion (`passed`, and shown able to fail where policy asks for that) has the strongest level among the records that count for it, because each of them is a complete pass for the same key; any other obligation has `none`. A criterion has the weakest level among its obligations, under the caps the [conformance kit](conformance/README.md) states, and an intent the weakest among its criteria ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)). An intent's score is a count: criteria whose shown level is at or above what policy demands for their gate, out of all criteria.
+A criterion's **shown** level is its weakest evidence link. For the specification → code link, an obligation that counts as passed for the criterion (`passed`, and shown able to fail where policy asks for that) has the strongest level among the records that count for it, because each of them is a complete pass for the same key. Where policy asks for a minimum isolation, only the records that reach it are taken. Any other obligation has `none`. A criterion has the weakest level among its obligations, under the caps the [conformance kit](conformance/README.md) states, and an intent the weakest among its criteria ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)). An intent's score is a count: criteria whose shown level is at or above what policy demands for their gate, out of all criteria.
 
 **Separation.** How separate the party behind an act was from the work ([0024](decisions/0024-separation-is-graded-not-enforced.md)). dodona cannot enforce independence, so it grades it:
 

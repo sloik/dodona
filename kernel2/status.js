@@ -254,12 +254,19 @@ function grantedBy(records) {
   return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };
 }
 
-// Whether an obligation's results reach the policy's minimum (decision 0094, rule 5).
+// Whether an obligation's results, or one of them, reach the policy's minimum (decision 0094, rule 5).
 function isolatedEnough(judged, policy) {
   return vocabulary.isolationRank(judged.isolation) >= vocabulary.isolationRank(policy.min_isolation);
 }
 
-// The level an obligation shows: the strongest of its counting records if it passed, otherwise none.
+// The records that decide which level and which reach an obligation shows: of a pass those that
+// reach the policy's isolation minimum, where there are any (decision 0094, rule 5).
+function decidingRecords(status, records, policy) {
+  const enough = status === 'passed' ? records.filter((body) => isolatedEnough(body, policy)) : [];
+  return enough.length > 0 ? enough : records;
+}
+
+// The level an obligation shows: the strongest of the records that decide it if it passed, otherwise none.
 function obligationLevel(status, records) {
   return status === 'passed' ? strongestOf(records.map(statedLevel)) : 'none';
 }
@@ -652,17 +659,18 @@ function report(state, ledger) {
   for (const [name, details] of Object.entries(state.obligations)) {
     const records = countingRecords(name, details.preimage, usable, state);
     const judged = obligationStatus(records);
+    const deciding = decidingRecords(judged.status, records, state.policy);
     if (judged.status === 'unknown') {
       const last = latestExplanation(ledger, name, details.preimage, state.self);
       if (last?.kind === 'unsupported') Object.assign(judged, { reason: 'unsupported', unsupported_reason: last.body.reason });
       else if (last !== undefined) Object.assign(judged, { reason: last.body.outcome, undecided: { reason: last.body.reason, by: last.body.by } });
-    } else if (judged.status !== 'conflict') judged.reach = statedReach(records);
+    } else if (judged.status !== 'conflict') judged.reach = statedReach(deciding);
     if (judged.status !== 'unknown') {
       judged.trusted_base = grantedBy(records);
       judged.isolation = vocabulary.strongestIsolation(records.map((body) => body.isolation));
     }
     put(obligations, name, judged);
-    put(levels, name, obligationLevel(judged.status, records));
+    put(levels, name, obligationLevel(judged.status, deciding));
   }
   // Decision 0055 rule 4: non_vacuous for every obligation that is not itself a planted
   // defect, from the obligations whose defect_of names it. A planted defect obligation

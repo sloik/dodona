@@ -1803,9 +1803,9 @@ fn obligations(
         .filter_map(|(name, o)| Some((name.as_str(), o.text("defect_of")?)))
         .collect();
     let mut settled: BTreeSet<&str> = BTreeSet::new();
-    for first in planted.keys() {
+    for (first, _) in &out.found {
         let mut walk = BTreeSet::new();
-        let mut name = *first;
+        let mut name = first.as_str();
         while let Some(next) = planted.get(name).filter(|_| !settled.contains(name)) {
             if !walk.insert(name) {
                 let why = format!("following `defect_of` from {name} leads back to it, and never to a check");
@@ -4572,11 +4572,13 @@ mod run_input {
     }
 
     /// The result of a sample that this evidence is, if it was booked as one. What a sample is taken for includes
-    /// the policy's isolation minimum, so a result below it is none (decision 0094 rule 7).
+    /// the policy's isolation minimum, so a pass below it is none. A failure is one (decision 0094 rule 7).
     fn sample_result(body: &Value, assignments: &BTreeMap<String, String>, minimum: usize) -> Option<Value> {
         let assignment = assignments.get(body.text("obligation")?)?;
         let runs = body.opt("runs")?;
-        if runs.array().is_empty() || crate::status::isolation_rank(body.opt("isolation")) < minimum {
+        let verdict = body.text("verdict")?;
+        let counts = verdict == "failed" || crate::status::isolation_rank(body.opt("isolation")) >= minimum;
+        if runs.array().is_empty() || !counts {
             return None;
         }
         let receipt = canonical::identity(&json::object(vec![
@@ -4587,7 +4589,7 @@ mod run_input {
             ("assignment", json::string(assignment)),
             ("writer", json::string(body.text("writer")?)),
             ("receipt", json::string(&receipt)),
-            ("verdict", json::string(body.text("verdict")?)),
+            ("verdict", json::string(verdict)),
         ]))
     }
 

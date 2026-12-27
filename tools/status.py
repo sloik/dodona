@@ -290,7 +290,7 @@ def too_loose(report: dict) -> dict[str, str]:
 
 def rests_on_results(report: dict, intent: str, ident: str, criterion: dict, link: str) -> bool:
     """Whether a criterion still waits for what this check's own results say. One that samples the check stops when its samples are complete,
-    and a run with too little isolation fills none of them (decision 0094, rule 7)."""
+    and a pass with too little isolation fills none of them (decision 0094, rule 7)."""
     samples = report["report"]["intents"].get(intent, {}).get("varying_samples", {}).get(ident, {})
     return link not in criterion.get("varying", {}) or samples.get(link, {}).get("verdict", "pending") == "pending"
 

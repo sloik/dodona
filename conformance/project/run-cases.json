@@ -30366,8 +30366,8 @@
   {
    "from": "run keeps a varying hard gate open after partial samples",
    "case": {
-    "name": "a result below the isolation minimum is none of a sample's",
-    "why": "Decision 0094, rule 7: the executor says none for o1, so its result fills no slot, and the next run takes the same slot again. The ordinary result is kept with its word.",
+    "name": "a pass below the isolation minimum is none of a sample's",
+    "why": "Decision 0094, rule 7: the executor says none for o1, so its pass fills no slot, and the next run takes the same slot again. The ordinary result is kept with its word.",
     "policy": {
      "required": [
       "i1"
@@ -31184,6 +31184,306 @@
        "o2": "passed"
       }
      }
+    }
+   }
+  },
+  {
+   "from": "run keeps a varying hard gate open after partial samples",
+   "checks": {
+    "o1": {
+     "verdict": "failed"
+    }
+   },
+   "case": {
+    "name": "a failure below the isolation minimum is one of a sample's",
+    "why": "Decision 0094, rules 5 and 7: o1 fails, and the executor says none for it. A failure counts whatever its level, so it fills its slot, and the next run takes the next one. If it filled none, runs would go on until enough of them pass, and a stricter policy would pass what a looser one fails.",
+    "policy": {
+     "required": [
+      "i1"
+     ],
+     "min_hard_gates": 1,
+     "floors": {
+      "grant-amendment": "apart",
+      "change-policy": "apart",
+      "close-deferred": "helper"
+     },
+     "not_applied": [],
+     "min_isolation": "best-effort"
+    },
+    "executor": {
+     "observe_ledger": "l/run.ledger",
+     "words_by_input": {
+      "m/b.txt": [
+       "none"
+      ]
+     }
+    },
+    "expect": {
+     "batches": 1,
+     "recorded": {
+      "o1": "failed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "known_unsupported": 0,
+      "checked": 2,
+      "passed": 1,
+      "failed": 1
+     },
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "failed",
+        "isolation": "none",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       },
+       "o2": {
+        "status": "passed",
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       }
+      },
+      "intents": {
+       "i1": "open"
+      },
+      "project": "unknown"
+     },
+     "project_status": "unknown",
+     "retry_checked": 1,
+     "retry_project_status": "unknown",
+     "sample_slots": [
+      1,
+      2
+     ],
+     "written_kinds": [
+      "sample-assignment",
+      "evidence",
+      "sample-result",
+      "evidence"
+     ]
+    }
+   }
+  },
+  {
+   "from": "a confirmed intent whose checks pass makes the project pass",
+   "case": {
+    "name": "a conflict below the isolation minimum is not checked again",
+    "why": "Decision 0094, rules 5 and 6: o1 has a pass and a failure, both with none. The failure counts, so no other pass can settle it, and nothing is checked.",
+    "policy": {
+     "required": [
+      "i1"
+     ],
+     "min_hard_gates": 1,
+     "floors": {
+      "grant-amendment": "apart",
+      "change-policy": "apart",
+      "close-deferred": "helper"
+     },
+     "not_applied": [],
+     "min_isolation": "best-effort"
+    },
+    "ledgers": [
+     {
+      "path": "l/run.ledger",
+      "entries": [
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w",
+         "isolation": "none"
+        }
+       },
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "verdict": "failed",
+         "writer": "w",
+         "isolation": "none"
+        }
+       },
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o2",
+         "preimage": "$preimage:o2",
+         "core_key": "$key:o2",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w",
+         "isolation": "best-effort"
+        }
+       }
+      ]
+     }
+    ],
+    "expect": {
+     "written_kinds": [
+      "evidence",
+      "evidence",
+      "evidence"
+     ],
+     "recorded": {
+      "o1": "failed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 2,
+      "known_unsupported": 0,
+      "checked": 0
+     },
+     "batches": 0,
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "conflict",
+        "isolation": "none",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted"
+       },
+       "o2": {
+        "status": "passed",
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       }
+      },
+      "intents": {
+       "i1": "open"
+      },
+      "project": "failed"
+     },
+     "project_status": "failed"
+    }
+   }
+  },
+  {
+   "from": "a planted defect is checked, and its result shows its check able to fail",
+   "case": {
+    "name": "a planted defect's pass below the isolation minimum is checked again",
+    "why": "Decision 0094, rules 5 and 6: o2 is a planted defect of o1, and its pass says none, so it shows nothing. It is checked again like any other. Its new result reaches the minimum, and o1 counts as shown.",
+    "policy": {
+     "required": [
+      "i1"
+     ],
+     "min_hard_gates": 1,
+     "floors": {
+      "grant-amendment": "apart",
+      "change-policy": "apart",
+      "close-deferred": "helper"
+     },
+     "not_applied": [],
+     "min_isolation": "best-effort",
+     "non_vacuity": true
+    },
+    "ledgers": [
+     {
+      "path": "l/run.ledger",
+      "entries": [
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w",
+         "isolation": "best-effort"
+        }
+       },
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o2",
+         "preimage": "$preimage:o2",
+         "core_key": "$key:o2",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w",
+         "isolation": "none"
+        }
+       }
+      ]
+     }
+    ],
+    "expect": {
+     "written_kinds": [
+      "evidence",
+      "evidence",
+      "evidence"
+     ],
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 1,
+      "known_unsupported": 0,
+      "checked": 1,
+      "passed": 1
+     },
+     "batches": 1,
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "passed",
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "shown",
+        "reach": "not-stated"
+       },
+       "o2": {
+        "status": "passed",
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "reach": "not-stated"
+       }
+      },
+      "intents": {
+       "i1": "fulfilled"
+      },
+      "project": "passed"
+     },
+     "project_status": "passed"
     }
    }
   }

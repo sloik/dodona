@@ -692,8 +692,9 @@ function recordVerdicts(asked, sessions, snapshot, ends, { waitMs = LEDGER_WAIT_
         },
       });
       const assignment = assignments?.get(end.name);
-      // Decision 0094, rule 7: what a sample is taken for includes the minimum, so a result below it is none of its results.
-      if (assignment && end.runs.length > 0 && isolationRank(end.isolation) >= isolationRank(own(snapshot.judged.policy, 'min_isolation'))) {
+      // Decision 0094, rule 7: what a sample is taken for includes the minimum, so a pass below it is none of its results. A failure is one.
+      const counts = end.outcome === 'failed' || isolationRank(end.isolation) >= isolationRank(own(snapshot.judged.policy, 'min_isolation'));
+      if (assignment && end.runs.length > 0 && counts) {
         const receipt = identityOf({ assignment, runs: end.runs });
         entries.push({ kind: 'sample-result', body: { assignment, writer: site.writer, receipt, verdict: end.outcome } });
       }
