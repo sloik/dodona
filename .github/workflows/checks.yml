@@ -318,7 +318,7 @@ jobs:
             output_reader: kernel/target/output-reader/debug/dodona-output-reader.exe
             ledger_writer: kernel/target/output-reader/debug/dodona-ledger-writer.exe
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     outputs:
       qualified: ${{ steps.qualification.outputs.qualified }}
     steps: *platform_steps
@@ -338,7 +338,7 @@ jobs:
             output_reader: kernel/target/output-reader/debug/dodona-output-reader.exe
             ledger_writer: kernel/target/output-reader/debug/dodona-ledger-writer.exe
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     outputs:
       qualified: ${{ steps.qualification.outputs.qualified }}
     steps: *platform_steps

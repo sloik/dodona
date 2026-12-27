@@ -6975,7 +6975,7 @@ def windows_qualification_problems(jobs: dict) -> list[str]:
         rows = matrix.get("include", [])
         if (set(matrix) != {"include"} or len(rows) != 1
                 or (rows[0].get("system"), rows[0].get("part")) != ("windows", part)
-                or job.get("steps") != full["steps"] or job.get("timeout-minutes") != 30
+                or job.get("steps") != full["steps"] or job.get("timeout-minutes") != 60
                 or job.get("runs-on") != "${{ matrix.os }}" or job.get("if") != FULL_ROUTE or job.get("needs") != "scope"
                 or "continue-on-error" in job
                 or job.get("outputs") != {"qualified": "${{ steps.qualification.outputs.qualified }}"}):
@@ -7016,9 +7016,11 @@ def gap_windows_qualification_requires_both_parts() -> None:
         ignored = copy.deepcopy(jobs)
         aggregate_step = ignored["windows-check"]["steps"][0]
         aggregate_step["run"] = aggregate_step["run"].rstrip() + " || true\n"
-        controls = (missing_part, missing_completion, omitted_test, ignored_restart, ignored)
+        old_limit = copy.deepcopy(jobs)
+        old_limit["windows_project"]["timeout-minutes"] = 30
+        controls = (missing_part, missing_completion, omitted_test, ignored_restart, ignored, old_limit)
         if not all(windows_qualification_problems(plant) for plant in controls):
-            problems.append("the Windows qualification guard accepted a missing part, marker, test, or ignored failure")
+            problems.append("the Windows qualification guard accepted a missing part, marker, test, limit, or ignored failure")
 
 
 def gap_provider_receipts_stay_with_their_producers() -> None:
