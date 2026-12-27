@@ -19433,6 +19433,29 @@ GAP_CHECKS = [gap_word, gap_names]
         self.assertIn("its text stands 2 times in notes.md", check_gap_controls.misfit(self.root, self.WORD._replace(find="oo")) or "it fits")
         self.assertIsNone(check_gap_controls.misfit(self.root, self.WORD._replace(find="ooo")))
 
+    def test_a_check_that_never_ends_has_reported_nothing(self):
+        with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("a check", check_gap_controls.LIMIT)) as ran:
+            self.assertEqual(check_gap_controls.reported(self.root, "gap_word"), ([], f"it was still running after {check_gap_controls.LIMIT} seconds"))
+        self.assertEqual(ran.call_args.kwargs["timeout"], check_gap_controls.LIMIT)
+
+    def command(self, *words: str) -> tuple[int, str]:
+        """How the command ends in this repository, and what it prints. The lint job sees nothing else of it."""
+        told = io.StringIO()
+        with patch.object(check_gap_controls, "ROOT", self.root), patch.object(sys, "argv", ["check_gap_controls.py", *words]), contextlib.redirect_stdout(told):
+            return check_gap_controls.main(), told.getvalue()
+
+    def test_the_command_ends_well_only_if_every_control_holds(self):
+        self.assertEqual(self.command(), (0, "gap checks seen to fail: 2 of 2\n"))
+        self.check_is('listed if name.endswith(".bad")', "listed if False")  # the last of the two, so that one that holds comes before it
+        fault = "PROBLEM gap_names: it reports nothing about the change in more/one.bad\n"
+        self.assertEqual(self.command(), (1, fault + "gap checks seen to fail: 1 of 2\n"))
+        self.assertEqual(self.command("gap_names", "--jobs", "2"), (1, fault + "gap checks seen to fail: 0 of 1\n"))
+        self.assertEqual(self.command("gap_word"), (0, "gap checks seen to fail: 1 of 1\n"))
+        self.assertEqual(self.command("gap_word", "gap_more"), (2, "tools/gap-controls.json has no control for gap_more\n"))
+        (self.root / check_gap_controls.LIST).unlink()
+        ended, told = self.command()
+        self.assertEqual((ended, told.startswith("tools/gap-controls.json cannot be read")), (2, True), told)
+
 
 class CheckStatesPlantedTests(unittest.TestCase):
     """The every-state comparison counts a planted defect as caught only when the defective copy
