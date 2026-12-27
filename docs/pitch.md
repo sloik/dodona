@@ -29,7 +29,8 @@ The first round is the part worth trusting: the reviewers *refused* three intent
 Honestly, and in the same breath:
 
 - The confirmations are graded **`helper`**; the weakest act, pairing checks with criteria, is still at **`self`**, and the report leads with that. No harness the working agent cannot reach exists yet, so dodona caps its own grade and shows the cap.
-- **Deferred criteria remain**: three trials (0001/4, 0001/5, 0003/3) are due in March 2027. The one for 0003/3 has met its condition and waits for its observation to be recorded; the other two need someone outside. `passed` with deferred gates open is `delivered`, not `fulfilled`, and the status says so.
+- **Two intents wait to be confirmed again.** Planted defects were added to their checks after the reviewers had looked, so their confirmations no longer hold, and dodona calls its own project `unknown` until they do ([issue 522](https://github.com/sloik/dodona/issues/522)).
+- **Deferred criteria remain**: two trials (0001/4 and 0001/5) are due in March 2027, and both need someone outside. The third, 0003/3, was observed on 26 December. `passed` with deferred gates open is `delivered`, not `fulfilled`, and the status says so.
 - It is **early**. Two seed kernels (Rust and JavaScript, written apart) pass the same conformance kit; the kit's planted defects number in the hundreds per kernel. Stage 4 — a kernel that builds its successor — has not started.
 
 ![Separation grades from self to credentialed; dodona today: weakest act self, confirmations helper](assets/grades.svg)
