@@ -1183,10 +1183,10 @@
   },
   {
    "check": "gap_provider_fixture_shows_every_rule",
-   "file": "docs/writing-a-provider.md",
-   "find": "| `shown-to-fail` |",
-   "replace": "| |",
-   "says": "docs/writing-a-provider.md has no row saying what the rule"
+   "file": "conformance/provider/fixture-cases.json",
+   "find": ",\n      \"set\": {\n        \"obligations/3\": {\n          \"name\": \"deeper\",\n          \"verdict\": \"passed\",\n          \"defect_of\": \"narrow::defect:long-line\"\n        }\n      }",
+   "replace": "",
+   "says": "no accepted fixture has a planted defect of a planted defect"
   },
   {
    "check": "gap_provider_guide_evidence_is_counted",
