@@ -56,7 +56,7 @@ jobs:
       - name: Python, no file with the name of one of Python's own modules
         run: >-
           "$RUNNER_TEMP/lint/bin/ruff" check --no-cache --output-format=full --isolated --ignore-noqa --no-respect-gitignore
-          --select A005 --config 'lint.flake8-builtins.strict-checking = true' .
+          --target-version py312 --select A005 --config 'lint.flake8-builtins.strict-checking = true' .
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.5'

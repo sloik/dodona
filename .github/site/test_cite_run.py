@@ -569,6 +569,15 @@ class CiteRunTests(unittest.TestCase):
         self.keep(6, moved)
         self.refused("main once pointed to", record=self.record(self.commit("notes.md", "prose")))
 
+    def test_a_newer_run_of_main_does_not_matter(self):
+        """Main goes on while a commit is looked up, and it has gone on when the trace of that commit is made. That is not beside its line."""
+        newer = self.commit("notes.md", "later")
+        git(self.root, "checkout", "-q", "--detach", self.now)
+        self.host.add(9, newer)
+        self.citing()
+        self.assertEqual(json.loads((self.folder / "citation.json").read_text(encoding="utf-8"))["cited"]["run_id"], 2)
+        self.assertEqual(cite_run.recheck(self.folder, self.now, 3, self.host, self.root)["id"], 2)
+
     def lists(self, *more: str) -> str:
         """The list with more files in it, one to a line, so that two sides can add to it far enough apart."""
         return json.dumps({"directories": ["kernel", "kernel2"], "files": [SCRIPT, *more, shard_tree.LIST]}, indent=1) + "\n"

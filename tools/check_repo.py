@@ -2832,7 +2832,7 @@ def gap_ruff_f401_stays_enabled() -> None:
 # What the scripts here import that is neither Python's own nor in this repository, with what those bring along. pip is started with -m.
 LIBRARIES = {"attr", "attrs", "jsonschema", "jsonschema_specifications", "pip", "referencing", "rpds", "ruamel", "typing_extensions"}
 MODULE_NAMES_LINT = ('"$RUNNER_TEMP/lint/bin/ruff" check --no-cache --output-format=full --isolated --ignore-noqa --no-respect-gitignore '
-                     "--select A005 --config 'lint.flake8-builtins.strict-checking = true' .")
+                     "--target-version py312 --select A005 --config 'lint.flake8-builtins.strict-checking = true' .")
 
 
 def stand_in_problems(paths: list[str]) -> list[str]:
@@ -2846,7 +2846,7 @@ def stand_in_problems(paths: list[str]) -> list[str]:
             found.add(f"{path} is compiled, and could run in the place of a module whose text says something else")
         for depth, part in enumerate(parts):
             folder, name, last = "/".join(parts[:depth]), part.split(".")[0], depth == len(parts) - 1
-            if folder not in folders or last and not part.endswith((".py", ".pyd", ".so")):
+            if folder not in folders or last and not part.endswith((".py", ".pyw", ".pyd", ".so")):
                 continue
             if name in sys.stdlib_module_names or name in LIBRARIES:
                 found.add(f"{path} could run in the place of the module {name}")  # a folder too: it is a package, or stands in for a module this system lacks
@@ -2878,7 +2878,7 @@ def gap_no_file_stands_in_for_a_module() -> None:
         *stand_in_problems(paths), *unknown_libraries({path: (ROOT / path).read_text(encoding="utf-8") for path in paths if path.endswith(".py")})))
     for what, path in (("a module of Python's own beside the scripts", "tools/json.py"), ("one that is a package", ".github/site/argparse/__init__.py"),
                        ("a folder in the place of one that this system lacks", "tools/msvcrt/words.txt"), ("one in the first folder", "json.py"),
-                       ("one that was built", "tools/fnmatch.so"), ("a library", "tools/referencing.py"), ("pip", "pip/__main__.py"),
+                       ("one that was built", "tools/fnmatch.so"), ("one that only Windows takes", "tools/glob.pyw"), ("a library", "tools/referencing.py"), ("pip", "pip/__main__.py"),
                        ("a compiled file", "tools/__pycache__/canonical.cpython-312.pyc"), ("a module of another folder", "tools/cite_run.py")):
         if not stand_in_problems([*paths, path]):
             problems.append(f"stand-ins check: {what} ({path}) was not noticed")

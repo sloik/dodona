@@ -27,7 +27,7 @@ From the root of the repository, with the same versions:
 ```
 python -m pip install --no-deps --require-hashes -r .github/lint-tools.txt
 ruff check .
-ruff check --isolated --ignore-noqa --no-respect-gitignore --select A005 --config "lint.flake8-builtins.strict-checking = true" .
+ruff check --isolated --ignore-noqa --no-respect-gitignore --target-version py312 --select A005 --config "lint.flake8-builtins.strict-checking = true" .
 zizmor .github/workflows
 actionlint
 npm ci --prefix .github/eslint --ignore-scripts --no-audit --no-fund
