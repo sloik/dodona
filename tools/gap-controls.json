@@ -806,7 +806,7 @@
    "file": "kernel2/defects.json",
    "find": "a conditional append against a stale head preserves the ledger bytes",
    "replace": "a conditional append against a stale head preserves the ledger byteq",
-   "says": ": the conditional append needs a named stale-head plant"
+   "says": "kernel2: ledger: a conditional append ignores the reviewed head needs the witness run_ledger_cases: a conditional append against a stale head preserves the ledger bytes"
   },
   {
    "check": "gap_ledger_judge_keeps_held_lock_result",
@@ -1111,7 +1111,7 @@
    "file": "tools/host.py",
    "find": "        if pattern[at] == \"*\":\n",
    "replace": "        if False:\n",
-   "says": "pattern matching: thirteen stars against 45 letters answered"
+   "says": "pattern matching: '*a*a*a*a*a*a*a*a*a*a*a*a*a*b' against 45 letters answered ['False', 'False']"
   },
   {
    "check": "gap_pinned_executor_refusals_can_fail",
