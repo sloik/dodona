@@ -1002,11 +1002,38 @@ def gap_thin_coverage_is_shown() -> None:
         problems.append(f"status.coverage marks {flagged} as meeting the floor only over the tree, not a alone")
     report = {"project": {"status": "open"}, "obligations": {}, "coverage": where,
               "intents": {i: {"status": "delivered", "gates": {"hard": 1, "soft": 0, "deferred": 0, "deferred_open": 0},
-                              "score": {"met": 1, "of": 1}, "shown": {}, "exceptions": {},
+                              "score": {"met": 1, "of": 1}, "shown": {"level": "sampled", "weakest_criterion": f"{i}1"}, "exceptions": {},
                               "separation": {"weakest": "self", "act": "x", "apart_or_better": 0, "of": 0}} for i in tree}}
     text = status.render(report, False, 0, "")
+    if missing := [i for i in tree if f"shown: sampled (weakest: criterion {i}1)" not in text]:
+        problems.append(f"the status report does not name the weakest criterion of intent {missing[0]}")
     if "thinnest in tree r: intent a" not in text or "met only over tree r" not in text:
         problems.append("the status report does not show where a tree's hard gates are thin")
+
+
+STATUS_RULES = ("Acts scenarios", "Status scenarios", "The ledger, and core keys", "How a project's status is judged", "How a project's run is judged", "Why a check gave no answer")
+
+
+def unlisted_status_rules(kit: str, configuration: str) -> list[str]:
+    """The decisions from 0074 on that the kit's rules for a status link, and that the list of what can move one doesn't link."""
+    def linked(text: str, titles: tuple[str, ...]) -> set[str]:
+        parts = re.split(r"(?m)^#+ (.*)$", text)
+        found = {title.strip(): body for title, body in zip(parts[1::2], parts[2::2])}
+        if lost := [title for title in titles if title not in found]:
+            problems.append(f"no heading {lost[0]!r}: the check for changed status rules reads the text below it")
+        return {number for title in titles for number in re.findall(r"\]\(\.\./decisions/(\d{4})-", found.get(title, ""))}
+
+    return sorted(number for number in linked(kit, STATUS_RULES) - linked(configuration, ("When a newer dodona judges the same project differently",)) if number >= "0074")
+
+
+def gap_a_changed_status_rule_is_listed() -> None:
+    """A newer dodona can judge an unchanged project differently, and its owner has one list to look in."""
+    kit, configuration = ((ROOT / name).read_text(encoding="utf-8") for name in ("conformance/README.md", "docs/configuration.md"))
+    problems.extend(f"decision {number} changed a rule for a project's status (conformance/README.md), and docs/configuration.md doesn't say whether it can move one"
+                    for number in unlisted_status_rules(kit, configuration))
+    for number in ("0084", "0080"):  # one from the table, one from the sentence below it
+        if unlisted_status_rules(kit, configuration.replace(f"decisions/{number}-", "decisions/0001-")) != [number]:
+            problems.append(f"the check for changed status rules does not notice that decision {number} is missing from the list")
 
 
 def gap_native_tree_promotion_is_exercised() -> None:
@@ -3500,6 +3527,13 @@ def gap_rust_planted_defect_anchors_exist() -> None:
     check_planted_defect_anchors("kernel")
 
 
+def uncounted_defects(readme: str) -> list[str]:
+    """How many planted defects guard a rule, where a kernel's README says so. No check reads such a number, so it goes stale unseen."""
+    tens = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+    words = "two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen"
+    return re.findall(rf"(?i)\b(\d[\d,]*|(?:{tens})(?:-\w+)?|{words}) planted defects, each with a named", readme)
+
+
 def unit_plant_problems(where: str, listed, kit_names, read_source, witness_exists) -> list[str]:
     """What is wrong with one kernel's unit-witnessed planted defects (issue 253): a second
     list beside the kit's, each entry one text replacement whose named unit test, and no kit
@@ -3574,6 +3608,7 @@ def gap_unit_planted_defects_are_counted() -> None:
             if f"{len(listed)} unit-witnessed planted defects" not in readme:
                 problems.append(f"{directory}/README.md: must say {len(listed)} unit-witnessed "
                                 "planted defects, as its manifest lists")
+            problems.extend(f"{directory}/README.md: says that {count} planted defects guard a rule, and nothing counts them" for count in uncounted_defects(readme))
     for name in ("test.js", "test-run.js"):
         text = (ROOT / "kernel2" / name).read_text(encoding="utf-8")
         for uncounted in ("TEARDOWN_DEFECTS", "RUN_TEARDOWN_DEFECTS"):
@@ -3585,6 +3620,9 @@ def gap_unit_planted_defects_are_counted() -> None:
         if "unit_defects" not in text or "unit_caught" not in text:
             problems.append(f"{planter}: must plant `unit_defects` and count them as `unit_caught`, "
                             "separately from the kit catches (issue 253)")
+    guarded = "the rule; {} defects, each with a named status case, guard it"
+    if uncounted_defects(" ".join(map(guarded.format, ("nine planted", "Twenty-eight planted", "1,041 planted", "planted")))) != ["nine", "Twenty-eight", "1,041"]:
+        problems.append("the check for uncounted planted defects does not tell a stated number from none")
     # The controls: each planted entry must be refused, and a sound one accepted.
     sources = {"a": "once", "b": "x x"}
     good = {"name": "real", "file": "a", "find": "once", "replace": "gone", "unit_witness": "w"}
@@ -8341,6 +8379,8 @@ PINNED_EXECUTOR_PLANTS = {
     "it takes a tool from wherever it was started": ('if not pathlib.Path(tool["path"]).is_absolute():', "if False:", "test_a_site_file_it_cannot_trust_is_refused"),
 }
 if sys.platform != "win32":  # where a script does not start by itself and a link may need a privilege
+    PINNED_EXECUTOR_PLANTS["it does not say what about a tool it cannot measure"] = (
+        "{err.told if isinstance(err, tooltree.Unusable) else type(err).__name__}", "{type(err).__name__}", "test_a_tool_that_cannot_be_measured_is_unavailable")
     PINNED_EXECUTOR_PLANTS["it starts no program that is a link"] = (
         "    if not full.is_file():", "    if full.is_symlink() or not full.is_file():", "test_a_program_may_be_a_link_inside_its_tool")
 
@@ -12736,7 +12776,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_only_the_judge_names_a_runs_own_fields,
               gap_every_table_row_has_its_heads_cells,
               gap_a_record_says_when_it_is_built,
-              gap_the_short_report_says_why_a_project_is_not_passed]
+              gap_the_short_report_says_why_a_project_is_not_passed, gap_a_changed_status_rule_is_listed]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
@@ -13475,6 +13515,14 @@ class KitAdequacyTests(unittest.TestCase):
                         contextlib.redirect_stdout(io.StringIO()) as output:
                     status = kit_adequacy.main()
                 self.assertEqual((status, asked.call_count), (0, 2) if planted else (1, 1))
+                self.assertEqual("STALE    one place" in output.getvalue(), not planted)
+                # The list that the unit tests judge is planted by a loop of its own.
+                (kernel / "defects.json").write_text(json.dumps({"defects": [], "unit_defects": [defect | {"unit_witness": "fixture::tests::one"}]}), encoding="utf-8")
+                with patch.object(kit_adequacy, "ROOT", root), patch.object(kit_adequacy, "passes_kit", return_value=(True, [])), \
+                        patch.object(kit_adequacy, "run_unit_witness", side_effect=["passed", "rejected", "rejected"]) as asked, \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    status = kit_adequacy.main()
+                self.assertEqual((status, asked.call_count), (0, 3) if planted else (1, 1))
                 self.assertEqual("STALE    one place" in output.getvalue(), not planted)
 
     def test_a_shared_plant_requires_every_declared_witness(self):
@@ -16738,11 +16786,12 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         told = self.said("status", answer={**self.ANSWER, "policy_comparison": comparison, "project_doubts": doubts})[1]
         return told.splitlines()[-1], asked["reference_policy_identity"], self.use.canonical.identity(asked["policy"])
 
-    def held_back(self, where: str, there: str, here: str) -> str:
+    def held_back(self, where: str, there: str, here: str, floor: str = "helper") -> str:
         """The last line where the policy `here` would take the place of the one `there` and nobody approved it: what an approval
-        has to name, made of both identities (decision 0084)."""
+        has to name, made of both identities, and that it can be taken back (decision 0084)."""
         change = self.use.canonical.identity({"policy": here, "replaces": there})
-        return f"policy not the same as on {where}. To let it count, an act of kind change-policy in the owner's ledger has to name {change}"
+        return (f"policy not the same as on {where}. To let it count, an act of kind change-policy in the owner's ledger has to name {change}. "
+                f"The policy there asks for {floor} or better, and a later act of that kind can take it back (decision 0084)")
 
     def policy(self, find: str, put: str) -> None:
         path = self.project / "policy.toml"
@@ -16837,13 +16886,13 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             one, (_, there, here) = {"id": "a", "session": "s"}, self.compared()
             return {"kind": "change-policy", "result": "agreed", "target": self.use.canonical.identity({"policy": here, "replaces": there}), "actor": one, "worker": one}
 
-        def held(*acts: dict) -> None:
+        def held(*acts: dict, floor: str = "helper") -> None:
             line, there, here = self.compared(*acts)
-            self.assertEqual(line, self.held_back("refs/heads/main", there, here))
+            self.assertEqual(line, self.held_back("refs/heads/main", there, here, floor))
 
-        def by_oneself() -> None:
+        def by_oneself(*more: str) -> None:
             with (self.project / "policy.toml").open("a", encoding="utf-8", newline="\n") as file:
-                file.write('\n[separation.floor.change-policy]\nlevel = "self"\n')
+                file.write("\n".join(['\n[separation.floor.change-policy]\nlevel = "self"', *more, ""]))
 
         self.policy('["0001"]', "[]")
         held(approved())
@@ -16853,13 +16902,27 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         by_oneself()
         self.git("commit", "-q", "-a", "-m", "the line lets one approve alone")
         self.policy('["0001"]', "[]")
-        held()
+        held(floor="self")
         self.assertEqual(self.compared(approved())[0], told)
-        held(approved(), {**approved(), "result": "refused"})  # an approval can be taken back (decision 0084)
+        held(approved(), {**approved(), "result": "refused"}, floor="self")  # an approval can be taken back (decision 0084)
         self.policy('level = "self"', 'level = "apart"')
         self.assertEqual(self.compared(approved())[0], told)  # nor raise it: what was agreed before is what counts
         self.policy('policy = "0.2"', 'reference = "easy"\npolicy = "0.2"')  # a policy that names another line is not let in by anybody
         self.assertEqual(self.compared(approved())[0], differs)
+
+        # Where the policy on the line asks for more than an act can show, no act is of any use, so none is asked for.
+        for bar in ('level = "apart"', 'level = "self"\nsource = "checked"'):
+            self.git("checkout", "-q", "HEAD", "--", "inner/greet/policy.toml")
+            self.policy('level = "self"', bar)
+            self.git("commit", "-q", "-a", "-m", "the line asks for more")
+            self.policy('["0001"]', "[]")
+            for acts in ((), (approved(),)):
+                with self.subTest(bar=bar, acts=len(acts)):
+                    self.assertEqual(self.compared(*acts)[0], f"{differs}. The policy there asks for more than an act in the owner's ledger can show yet, so no act lets "
+                                     "this one count (decision 0074). It counts once it stands there too")
+            self.git("checkout", "-q", "HEAD", "--", "inner/greet/policy.toml")
+            self.policy(bar, 'level = "self"')
+            self.git("commit", "-q", "-a", "-m", "and lets one approve alone again")
 
     def test_a_run_names_its_ledger_and_its_executor_and_a_status_does_not(self):
         for verb, more in (("status", set()), ("run", {"ledger", "executor", "batch_wait_floor_ms"})):
@@ -17519,6 +17582,13 @@ class PinnedExecutorTests(unittest.TestCase):
         self.assertIn("checker", self.said(report))
         with contextlib.chdir(self.root):  # and the kit passes the reason on
             self.assertIn("the site file names no tool checker", run_provider_kit.provider_answers.relay_executor.trouble(run, report))
+
+    @unittest.skipIf(sys.platform == "win32", "the text of a link is no bytes there, and a link may need a privilege")
+    def test_a_tool_that_cannot_be_measured_is_unavailable(self):
+        run = self.described("print('it ran')")
+        os.symlink(b"caf\xe9.txt", os.fsencode(self.checker / "read me"))
+        report, = self.reports(run)
+        self.assertEqual((report["end"], self.said(report)), ("unavailable", "pinned_executor: the tool checker could not be measured: link-not-utf8 at 'read me'\n"))
 
     def test_a_tool_that_changed_while_it_ran_gives_no_result(self):
         for change, at in {"touch()": "new", "symlink_to('../..')": "checker"}.items() if sys.platform != "win32" else (("touch()", "new"),):

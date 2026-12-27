@@ -293,8 +293,8 @@ def ended(answer: dict) -> int:
     return 2 if "refused" in answer else 0
 
 
-def compared(answer: dict, where: str) -> str:
-    """The report's last line: which policy this one was compared with, and whether it is the same."""
+def compared(answer: dict, where: str, there: dict | None) -> str:
+    """The report's last line: which policy this one was compared with, and whether it is the same. `there` is the one it was compared with."""
     where, comparison = one_line(where), answer.get("policy_comparison", {})
     match comparison.get("comparison"):
         case "same":
@@ -302,7 +302,12 @@ def compared(answer: dict, where: str) -> str:
         case "differs":
             differs, doubts = f"policy not the same as on {where}", set(answer["project_doubts"])
             if NOT_APPROVED in doubts:
-                return f"{differs}. To let it count, an act of kind change-policy in the owner's ledger has to name {comparison['change_identity']}"
+                floor = there["floors"].get("change-policy", "helper")
+                if floor not in ("self", "helper") or there.get("change_policy_source", "declared") != "declared":  # an act here shows only what it declares
+                    return (f"{differs}. The policy there asks for more than an act in the owner's ledger can show yet, so no act lets this one count (decision 0074). "
+                            "It counts once it stands there too")
+                return (f"{differs}. To let it count, an act of kind change-policy in the owner's ledger has to name {comparison['change_identity']}. "
+                        f"The policy there asks for {floor} or better, and a later act of that kind can take it back (decision 0084)")
             return differs if NOT_COMPARED in doubts else (
                 f"{differs}. An approval in the owner's ledger lets it count. The policy there says how far apart from the work that has to be, "
                 "and nothing but the approval says that it was (decision 0074)")
@@ -374,7 +379,7 @@ def output(folders: list[str]) -> str:
     return " and ".join(f"{RUNS}{folder}/{PRINTED}" for folder in folders)
 
 
-def short(answer: dict, where: str, notes: list[str], project: pathlib.Path, before: dict[str, int]) -> list[str]:
+def short(answer: dict, where: str, there: dict | None, notes: list[str], project: pathlib.Path, before: dict[str, int]) -> list[str]:
     """The report as an agent reads it first: every status, for whatever is not passed the reason, and what the model asks of
     each intent's headline: how strong the evidence is and how far apart the work and its judging were (MODEL.md, Separation).
     `before` holds the runs whose output was there when this began."""
@@ -423,7 +428,7 @@ def short(answer: dict, where: str, notes: list[str], project: pathlib.Path, bef
         there, named = kept(project), {folder for each in results for folder in runs_of(each)}
         if folders := sorted((folder for folder, at in there.items() if before.get(folder) != at and folder not in named), key=lambda folder: (there[folder], folder)):
             lines.append(f"  what {'it' if len(answer['not_answered']) == 1 else 'they'} printed is in {output(folders)}")
-    return [*lines, *notes, compared(answer, where)]
+    return [*lines, *notes, compared(answer, where, there)]
 
 
 def main() -> int:
@@ -467,11 +472,12 @@ def main() -> int:
         answer = ask(site, args.verb, json.dumps(asked).encode("utf-8"), project)
         if "refused" in answer:
             raise Refused(f"the kernel refuses this project: {answer['refused']}: {answer['detail']}")
+        there = asked.get("reference_policy")
         if args.json:
             print(json.dumps(answer))
-            print("\n".join([*arrived(project, site), compared(answer, where)]), file=sys.stderr)
+            print("\n".join([*arrived(project, site), compared(answer, where, there)]), file=sys.stderr)
         else:
-            print("\n".join(short(answer, where, arrived(project, site), project, before)))
+            print("\n".join(short(answer, where, there, arrived(project, site), project, before)))
         return ended(answer)
     except (Refused, host.Refused, policy_input.NotValid, ValueError, OSError, subprocess.SubprocessError) as err:
         print(f"refused: {one_line(str(err))}", file=sys.stderr)

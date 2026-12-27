@@ -57,6 +57,7 @@ An act that names only the policy, as acts did before this record, approves noth
 
 - **That the ledger holds everything that happened.** The last two rows stay open. A branch that cuts lines from its own copy of the owner's ledger can't be told from one that never had them, because a request doesn't say what the ledger on the reference line holds. And a way back that nobody approved left no line at all. That concerns every kind of act, so it needs a rule for the ledger and not one for policies.
 - **That the act is genuine.** An act is graded by what it declares, as 0074 says.
+- **Which of two acts on two branches came first.** An act carries no time, so "after" means further down in the ledger. If two branches each add a line, whoever joins them decides which one is the last word. With the refusal above the approval the change counts, and the other way round it doesn't.
 - **That other approvals can be taken back.** A confirmed intent stays confirmed until its text changes, and a granted exception until its baseline does.
 
 ## Alternatives considered
