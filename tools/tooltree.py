@@ -31,6 +31,11 @@ class Unusable(Exception):
         super().__init__(reason)
         self.at = at
 
+    @property
+    def told(self) -> str:
+        """The reason and the path, in ASCII: a name that is no text can stand in no message."""
+        return str(self) if self.at is None else f"{self} at {self.at!a}"
+
 
 def outside(path: str, target: str) -> bool:
     """Whether the text of the link at `path` leads out of the tree, on any platform."""
@@ -38,22 +43,29 @@ def outside(path: str, target: str) -> bool:
     return target.startswith("/") or DRIVE.match(target) is not None or "\\" in target or landed == ".." or landed.startswith("../")
 
 
+# The kinds of disk there are, by what they take for one name. Upper and lower case may make two names or not, and so may a letter with its
+# accent together and apart: only the same text is one name, or the accent doesn't matter, or case doesn't, or neither does.
+DISKS = (str, lambda path: unicodedata.normalize("NFC", path), str.casefold, pathcheck.fold)
+
+
 class Links(dict):
     """The text of each link of a tree, by its path."""
 
     def __init__(self, items: list[dict]):
         super().__init__((item["path"], item["target"]) for item in items if item["kind"] == "link")
-        self.folded = {pathcheck.fold(path): target for path, target in self.items()}
-
-    def named(self, path: str) -> str | None:
-        """The text of the link that a system may find under this name, or None. macOS and Windows find it in upper and in lower
-        case, and macOS also if a letter and its accent are written apart. The names in a tree are all in one form (NFC)."""
-        return self.get(unicodedata.normalize("NFC", path), self.folded.get(pathcheck.fold(path)))
+        self.found = []  # on each kind of disk. If two links have one name for a disk, they aren't on that disk
+        for name in DISKS:
+            times = collections.Counter(map(name, self))
+            self.found.append((name, {name(path): target for path, target in self.items() if times[name(path)] == 1}))
 
 
 def leads_out(path: str, links: Links) -> bool:
-    """Whether the link at `path` leads out of the tree when it is followed, through every other link on the way."""
-    at, ahead, followed = path.split("/")[:-1], links[path].split("/")[::-1], 1
+    """Whether the link at `path` leads out of the tree when it is followed, through every other link on the way, on any kind of disk."""
+    return any(leaves(path, links[path], name, found) for name, found in links.found)
+
+
+def leaves(path: str, target: str, name, found: dict[str, str]) -> bool:
+    at, ahead, followed = path.split("/")[:-1], target.split("/")[::-1], 1
     while ahead:
         part = ahead.pop()
         if part == "..":
@@ -62,7 +74,7 @@ def leads_out(path: str, links: Links) -> bool:
             at.pop()
         elif part not in ("", "."):
             at.append(part)
-            if (onward := links.named("/".join(at))) is not None:
+            if (onward := found.get(name("/".join(at)))) is not None:
                 if followed == FOLLOWED:
                     return False
                 followed += 1

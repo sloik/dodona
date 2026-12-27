@@ -290,6 +290,32 @@
         }
       ],
       "digest": "sha256:b5f327df77fc8796d9b39f2786c446eec6c46b6cd6664afa3ed8eeeb22aea1ab"
+    },
+    {
+      "name": "two links whose names differ only in case, and one that names neither",
+      "items": [
+        {
+          "path": "t/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "a/b/c/up",
+          "kind": "link",
+          "target": "."
+        },
+        {
+          "path": "a/b/c/Up",
+          "kind": "link",
+          "target": "../../../t"
+        },
+        {
+          "path": "hello/word",
+          "kind": "link",
+          "target": "../a/b/c/UP/../../word"
+        }
+      ],
+      "digest": "sha256:7eb71d3cf39c8e796ebf0ab8a089c87684f54b7dd7457ed53814615a3f7afaee"
     }
   ],
   "reject": [
@@ -808,6 +834,156 @@
           "path": "hello/word",
           "kind": "link",
           "target": "../a/b/c/e\u0301/../../word"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "hello/word"
+    },
+    {
+      "name": "a link that leads out through a folder whose name differs from a link's only in case",
+      "items": [
+        {
+          "path": "t/X/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "t/x",
+          "kind": "link",
+          "target": "../a/b/c"
+        },
+        {
+          "path": "a/b/c/s",
+          "kind": "link",
+          "target": "../../../t"
+        },
+        {
+          "path": "a/x",
+          "kind": "link",
+          "target": "b/c/s/X/../../../word"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "a/x"
+    },
+    {
+      "name": "a link that leads out only on a disk where case and an accent apart both make another name",
+      "items": [
+        {
+          "path": "s/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "a/b/c/d/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "s/\u00e9",
+          "kind": "link",
+          "target": "../a/b/c/d"
+        },
+        {
+          "path": "s/up",
+          "kind": "link",
+          "target": "../a/b/c/d"
+        },
+        {
+          "path": "s/here",
+          "kind": "link",
+          "target": "."
+        },
+        {
+          "path": "hello/word",
+          "kind": "link",
+          "target": "../s/here/e\u0301/../UP/../../../word"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "hello/word"
+    },
+    {
+      "name": "a link that leads out only on a disk where case makes another name and an accent apart does not",
+      "items": [
+        {
+          "path": "t/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "a/b/c/\u00e9",
+          "kind": "link",
+          "target": "../../../t"
+        },
+        {
+          "path": "a/b/c/\u00c9",
+          "kind": "link",
+          "target": "."
+        },
+        {
+          "path": "hello/word",
+          "kind": "link",
+          "target": "../a/b/c/e\u0301/../../word"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "hello/word"
+    },
+    {
+      "name": "a link that leads out only on a disk where an accent apart makes another name and case does not",
+      "items": [
+        {
+          "path": "t/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "a/b/c/d/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "a/b/c/up",
+          "kind": "link",
+          "target": "../../../t"
+        },
+        {
+          "path": "t/\u00e9",
+          "kind": "link",
+          "target": "../a/b/c/d"
+        },
+        {
+          "path": "hello/word",
+          "kind": "link",
+          "target": "../a/b/c/UP/e\u0301/../../../word"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "hello/word"
+    },
+    {
+      "name": "a link that leads out only on a disk where neither case nor an accent apart makes another name",
+      "items": [
+        {
+          "path": "p/q/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "p/q/\u00e9",
+          "kind": "link",
+          "target": "."
+        },
+        {
+          "path": "p/q/up",
+          "kind": "link",
+          "target": "."
+        },
+        {
+          "path": "hello/word",
+          "kind": "link",
+          "target": "../p/q/e\u0301/UP/../../../word"
         }
       ],
       "reason": "link-leaves-the-tree",

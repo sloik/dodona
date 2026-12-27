@@ -882,6 +882,11 @@ def gap_tool_tree_digest_matches_its_vectors() -> None:
     def text(before: str, after: str):
         return lambda path, target: outside(path, target.replace(before, after))
 
+    class LastCounts(tooltree.Links):
+        def __init__(self, items: list[dict]):
+            super().__init__(items)
+            self.found = [(name, {name(path): target for path, target in self.items()}) for name, _ in self.found]
+
     def folding(items: list[dict]) -> str:
         if pathcheck.collisions([item["path"] for item in items]):
             raise tooltree.Unusable("colliding-paths")
@@ -903,10 +908,10 @@ def gap_tool_tree_digest_matches_its_vectors() -> None:
                 "a link is followed through one other only": (tooltree, "FOLLOWED", 2),
                 "a ring of links leads out": (tooltree, "leads_out", lambda path, links: links.get(str(pathlib.PurePosixPath(path).parent / links[path]))
                                               == path.split("/")[-1] or leads_out(path, links)),
-                "a link is not found in another spelling": (tooltree.Links, "named", dict.get),
-                "a link is found in upper and lower case only": (tooltree.Links, "named", lambda links, path: {each.casefold(): links[each] for each in links}.get(path.casefold())),
-                "a link is found with its accents apart only": (tooltree.Links, "named", lambda links, path: links.get(unicodedata.normalize("NFC", path))),
-                "a link in another spelling leads out": (tooltree.Links, "named", lambda links, path: links.get(path, links.folded.get(pathcheck.fold(path)) and ".."))}
+                **{f"no disk is one where {what}": (tooltree, "DISKS", tuple(disk for disk in tooltree.DISKS if disk is not left_out))
+                   for left_out, what in zip(tooltree.DISKS, ("only the same text is one name", "only an accent apart is no other name", "only case makes no other name",
+                                                              "neither makes another name"), strict=True)},
+                "of two links that are one name for a disk the last counts": (tooltree, "Links", LastCounts)}
     for what, (module, name, instead) in changed.items():
         with mock.patch.object(module, name, instead):
             if not differences():
@@ -8438,6 +8443,8 @@ PACKAGE_PLANTS = {
         "a run does not list them": ('if t["name"] in ("node", PACKAGES)]', 'if t["name"] == "node"]', "test_a_test_finds_what_is_installed", "the host refuses this run: tool-not-in-run"),
         "a run names a file that no argument may": ("        if NAMEABLE.fullmatch(entry.name):\n", "        if True:\n",
                                                     "test_a_run_says_where_the_packages_are_by_any_file_among_them", "the host refuses this run: bad-path"),
+        "a run names a file with a name too long for one": ('NAMEABLE = re.compile(r"[A-Za-z0-9._-]{1,100}")', 'NAMEABLE = re.compile(r"[A-Za-z0-9._-]+")',
+                                                           "test_a_run_says_where_the_packages_are_by_any_file_among_them", "the host refuses this run: bad-path"),
         "files of the project are taken for theirs": ('if any(f["path"].split("/")[0].casefold() == INSTALLED for f in body["inputs"]):', "if False:",
                                                       "test_a_binding_that_claims_installed_files_is_told_so", "('error', 'not-this-test') != ('unsupported', 'installed-files-claimed')"),
         "a file in the link's place is not seen": ('f["path"].split("/")[0].casefold() == INSTALLED', 'f["path"].casefold().startswith(INSTALLED + "/")',
@@ -12543,8 +12550,9 @@ def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
         "a child nobody defined": (undefined, ["doubt: a required intent's child is not defined", "intent i is open"]),
         "a required intent that stands twice": (report("unknown", "unknown", required=("i", "i"), i="draft"), ["intent i is draft"]),
         "a passed check with no mistake planted for it": (
-            report("unknown", "unknown", good="none-planted", i="open"),
-            ["intent i is open", unplanted, *(unplanted.replace("intent i", f"intent {name}") for name in ("child", "grandchild"))]),
+            report("unknown", "unknown", good="none-planted", i="open", child="open", grandchild="open"),
+            ["intent i is open", "intent child is open, and intent i needs it", unplanted, "intent grandchild is open, and intent child needs it",
+             *(unplanted.replace("intent i", f"intent {name}") for name in ("child", "grandchild"))]),
         "a passed check whose planted mistake went unnoticed": (
             report("unknown", "unknown", required=("grandchild",), good="not-shown", grandchild="open"),
             ["intent grandchild is open", "check good passed and does not count, because a check with a mistake planted for it has not passed: "
@@ -17211,6 +17219,11 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertIsNone(self.use.fault([{"path": "a/index.js", "kind": "file", "identity": "sha256:" + "a" * 64}], "here"))
         with patch.object(self.use.tooltree, "listing", side_effect=self.use.tooltree.Unusable("unreadable")):
             self.assertEqual(self.use.listed(self.project, "here"), "a part of here cannot be read")
+        for path, said in (("a/readme", "'a/readme'"), ("a/\udce9", r"'a/\udce9'")):  # what a site's tool says that has become one since
+            with self.subTest(path=path), patch.object(self.use.tooltree, "listing", return_value=[{"path": path, "kind": "link", "target": "caf\udce9.txt"}]), \
+                    self.assertRaises(self.use.Unseen) as told:
+                self.use.measured(self.project, self.use.identity)
+            self.assertEqual(str(told.exception), f"{self.project.name} could not be measured: {'bad-path' if 'udce9' in said else 'link-not-utf8'} at {said}")
 
         with patch.object(self.use.tooltree, "listing", return_value=[{"path": "con/index.js", "kind": "file", "identity": "sha256:" + "a" * 64}]):
             (self.project / "node_modules").mkdir()

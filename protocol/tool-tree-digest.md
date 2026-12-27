@@ -38,7 +38,7 @@ A tree is refused, and has no digest, if:
 - a path breaks a rule that holds here, or stands in the listing twice;
 - a link's target is not UTF-8;
 - a link's target is absolute on some platform (`/lib`, `C:/lib`, or `C:lib`, which starts from the folder in use on that drive), or holds a `\`, which Windows reads as a `/`. A letter and two colons, as in `B::Deparse.3pm`, are a name;
-- a link's target leads outside the tree from where the link is. That is read in both ways: from the text of the target alone, and followed step by step, where `..` after another link goes up from where that link leads. On the way a link counts as found if its name differs only in case, or has a letter and its accent written apart, because macOS and Windows find it then. After 64 links the way counts as leading nowhere, and so does a ring;
+- a link's target leads outside the tree from where the link is. That is read in both ways: from the text of the target alone, and followed step by step, where `..` after another link goes up from where that link leads. After 64 links the way counts as leading nowhere, and so does a ring. It is followed four times, because a disk decides under which names it finds a link. Upper and lower case may matter to it or not, and so may a letter and its accent being written apart. The tree is refused if the link leads out on any of these four kinds of disk. A disk that takes two links for one can't hold both, so on such a disk neither is there;
 - it contains anything that is not a regular file or a symbolic link (a device, a socket, a named pipe);
 - it is empty.
 

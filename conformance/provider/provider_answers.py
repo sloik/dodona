@@ -106,7 +106,7 @@ def measured(path: pathlib.Path, identity: Callable[[bytes], str]) -> str:
     try:
         return tooltree.digest(tooltree.listing(path)) if path.is_dir() else identity(path.read_bytes())
     except (OSError, tooltree.Unusable) as err:
-        raise Unseen(f"{path.name} could not be measured: {type(err).__name__}") from err
+        raise Unseen(f"{path.name} could not be measured: {err.told if isinstance(err, tooltree.Unusable) else type(err).__name__}") from err
 
 
 class Answers:
