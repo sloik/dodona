@@ -21,6 +21,7 @@ import sys
 import tempfile
 from typing import NamedTuple
 
+from kit_adequacy import anchor_count
 from run_kit import read_answer
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -79,7 +80,7 @@ def misfit(root: pathlib.Path, one: Control) -> str | None:
         return None
     if one.replace is None:
         return "it does not say what takes the place of its text"
-    times = place.read_bytes().count(one.find.encode())
+    times = anchor_count(place.read_bytes().decode(errors="replace"), one.find)
     return None if times == 1 else f"its text stands {times} times in {one.file}, and it has to stand there once"
 
 

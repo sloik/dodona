@@ -19427,6 +19427,12 @@ GAP_CHECKS = [gap_word, gap_names]
                 (self.root / check_gap_controls.LIST).write_text(text, encoding="utf-8")
                 self.assertRegex("".join(check_gap_controls.list_problems(self.root, [])), "cannot be read|holds something")
 
+    def test_a_text_that_can_begin_at_two_places_does_not_fit(self):
+        # The change is made at the first place, and the control would speak for another one.
+        (self.root / "notes.md").write_text("one goood word\n", encoding="utf-8")
+        self.assertIn("its text stands 2 times in notes.md", check_gap_controls.misfit(self.root, self.WORD._replace(find="oo")) or "it fits")
+        self.assertIsNone(check_gap_controls.misfit(self.root, self.WORD._replace(find="ooo")))
+
 
 class CheckStatesPlantedTests(unittest.TestCase):
     """The every-state comparison counts a planted defect as caught only when the defective copy
