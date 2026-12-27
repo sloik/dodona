@@ -25,7 +25,8 @@ Then both kernels read texts made at random, with `canonical` and with `key`
 preimages with fields and sets that a key refuses. Here the reference answers
 too (`tools/canonical.py`), so two kernels that are wrong the same way differ
 from it. Every answer has to be the same in full, the reason of a refusal
-included.
+included. A nonempty sample adds one value per command inside 100,000
+arrays, after drawing the requested number of texts.
 """
 from __future__ import annotations
 
@@ -43,7 +44,6 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import canonical  # noqa: E402
-import host  # noqa: E402
 import run_kit  # noqa: E402
 
 # What a run without arguments uses. The repository's own check asks whether these texts show each planted defect.
@@ -207,10 +207,16 @@ def some_preimage(rng: random.Random, sound: list[dict]) -> bytes:
 
 
 def readings(rng: random.Random, count: int) -> list[tuple[str, bytes]]:
-    """What both kernels are asked to read: the command, and its input. Every other one is a preimage."""
+    """The command and its input for both kernels. Alternate texts and preimages, then add a deep pair."""
     sound = [row["preimage"] for name in ("core-key", "core-key-more")
              for row in json.loads((ROOT / "conformance" / "vectors" / f"{name}.json").read_text(encoding="utf-8"))["accept"]]
-    return [("key", some_preimage(rng, sound)) if number % 2 else ("canonical", some_text(rng)) for number in range(count)]
+    asked = [("key", some_preimage(rng, sound)) if number % 2 else ("canonical", some_text(rng)) for number in range(count)]
+    if asked:
+        # Draw these last so every earlier question still follows from the same seed.
+        for command in ("canonical", "key"):
+            deep = b"[" * 100_000 + some_value(rng).encode("utf-8") + b"]" * 100_000
+            asked.append((command, deep if command == "canonical" else b'{"inputs":{"x-deep":' + deep + b'}}'))
+    return asked
 
 
 def by_the_rules(command: str, data: bytes) -> dict:
@@ -219,11 +225,9 @@ def by_the_rules(command: str, data: bytes) -> dict:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         return {"refused": "not-json"}
-    if reason := canonical.fault(text):
+    if reason := canonical.fault(text, 64):
         return {"refused": reason}
     value = json.loads(text)
-    if host.depth(value) > 64:
-        return {"refused": "too-deep"}
     if command == "key":
         try:
             return {"core_key": canonical.core_key(value)}
@@ -246,7 +250,7 @@ def differing(first: list[str], second: list[str], asked: list[tuple[str, bytes]
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--rounds", type=int, default=20, help="variants per scenario")
-    ap.add_argument("--texts", type=int, default=READINGS, help="texts and preimages to read")
+    ap.add_argument("--texts", type=int, default=READINGS, help="texts and preimages to read, plus two deep inputs for a nonempty sample")
     ap.add_argument("--seed", type=int, default=SEED)
     ap.add_argument("--a", nargs="+", required=True)
     ap.add_argument("--b", nargs="+", required=True)

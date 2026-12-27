@@ -353,18 +353,18 @@ def strict_load(raw: bytes, limit: int | None = 64):
     except UnicodeDecodeError:
         raise Refused("encoding") from None
     try:
-        try:
-            value = json.loads(text, object_pairs_hook=no_repeats, parse_float=no_fractions, parse_int=safe_integer, parse_constant=not_json)
-            faulty = half_pair(value)
-        except ValueError:
-            faulty = True
-        if faulty:
-            raise Refused(WIRE_REASONS[canonical.fault(text)])
-    except RecursionError:
-        raise Refused("too-deep") from None  # nested beyond what the reader can hold, so far beyond 64
-    if limit is not None and depth(value) > limit:
-        raise Refused("too-deep")
-    return value
+        value = json.loads(text, object_pairs_hook=no_repeats, parse_float=no_fractions, parse_int=safe_integer, parse_constant=not_json)
+    except (ValueError, RecursionError) as err:
+        fallback = "too-deep" if isinstance(err, RecursionError) else "malformed"
+    else:
+        if not half_pair(value):
+            if limit is not None and depth(value) > limit:
+                raise Refused("too-deep")
+            return value
+        fallback = "encoding"
+    # The decoder can stop early, even before an error that takes precedence over depth.
+    reason = canonical.fault(text)
+    raise Refused(WIRE_REASONS[reason] if reason else fallback)
 
 
 TOOL_NAME_TEXT = re.compile(r"[A-Za-z0-9._-]+")
