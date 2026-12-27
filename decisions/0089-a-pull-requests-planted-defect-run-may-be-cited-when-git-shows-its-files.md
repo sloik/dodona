@@ -11,6 +11,7 @@ governs:
   - .github/site/reconcile_trace.py
   - .github/site/shard_tree.py
   - .github/workflows/checks.yml
+  - .github/workflows/lint.yml
   - .github/workflows/trace-reconciliation.yml
   - conformance/project/mutation-receipt.test.js
   - conformance/project/self-grant-evidence.test.js
@@ -48,6 +49,7 @@ From what the shards themselves recorded between 24 December 2026, 23:30 UTC and
 
 - Nobody can say for certain which merge it ran. So each one it can have been is made again: the head with every commit of `main` that it doesn't hold, and with the newest one that it does. All of them have to give exactly these listed files.
 - No listed file under `.github/` may differ in any of these commits of `main`. So a pull request that changes the workflow, or a script that vouches for a run, can't vouch for itself. Such a change is planted again on `main`.
+- None of these merges held a file, listed or not, that neither that commit of `main` nor the commit that took the head in holds. A pull request can add a file in one head and take it out in the next. In the run of the first it can have stood in for a module that a script imports (rule 8).
 - Every pull request that had been opened from the branch by then goes into `main`, and its base was never another branch or rewritten.
 
 **3. Everything else in 0067 stays.** The run is this repository's `checks.yml`, from one of its own branches. It succeeded with all its shards and both summaries. Its receipts carry the same digest, tools included, and reconcile again from their logs. Citations don't chain, and a manual run cites nothing.
@@ -60,11 +62,16 @@ From what the shards themselves recorded between 24 December 2026, 23:30 UTC and
 
 **7. A run counts its own shards or cited ones, in every attempt.** All jobs of a run can be run again, and what the earlier attempts left is still there. If one of them planted the defects itself, the lookup cites nothing, even if all that is left is what a failed shard had found. If one of them cited and this one doesn't, a note takes the place of the old citation. Until now such a run could end red with nothing wrong ([issue 481](https://github.com/sloik/dodona/issues/481)).
 
-**8. In a shard, nothing runs but listed files, from the first step on.** Python looks for a module beside the script before it looks into its own library. So a file that nobody had listed, with the name `argparse.py` for example, could run in a shard before the checkout was removed, and no digest showed it. While only pushes to `main` were cited, such a file stood in `main` for everyone to see. A pull request can add it in one head and take it out again in the next, and the run of the first would then vouch for the merge. So the script that builds the tree runs from a folder that holds only it and the module it needs, both taken from the commit under test.
+**8. What plants the defects, and what vouches for them, runs among listed files only.** Python looks for a module beside the script before it looks into its own library. So a file that nobody had listed, with the name `argparse.py` for example, could run in a shard before the checkout was removed, and no digest showed it. The same goes for the job that looks for a run to cite, and for the two summaries, which compare the judges' reports, reconcile the logs and verify a citation. While only pushes to `main` were cited, such a file stood in `main` for everyone to see. A pull request can add it in one head and take it out again in the next, and the run of the first would then vouch for the merge.
+
+So each of these jobs first copies the listed files out of the commit under test, and starts every script in that copy. The script that makes the copy runs from a folder that holds only it and the module it needs, both taken from the same commit. One job stays in the checkout on purpose: it judges the unchanged kernels among all files, and the summaries compare the shards with it. For that job there is the third point of rule 2.
+
+No such file may get into `main` either, since other scripts do run in a checkout of it. Lint refuses a Python file with the name of one of Python's own modules. The repository check refuses more: also a compiled file, and one named like a library that a script imports, or like a module in another folder.
 
 ## What this does not settle
 
-- **Squash merges, rebase merges and fast-forwards.** After the first two, the pull request's head isn't in `main`'s history. After the third, no commit of `main` merges it. Nothing is cited then, and the shards run as they do today.
+- **Squash merges, rebase merges and fast-forwards.** After the first two, the pull request's head isn't in `main`'s history. After the third, no commit of `main` merges it. Nothing is cited then, and the shards run as they do today. If the branch had taken `main` in before such a fast-forward, the commits that `main` pointed to until then stand beside its line. Its first parents no longer say what a run met, so from then on nothing at all is cited, as long as GitHub lists a push of one of those commits. This has not happened in this repository.
+- **Scripts that run in a checkout of `main`.** The collectors of the evidence, the trace and the repository check do. Rule 8 keeps files with a misleading name out of `main`. It can't do more: whoever gets a harmful change past the review doesn't need such a file, because these scripts are no listed files and can be changed themselves.
 - **A push that comes while `main` itself still plants.** After a squash merge, or a change to the workflow, `main` has to plant for itself. Whatever is merged before that run has ended finds nothing to cite and plants as well. So nothing should be merged in that time.
 - **A pull request that changes a judge, or the tool that plants the defects.** Its run can be cited. The run on `main` would use the same changed tool and say the same, so planting again would show nothing new. The review of the change has to judge it.
 - **Somebody who may change `main`'s own rules.** Nothing in this repository stops them.
@@ -83,9 +90,9 @@ From what the shards themselves recorded between 24 December 2026, 23:30 UTC and
 
 The tests come first and are seen to fail.
 
-1. **`cite_run.py` and `shard_tree.py`:** the walk, the question to git, the misses, and the folder that the shard's script runs from. Each rule above has a test, those about git in a real repository, and each is taken out once to see that a test objects.
+1. **`cite_run.py` and `shard_tree.py`:** the walk, the questions to git, the misses, and the folder that the scripts run from. Each rule above has a test, those about git in a real repository, and each is taken out once to see that a test objects.
 2. **`reconcile_trace.py` and `intent_trace_status.py`:** a cited run may be a push to `main` or a pull request's run, with both commits. Anything else is refused as before.
-3. **`tools/check_repo.py`:** only the lookup may read other runs and their pull requests, and it may write nothing. The trace's permissions are held to the same. A lookup that cites nothing has to leave its note, even when it runs out of time. The shard's first step is run among files that would take over the script if it ran in the checkout.
+3. **`tools/check_repo.py`:** only the lookup may read other runs and their pull requests, and it may write nothing. The trace's permissions are held to the same. A lookup that cites nothing has to leave its note, even when it runs out of time. The shard's first step, the lookup and the steps of both summaries are run among files that would take over the script if it ran in the checkout, and each is also run there, to see that this would be noticed. Another check refuses such files in the repository and holds the lint command to its options.
 4. **The two checks that read the receipts:** each loses the one line that asked for another commit. A test tries both, and every defect planted in their evidence, on a run's own receipts and on cited ones. Until now nothing had tried them on a citation.
 5. **The [site guide](../.github/site/README.md) and [docs/gap-checks.md](../docs/gap-checks.md)** say what may be cited.
 

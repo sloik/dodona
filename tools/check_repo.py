@@ -967,7 +967,7 @@ def gap_vectors_distinguish_extensions_and_repeated_paths() -> None:
 def gap_tool_tree_digest_matches_its_vectors() -> None:
     """How a tool tree's digest is computed was unwritten, so a lock could not have been checked by anyone else. Then several ordinary
     tools turned out to have no digest, because their names were judged as a project's own are, and a link that leads out of the tree
-    through another link had one (decision 0090). Here each rule is taken away once, and each that went is put back once."""
+    through another link had one (decision 0090). Compare each result and test which changes to names and links the listings expose."""
     import pathcheck
     import tooltree
     vectors = json.loads((ROOT / "conformance" / "vectors" / "tool-tree.json").read_text(encoding="utf-8"))
@@ -1024,19 +1024,25 @@ def gap_tool_tree_digest_matches_its_vectors() -> None:
         return digest(items)
 
     changed = {f"the rule {reason} is gone": (pathcheck, "check", without(reason)) for reason in
-               ("not-utf8", "empty-segment", "dot-segment", "forbidden-character", "trailing-dot-or-space", "leading-space",
+               ("not-utf8", "empty", "empty-segment", "dot-segment", "forbidden-character", "trailing-dot-or-space", "leading-space",
                 "reserved-name", "not-nfc", "unassigned-character")}
     changed |= {f"the rule {reason} holds for a tool as for a project": (pathcheck, "check", again(reason))
                 for reason in ("too-long", "segment-too-long", "forbidden-character")}
     changed |= {"names that differ only in case are one": (tooltree, "digest", folding),
+                "a name may contain DEL": (pathcheck, "FORBIDDEN", pathcheck.FORBIDDEN - {"\x7f"}),
+                "a name may end in a space": (pathcheck, "check", lambda raw, **where: check(raw.rstrip(b" "), **where)),
                 "a link's own text is not judged": (tooltree, "outside", lambda path, target: False),
                 "a link with a drive in front is a name": (tooltree, "outside", text(":", "")),
                 "a link with a drive in front is a name if no slash follows": (tooltree, "DRIVE", re.compile("[A-Za-z]:/")),
+                "only an upper-case letter names a drive": (tooltree, "DRIVE", re.compile("[A-Z]:(?!:)")),
                 "a letter and two colons are a drive": (tooltree, "DRIVE", re.compile("[A-Za-z]:")),
+                "a letter and three colons are a drive": (tooltree, "DRIVE", re.compile("[A-Za-z]:(?!:)|[A-Za-z]:::")),
                 "a backslash in a link is part of a name": (tooltree, "outside", text("\\", "")),
                 "a link is not followed through the others": (tooltree, "leads_out", lambda path, links: False),
                 "a refusal does not say at which path": (tooltree.Unusable, "__init__", lambda self, reason, at=None: vars(self).update(at=None)),
                 "a link is followed through one other only": (tooltree, "FOLLOWED", 2),
+                "following stops after 63 links": (tooltree, "FOLLOWED", 63),
+                "a 65th link is followed": (tooltree, "FOLLOWED", 65),
                 "a ring of links leads out": (tooltree, "leads_out", lambda path, links: links.get(str(pathlib.PurePosixPath(path).parent / links[path]))
                                               == path.split("/")[-1] or leads_out(path, links)),
                 **{f"no disk is one where {what}": (tooltree, "DISKS", tuple(disk for disk in tooltree.DISKS if disk is not left_out))
@@ -2823,6 +2829,72 @@ def gap_ruff_f401_stays_enabled() -> None:
         problems.append("the Ruff guard did not distinguish enabled F401 from its planted faults")
 
 
+# What the scripts here import that is neither Python's own nor in this repository, with what those bring along. pip is started with -m.
+LIBRARIES = {"attr", "attrs", "jsonschema", "jsonschema_specifications", "pip", "referencing", "rpds", "ruamel", "typing_extensions"}
+MODULE_NAMES_LINT = ('"$RUNNER_TEMP/lint/bin/ruff" check --no-cache --output-format=full --isolated --ignore-noqa --no-respect-gitignore '
+                     "--target-version py312 --select A005 --config 'lint.flake8-builtins.strict-checking = true' .")
+
+
+def stand_in_problems(paths: list[str]) -> list[str]:
+    """Tracked files that could run in the place of a module that a script here imports. Python looks beside the script, and for a program without
+    a file in the folder where it starts, before it looks into its own library. Scripts here put more folders of this repository first."""
+    folders = {path.rpartition("/")[0] for path in paths if path.endswith(".py")} | {""}
+    found, places = set(), {}
+    for path in paths:
+        parts = path.split("/")
+        if path.endswith(".pyc") or "__pycache__" in parts:
+            found.add(f"{path} is compiled, and could run in the place of a module whose text says something else")
+        for depth, part in enumerate(parts):
+            folder, name, last = "/".join(parts[:depth]), part.split(".")[0], depth == len(parts) - 1
+            if folder not in folders or last and not part.endswith((".py", ".pyw", ".pyd", ".so")):
+                continue
+            if name in sys.stdlib_module_names or name in LIBRARIES:
+                found.add(f"{path} could run in the place of the module {name}")  # a folder too: it is a package, or stands in for a module this system lacks
+            if last or f"{'/'.join(parts[:depth + 1])}/__init__.py" in paths:
+                places.setdefault(name, set()).add("providers" if folder.startswith("providers/") else folder)  # each provider is a program of its own
+    return sorted(found) + [f"{name} is a module in {' and in '.join(sorted(where))}, so a script can get either" for name, where in sorted(places.items()) if len(where) > 1]
+
+
+def unknown_libraries(texts: dict[str, str]) -> list[str]:
+    """What the Python files import that `stand_in_problems` doesn't know as Python's, as this repository's or as a library."""
+    known = sys.stdlib_module_names | LIBRARIES | {path.rpartition("/")[2].removesuffix(".py") for path in texts}
+    found = set()
+    for path, text in texts.items():
+        for node in ast.walk(ast.parse(text)):
+            names = [each.name for each in node.names] if isinstance(node, ast.Import) else [node.module] if isinstance(node, ast.ImportFrom) and not node.level else []
+            found |= {f"{path} imports {name}, which LIBRARIES does not name" for name in names if name.split(".")[0] not in known}
+    return sorted(found)
+
+
+def gap_no_file_stands_in_for_a_module() -> None:
+    """A file named like a module that a script imports runs in its place, in every script of that folder. The shards and what vouches for them run
+    outside the checkout (decision 0089). The evidence, the trace and this check run in it, so no such file may get into main. ruff looks for them
+    too: it is a program of its own, which such a file cannot take over."""
+    paths = tracked_files()
+    if paths is None:
+        problems.append("stand-ins: git does not list the tracked files")
+        return
+    problems.extend(f"stand-ins: {found}" for found in (
+        *stand_in_problems(paths), *unknown_libraries({path: (ROOT / path).read_text(encoding="utf-8") for path in paths if path.endswith(".py")})))
+    for what, path in (("a module of Python's own beside the scripts", "tools/json.py"), ("one that is a package", ".github/site/argparse/__init__.py"),
+                       ("a folder in the place of one that this system lacks", "tools/msvcrt/words.txt"), ("one in the first folder", "json.py"),
+                       ("one that was built", "tools/fnmatch.so"), ("one that only Windows takes", "tools/glob.pyw"), ("a library", "tools/referencing.py"), ("pip", "pip/__main__.py"),
+                       ("a compiled file", "tools/__pycache__/canonical.cpython-312.pyc"), ("a module of another folder", "tools/cite_run.py")):
+        if not stand_in_problems([*paths, path]):
+            problems.append(f"stand-ins check: {what} ({path}) was not noticed")
+    if stand_in_problems([*paths, "providers/another/provider.py", "docs/json.md", "tools/json.txt"]) != stand_in_problems(paths):
+        problems.append("stand-ins check: a file that nothing imports was refused")
+    if not unknown_libraries({"tools/one.py": "def late():\n    import requests.sessions\n"}):
+        problems.append("stand-ins check: a library that nobody named was not noticed")
+    try:
+        steps = workflow_jobs(pinned_workflow_reader()().load((ROOT / ".github/workflows/lint.yml").read_text(encoding="utf-8")))["python-and-workflows"]["steps"]
+    except Exception as err:  # noqa: BLE001 - an unreadable lint job leaves its commands unjudged
+        problems.append(f"stand-ins: cannot read the Python lint job: {err}")
+        return
+    if [set(step) for step in steps if step.get("run") == MODULE_NAMES_LINT] != [{"name", "run"}]:
+        problems.append("stand-ins: the Python lint must look for modules named like Python's own, with no setting or waiver from the checkout")
+
+
 def eslint_scope_problem(config: str) -> str | None:
     redeclare = r"""['"]no-redeclare['"]\s*\]?\s*:\s*\[?\s*([^,}\]\r\n]+)"""
     declarations = re.findall(redeclare, config)
@@ -2844,6 +2916,33 @@ def gap_eslint_no_redeclare_stays_enabled() -> None:
 
 
 
+def check_eslint_planted_copies() -> None:
+    """Ask the configured processor for the copies it would give ESLint, without installing ESLint."""
+    script = r"""
+import assert from 'node:assert/strict';
+import config from './eslint.config.mjs';
+const { processor } = config.find(({ files }) => files?.includes('kernel2/defects.json'));
+for (const list of ['defects', 'unit_defects']) {
+  function copies(find) {
+    const defect = { name: 'probe', file: 'rule.js', find, replace: '$&' };
+    const manifest = { defects: [], unit_defects: [], [list]: [defect] };
+    return processor.preprocess(JSON.stringify(manifest), process.argv[1]);
+  }
+  assert.deepEqual(copies('once').filter(copy => copy.filename === 'rule.js').map(copy => copy.text), ['// aaa x x $&']);
+  for (const find of ['absent', 'x', 'aa', '']) {
+    assert.throws(() => copies(find), /probe.*exactly once/, list + ' accepted ' + JSON.stringify(find));
+  }
+}
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        (root / "rule.js").write_text("// aaa x x once", encoding="utf-8")
+        done = subprocess.run(["node", "--input-type=module", "-e", script, str(root / "defects.json")],
+                              cwd=ROOT, capture_output=True, timeout=30)
+    if done.returncode != 0:
+        problems.append(f"ESLint needs a single place for each planted defect: {done.stderr.decode(errors='replace')[:600]}")
+
+
 def gap_eslint_uses_locked_install() -> None:
     """The hosted JavaScript lint must install and use the locked ESLint tree."""
     try:
@@ -2863,6 +2962,7 @@ def gap_eslint_uses_locked_install() -> None:
     config = (ROOT / "eslint.config.mjs").read_text(encoding="utf-8")
     if any(config.count(part) != 1 for part in ("{ files: ['kernel2/defects.json'], processor: planted }", "rules: { 'no-undef': 'error', 'no-const-assign': 'error' }")):
         problems.append("ESLint must look at every planted copy of the second kernel for names that are gone")
+    check_eslint_planted_copies()
 
     tooling = ROOT / ".github/eslint"
     try:
@@ -3602,7 +3702,7 @@ def check_planted_defect_anchors(directory: str) -> None:
             except (OSError, UnicodeError):
                 sources[file] = None
         source = sources[file]
-        count = 0 if source is None else source.count(defect["find"])
+        count = kit_adequacy.anchor_count(source, defect["find"])
         if count != 1:
             problems.append(f"{directory}/defects.json: {defect['name']!r}: its text to replace is in {directory}/{file} {count} times, not once")
         if source is not None and directory == "kernel" and file == "src/project_status.rs":
@@ -3651,7 +3751,7 @@ def gap_js_provider_cleanup_plant_targets_shutdown() -> None:
     plants = [defect for defect in defects if defect["name"] == name and defect["file"] == "check.js"]
     source = (kernel / "check.js").read_text(encoding="utf-8")
     provider = source.partition("\nasync function runCheck(")[2]
-    if len(plants) != 1 or source.count(plants[0]["find"]) != 1 or plants[0]["find"] not in provider:
+    if len(plants) != 1 or kit_adequacy.anchor_count(source, plants[0]["find"]) != 1 or plants[0]["find"] not in provider:
         problems.append("the JavaScript provider cleanup mutation must target the provider shutdown")
 
 
@@ -3696,7 +3796,7 @@ def unit_plant_problems(where: str, listed, kit_names, read_source, witness_exis
             found.append(f"{label}: {file!r} is not a relative path inside the kernel")
             continue
         source = read_source(file)
-        count = 0 if source is None else source.count(entry["find"])
+        count = kit_adequacy.anchor_count(source, entry["find"])
         if count != 1:
             found.append(f"{label}: its text to replace is in {file} {count} times, not once")
         if entry["find"] == entry["replace"]:
@@ -3758,7 +3858,7 @@ def gap_unit_planted_defects_are_counted() -> None:
     if uncounted_defects(" ".join(map(guarded.format, ("nine planted", "Twenty-eight planted", "1,041 planted", "planted")))) != ["nine", "Twenty-eight", "1,041"]:
         problems.append("the check for uncounted planted defects does not tell a stated number from none")
     # The controls: each planted entry must be refused, and a sound one accepted.
-    sources = {"a": "once", "b": "x x"}
+    sources = {"a": "once", "b": "x x", "c": "aaa"}
     good = {"name": "real", "file": "a", "find": "once", "replace": "gone", "unit_witness": "w"}
 
     def judged(*entries):
@@ -3767,6 +3867,7 @@ def gap_unit_planted_defects_are_counted() -> None:
 
     controls = {"no list": None, "an empty list": [], "a kit defect's name": dict(good, name="kit one"),
                 "listed twice": None, "text found twice": dict(good, file="b", find="x"),
+                "overlapping matches": dict(good, file="c", find="aa"),
                 "text not found": dict(good, find="absent"), "nothing planted": dict(good, replace="once"),
                 "no such witness": dict(good, unit_witness="missing"),
                 "outside the kernel": dict(good, file="../a"), "no witness named": dict(good, unit_witness=" ")}
@@ -4299,13 +4400,13 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
 
 SHARD_JOBS = {"planted-defects-rust-shards": ("planted-defects-rust", "rust"), "planted-defects-js-shards": ("planted-defects-js", "javascript")}
 SHARD_TREE = "${{ runner.temp }}/tree"
-SHARD_TREE_STEP = """mkdir -p "$RUNNER_TEMP/outcome" "$RUNNER_TEMP/alone/.github/site" "$RUNNER_TEMP/alone/tools"
+TREE_STEP = """mkdir -p "$RUNNER_TEMP/outcome" "$RUNNER_TEMP/alone/.github/site" "$RUNNER_TEMP/alone/tools"
 for file in .github/site/shard_tree.py tools/canonical.py; do git cat-file blob "HEAD:$file" > "$RUNNER_TEMP/alone/$file"; done
-python3 "$RUNNER_TEMP/alone/.github/site/shard_tree.py" build "$RUNNER_TEMP/tree" --checkout "$GITHUB_WORKSPACE" --record "$RUNNER_TEMP/outcome/inputs.json"
-find "$GITHUB_WORKSPACE" -mindepth 1 -delete
+python3 "$RUNNER_TEMP/alone/.github/site/shard_tree.py" build "$RUNNER_TEMP/tree" --checkout "$GITHUB_WORKSPACE"
 """
-LOOKUP_RUN = """python3 .github/site/shard_tree.py build "$RUNNER_TEMP/tree" --record "$RUNNER_TEMP/inputs.json"
-python3 .github/site/cite_run.py find "$RUNNER_TEMP/inputs.json" "$RUNNER_TEMP/cited" | tee -a "$GITHUB_STEP_SUMMARY"
+MEASURED_TREE = TREE_STEP.removesuffix("\n") + ' --record "$RUNNER_TEMP/outcome/inputs.json"\n'
+SHARD_TREE_STEP = MEASURED_TREE + 'find "$GITHUB_WORKSPACE" -mindepth 1 -delete\n'
+LOOKUP_RUN = MEASURED_TREE + """python3 "$RUNNER_TEMP/tree/.github/site/cite_run.py" find "$RUNNER_TEMP/outcome/inputs.json" "$RUNNER_TEMP/cited" --checkout "$GITHUB_WORKSPACE" | tee -a "$GITHUB_STEP_SUMMARY"
 if [ -d "$RUNNER_TEMP/cited" ]; then echo "cited=true" >> "$GITHUB_OUTPUT"; fi
 """
 NOT_CITED = {"if": "${{ always() && steps.find.outputs.cited != 'true' }}", "shell": "bash", "run": """rm -rf "$RUNNER_TEMP/cited"
@@ -4317,7 +4418,7 @@ CITED_GATE = """if [ "$CITED" = true ]; then ran=skipped; else ran=success; fi
 test "$SHARDS_RESULT" = "$ran"
 test "$UNCHANGED_RESULT" = "$ran"
 """
-CITED_CHECK = 'python3 .github/site/cite_run.py check "$RUNNER_TEMP/cited" | tee -a "$GITHUB_STEP_SUMMARY"'
+CITED_CHECK = 'python3 "$RUNNER_TEMP/tree/.github/site/cite_run.py" check "$RUNNER_TEMP/cited" --checkout "$GITHUB_WORKSPACE" | tee -a "$GITHUB_STEP_SUMMARY"'
 INSTALLERS = re.compile(r"\b(?:pip3?|npm|npx|cargo\s+install|gem|brew|apt|apt-get)\b")
 
 
@@ -4362,17 +4463,23 @@ def shard_input_problems(workflow: dict, listed: dict, exists=lambda path: (ROOT
             found.append(f"{name} must keep its outcome for each attempt, whether it passed or not")
         job = jobs.get(summary, {})
         runs = [str(step.get("run", "")) for step in job.get("steps") or []]
-        compared = [i for i, run in enumerate(runs) if run == f'python3 .github/site/shard_tree.py compare "$RUNNER_TEMP/unchanged/{kernel}.json" "$RUNNER_TEMP/outcomes" {kernel} 8']
-        reconciled = [i for i, run in enumerate(runs) if "kit_adequacy.py --reconcile" in run]
+        compared = [i for i, run in enumerate(runs) if run == f'python3 "$RUNNER_TEMP/tree/.github/site/shard_tree.py" compare "$RUNNER_TEMP/unchanged/{kernel}.json" "$RUNNER_TEMP/outcomes" {kernel} 8 --checkout "$GITHUB_WORKSPACE"']
+        reconciled = [i for i, run in enumerate(runs) if 'kit_adequacy.py" --reconcile' in run]
         if "unchanged-kernels" not in (job.get("needs") or []) or CITED_GATE not in runs \
                 or not compared or not reconciled or compared[0] > reconciled[0]:
             found.append(f"{summary} must compare the judges' reports with those of the full checkout before it counts anything")
         if not {"scope", "cite"} <= set(jobs.get(name, {}).get("needs") or []) or "cite" not in (job.get("needs") or []) \
                 or (job.get("env") or {}).get("CITED") != CITED or any("continue-on-error" in step for step in job.get("steps") or []):
             found.append(f"{summary} may pass over skipped shards only when the lookup succeeded in this run and made a citation")
+        if TREE_STEP not in runs or any(runs.index(TREE_STEP) > i for i, run in enumerate(runs) if "$RUNNER_TEMP/tree" in run and run != TREE_STEP):
+            found.append(f"{summary} must copy the declared inputs before it starts a script there")
         checks = [step for step in job.get("steps") or [] if step.get("run") == CITED_CHECK]
         if len(checks) != 1 or checks[0].get("if") != "${{ env.CITED == 'true' }}" or checks[0].get("shell") != "bash":
             found.append(f"{summary} must verify the citation again before it passes over skipped shards")
+    for name in ("cite", *(summary for summary, _ in SHARD_JOBS.values())):
+        for word in re.findall(r"\bpython3?\s+(\S+)", "\n".join(str(step.get("run", "")) for step in jobs.get(name, {}).get("steps") or [])):
+            if word != "-I" and not word.startswith(('"$RUNNER_TEMP/alone/', '"$RUNNER_TEMP/tree/')):
+                found.append(f"{name} must not start {word} in the checkout, where a file that nobody lists could stand in for a module")
     lookup = jobs.get("cite", {})
     steps = lookup.get("steps") or [{}]
     looks = next((step for step in steps if step.get("id") == "find"), {})
@@ -4411,46 +4518,89 @@ def shard_digest_problems(source: str, *tests: str) -> list[str]:
 
 
 # Files nobody lists, at the places where Python looks for a module before it finds the right one: beside the script, before its library
-# in tools/, a package or a compiled file before a module of the same name, and a module that Python's library tries and does without.
-STAND_INS = (".github/site/argparse.py", ".github/site/canonical.py", "tools/glob.py", "tools/fnmatch.py", "tools/msvcrt.py", "tools/canonical/__init__.py", None)
+# in tools/, a package or a compiled file before a module of the same name, a module that Python's library tries and does without, and one in
+# the folder where a program without a file starts.
+STAND_INS = (".github/site/argparse.py", ".github/site/canonical.py", "tools/glob.py", "tools/fnmatch.py", "tools/msvcrt.py", "tools/canonical/__init__.py", "json.py", None)
+
+
+@contextlib.contextmanager
+def stand_in_checkout(texts: dict[str, bytes]):
+    """A commit that holds `texts` and STAND_INS, and a way to run a step of the workflow in it, which also tells which stand-ins ran."""
+    with tempfile.TemporaryDirectory() as temporary:
+        work = pathlib.Path(temporary).resolve()
+        checkout, runner, programs, ran = work / "checkout", work / "runner", work / "programs", work / "ran"
+        for folder in (checkout, runner, programs):
+            folder.mkdir()
+        leaves = "open({!r}, 'a').write({!r} + '\\n')\n"
+        for name, text in (texts | {name: leaves.format(str(ran), name).encode("utf-8") for name in STAND_INS if name}).items():
+            (checkout / name).parent.mkdir(parents=True, exist_ok=True)
+            (checkout / name).write_bytes(text)
+        compiled = pathlib.Path(importlib.util.cache_from_source(str(checkout / "tools/canonical.py")))
+        compiled.parent.mkdir()
+        code = compile(leaves.format(str(ran), "a compiled canonical.py"), "tools/canonical.py", "exec")
+        compiled.write_bytes(importlib.util.MAGIC_NUMBER + (1).to_bytes(4, "little") + bytes(8) + marshal.dumps(code))  # 1: not compared with its source
+        for name, does in (("cargo", "echo one"), ("node", "echo one"), ("rustc", "echo one"), ("gh", "echo HTTP 404 >&2; exit 1")):
+            (programs / name).write_text(f"#!/bin/sh\n{does}\n", encoding="utf-8")
+            (programs / name).chmod(0o755)
+        for words in (["init", "-q"], ["add", "-Af"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "a head"]):
+            subprocess.run(["git", *words], cwd=checkout, check=True, capture_output=True)
+        environment = {**os.environ, "GITHUB_WORKSPACE": str(checkout), "RUNNER_TEMP": str(runner), "ImageOS": "ubuntu26", "ImageVersion": "1", "GITHUB_RUN_ID": "1",
+                       "GITHUB_EVENT_NAME": "push", "GITHUB_STEP_SUMMARY": str(work / "summary"), "GITHUB_OUTPUT": str(work / "output"),
+                       "PATH": f"{programs}{os.pathsep}{os.environ['PATH']}", "PYTHON": sys.executable}
+
+        def step(run: str) -> tuple[subprocess.CompletedProcess, list[str]]:
+            ran.unlink(missing_ok=True)
+            done = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", 'python3() { "$PYTHON" "$@"; }\n' + run], cwd=checkout,
+                                  env=environment, capture_output=True, text=True, timeout=60, check=False)
+            return done, [f"{name} ran, which nobody lists" for name in dict.fromkeys(ran.read_text(encoding="utf-8").splitlines())] if ran.exists() else []
+        yield checkout, runner, step
 
 
 def shard_step_problems(run: str) -> list[str]:
     """The first step of a shard, run in a small checkout that also holds STAND_INS. No file that isn't listed may run, and what stays is
     the tree of listed files and its record, with the checkout empty."""
     listed = [".github/site/shard-inputs.json", ".github/site/shard_tree.py", "kernel/main.rs", "tools/canonical.py"]
-    with tempfile.TemporaryDirectory() as temporary:
-        work = pathlib.Path(temporary).resolve()
-        checkout, runner, programs, ran = work / "checkout", work / "runner", work / "programs", work / "ran"
-        for folder in (checkout, runner, programs):
-            folder.mkdir()
-        texts = {listed[0]: json.dumps({"directories": ["kernel"], "files": [listed[0], listed[1], listed[3]]}), listed[2]: "fn main() {}\n"}
-        texts |= {name: (ROOT / name).read_text(encoding="utf-8") for name in (listed[1], listed[3])}
-        leaves = "open({!r}, 'a').write({!r} + '\\n')\n"
-        texts |= {name: leaves.format(str(ran), name) for name in STAND_INS if name}
-        for name, text in texts.items():
-            (checkout / name).parent.mkdir(parents=True, exist_ok=True)
-            (checkout / name).write_text(text, encoding="utf-8")
-        compiled = pathlib.Path(importlib.util.cache_from_source(str(checkout / listed[3])))
-        compiled.parent.mkdir()
-        code = compile(leaves.format(str(ran), "a compiled canonical.py"), listed[3], "exec")
-        compiled.write_bytes(importlib.util.MAGIC_NUMBER + (1).to_bytes(4, "little") + bytes(8) + marshal.dumps(code))  # 1: not compared with its source
-        for name in ("cargo", "node", "rustc"):
-            (programs / name).write_text("#!/bin/sh\necho one\n", encoding="utf-8")
-            (programs / name).chmod(0o755)
-        for words in (["init", "-q"], ["add", "-Af"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "a head"]):
-            subprocess.run(["git", *words], cwd=checkout, check=True, capture_output=True)
-        environment = {**os.environ, "GITHUB_WORKSPACE": str(checkout), "RUNNER_TEMP": str(runner), "ImageOS": "ubuntu26", "ImageVersion": "1",
-                       "PATH": f"{programs}{os.pathsep}{os.environ['PATH']}", "PYTHON": sys.executable}
-        done = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", 'python3() { "$PYTHON" "$@"; }\n' + run], cwd=checkout,
-                              env=environment, capture_output=True, text=True, timeout=60, check=False)
-        found = [f"{name} ran, which nobody lists" for name in dict.fromkeys(ran.read_text(encoding="utf-8").splitlines())] if ran.exists() else []
+    texts = {listed[0]: json.dumps({"directories": ["kernel"], "files": [listed[0], listed[1], listed[3]]}).encode("utf-8"), listed[2]: b"fn main() {}\n"}
+    with stand_in_checkout(texts | {name: (ROOT / name).read_bytes() for name in (listed[1], listed[3])}) as (checkout, runner, step):
+        done, found = step(run)
         if done.returncode:
             return [*found, f"it ended with exit {done.returncode}: {done.stderr.strip()[-200:]}"]
         held = sorted(path.relative_to(runner / "tree").as_posix() for path in (runner / "tree").rglob("*") if path.is_file())
         if held != listed or list(checkout.iterdir()) or not json.loads((runner / "outcome/inputs.json").read_text(encoding="utf-8"))["inputs"]:
             found.append(f"it leaves {held} in the tree and {sorted(path.name for path in checkout.iterdir())} in the checkout")
         return found
+
+
+def vouching_step_problems(jobs: dict) -> list[str]:
+    """The steps that look for a run to cite and that vouch for the shards, run as the workflow has them, in a commit of the listed files that
+    also holds STAND_INS. There is nothing to look at, so each must say so in its own words, and no stand-in may run. The same step started
+    in the checkout must run one."""
+    site = str(ROOT / ".github/site")
+    sys.path.insert(0, site)
+    try:
+        import shard_tree
+    finally:
+        sys.path.remove(site)
+    found = []
+    with stand_in_checkout({path: data for path, _, data in shard_tree.contents(ROOT)}) as (_, runner, step):
+        for name in ("cite", *(summary for summary, _ in SHARD_JOBS.values())):
+            shutil.rmtree(runner)
+            runner.mkdir()
+            runs = [run for each in jobs[name]["steps"] if "python3 " in (run := str(each.get("run", "")))]
+            told = [line.strip() for line in "\n".join(runs).splitlines() if line.strip().startswith("python3 -")]
+            for run, passes, words in [*((run, *next(((passes, words) for word, passes, words in (
+                    (" find ", True, "no run is cited: ReconciliationError"), (" compare ", False, "shard_tree: FileNotFoundError"), ("--reconcile", False, "mutation receipts refused: [Errno 2]"),
+                    (" check ", False, "no run is cited: FileNotFoundError")) if word in run), (True, ""))) for run in runs), *((line, True, '"caught": 1') for line in told)]:
+                (runner / "mutation-receipt.json").write_text('{"defects": 1, "caught": 1, "all_caught": true}', encoding="utf-8")  # a refusal leaves it empty
+                done, stood_in = step(run)
+                what = f"{name}: {run.strip().splitlines()[-1][:90]}"
+                found += [f"{what}: {each}" for each in stood_in]
+                if (done.returncode == 0) != passes or words not in done.stdout + done.stderr or "Traceback" in done.stderr:
+                    found.append(f"{what}: it ended with exit {done.returncode}: {(done.stdout + done.stderr).strip()[-300:]}")
+                beside = re.sub(r'"\$RUNNER_TEMP/(?:tree|alone)/((?:\.github/site|tools)/\w+\.py)"', r"\1", run).replace("python3 -I ", "python3 ")
+                if run != TREE_STEP and not step(beside.replace(f'{MEASURED_TREE.splitlines()[2]}\n', ""))[1]:
+                    found.append(f"{what}: started in the checkout it was not noticed")
+    return found
 
 
 def cited_trace_problems(workflow: dict) -> list[str]:
@@ -4493,7 +4643,7 @@ def gap_shards_run_on_their_declared_inputs() -> None:
                 2, {"name": "Install", "working-directory": SHARD_TREE, "run": "python3 -m pip install something"}),
             f"{name} passing whatever its runner says": lambda jobs, listed, name=name: step(jobs, name, "--shard").pop("shell"),
             f"{name} losing the outcome of a failure": lambda jobs, listed, name=name: jobs[name]["steps"][-1].pop("if"),
-            f"{summary} comparing nothing": lambda jobs, listed, summary=summary: jobs[summary]["steps"].remove(step(jobs, summary, "shard_tree.py compare")),
+            f"{summary} comparing nothing": lambda jobs, listed, summary=summary: jobs[summary]["steps"].remove(step(jobs, summary, " compare ")),
             f"{summary} not waiting for the full checkout": lambda jobs, listed, summary=summary: jobs[summary]["needs"].remove("unchanged-kernels"),
             f"the unchanged {kernel} kernel not judged in the full checkout": lambda jobs, listed, kernel=kernel: step(jobs, "unchanged-kernels", "--unchanged-only").update(
                 run="\n".join(line for line in step(jobs, "unchanged-kernels", "--unchanged-only")["run"].split("\n") if kernel not in line)),
@@ -4508,7 +4658,15 @@ def gap_shards_run_on_their_declared_inputs() -> None:
             f"{summary} not verifying the citation": lambda jobs, listed, summary=summary: jobs[summary]["steps"].pop(),
             f"{summary} ignoring a refused citation": lambda jobs, listed, summary=summary: jobs[summary]["steps"][-1].update({"continue-on-error": True}),
             f"{name} not waiting for the lookup": lambda jobs, listed, name=name: jobs[name]["needs"].remove("cite"),
+            f"{summary} without the declared tree": lambda jobs, listed, summary=summary: jobs[summary]["steps"].remove(step(jobs, summary, "shard_tree.py\" build")),
+            f"{summary} reading its receipt beside the checkout's files": lambda jobs, listed, summary=summary: step(jobs, summary, "--reconcile").update(
+                run=step(jobs, summary, "--reconcile")["run"].replace("python3 -I -c", "python3 -c")),
         }
+        plants |= {f"{summary} starting {script} in the checkout": lambda jobs, listed, summary=summary, script=script, word=word: step(jobs, summary, word).update(
+            run=step(jobs, summary, word)["run"].replace(f'"$RUNNER_TEMP/tree/{script}"', script))
+                   for script, word in ((".github/site/shard_tree.py", " compare "), ("tools/kit_adequacy.py", "--reconcile"), (".github/site/cite_run.py", "cite_run.py"))}
+    plants["a lookup in the checkout"] = lambda jobs, listed: step(jobs, "cite", "cite_run.py").update(
+        run=LOOKUP_RUN.replace('"$RUNNER_TEMP/tree/.github/site/cite_run.py"', ".github/site/cite_run.py"))
     plants["a lookup that sees only the last commit"] = lambda jobs, listed: jobs["cite"]["steps"][0]["with"].pop("fetch-depth")
     plants["a lookup that says it cites whatever it found"] = lambda jobs, listed: step(jobs, "cite", "cite_run.py").update(
         run=LOOKUP_RUN.replace('if [ -d "$RUNNER_TEMP/cited" ]; then echo "cited=true" >> "$GITHUB_OUTPUT"; fi', 'echo "cited=true" >> "$GITHUB_OUTPUT"'))
@@ -4551,6 +4709,7 @@ def gap_shards_run_on_their_declared_inputs() -> None:
         for what, run in (("run in the checkout", beside), ("run in the checkout with -P", beside.replace("python3 ", "python3 -P "))):
             if not shard_step_problems(run):
                 problems.append(f"declared inputs check: the first step of a shard, {what}, was not noticed")
+        problems.extend(f"declared inputs, what vouches for the shards: {found}" for found in vouching_step_problems(workflow["jobs"]))
 
     source = (ROOT / ".github/site/shard_tree.py").read_text(encoding="utf-8")
     problems.extend(f"declared inputs: the test {name} of shard_tree.py failed" for name in shard_digest_problems(source))
@@ -7256,12 +7415,27 @@ def gap_full_qualification_job_limit() -> None:
         minutes = job.get("timeout-minutes")
         return isinstance(minutes, int) and minutes == 60
 
+    def states_limit(row: str, minutes: int) -> bool:
+        # A second limit here went stale when the Windows jobs changed. They have their own row.
+        return re.findall(r"(?<!\w)([+-]?\d+(?:\.\d+)?)[\s-]+minutes?\b", row, re.I) == [str(minutes)]
+
     workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
     jobs = workflow_jobs(pinned_workflow_reader()().load(workflow))
-    if not has_hour(jobs.get("checks", {})):
+    full = jobs.get("checks", {})
+    name = gap_full_qualification_job_limit.__name__
+    guide = (ROOT / "docs/gap-checks.md").read_text(encoding="utf-8")
+    rows = [line for line in guide.splitlines() if re.match(rf"\s*\|\s*`{name}`\s*\|", line)]
+    if not has_hour(full):
         problems.append("checks.yml: full qualification must set a 60-minute job limit")
+    elif len(rows) != 1 or not states_limit(rows[0], full["timeout-minutes"]):
+        problems.append(f"docs/gap-checks.md: {name} must give one limit, {full['timeout-minutes']} minutes as in checks.yml")
     if has_hour({}) or any(has_hour({"timeout-minutes": value}) for value in (30, 61, "60", 60.0)):
         problems.append("the full qualification check accepted a missing or changed job limit")
+    good = "Each full job has 60 minutes."
+    stale = good + " Each Windows component keeps its 30 minutes."
+    wrong = (stale, good + " " + good, "", "1.60 minutes", "-60 minutes")
+    if not states_limit(good, 60) or states_limit(good, 30) or any(states_limit(row, 60) for row in wrong):
+        problems.append("the full qualification check misread the limit in the guide")
 
 
 def windows_qualification_problems(jobs: dict) -> list[str]:
@@ -7293,7 +7467,7 @@ def windows_qualification_problems(jobs: dict) -> list[str]:
         rows = matrix.get("include", [])
         if (set(matrix) != {"include"} or len(rows) != 1
                 or (rows[0].get("system"), rows[0].get("part")) != ("windows", part)
-                or job.get("steps") != full["steps"] or job.get("timeout-minutes") != 30
+                or job.get("steps") != full["steps"] or job.get("timeout-minutes") != 60
                 or job.get("runs-on") != "${{ matrix.os }}" or job.get("if") != FULL_ROUTE or job.get("needs") != "scope"
                 or "continue-on-error" in job
                 or job.get("outputs") != {"qualified": "${{ steps.qualification.outputs.qualified }}"}):
@@ -7334,9 +7508,11 @@ def gap_windows_qualification_requires_both_parts() -> None:
         ignored = copy.deepcopy(jobs)
         aggregate_step = ignored["windows-check"]["steps"][0]
         aggregate_step["run"] = aggregate_step["run"].rstrip() + " || true\n"
-        controls = (missing_part, missing_completion, omitted_test, ignored_restart, ignored)
+        old_limit = copy.deepcopy(jobs)
+        old_limit["windows_project"]["timeout-minutes"] = 30
+        controls = (missing_part, missing_completion, omitted_test, ignored_restart, ignored, old_limit)
         if not all(windows_qualification_problems(plant) for plant in controls):
-            problems.append("the Windows qualification guard accepted a missing part, marker, test, or ignored failure")
+            problems.append("the Windows qualification guard accepted a missing part, marker, test, limit, or ignored failure")
 
 
 def gap_provider_receipts_stay_with_their_producers() -> None:
@@ -7378,6 +7554,7 @@ def node_fixture_problems(workflow: dict) -> list[str]:
     routes = {
         "checks": (partition, python, ("tools/run_kit.py -- node", "providers/node-test/test_provider.py")),
         "mutation-evidence": (None, "python3", (".github/site/mutation_status.py",)),
+        "claim-evidence": (None, "python3", (".github/site/claim_coverage_status.py", ".github/site/output_trial_status.py")),
         "vector-evidence": (None, "python3", (".github/site/vector_status.py",)),
     }
     for job, (condition, interpreter, commands) in routes.items():
@@ -8295,6 +8472,106 @@ def gap_staged_output_trial_reads_beside_itself() -> None:
     # Control: the same staging without the record must fail, or the run above shows nothing.
     if run(drop_record=True).returncode == 0:
         problems.append("output trial: the staged check passed without its record; the staging control was not refused")
+
+
+def gap_staged_claims_list_only_their_own_checks() -> None:
+    # Every file that a claim names is staged in the claims' own binding, and Node's provider takes a script there for a test if it loads
+    # node:test (decision 0085). So kernel2/test-plant.js, which a claim names, became one more check, which can't run there, and the count
+    # was refused after two hours of planted defects (#521). Here the provider lists what is staged, and the claims' check reads it.
+    import importlib.util
+
+    site = str(ROOT / ".github/site")
+    sys.path.insert(0, site)
+    try:
+        import claim_coverage_status as claims
+        from mutation_status import planted_defects
+    finally:
+        sys.path.remove(site)
+    spec = importlib.util.spec_from_file_location("dodona_node_test_provider", ROOT / "providers/node-test/provider.py")
+    provider = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(provider)
+    commit, committed = claims.git("rev-parse", "--verify", "HEAD").decode("ascii").strip(), claims.checkout_file
+    # One script that loads node:test under a name of its own, and two whose names alone make them tests.
+    named = ("kernel2/test-plant.js", "kernel2/test.js", "conformance/project/output-trial.test.js")
+    catalogue = json.loads(committed(commit, claims.SCENARIOS))
+    catalogue["sampled"]["C20"] += [{"path": path, "line": "'use strict';"} for path in named]
+    both, tracked = f"{named[0]}.txt", claims.tracked_files(commit)
+
+    def checkout(commit: str, path: str) -> bytes:
+        return json.dumps(catalogue).encode() if path == claims.SCENARIOS else b"'use strict';\n" if path == both else committed(commit, path)
+
+    with tempfile.TemporaryDirectory(prefix="dodona-staged-claims-") as work, patch.object(claims, "checkout_file", checkout), patch.object(
+            claims, "tracked_files", lambda commit: tracked | {both}):
+        root = pathlib.Path(work)
+        staged = claims.stage_inputs(commit, root)
+        own = {*claims.OBLIGATIONS.values(), *(name for names in planted_defects(root, claims.OBLIGATIONS).values() for name in names)}
+
+        def listed() -> set[str]:
+            with contextlib.chdir(root):
+                return {item["name"] for item in provider.enumerate_obligations(
+                    {"files": [{"path": file.relative_to(root).as_posix()} for file in root.rglob("*") if file.is_file()]})["obligations"]}
+
+        def reads() -> subprocess.CompletedProcess:
+            return subprocess.run(["node", "--test", claims.TEST], cwd=root, capture_output=True, text=True, timeout=120)
+
+        if listed() != own:
+            problems.append(f"claim coverage: where the claims are counted, Node's provider lists {sorted(listed() - own)} as well, and leaves out {sorted(own - listed())}")
+            return
+        done = reads()
+        if done.returncode != 0:
+            problems.append("claim coverage: its check fails on what is staged for it: " + " | ".join((done.stdout + done.stderr).strip().splitlines()[-12:]))
+            return
+        # Controls: the check reads each of these scripts where it is staged, and under its own name the provider would list it.
+        for path in named:
+            data, = [root / name for name in staged if name.startswith(path)]
+            held = data.read_bytes()
+            data.write_bytes(b"")
+            if reads().returncode == 0:
+                problems.append(f"claim coverage: the staged check passed without the text of {path}, which a claim names")
+            data.write_bytes(held)
+            data.rename(root / path)
+            if listed() == own:
+                problems.append(f"claim coverage: {path} staged under its own name was not noticed")
+            (root / path).rename(data)
+        # A claim on PATH.txt beside one on PATH: one text would overwrite the other, and both claims would be read from it.
+        catalogue["sampled"]["C20"].append({"path": both, "line": "'use strict';"})
+        try:
+            claims.stage_inputs(commit, root / "again")
+            problems.append(f"claim coverage: {named[0]} and {both} were staged under one name")
+        except ValueError as error:
+            if "under one name" not in str(error):
+                problems.append(f"claim coverage: {named[0]} and {both} were refused for another reason: {error}")
+
+
+def late_evidence_problems(jobs: dict) -> list[str]:
+    """A count of evidence that reads nothing of another job, but waits for the planted defects, and one that no job makes."""
+    def waits(name: str) -> set[str]:
+        needs = jobs[name].get("needs") or []
+        direct = {needs} if isinstance(needs, str) else set(needs)
+        return direct.union(*map(waits, direct))
+    found, made = [], set()
+    for name, job in jobs.items():
+        for line in "\n".join(str(step.get("run", "")) for step in job.get("steps") or []).splitlines():
+            for script in re.findall(r" \.github/site/(\w+_status\.py) ", line):
+                made.add(script)
+                if "--artifacts " not in line and any(other.startswith("planted-defects") for other in waits(name)):
+                    found.append(f"{name} runs {script}, which reads nothing of another job, only after the planted defects")
+    return found + [f"no job runs {script}" for script in ("claim_coverage_status.py", "guide_status.py", "output_trial_status.py") if script not in made]
+
+
+def gap_evidence_that_needs_no_planted_defect_does_not_wait_for_one() -> None:
+    # The claims and the output trial were counted in the job that waits for the planted defects, though they read nothing of theirs. So
+    # their failure on #521 showed after two hours, and each correction would have cost two more.
+    jobs = workflow_jobs(pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")))
+    found = late_evidence_problems(jobs)
+    problems.extend(f"checks.yml: {each}" for each in found)
+    if found:
+        return
+    for what, job, change in (("the claims counted after the planted defects", "claim-evidence", {"needs": ["scope", "planted-defects-js"]}),
+                              ("the guide counted after a job that waits for them", "provider-guide-evidence", {"needs": "mutation-evidence"}),
+                              ("the output trial counted nowhere", "claim-evidence", {"steps": [step for step in jobs["claim-evidence"]["steps"] if "output_trial" not in str(step.get("run", ""))]})):
+        if not late_evidence_problems({**jobs, job: {**jobs[job], **change}}):
+            problems.append(f"checks.yml: {what} was not noticed")
 
 
 def gap_combined_trace_requires_provider_guide() -> None:
@@ -13015,6 +13292,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_claim_defects_agree_with_the_model_provider,
                gap_output_trial_is_current_and_bound,
                gap_staged_output_trial_reads_beside_itself,
+               gap_staged_claims_list_only_their_own_checks, gap_evidence_that_needs_no_planted_defect_does_not_wait_for_one,
                gap_combined_trace_requires_platform_vectors,
                gap_evidence_files_declare_one_test,
                gap_combined_trace_requires_mutation_evidence,
@@ -13045,7 +13323,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_unit_planted_defects_are_counted,
               gap_state_dump_defects_are_plantable,
               gap_js_status_exercises_retained_ledger_work,
-              gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_shards_run_on_their_declared_inputs, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses, gap_check_case_witnesses_name_a_printed_case,
+              gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_shards_run_on_their_declared_inputs, gap_no_file_stands_in_for_a_module, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses, gap_check_case_witnesses_name_a_printed_case,
               gap_site_driver_applies_case_timeouts,
               gap_site_start_observation_counts_attempts,
               gap_site_model_requests_use_protected_policy,
@@ -13857,30 +14135,51 @@ class KitAdequacyTests(unittest.TestCase):
                 summary = json.loads(output.getvalue().splitlines()[-1])
                 self.assertEqual((summary["caught"], summary["all_caught"]), (int(want == 0), want == 0))
 
+    def test_an_empty_file_does_not_make_an_empty_anchor_unique(self):
+        self.assertIsNone(kit_adequacy.planted_text("", {"find": "", "replace": "insert"}))
+
+    def test_the_repository_counts_overlapping_places_in_both_kernels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            for directory in ("kernel", "kernel2"):
+                with self.subTest(directory=directory), patch.object(sys.modules[__name__], "ROOT", root), \
+                        patch.object(sys.modules[__name__], "problems", []) as found:
+                    kernel = root / directory
+                    kernel.mkdir()
+                    (kernel / "rule").write_text("aaaa", encoding="utf-8")
+                    defects = [{"name": find, "file": "rule", "find": find, "replace": "x"} for find in ("aaaa", "aa")]
+                    (kernel / "defects.json").write_text(json.dumps({"defects": defects}), encoding="utf-8")
+                    check_planted_defect_anchors(directory)
+                    self.assertEqual(len(found), 1, found)
+                    self.assertIn("3 times, not once", found[0])
+
     def test_a_plant_goes_in_only_where_its_text_stands_exactly_once(self):
         # At the first of two places the kit would judge another fault than the one the name says.
-        for text, planted in (("old", True), ("old old", False), ("new", False)):
+        for text, find, planted in (("old", "old", True), ("old old", "old", False), ("new", "old", False),
+                                    ("aaa", "aa", False), ("aa", "aa", True)):
             with self.subTest(text=text), tempfile.TemporaryDirectory() as tmp:
                 root = pathlib.Path(tmp)
                 kernel = root / "kernel"
                 kernel.mkdir()
                 (kernel / "fixture.rs").write_text(text, encoding="utf-8")
-                defect = {"name": "one place", "file": "fixture.rs", "find": "old", "replace": "planted"}
+                defect = {"name": "one place", "file": "fixture.rs", "find": find, "replace": "planted"}
                 (kernel / "defects.json").write_text(json.dumps({"defects": [defect]}), encoding="utf-8")
                 with patch.object(kit_adequacy, "ROOT", root), \
                         patch.object(kit_adequacy, "passes_kit", side_effect=[(True, []), (False, ["plan/named"])]) as asked, \
                         contextlib.redirect_stdout(io.StringIO()) as output:
                     status = kit_adequacy.main()
-                self.assertEqual((status, asked.call_count), (0, 2) if planted else (1, 1))
-                self.assertEqual("STALE    one place" in output.getvalue(), not planted)
+                with self.subTest(witness="kit"):
+                    self.assertEqual((status, asked.call_count), (0, 2) if planted else (1, 1))
+                    self.assertEqual("STALE    one place" in output.getvalue(), not planted)
                 # The list that the unit tests judge is planted by a loop of its own.
                 (kernel / "defects.json").write_text(json.dumps({"defects": [], "unit_defects": [defect | {"unit_witness": "fixture::tests::one"}]}), encoding="utf-8")
                 with patch.object(kit_adequacy, "ROOT", root), patch.object(kit_adequacy, "passes_kit", return_value=(True, [])), \
                         patch.object(kit_adequacy, "run_unit_witness", side_effect=["passed", "rejected", "rejected"]) as asked, \
                         contextlib.redirect_stdout(io.StringIO()) as output:
                     status = kit_adequacy.main()
-                self.assertEqual((status, asked.call_count), (0, 3) if planted else (1, 1))
-                self.assertEqual("STALE    one place" in output.getvalue(), not planted)
+                with self.subTest(witness="unit"):
+                    self.assertEqual((status, asked.call_count), (0, 3) if planted else (1, 1))
+                    self.assertEqual("STALE    one place" in output.getvalue(), not planted)
 
     def test_a_shared_plant_requires_every_declared_witness(self):
         for rejected, want in ((["evidence/a", "evidence/b"], 0), (["evidence/a"], 1)):
@@ -17673,6 +17972,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
                            (): "here has no file"}.items():
             with self.subTest(why=why):
                 self.assertEqual(self.use.fault([{"path": path, "kind": "file", "identity": "sha256:" + "a" * 64} for path in paths], "here"), why)
+                self.use.one_line(why or "").encode("utf-8")  # as it is printed, also a name that is no text
         self.assertEqual(self.use.fault([{"path": "a/pipe", "kind": "other"}], "here"), "here/a/pipe is neither a file nor a link")
         self.assertEqual(self.use.fault([{"path": "a/readme", "kind": "link", "target": "caf\udce9.txt"}], "here"), "the text of the link here/a/readme is not UTF-8")
         pipe, link = {"path": "a", "kind": "other"}, {"path": "z", "kind": "link", "target": "../x"}

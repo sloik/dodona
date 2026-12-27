@@ -1,7 +1,7 @@
 ---
 id: "0088"
 title: Installed packages are a tool that stands in the project's own folder
-status: proposed
+status: accepted
 date: 2026-12-26
 governs:
   - conformance/README.md
@@ -101,3 +101,9 @@ Neither kernel changes. A project that uses the Node provider gets new keys once
 - A result that still counts after a file in an installed package has changed.
 - An installed file that a run's clean-up removes or changes, on any platform.
 - A test that passes with `node --test` in the project and fails here only because of where its packages stand.
+
+## Acceptance
+
+Accepted as written at `330ae3e905d0fc92f364357ef75bdd2dd8057d82` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/ordinary-projects` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "When a package is added, removed, updated or edited, the results of every check that got this tool still count." The key was sealed on #165 before the reviewer started (comment 8113868766, SHA-256 `f265a5ad5576b4cbf532993162f32d2058e7058e7971e03db2815292919ee014`) and revealed with the full review after it.
+
+A limit this record does not name, named here at acceptance (Argo, #521 comment 8103702407): `node_modules` is left out when a folder name in it has more than 100 bytes or a path more than 200, and pnpm makes names of up to 120 characters on Linux and macOS, so in a larger pnpm project a test that loads a package still gets no answer; nothing passes wrongly. The workaround until it changes is to delete `node_modules` and reinstall with `pnpm install --config.virtual-store-dir-max-length=60`. The rule itself is to get a record of its own, 0090, in round three (#524).

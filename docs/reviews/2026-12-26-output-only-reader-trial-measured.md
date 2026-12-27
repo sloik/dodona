@@ -106,7 +106,8 @@ it allowed the delivery. The short report and `tools/use.py status` are the ones
 
 - **The bounds were not applied.** The runtime sets neither the temperature nor the completion budget, and the context
   is 1,000,000 tokens, not 8,192. Counting the model's thinking, 146 of the 360 answers took more than 256 output
-  tokens.
+  tokens. I counted that while the answers came in. The record keeps no number for each answer, so nobody can count it
+  again from there.
 - **Three models of one maker, all hosted.** They have no weights to name, so the same name may give other answers
   later. Smaller local models, which criterion 3 of intent 0001 is about, are measured in
   [`output-trial.record.json`](../../conformance/project/output-trial.record.json).
