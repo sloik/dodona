@@ -8563,6 +8563,7 @@ PINNED_EXECUTOR_PLANTS = {
     "it takes a missing input for an empty one": ('if host.plain_file(root, each["path"], maximum=None) else None', 'if host.plain_file(root, each["path"], maximum=None) else b""',
                                                   "test_an_input_that_is_not_there_is_not_run_as_an_empty_file"),
     "it follows a path out of a tool": ("if not full.resolve().is_relative_to(tool.resolve()):", "if False:", "test_a_file_outside_its_tool_is_not_used"),
+    "it hands on every variable it has": ("    os.environ.clear()", "    pass", "test_a_run_gets_only_the_variables_the_executor_names"),
     "it has no time limit": ("if stop is not None and time.monotonic() > stop:", "if False:", "test_a_run_past_its_time_is_ended_with_all_it_started"),
     "it ends only the program": ("        tree.end()", "        tree.proc.kill()", "test_a_run_past_its_time_is_ended_with_all_it_started"),
     OUTLIVES: ("        guarded(tree.proc.pid)", "        guarded(0)", "test_a_host_that_ends_it_ends_its_run"),
@@ -13054,6 +13055,34 @@ def gap_every_expectation_of_a_case_is_compared() -> None:
                         problems.append(f"tools/{name}.py does not notice that the case {case['name']!r} expects another {field}: {json.dumps(other)[:200]}")
 
 
+def variables_of_a_case(driver: str) -> list[str]:
+    """The names of the variables that a case gets from `driver`, the text of the queue's driver, in a job with two stray ones."""
+    module = types.ModuleType("batch_driver_probed")
+    exec(compile(driver, "batch_driver.py", "exec"), module.__dict__)
+    module.inside_the_executor = lambda: True
+    with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"DODONA_STRAY": "1", "JAVA_TOOL_OPTIONS": "-Dstray=1"}):
+        manifest, out = pathlib.Path(folder, "manifest.json"), pathlib.Path(folder, "out")
+        probe = [sys.executable, "-I", "-c", "import json, os; print(json.dumps(sorted(os.environ)))"]
+        manifest.write_text(json.dumps({"out": str(out), "cases": [{"name": "probe", "cwd": folder, "argv": probe}]}), encoding="utf-8")
+        with mock.patch.object(sys, "argv", ["batch_driver.py", str(manifest)]):
+            module.main()
+        return json.loads((out / "probe.txt").read_text(encoding="utf-8"))
+
+
+def gap_a_model_check_gets_only_the_variables_its_driver_names() -> None:
+    """The site's executor calls a model check's isolation `best-effort`, which includes a cleaned environment (decision 0016). The driver that starts
+    the check handed on whatever its job had, so an option for Java would have reached the checker, and no key holds one."""
+    driver = (ROOT / ".github" / "site" / "batch_driver.py").read_text(encoding="utf-8")
+    stray = {"DODONA_STRAY", "JAVA_TOOL_OPTIONS"}
+    if found := stray & set(variables_of_a_case(driver)):
+        problems.append(f".github/site/batch_driver.py hands on variables that it does not name: {', '.join(sorted(found))}")
+    if "PATH" not in variables_of_a_case(driver):
+        problems.append(".github/site/batch_driver.py does not hand on PATH, so the check of its variables shows nothing")
+    named = "env=environment, "
+    if named not in driver or not stray <= set(variables_of_a_case(driver.replace(named, ""))):
+        problems.append("the check of the driver's variables did not notice a driver that hands on all of them")
+
+
 def gap_dodonas_own_checks_get_their_tools() -> None:
     """No check gets a tool in a version that its provider or dodona.toml rules out (decision 0092). The site's pins, the providers' manifests and dodona.toml
     are separate files. If one moved without the others, that would show only after a merge, as results that stopped counting."""
@@ -13259,7 +13288,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_every_table_row_has_its_heads_cells,
               gap_a_record_says_when_it_is_built,
               gap_the_short_report_says_why_a_project_is_not_passed, gap_a_changed_status_rule_is_listed, gap_the_first_run_page_explains_every_word_of_a_report,
-              gap_every_expectation_of_a_case_is_compared, gap_dodonas_own_checks_get_their_tools]
+              gap_every_expectation_of_a_case_is_compared, gap_dodonas_own_checks_get_their_tools,
+              gap_a_model_check_gets_only_the_variables_its_driver_names]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
@@ -18397,6 +18427,13 @@ class PinnedExecutorTests(unittest.TestCase):
         for report in self.reports(self.described(script), self.described(script)):
             self.assertEqual(self.said(report).strip(), "['a.txt']")
         self.assertFalse((self.root / "left").exists())
+
+    def test_a_run_gets_only_the_variables_the_executor_names(self):
+        run = self.described("import json, os; print(json.dumps(sorted(os.environ)))")
+        with patch.dict(os.environ, {"DODONA_STRAY": "1", "JAVA_TOOL_OPTIONS": "-Dstray=1"}):
+            names = json.loads(self.said(self.reports(run)[0]))
+        self.assertIn("PATH", names)
+        self.assertEqual([name for name in names if name in ("DODONA_STRAY", "JAVA_TOOL_OPTIONS", "PYTHONPATH")], [])
 
     def test_a_run_starts_in_the_folder_it_names(self):
         self.file("sub/b.txt", "here\n")

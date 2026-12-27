@@ -17,12 +17,16 @@ queue, the driver refuses with exit status 78 before reading anything.
 """
 import hashlib
 import json
+import os
 import re
 import pathlib
 import shutil
 import subprocess
 import sys
 import time
+
+# What a case gets of the job's environment. Anything else could change what the checker does, and no key would show it.
+HANDED_ON = ("PATH", "HOME", "LANG", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT")
 
 
 def inside_the_executor() -> bool:
@@ -33,8 +37,6 @@ def inside_the_executor() -> bool:
     be arranged by whoever runs this file by hand: a marker in the
     environment alone is not enough.
     """
-    import os
-    import re
     job = os.environ.get("TLA_QUEUE_JOB", "")
     if not sys.platform.startswith("linux") or not re.fullmatch(r"[0-9a-f]{32}", job):
         return False
@@ -68,6 +70,7 @@ def main() -> int:
     manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
     out = pathlib.Path(manifest["out"])
     out.mkdir(parents=True, exist_ok=True)
+    environment = {name: os.environ[name] for name in HANDED_ON if name in os.environ}
     # What is about to be run: the digest of each program and library the site asked to have
     # measured. Done before the first case, so it is there even if the job is stopped later.
     measured = {}
@@ -82,7 +85,7 @@ def main() -> int:
     versions = {}
     for path in manifest.get("versions", []):
         try:
-            said = subprocess.run([path, "-version"], capture_output=True, timeout=60)
+            said = subprocess.run([path, "-version"], env=environment, capture_output=True, timeout=60)
             versions[path] = stated_version(said.stderr + said.stdout, said.returncode)
         except (OSError, subprocess.TimeoutExpired):
             versions[path] = None
@@ -93,7 +96,7 @@ def main() -> int:
         timeout = max(case["wall_ms"], 0) / 1000 if "wall_ms" in case else None
         began = time.monotonic()
         try:
-            done = subprocess.run(case["argv"], cwd=case["cwd"], capture_output=True, timeout=timeout)
+            done = subprocess.run(case["argv"], cwd=case["cwd"], env=environment, capture_output=True, timeout=timeout)
             output, status = done.stdout + done.stderr, str(done.returncode)
         except subprocess.TimeoutExpired as err:
             output, status = (err.stdout or b"") + (err.stderr or b""), "timed-out"
