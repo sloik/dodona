@@ -20,7 +20,9 @@ The `definition.index` capability returns, for each definition: a stable **name*
 
 The name is what decisions and obligations refer to. A change is detected as a new identity behind an existing name; without a name, an edit in a content-addressed language cannot be told apart from a deletion and an unrelated addition.
 
-Configuration binds a provider to the files it claims. Two providers claiming the same file for the same capability is a resolve error. ([Amended by 0101](0101-two-bindings-may-check-the-same-file.md), once that record is accepted and built: any number of bindings may claim a file for `obligation.enumerate`.) When no provider claims a file, the kernel uses file identity: the hash of the bytes, with dependencies taken as declared in configuration. Coarse identity causes extra reruns. It must never cause a wrong reuse.
+Configuration binds a provider to the files it claims. Two providers claiming the same file for the same capability is a resolve error. When no provider claims a file, the kernel uses file identity: the hash of the bytes, with dependencies taken as declared in configuration. Coarse identity causes extra reruns. It must never cause a wrong reuse.
+
+[Amended by 0101](0101-two-bindings-may-check-the-same-file.md), once that record is accepted and built: any number of bindings may claim a file for `obligation.enumerate`.
 
 ## Consequences
 
