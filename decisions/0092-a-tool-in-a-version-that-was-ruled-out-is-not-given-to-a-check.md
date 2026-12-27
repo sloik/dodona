@@ -29,6 +29,8 @@ A provider can look at the version itself and answer `unsupported`, and [the gui
 
 **1. A check gets a tool only if its provider accepts the version, and so does the project.** The version is the one that the site states. The provider accepts what the `constraint` beside that tool in its manifest accepts. The project accepts what the `constraint` of every `[[tool]]` with that name accepts, and a tool that the project doesn't name has no such limit. A manifest with no `constraint` beside a tool sets none either: [the schema](../protocol/provider-manifest.schema.json) asks for one, and [the provider kit](../conformance/README.md#how-a-provider-is-judged) reports that it is missing. Both follow [the grammar on the configuration page](../docs/configuration.md#version-constraints).
 
+A tool that stands in the project ([decision 0088](0088-installed-packages-are-a-tool-that-stands-in-the-projects-own-folder.md)) has no version of its own, and the site states `0`. So the `constraint` beside it in the manifest is not compared.
+
 **2. A tool that isn't given counts as one that the site doesn't have.** It is left out of the key and out of what the provider is told. What follows from that is there already: the provider sees that the tool is missing and answers `unsupported`, and a run that names it all the same is refused (`tool-not-in-key`).
 
 Nothing about the version is written into a ledger. Each `status` and each `run` compares anew, so it works in both directions:
