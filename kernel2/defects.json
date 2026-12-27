@@ -3458,6 +3458,14 @@
       "replace": "delivery: selected?.delivered_at ?? null"
     },
     {
+      "name": "ledger: a failed append leaves part of its line",
+      "witness": "run_ledger_cases: a short write leaves only whole entries and a guarded retry works",
+      "model_case": null,
+      "file": "ledger-file.js",
+      "find": "      written += count;\n",
+      "replace": "      written = bytes.length;\n"
+    },
+    {
       "name": "ledger: a conditional append ignores the reviewed head",
       "model_case": null,
       "file": "ledger-file.js",

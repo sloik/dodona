@@ -4469,14 +4469,17 @@ def gap_every_table_row_has_its_heads_cells() -> None:
 
 
 def gap_ledger_guards_have_named_witnesses() -> None:
-    """A reviewed append must be refused if the ledger head or its tail changed."""
-    name = "ledger: a conditional append ignores the reviewed head"
-    witness = "a conditional append against a stale head preserves the ledger bytes"
+    """A stale review must stay refused. A failed write must leave the reviewed head usable."""
+    required = {
+        "ledger: a conditional append ignores the reviewed head": "a conditional append against a stale head preserves the ledger bytes",
+        "ledger: a failed append leaves part of its line": "a short write leaves only whole entries and a guarded retry works",
+    }
     for folder, judge in (("kernel", "ledger-judge"), ("kernel2", "run_ledger_cases")):
         manifest = ROOT / folder / "defects.json"
         defects = json.loads(manifest.read_text(encoding="utf-8"))["defects"]
-        if not any(item["name"] == name and item.get("witness") == f"{judge}: {witness}" for item in defects):
-            problems.append(f"{folder}: the conditional append needs a named stale-head plant")
+        for name, witness in required.items():
+            if not any(item["name"] == name and item.get("witness") == f"{judge}: {witness}" for item in defects):
+                problems.append(f"{folder}: {name} needs the witness {judge}: {witness}")
 
 
 def gap_ledger_judge_keeps_held_lock_result() -> None:
@@ -4500,6 +4503,7 @@ def gap_ledger_judge_keeps_held_lock_result() -> None:
 
         with contextlib.redirect_stdout(output), mock.patch.object(sys, "argv", ["judge", "--", "kernel"]), \
                 mock.patch.object(run_ledger_cases, "ask", side_effect=answer), \
+                mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess(["kernel"], 0, b"{}", b"")), \
                 mock.patch.object(run_ledger_cases, "monotonic", side_effect=[0.0, 0.05 if mode == "premature" else 2.0]), \
                 mock.patch.object(subprocess, "Popen", return_value=mock.Mock(wait=lambda timeout: run_ledger_cases.WRITER_MISMATCH)):
             try:
@@ -13660,9 +13664,9 @@ class FakeWriter:
 class LedgerJudgeTests(unittest.TestCase):
     """The ledger judge names a completed wrong answer, and never reports a run that did not finish as one (issue 41)."""
 
-    # 118 checks, the unwritable-folder check where this system can set it up (issue 209), and the check of a lock
-    # being removed, which only Windows can hold in that state (issue 255).
-    CHECKS = LEDGER_CHECKS_EVERYWHERE + run_ledger_cases.sealing_works() + (sys.platform == "win32")
+    # The folder that cannot be written (209), the lock being removed (255) and a file size limit (237).
+    CHECKS = (LEDGER_CHECKS_EVERYWHERE + run_ledger_cases.sealing_works() + (sys.platform == "win32")
+              + (run_ledger_cases.file_size_limit(1) is not None))
 
     @staticmethod
     def kernel(stdout=b"{}", code=0):
@@ -13757,16 +13761,67 @@ class LedgerJudgeTests(unittest.TestCase):
         """Where a folder cannot be made unwritable (as on Windows) the summary said all_matched with one check fewer
         and no word of the skip; a skip is reported as a skip (AGENTS.md rule 4)."""
         name = "an append in a folder that cannot be written is not-writable"
-        with patch.object(run_ledger_cases, "seal", return_value="this system cannot take write permission away"):
+        with patch.object(run_ledger_cases, "seal", return_value="this system cannot take write permission away"), \
+                patch.object(run_ledger_cases, "file_size_limit", return_value=None):
             code, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
         windows = sys.platform == "win32"
         elsewhere = [] if windows else [run_ledger_cases.BEING_REMOVED]
+        elsewhere.append(run_ledger_cases.SHORT_WRITE)
         self.assertEqual((report["checks"], report["unfinished"], report.get("skipped")), (118 + windows, 0, [name, *elsewhere]))
         self.assertNotIn(name, report["rejected"])
+        self.assertNotIn(run_ledger_cases.SHORT_WRITE, report["rejected"])
         self.assertEqual(code, 1)
-        with patch.object(run_ledger_cases, "seal", return_value=None):
+        with patch.object(run_ledger_cases, "seal", return_value=None), patch.object(run_ledger_cases, "file_size_limit", return_value=None):
             _, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
         self.assertEqual((report["checks"], report.get("skipped")), (119 + windows, elsewhere))
+
+    def test_the_short_write_must_reach_the_ledger_and_allow_a_guarded_retry(self):
+        import canonical
+
+        spec = json.loads((ROOT / "conformance/ledger/cases.json").read_text(encoding="utf-8"))
+        good, head = spec["file"].encode("utf-8"), spec["entries"][-1]["identity"]
+        limited = object()
+
+        def append(command, **kwargs):
+            self.assertEqual(command[-1], "ledger-append")
+            item = json.loads(kwargs["input"])
+            path = pathlib.Path(item["ledger"])
+            entry = {"previous": head, "kind": item["kind"], "body": item["body"]}
+            line = run_ledger_cases.line(entry)
+            self.assertGreater(len(line), len(good) + 7)
+            if "preexec_fn" in kwargs:
+                self.assertIs(kwargs["preexec_fn"], limited)
+                self.assertEqual(path.read_bytes(), good + (b"torn" if not calls else b""))
+                if calls:
+                    self.assertEqual(item["if_previous"], head)
+                calls.append(item)
+                if fault == "timeout":
+                    raise subprocess.TimeoutExpired(command, 60)
+                if fault == "lock":
+                    path.with_name(path.name + ".lock").touch()
+                if fault != "no write":
+                    path.write_bytes(good + (line[:7] if fault == "partial" else b""))
+                code = {"signal": -15, "panic": 101, "success": 0}.get(fault, 2)
+                return subprocess.CompletedProcess(command, code, b"{}" if fault == "answer" else b"", b"")
+            self.assertEqual(item, calls[1])
+            self.assertEqual(path.read_bytes(), good)
+            calls.append(item)
+            path.write_bytes(good + line * (2 if fault == "twice" else 1))
+            result = {"refused": "changed"} if fault == "stale" else {"appended": canonical.identity(entry)}
+            return subprocess.CompletedProcess(command, 0, json.dumps(result).encode(), b"")
+
+        for fault in ("none", "no write", "partial", "lock", "answer", "success", "stale", "twice", "timeout", "signal", "panic"):
+            calls = []
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as folder, patch.object(subprocess, "run", side_effect=append):
+                path = pathlib.Path(folder) / "short.ledger"
+                if fault in ("timeout", "signal", "panic"):
+                    with self.assertRaises((subprocess.TimeoutExpired, run_ledger_cases.Unfinished)):
+                        run_ledger_cases.short_write(["kernel"], path, good, head, limited)
+                else:
+                    ok, detail = run_ledger_cases.short_write(["kernel"], path, good, head, limited)
+                    self.assertEqual(ok, fault == "none", detail)
+                    if ok:
+                        self.assertEqual(len(calls), 3)
 
     def test_two_writers_require_object_bodies(self):
         wrong = {"torn": False, "entries": [{"body": [w, n]} for w in range(2) for n in range(20)]}
