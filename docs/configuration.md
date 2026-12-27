@@ -7,7 +7,22 @@ Configuration states **intent**: which provider handles which files, which tools
 - the **lock**, which pins exact versions and digests and is generated ([lock.schema.json](../protocol/lock.schema.json), [decision 0008](../decisions/0008-reproducibility-levels.md));
 - the **policy**, which says what must pass ([policy.schema.json](../protocol/policy.schema.json), [decision 0014](../decisions/0014-policy-is-separate-from-configuration.md)).
 
-The file is TOML, in the root of the project. It holds no absolute paths and no shell fragments, and no platform-specific value outside a labelled per-platform section ([architecture section 6](../ARCHITECTURE.md#6-reproducibility), [decision 0009](../decisions/0009-platform-order-and-portability-rules.md)). What a per-platform section looks like, beyond `[[platform]]` below, is not decided. What the kernel does with a key it does not know (ignore it or refuse) is not decided.
+The file lies in the root of the project. It holds no absolute paths and no shell fragments, and no platform-specific value outside a labelled per-platform section ([architecture section 6](../ARCHITECTURE.md#6-reproducibility), [decision 0009](../decisions/0009-platform-order-and-portability-rules.md)). What a per-platform section looks like, beyond `[[platform]]` below, is not decided. What the kernel does with a key it does not know (ignore it or refuse) is not decided.
+
+## How the file is written
+
+It is written in a small part of TOML. If anything else stands in it, no check gets an answer: a kernel stops with `bad-project`, and `tools/use.py site` names the line. Step 2 of [the contract](../conformance/README.md#how-a-projects-status-is-judged) has the exact rules.
+
+- **Text:** UTF-8 without a byte-order mark. No line holds a carriage return, a tab or another control character, not even a comment. So on Windows too the file needs the line ends of Linux and macOS, as `* text=auto eol=lf` in `.gitattributes` gives them.
+- **Lines:** each is empty, a comment, a header, or a key with its value. The headers are `[project]`, `[policy]`, `[[binding]]`, `[[platform]]` and `[[tool]]`.
+- **Values:** a text in double quotes, or a list of such texts that ends on the line it starts on. No text holds `"` or `\`, so paths are written with `/`.
+
+| A kernel reads | It refuses, although TOML allows it |
+|---|---|
+| `name = "unit"` | `name="unit"`, `name = 'unit'`, `"name" = "unit"`, and spaces in front of the line |
+| `config = "0.2"` | `config = 0.2`, `config = true` |
+| `match = ["src/*.js", "tests/*.js"] # the code` | `match = [` with the texts on the next lines, `match = ["src/*.js",]` |
+| `[[binding]]` | `[[ binding ]]`, `[[binding]] # tests`, `[binding]`, `[binding.unit]` |
 
 ## `[project]`
 

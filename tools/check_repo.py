@@ -13425,6 +13425,38 @@ def gap_the_first_run_page_explains_every_word_of_a_report() -> None:
             problems.append(f"the check of the first-run page's words does not notice that {lost} is gone")
 
 
+def misstated_file_form(page: str) -> list[str]:
+    """What the configuration page says wrongly about the small part of TOML that a kernel reads. The reference's reader decides."""
+    import project_status
+    part = page.partition("\n## How the file is written\n")[2].partition("\n## ")[0]
+
+    def refused(line: str) -> bool:
+        try:
+            project_status.read_project(f"[project]\n{line}\n".encode())
+        except project_status.Stop as err:
+            return err.detail.startswith("line 2:")
+        return False
+    headers = next((line for line in part.split("\n") if "The headers are" in line), "")
+    known = set(re.findall("[a-z]+", project_status.HEADER.pattern))
+    found = [] if set(re.findall(r"`\[+([a-z]+)\]+`", headers)) == known else [f"it does not name the headers {', '.join(sorted(known))}, and no other"]
+    rows = [line.strip("| ").split(" | ") for line in part.split("\n") if line.startswith("| `")]
+    examples = [(bad, line) for row in rows for bad, cell in zip((False, True), row, strict=True) for line in re.findall("`([^`]+)`", cell)]
+    if {bad for bad, _ in examples} != {False, True}:
+        found.append("it shows no example of what a kernel reads and of what it refuses")
+    return found + [f"it says that a kernel {'refuses' if bad else 'reads'} `{line}`, and that is wrong" for bad, line in examples if refused(line) != bad]
+
+
+def gap_the_configuration_page_says_how_the_file_is_written() -> None:
+    """`use.py site` refuses a dodona.toml that no kernel reads, and sends its reader to docs/configuration.md for what one may hold.
+    The page said only that the file is TOML, and most of TOML is refused."""
+    page = (ROOT / "docs/configuration.md").read_text(encoding="utf-8")
+    problems.extend(f"docs/configuration.md on how dodona.toml is written: {said}" for said in misstated_file_form(page))
+    for old, new, said in (("\n## How the file is written\n", "\n## Its form\n", "no example"), ("`[[tool]]`.\n", "`[[tools]]`.\n", "headers"),
+                           ('| `config = "0.2"` |', "| `config = 0.2` |", "reads `config = 0.2`"), ("| `config = 0.2`,", '| `config = "0.2"`,', 'refuses `config = "0.2"`')):
+        if page.count(old) != 1 or not any(said in one for one in misstated_file_form(page.replace(old, new))):
+            problems.append(f"the check of how dodona.toml is written does not notice {new.strip()!r} in docs/configuration.md")
+
+
 def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
     """The short report gave the final status and left it to the reader to find what holds the project back. A small model
     named nothing in 5 of 10 tries and allowed the delivery in one (issue 270)."""
@@ -14095,6 +14127,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_every_table_row_has_its_heads_cells,
               gap_a_record_says_when_it_is_built,
               gap_the_short_report_says_why_a_project_is_not_passed, gap_a_changed_status_rule_is_listed, gap_the_first_run_page_explains_every_word_of_a_report,
+              gap_the_configuration_page_says_how_the_file_is_written,
               gap_every_expectation_of_a_case_is_compared, gap_dodonas_own_checks_get_their_tools,
               gap_a_model_check_gets_only_the_variables_its_driver_names, gap_an_executor_keeps_the_word_it_gives]
 
