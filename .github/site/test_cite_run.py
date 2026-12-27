@@ -4,8 +4,10 @@
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import datetime
+import io
 import itertools
 import json
 import os
@@ -277,9 +279,16 @@ class CiteRunTests(unittest.TestCase):
                 kept = self.host.held[2]
                 self.host.held[2] = [job for job in kept if job["name"] != name]
                 self.refused("no earlier run")
-                self.host.held[2] = [job | {"conclusion": "failure"} if job["name"] == name else job for job in kept]
+                failed = [job | {"conclusion": "failure"} if job["name"] == name else job for job in kept]
+                self.host.held[2] = failed
+                self.refused("no earlier run")
+                self.host.held[2] = [next(job for job in failed if job["name"] == name), *kept]
                 self.refused("no earlier run")
                 self.host.held[2] = kept
+
+    def test_a_push_whose_receipts_name_another_commit_is_not_cited(self):
+        self.host.kept |= {(2, name): held for (number, name), held in self.host.kept.items() if number == 1}
+        self.refused("do not reconcile")
 
     # A pull request's run
 
@@ -303,6 +312,34 @@ class CiteRunTests(unittest.TestCase):
         record = self.record(self.trial_merge(self.on_branch("notes.md", "accepted")))
         self.assertEqual(self.find("pull_request", record, ["topic"])["cited"]["run_id"], 3)
         self.refused("no earlier run", "pull_request", record, [])
+
+    def test_a_second_run_of_the_same_head_cites_the_first_over_the_same_merge(self):
+        """As when a pull request is closed and opened again, or was a draft for a while."""
+        _, ran = self.planted()
+        said = self.find("pull_request", self.record(ran), ["topic"])
+        self.assertEqual((said["cited"]["run_id"], said["cited"]["commit"]), (3, said["commit"]))
+
+    def test_a_run_from_another_branch_with_the_same_head_is_not_the_pull_requests(self):
+        head, ran = self.planted()
+        self.host.pulls["other"] = self.host.pulls["topic"]
+        self.host.add(4, head, "pull_request", branch="other")
+        self.keep(4, ran)
+        self.assertEqual(self.find(record=self.merge())["cited"]["run_id"], 3)
+
+    def test_the_host_is_asked_only_about_commits_that_merged_a_branch(self):
+        self.planted()
+        merged, asked = self.merge(), []
+        with unittest.mock.patch.object(self.host, "merged", lambda commit: asked.append(commit) or ["topic"]):
+            self.find(record=self.record(self.commit("notes.md", "four")))
+        self.assertEqual(asked, [merged["commit"]])
+
+    def test_a_push_nearer_than_the_merge_comes_before_the_pull_requests_run(self):
+        self.planted()
+        self.merge()
+        prose = self.commit("notes.md", "four")
+        self.host.add(5, prose)
+        self.keep(5, prose)
+        self.assertEqual(self.find(record=self.record(self.commit("notes.md", "five")))["cited"]["run_id"], 5)
 
     def test_a_later_merge_of_prose_cites_it_too_while_mains_own_run_goes_on(self):
         self.planted()
@@ -467,6 +504,66 @@ class CiteRunTests(unittest.TestCase):
         self.host.listed["pull_request"].clear()
         self.assertEqual(self.find(record=last)["cited"]["run_id"], 5)
 
+    def test_a_miss_counts_whichever_commit_of_main_the_run_met(self):
+        head, ran = self.planted()
+        self.misses(4, head, ran)
+        self.commit("kernel2/other.txt", "main's own change, before it merges the branch")
+        self.merge()
+        git(self.root, "rm", "-q", "kernel2/other.txt")
+        git(self.root, "commit", "-q", "-m", "and taken back after it")
+        self.host.add(5, git(self.root, "rev-parse", "HEAD"))
+        self.keep(5, git(self.root, "rev-parse", "HEAD"))
+        self.refused("run 4, attempt 1 reported", record=self.record(self.commit("notes.md", "prose")))
+
+    def test_a_miss_counts_in_the_run_of_a_head_that_main_took_as_it_is(self):
+        """A pull request can also end by a push of its very head to main. No commit merges it then."""
+        head, ran = self.planted()
+        self.misses(4, head, ran)
+        git(self.root, "merge", "-q", "--ff-only", "topic")
+        self.host.add(5, head)
+        self.keep(5, head)
+        last = self.record(self.commit("notes.md", "prose"))
+        self.refused("run 4, attempt 1 reported", record=last)
+        self.host.listed["pull_request"].pop()
+        self.assertEqual(self.find(record=last)["cited"]["run_id"], 5)
+
+    def lists(self, *more: str) -> str:
+        """The list with more files in it, one to a line, so that two sides can add to it far enough apart."""
+        return json.dumps({"directories": ["kernel", "kernel2"], "files": [SCRIPT, *more, shard_tree.LIST]}, indent=1) + "\n"
+
+    def test_a_merge_whose_list_cannot_be_read_had_other_files_and_the_lookup_goes_on(self):
+        """The branch settles its list when it takes main in. Until then no shard ran, and a run that failed says nothing about these files."""
+        many = [f"notes/{number}.md" for number in range(9)]
+        for what, ours, theirs in (("a conflict in the list", self.lists(*many, "notes/a.md"), self.lists(*many, "notes/b.md")),
+                                   ("a file listed twice", self.lists("notes/a.md", *many), self.lists(*many, "notes/a.md")),
+                                   ("a listed file that main has taken away", self.lists("notes/a.md", *many), None)):
+            with self.subTest(what=what), tempfile.TemporaryDirectory() as work:
+                self.begin(pathlib.Path(work).resolve())
+                (self.root / "notes").mkdir()
+                for name in (*many, "notes/a.md", "notes/b.md"):
+                    (self.root / name).write_text(name, encoding="utf-8")
+                self.commit(shard_tree.LIST, self.lists(*many))
+                head = self.on_branch(shard_tree.LIST, ours)
+                if theirs is None:
+                    git(self.root, "rm", "-q", "notes/a.md")
+                    git(self.root, "commit", "-q", "-m", "nothing here needs it")
+                else:
+                    self.commit(shard_tree.LIST, theirs)
+                tree = cite_run.History(self.root)._merged("main", head)
+                with self.assertRaises((shard_tree.Refused, ValueError)):
+                    shard_tree.objects(self.root, tree)
+                self.host.pulls["topic"] = [{"base": "main", "moved": False, "created_at": "2026-12-01T00:00:00Z"}]
+                self.host.add(3, head, "pull_request", conclusion="failure", branch="topic")
+                git(self.root, "checkout", "-q", "topic")
+                git(self.root, "merge", "-q", "-s", "ours", "--no-commit", "main")
+                (self.root / shard_tree.LIST).write_text(self.lists(*many), encoding="utf-8")
+                self.commit("kernel/more.txt", "main merged in, and the list settled")
+                git(self.root, "checkout", "-q", "main")
+                merged = self.merge()["commit"]
+                self.host.add(5, merged)
+                self.keep(5, merged)
+                self.assertEqual(self.find(record=self.record(self.commit("notes.md", "prose")))["cited"]["run_id"], 5)
+
     def test_a_run_met_only_what_main_held_before_it_first_took_the_head_in(self):
         self.shard_fails(4, self.planted()[0], None, "pull_request", branch="topic")
         self.merge()
@@ -548,6 +645,7 @@ class CiteRunTests(unittest.TestCase):
                 ("only unfinished work", lambda n: self.shard_fails(n, self.now, self.output("UNFINISHED a defect: stopped", unfinished=1))),
                 ("a shard that stopped after a miss", lambda n: self.shard_fails(n, self.now, miss.rsplit("\n", 2)[0] + "\n")),
                 ("a runner that says it did not finish", lambda n: self.shard_fails(n, self.now, unfinished)),
+                ("a last line that closes nothing", lambda n: self.shard_fails(n, self.now, miss.rsplit("\n", 2)[0] + '\n{"defect": "another"}\n')),
                 ("another machine", lambda n: self.shard_fails(n, self.now, miss, machine=MACHINE | {"node": "other"})),
                 ("other files", lambda n: self.shard_fails(n, other, miss)),
                 ("a silent failure over other files", lambda n: self.shard_fails(n, other, None)),
@@ -615,6 +713,14 @@ class CiteRunTests(unittest.TestCase):
                 with self.assertRaisesRegex(NotCited, "the cited run is not"):
                     cite_run.recheck(self.folder, self.now, 3, self.host, self.root)
 
+    def test_the_trace_refuses_an_answer_about_another_run_than_it_asked_for(self):
+        self.citing()
+        asked = self.host.run
+        for change in ({"id": 9}, {"run_attempt": 2}, {"head_sha": self.old}):
+            with self.subTest(change=change), unittest.mock.patch.object(self.host, "run", lambda *which, change=change: asked(*which) | change), \
+                    self.assertRaisesRegex(NotCited, "not the attempt or the head the citation names"):
+                cite_run.recheck(self.folder, self.now, 3, self.host, self.root)
+
     def name_the_head(self, head: str) -> None:
         path = self.folder / "citation.json"
         said = json.loads(path.read_text(encoding="utf-8"))
@@ -634,12 +740,17 @@ class CiteRunTests(unittest.TestCase):
         with self.assertRaisesRegex(NotCited, "the cited run is not a successful one"):
             cite_run.recheck(self.folder, self.now, 3, self.host, self.root)
 
-    def test_the_trace_asks_again_for_a_pull_requests_run(self):
+    def citing_a_pull_request(self) -> tuple[str, str]:
+        """A finished run, number 4, that cites run 3 of the pull request it merges: the head of that one, and the commit."""
         head, _ = self.planted()
         commit = self.merge()["commit"]
         self.find(record=self.record(commit))
         self.host.add(4, commit, ended="skipped")
         self.host.held[4].append(self.host.job(LOOKUP, "success", started="2026-12-02T10:00:00Z"))
+        return head, commit
+
+    def test_the_trace_asks_again_for_a_pull_requests_run(self):
+        head, commit = self.citing_a_pull_request()
         said = cite_run.recheck(self.folder, commit, 4, self.host, self.root)
         self.assertEqual((said["id"], said["event"], said["head_branch"], said["head_sha"]), (3, "pull_request", "topic", head))
         good, opened, merges = copy.deepcopy(self.host.listed["pull_request"][0]), self.host.pulls["topic"], dict(self.host.merges)
@@ -656,6 +767,36 @@ class CiteRunTests(unittest.TestCase):
                 self.host.listed["pull_request"], self.host.pulls["topic"], self.host.merges = [good], opened, dict(merges)
         self.assertEqual(cite_run.recheck(self.folder, commit, 4, self.host, self.root)["id"], 3)
 
+    def test_the_trace_refuses_what_a_pull_requests_run_is_not(self):
+        _, commit = self.citing_a_pull_request()
+        asked, listed = self.host.run, self.host.listed["pull_request"]
+        another = listed[0] | {"id": 5}
+        self.host.held[5] = self.host.held[3]
+        for what, answered, now in (("another event", {"event": "workflow_dispatch"}, listed), ("another workflow", {"path": "other.yml"}, listed),
+                                    ("a run that is gone, though the pull request has another", {}, [another])):
+            with self.subTest(what=what), unittest.mock.patch.object(self.host, "run", lambda *_, answered=answered: listed[0] | answered), \
+                    unittest.mock.patch.dict(self.host.listed, pull_request=now), self.assertRaisesRegex(NotCited, "the cited run is not"):
+                cite_run.recheck(self.folder, commit, 4, self.host, self.root)
+        self.assertEqual(asked(3, 1), listed[0])
+
+    def test_the_trace_judges_a_pull_requests_run_by_when_it_first_started(self):
+        """Asked for one attempt, the host gives that attempt's time. Every attempt runs what the first one ran."""
+        _, commit = self.citing_a_pull_request()
+        main, asked = self.host.pulls["topic"][0], self.host.run
+        self.host.pulls["topic"] = [main, main | {"base": "release", "created_at": "2026-12-01T05:00:00Z"}]  # the run began at three
+        with unittest.mock.patch.object(self.host, "run", lambda *which: asked(*which) | {"created_at": "2026-12-01T07:00:00Z"}):
+            self.assertEqual(cite_run.recheck(self.folder, commit, 4, self.host, self.root)["id"], 3)
+
+    def test_the_trace_counts_what_was_on_record_at_the_last_lookup_that_succeeded(self):
+        self.citing()
+        self.shard_fails(10, self.now, self.output("MISSED   a defect: accepted"))
+        self.host.held[10][0]["completed_at"] = "2026-12-03T10:00:00Z"
+        self.host.held[3].append(self.host.job(LOOKUP, "failure", attempt=2, started="2026-12-04T10:00:00Z"))
+        self.assertEqual(cite_run.recheck(self.folder, self.now, 3, self.host, self.root)["id"], 2)
+        self.host.held[3][-1]["conclusion"] = "success"
+        with self.assertRaisesRegex(NotCited, "was missed, over the same inputs"):
+            cite_run.recheck(self.folder, self.now, 3, self.host, self.root)
+
     def test_the_trace_refuses_a_miss_that_was_on_record_and_not_a_later_one(self):
         self.citing()
         self.shard_fails(10, self.now, self.output("MISSED   a defect: accepted"))
@@ -669,6 +810,75 @@ class CiteRunTests(unittest.TestCase):
         self.host.held[3].pop()
         with self.assertRaisesRegex(NotCited, "no completed lookup"):
             cite_run.recheck(self.folder, self.now, 3, self.host, self.root)
+
+    def test_the_jobs_of_a_run_that_did_not_succeed_are_not_asked_for(self):
+        """They can't make it a candidate, there are many such runs, and one that is still going gets more jobs all the time."""
+        for change in ({"conclusion": "failure"}, {"conclusion": "cancelled"}, {"status": "in_progress", "conclusion": None}):
+            self.host.listed["push"][1] |= {"status": "completed"} | change
+            with self.subTest(change=change), unittest.mock.patch.object(self.host, "jobs", wraps=self.host.jobs) as asked:
+                self.assertEqual(cite_run.candidate("push", self.now, self.host, [])["id"], 1)
+                self.assertEqual([call.args[0] for call in asked.call_args_list], [1])
+
+    def test_a_name_that_is_no_text_hides_no_miss(self):
+        """git takes any bytes for a name. A file that nobody listed changes nothing, whatever its name is."""
+        here = subprocess.run(["git", "ls-tree", "-z", "main"], cwd=self.root, check=True, capture_output=True).stdout
+        odd = f"100644 blob {git(self.root, 'rev-parse', 'main:notes.md')}\t".encode("ascii") + b"\xff.md\0"
+        tree = subprocess.run(["git", "mktree", "-z"], cwd=self.root, check=True, capture_output=True, input=here + odd).stdout.decode("ascii").strip()
+        head = git(self.root, "commit-tree", tree, "-p", "main", "-m", "a name that is no text")
+        git(self.root, "branch", "topic", git(self.root, "commit-tree", "main^{tree}", "-p", head, "-m", "without it again"))
+        self.shard_fails(5, head, self.output("MISSED   rust 0"), "pull_request", branch="topic", ran=self.trial_merge(head))
+        self.refused("run 5, attempt 1 reported a planted defect that was missed", record=self.merge())
+
+    # What git is asked, on its own
+
+    def test_taken_names_what_came_from_a_branch_and_the_commit_that_merged_it(self):
+        first = self.on_branch("kernel/added.txt", "one")
+        self.commit("other.md", "main goes on")
+        git(self.root, "checkout", "-q", "topic")
+        git(self.root, "merge", "-q", "-m", "main merged in", "main")
+        again = git(self.root, "rev-parse", "HEAD")
+        git(self.root, "checkout", "-q", "main")
+        merged = self.merge()["commit"]
+        self.assertEqual(self.host.taken(self.commit("notes.md", "four")), {first: merged, again: merged})
+
+    def test_met_names_the_commits_of_main_alone_not_those_of_other_branches(self):
+        head = self.on_branch("kernel/added.txt", "one")
+        for text in ("a", "b", "c"):
+            self.on_branch("notes.md", text, "other")
+        between = self.merge("other")["commit"]
+        self.assertEqual(self.host.met(head, self.merge()["commit"]), [between, self.now])
+
+    def test_a_merge_that_git_cannot_make_is_refused(self):
+        with self.assertRaisesRegex(NotCited, "git cannot merge"):
+            self.host._merged(self.now, "0" * 40)
+
+
+class CommandTests(unittest.TestCase):
+    """The program as the workflows start it."""
+
+    def run_as(self, *words: str, **environment: str) -> int:
+        with unittest.mock.patch.object(cite_run.sys, "argv", ["cite_run.py", *words]), unittest.mock.patch.dict(os.environ, environment), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return cite_run.main()
+
+    def test_it_ends_well_only_with_a_citation_that_holds(self):
+        """Both summaries and the trace rest on this exit status alone. A lookup that finds nothing is no failure: the shards run."""
+        with tempfile.TemporaryDirectory() as work, unittest.mock.patch.object(shard_tree, "load", return_value={}):
+            for words, status in ((["check", work], 1), (["recheck", work, "3", f"{work}/facts.json"], 1), (["find", "record", work], 0)):
+                for error in (NotCited("no"), KeyError("cited"), OSError("gone")):
+                    with self.subTest(words=words[0], error=error), unittest.mock.patch.object(cite_run, words[0], side_effect=error):
+                        self.assertEqual(self.run_as(*words, GITHUB_RUN_ID="7"), status)
+                with self.subTest(words=words[0]), unittest.mock.patch.object(cite_run, words[0], return_value={"id": 1}):
+                    self.assertEqual(self.run_as(*words, GITHUB_RUN_ID="7"), 0)
+            (pathlib.Path(work) / "citation.json").write_text('{"cited": "a run"}', encoding="utf-8")
+            self.assertEqual(self.run_as("check", work), 1)
+
+    def test_only_a_pull_request_into_main_names_its_branch_as_its_own(self):
+        for event, base, own in (("push", "", None), ("pull_request", "main", ["topic"]), ("pull_request", "other", [])):
+            with self.subTest(event=event, base=base), unittest.mock.patch.object(shard_tree, "load", return_value={}), \
+                    unittest.mock.patch.object(cite_run, "find", return_value={}) as found:
+                self.run_as("find", "record", "folder", GITHUB_EVENT_NAME=event, GITHUB_BASE_REF=base, GITHUB_HEAD_REF="topic", GITHUB_RUN_ID="7")
+                self.assertEqual((found.call_args.args[1], found.call_args.args[4], found.call_args.kwargs), (event, 7, {"own": own}))
 
 
 class GitHubTests(unittest.TestCase):
@@ -699,6 +909,62 @@ class GitHubTests(unittest.TestCase):
                 {"total_count": 101, "artifacts": kept[100 * (int(path.rpartition("=")[2]) - 1):][:100]}).encode("utf-8")
                 if path.startswith("actions/runs/7/artifacts?") else self.fail(path)):
             self.assertEqual(cite_run.GitHub().names(7), [each["name"] for each in kept])
+
+    def test_a_listing_that_is_not_whole_is_refused(self):
+        items = [{"id": number, "name": f"plant-rust-{number}"} for number in range(150)]
+        for what, given, totals in (("whole", items, [150, 150]), ("one is missing", items[:149], [150, 150]), ("one is there twice", [*items[:149], items[0]], [150, 150]),
+                                    ("one was deleted after the first page, and the next one fell between", [*items[:100], *items[101:]], [150, 149])):
+            with self.subTest(what=what), unittest.mock.patch.object(cite_run, "github_api", lambda path, given=given, totals=totals: json.dumps(
+                    {"total_count": totals[min(int(path[-1]), 2) - 1], "artifacts": given[100 * (int(path[-1]) - 1):][:100]}).encode("utf-8")):
+                if what == "whole":
+                    self.assertEqual(len(cite_run.GitHub().names(7)), 150)
+                else:
+                    with self.assertRaisesRegex(NotCited, "incomplete"):
+                        cite_run.GitHub().names(7)
+
+    def test_a_listing_that_changed_while_it_was_read_is_read_again(self):
+        """A run that is still going gets more jobs all the time, and its last page then says another total than its first."""
+        jobs = [{"id": number, "name": str(number)} for number in range(40)]
+        for changes, readings, whole in ((0, 1, True), (1, 2, True), (2, 3, True), (3, 3, False)):
+            first = []
+
+            def answer(path: str, first: list = first, changes: int = changes) -> bytes:
+                size, page = map(int, re.fullmatch(r"actions/runs/7/jobs\?filter=all&per_page=(\d+)&page=(\d+)", path).groups())
+                first += [page] if page == 1 else []
+                total = 39 if page == 1 and len(first) <= changes else 40
+                return json.dumps({"total_count": total, "jobs": jobs[size * (page - 1):][:size]}).encode("utf-8")
+            with self.subTest(changes=changes), unittest.mock.patch.object(cite_run, "github_api", answer):
+                if whole:
+                    self.assertEqual(cite_run.GitHub().jobs(7), jobs)
+                else:
+                    with self.assertRaisesRegex(NotCited, "incomplete"):
+                        cite_run.GitHub().jobs(7)
+                self.assertEqual(len(first), readings)
+
+    def test_jobs_are_asked_for_in_small_pages(self):
+        """A page of a hundred jobs takes the host about as long as it allows itself, and then it gives no answer."""
+        jobs, asked = [{"id": number, "name": str(number)} for number in range(85)], []
+
+        def answer(path: str) -> bytes:
+            size, page = map(int, re.fullmatch(r"actions/runs/7/jobs\?filter=all&per_page=(\d+)&page=(\d+)", path).groups())
+            asked.append(size)
+            return json.dumps({"total_count": 85, "jobs": jobs[size * (page - 1):][:size]}).encode("utf-8")
+        with unittest.mock.patch.object(cite_run, "github_api", answer):
+            self.assertEqual(cite_run.GitHub().jobs(7), jobs)
+        self.assertLessEqual(max(asked), 30)
+
+    def test_an_artifact_is_read_only_if_it_is_the_one_that_was_uploaded(self):
+        good = {"id": 5, "name": "plant-rust-0", "expired": False, "digest": shard_tree.sha256(b"zipped")}
+        for what, kept, why in (("as it was", [good], None), ("expired", [good | {"expired": True}], "no single"), ("two of one name", [good, good | {"id": 6}], "no single"),
+                                ("other bytes", [good | {"digest": shard_tree.sha256(b"else")}], "did not arrive"), ("no digest", [good | {"digest": None}], "did not arrive")):
+            with self.subTest(what=what), unittest.mock.patch.object(cite_run, "github_api", lambda path, kept=kept: b"zipped" if path.endswith("/zip")
+                    else json.dumps({"total_count": len(kept), "artifacts": kept}).encode("utf-8")), \
+                    unittest.mock.patch.object(cite_run, "read_trace_members", lambda data: {"read": data}):
+                if why is None:
+                    self.assertEqual(cite_run.GitHub().artifact(7, "plant-rust-0"), {"read": b"zipped"})
+                else:
+                    with self.assertRaisesRegex(NotCited, why):
+                        cite_run.GitHub().artifact(7, "plant-rust-0")
 
     def test_more_runs_than_the_host_lists_for_one_question_are_asked_for_in_parts(self):
         now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
