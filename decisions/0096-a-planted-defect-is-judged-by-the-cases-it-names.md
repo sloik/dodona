@@ -1,7 +1,7 @@
 ---
 id: "0096"
 title: A planted defect is judged by the cases it names
-status: proposed
+status: accepted
 date: 2026-12-27
 governs:
   - conformance/README.md
@@ -63,3 +63,7 @@ One run over all 1,377 planted defects took [28 hours of machine time](https://g
 - Somebody, or a check, takes a run of some cases for a pass.
 - A check or a reader needs to know what else rejected a defect, and the record can't say.
 - A run over all planted defects still takes more than half of the time it took before.
+
+## Acceptance
+
+Accepted as written at `69148925cba30eaed5de3bcbdba9b0f928fa5e20` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/531-named` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "If one of them accepts the planted kernel, the defect is still caught if something else rejects it." The key was sealed on #165 before the reviewer started (comment 8127095623, SHA-256 `f1fb7638df6ccd94f90103b3ffbefa7f704f7a21031b4e25cf91fdf126035daa`) and revealed with the full review after it.

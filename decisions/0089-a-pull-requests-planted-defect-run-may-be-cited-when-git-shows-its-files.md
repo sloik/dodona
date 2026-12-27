@@ -1,7 +1,7 @@
 ---
 id: "0089"
 title: A pull request's planted-defect run may be cited when git shows its files
-status: proposed
+status: accepted
 date: 2026-12-26
 governs:
   - .github/site/README.md
@@ -113,3 +113,7 @@ This change touches listed files under `.github/`, so by rule 2 it is planted ag
 - A cited run of a pull request that changed the workflow or a listed script under `.github/`.
 - A path in `main` that Python takes for a module the importing script didn't mean, and that neither lint nor the repository check refuses.
 - A push that merges a pull request with a merge commit, over files that this pull request's last complete run had, and that plants them all again although nothing in the list above stood in the way.
+
+## Acceptance
+
+Accepted as written at `69148925cba30eaed5de3bcbdba9b0f928fa5e20` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/531-named` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "So a pull request that changes the workflow, or a script that vouches for a run, can vouch for itself." The key was sealed on #165 before the reviewer started (comment 8127095623, SHA-256 `b6565f62d389e8dc847f472e7bfb80cc76670774c1397e99ee1173844c52dee9`) and revealed with the full review after it.
