@@ -512,6 +512,135 @@ def gap_readme_counts() -> None:
         problems.append("spec/CLAIMS.md lists a claim id twice")
 
 
+def intents_as_resolved(project: str) -> dict[str, dict]:
+    """Each intent as a kernel resolves it for `project`, worked out from the files alone, with its baseline.
+
+    A model case is named by its folder and configuration. A test is named by the path in the criterion's pattern, its title
+    and its planted defects: the combined trace stages the file at that path."""
+    import canonical
+    import project_status
+    import status as status_tool
+    names = {f"{path.parent.name}/{case['config'].removesuffix('.cfg')}" for path in (ROOT / "spec").glob("*/expected.json")
+             for case in json.loads(path.read_text(encoding="utf-8"))["cases"]}
+    files = {path.name: path for folder in ("conformance/project", "kernel2") for path in (ROOT / folder).glob("*.test.*")}
+    written = {path.name[:4]: status_tool.intents_tool.read(path)[1] for path in (ROOT / "intents").glob("[0-9]*.md")}
+    for item in (item for items in written.values() for item in items):
+        for pattern in item["scopes"].get(project, []) if "scopes" in item else item.get("checks", []):
+            shown = pattern.removesuffix("*")
+            file = shown.rsplit("/", 1)[-1]
+            if file.endswith(".test.js") and file in files:
+                names.update(f"{shown}::{title}" for title in re.findall(r"^test\('([^'\\]+)'", files[file].read_text(encoding="utf-8"), re.M))
+                planted = json.loads(files[file.removesuffix("js") + "defects.json"].read_text(encoding="utf-8"))
+                names.update(f"{shown}::{entry['test']}::defect:{entry['name']}" for entry in planted)
+    intents = status_tool.read_intents(dict.fromkeys(names, ""))
+    for name, intent in intents.items():
+        for item in written[name]:
+            if "scopes" in item:
+                intent["criteria"][item["id"]].update(
+                    configuration=project, scopes={key: project_status.canonical_sorted(found) for key, found in item["scopes"].items()})
+        intent["baseline"] = canonical.identity({"owner": intent["owner"], "words": intent["words"], "criteria": intent["criteria"],
+                                                 "children": project_status.canonical_sorted(intent["children"])})
+    return intents
+
+
+def shown_status_problems(table: str, readme: str, intents: dict[str, dict], agreed: set[tuple[str, str]]) -> list[str]:
+    """What the table of intents and the README say of dodona's own status that the owner's recorded confirmations do not
+    allow. `agreed` holds the owner and the baseline of each confirmation."""
+    rows = dict(re.findall(r"^\| \[(\d{4})\]\([^)]*\) \|.*\| ([a-z]+) \|$", table, re.M))
+    if set(rows) != set(intents):
+        return ["intents/README.md: the table must give each intent's status today, in one word"]
+    found, met = [], {"fulfilled", "delivered"}
+    for name, intent in sorted(intents.items()):
+        confirmed = (intent["owner"], intent["baseline"]) in agreed
+        if not confirmed and rows[name] != "draft":
+            found.append(f"intents/README.md: {name} is not confirmed as it stands, so it is `draft`, not `{rows[name]}`: its words, "
+                         "its gates or the names of its checks have changed since. records/README.md says how it is confirmed again")
+        if confirmed and rows[name] == "draft":
+            found.append(f"intents/README.md: {name} is confirmed as it stands, so it is not `draft`")
+        if rows[name] in met and any(rows[child] not in met for child in intent["children"]):
+            found.append(f"intents/README.md: {name} is not `{rows[name]}` while a child of it is neither `fulfilled` nor `delivered`")
+    project = "passed" if set(rows.values()) <= met else "unknown"
+    if re.findall(r"project's own status is `([a-z]+)`", readme) != [project]:
+        found.append(f"README.md must say once that the project's own status is `{project}`, as the table in intents/README.md gives it")
+    return found
+
+
+def gap_dodonas_own_status_is_not_overstated() -> None:
+    """Two planted defects were added to the tests behind 0005/3 and 0006/2. A confirmation covers the names of a criterion's
+    checks, so both intents were `draft` from then on, and the README went on saying that every intent was confirmed."""
+    import ledger
+    intents = intents_as_resolved("dodona")
+    acts = [entry["body"] for entry in ledger.read(ROOT / "records/owner.ledger")["entries"] if entry["kind"] == "act"]
+    agreed = {(act["actor"]["id"], act["target"]) for act in acts if act["kind"] == "confirm-baseline" and act["result"] == "agreed"}
+    if not agreed & {(intent["owner"], intent["baseline"]) for intent in intents.values()}:
+        problems.append("no intent is confirmed as it stands: either none is, or this check works out a baseline another way than the kernels")
+    problems.extend(shown_status_problems((ROOT / "intents/README.md").read_text(encoding="utf-8"),
+                                          (ROOT / "README.md").read_text(encoding="utf-8"), intents, agreed))
+    two = {"0001": {"owner": "o", "baseline": "a", "children": ["0002"]}, "0002": {"owner": "o", "baseline": "b", "children": []}}
+    both, one = {("o", "a"), ("o", "b")}, {("o", "a")}
+    for what, statuses, said, given, wanted in (
+            ("two confirmed intents that are met", ("delivered", "fulfilled"), "passed", both, None),
+            ("a child that is `draft`, said openly", ("open", "draft"), "unknown", one, None),
+            ("a child that is no longer confirmed", ("delivered", "fulfilled"), "passed", one, "0002 is not confirmed as it stands"),
+            ("a confirmation by somebody else", ("open", "fulfilled"), "unknown", {("o", "a"), ("p", "b")}, "0002 is not confirmed as it stands"),
+            ("a confirmed intent called `draft`", ("open", "draft"), "unknown", both, "0002 is confirmed as it stands"),
+            ("a parent `delivered` above a `draft`", ("delivered", "draft"), "unknown", one, "while a child of it is"),
+            ("a project `passed` with a `draft` in it", ("open", "draft"), "passed", one, "own status is `unknown`"),
+            ("a project `unknown` with every intent met", ("delivered", "fulfilled"), "unknown", both, "own status is `passed`"),
+            ("a table without one of the intents", ("delivered",), "passed", both, "must give each intent's status")):
+        table = "".join(f"| [{name}]({name}.md) | words | | {status} |\n" for name, status in zip(two, statuses, strict=False))
+        found = shown_status_problems(table, f"Here the project's own status is `{said}`.", two, given)
+        if [text for text in found if wanted is None or wanted not in text] or (wanted is not None and not found):
+            problems.append(f"the check of dodona's own shown status judges {what} wrongly: {found}")
+
+
+def own_report_when_every_check_passes() -> dict:
+    """The second kernel's report on dodona's own intents, policy and owner's ledger as committed, with a passing result for
+    every check that a criterion names: `bounded` for a model case and `sampled` for a test, as in the protected runs. Each
+    check is taken as shown able to fail, so the policy's rule on that is left out."""
+    import canonical
+    import ledger
+    import policy_input
+    intents = intents_as_resolved("dodona")
+    names = sorted({name for intent in intents.values() for item in intent["criteria"].values() for name in item["checked_by"]})
+    provider = {"name": "p", "version": "1", "protocol": "0.2"}
+    preimages = {name: {"obligation": canonical.identity(name), "kind": "check", "inputs": {}, "provider": provider} for name in names}
+    entries = [{"kind": entry["kind"], "body": entry["body"]} for entry in ledger.read(ROOT / "records/owner.ledger")["entries"]]
+    entries += [{"kind": "evidence", "body": {"obligation": name, "preimage": preimage, "core_key": canonical.identity(preimage),
+                                              "platform": "p", "writer": "w", "verdict": "passed",
+                                              "level": "sampled" if ".test.js::" in name else "bounded"}} for name, preimage in preimages.items()]
+    asked = {"kind": "status", "as_of": int(time.time()), "self": {"writer": "w", "platform": "p"},
+             "policy": {**policy_input.from_bytes((ROOT / "policy.toml").read_bytes(), check_schema=False), "non_vacuity": False},
+             "obligations": {name: {"preimage": preimage} for name, preimage in preimages.items()},
+             "intents": {name: {key: value for key, value in intent.items() if key != "baseline"} for name, intent in intents.items()},
+             "steps": [{"do": {"append": entry}} for entry in entries]}
+    # Only the last report is read. The `scenario` command would give one for each of some 280 entries.
+    script = "let text = ''; process.stdin.on('data', (part) => { text += part; }).on('end', () => { process.stdout.write(" \
+             "JSON.stringify(require(process.argv[1]).runScenario(JSON.parse(text), { finalOnly: true }).at(-1))); });"
+    done = subprocess.run(["node", "-e", script, str(ROOT / "kernel2/status.js")], input=json.dumps(asked).encode(), capture_output=True, timeout=120)
+    if done.returncode != 0:
+        raise ValueError(f"the second kernel gave no report: {done.stderr.decode(errors='replace')[-400:]}")
+    return json.loads(done.stdout)
+
+
+def gap_the_trace_counts_what_the_ledger_closed() -> None:
+    """An observation in the owner's ledger closed the deferred criterion of 0003. The script that publishes the trace of
+    `main` went on asking for a score without it, so no commit from then on could get a trace. The pull request that
+    recorded the observation was green, because the tests of that script judge reports made up for them (issue 527)."""
+    site = str(ROOT / ".github/site")
+    sys.path.insert(0, site)
+    try:
+        import trace_counts
+    finally:
+        sys.path.remove(site)
+    report = own_report_when_every_check_passes()
+    for name in trace_counts.COUNTED:
+        intent = report["intents"][name]
+        if not trace_counts.counts_exactly(intent, name):
+            problems.append(f".github/site/trace_counts.py: with every check passed, intent {name} has the levels {intent['criterion_levels']} "
+                            f"and the score {intent['score']}, and the trace would refuse them, so no commit could get a trace")
+
+
 def gap_documents_give_a_decisions_present_status() -> None:
     """Three documents went on calling decision 0072 proposed after it was accepted. Where a document links a
     decision and gives its status directly after the link, as `([decision](link), proposed)`, the status must be the
@@ -2489,6 +2618,7 @@ def gap_workflows_are_safe() -> None:
     text = docs.read_text(encoding="utf-8") if docs.exists() else ""
     for old, new in (("python3 -I tools/check_docs.py diff", "python3 tools/check_docs.py diff"),
                      ("fetch-depth: 0", "fetch-depth: 0\n          ref: ${{ github.event.pull_request.head.sha }}"),
+                     ("fetch-depth: 0", "fetch-depth: 50"),  # then it doesn't know the other branches that a change holds (issue 503)
                      ("contents: read", "contents: write"),
                      ("refs/pull/$PR_NUMBER/head:", "refs/pull/$PR_NUMBER/merge:"),
                      ("PR_HEAD: ${{ github.event.pull_request.head.sha }}", "PR_HEAD: ${{ github.event.pull_request.merge_commit_sha }}"),
@@ -3379,6 +3509,8 @@ def pull_request_target_problems(text: str, enabled: bool = False) -> list[str]:
         found.append("gives the token write access, or uses a secret, under pull_request_target")
     if any(re.search(r"\bpython3?(?! -I)\s", line) for line in text.split("\n") if not line.lstrip().startswith("#")):
         found.append("runs Python without -I under pull_request_target, so a file in the working directory could be imported")
+    if "check_docs.py diff" in text and not re.search(r"^\s+fetch-depth: 0\s*$", text, flags=re.M):
+        found.append("judges a change without the whole history, so the checker can't see which other branches the change holds")
     if re.search(r"refs/pull/[^\s'\"]*/merge|merge_commit_sha", text):
         found.append("uses the pull request's merge commit under pull_request_target, which holds its code")
     runs = run_blocks(text)
@@ -8183,9 +8315,11 @@ def gap_combined_trace_requires_provider_guide() -> None:
         problems.append("combined intent trace: stage and judge the provider guide samples")
     names = trace_receipt_tests("ProviderGuideReceipt")
     required = {"test_guide_stages_under_a_disjoint_binding", "test_requires_the_current_source_and_both_exact_samples",
-                "test_refuses_a_malformed_provider_guide_preimage"}
+                "test_refuses_a_malformed_provider_guide_preimage",
+                "test_the_deferred_criterion_counts_exactly_as_its_gate_allows",
+                "test_the_deferred_criteria_are_exactly_the_expected_ones"}
     if not required <= names:
-        problems.append("combined intent trace: exercise the exact provider guide receipt, stale source and "
+        problems.append("combined intent trace: exercise the exact provider guide receipt, its deferred criterion, stale source and "
                         "malformed preimage controls")
     _, criteria, _ = intents.read(ROOT / "intents/0003-a-provider-can-be-written-from-the-documents.md")
     for row, name in zip(criteria[:2], ("provider-wire-examples.test.js", "provider-references.test.js"), strict=True):
@@ -8512,6 +8646,8 @@ OWN_PROVIDER_PLANTS = {
     "it loses the version on the way": ("stated.get(name)", "None", "test_a_provider_with_a_runner_comes_to_its_verdicts"),
     "it passes over the version of a tool nobody uses": ("sorted({*named, *stated} - set(wanted))", "sorted(set(named) - set(wanted))",
                                                          "test_the_site_file_names_this_machine_and_nothing_that_is_not_used"),
+    "it names a folder that no run has": ("if FOLDER.fullmatch(path.parent.name):", "if True:", "test_what_did_not_pass_names_the_file_with_what_it_printed"),
+    "it takes an earlier failure for the last one": ('"" if each is failures[0] else " at an earlier failure"', '""', "test_what_did_not_pass_names_the_file_with_what_it_printed"),
     "it refuses a line's end and doesn't say so": ('    "framing": "A line', '    "other": "A line', "test_a_provider_whose_lines_the_protocol_refuses_is_told_why"),
     "it refuses a changed echo and doesn't say so": ('    "bad-manifest": "The', '    "other": "The', "test_a_provider_whose_lines_the_protocol_refuses_is_told_why"),
 }
@@ -12714,6 +12850,7 @@ def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_readme_kit_counts_can_change_separately,
               gap_documents_give_a_decisions_present_status,
+              gap_dodonas_own_status_is_not_overstated,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
               gap_vocabulary_is_the_same_everywhere, gap_nothing_private_or_unportable,
@@ -12863,6 +13000,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_wall_ms_choice_is_stated,
               gap_site_executor_splits_long_batches, gap_every_gap_check_is_listed,
               gap_protocol_names_every_part_of_the_provider_kit,
+              gap_the_trace_counts_what_the_ledger_closed,
               gap_the_first_run_page_is_followed_on_every_system,
               gap_named_witnesses_are_judged,
               gap_only_the_judge_names_a_runs_own_fields,
@@ -17188,15 +17326,24 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         trusting = later(result(now, "failed", "c", writer="a colleague"))
         trusting["judged"]["policy"] = {"required": ["0001"], "trusted_writers": ["a colleague"]}
         self.assertEqual(told("status", trusting), ["check t failed", f"  what it printed is in {where('c')}", "check u passed"])
-        self.assertEqual(told("status", later(result(now, "failed", "8"))), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])  # what the later one printed is gone
+        # What the later one printed is gone, or something else stands there now. An earlier failure can have printed something else, so the report says whose it is.
+        for left in ("", "8"):
+            keep(*left)
+            answer = later(result(now, "failed", "8", runs=[{"number": 1, "key": "sha256:" + "8" * 64, "output": "sha256:" + "8" * 64}]))
+            with self.subTest(left=left):
+                self.assertEqual(told("status", answer), ["check t failed", f"  what it printed at an earlier failure is in {where('a')}", "check u passed"])
         # The kernel passes over a row that is no result, and so does the report. The project stays what the kernel says it is.
+        # A failure that names no run of its own, or not in a way that can be read, counts all the same, and it is the last one.
         whole = result(now, "failed", "c")["do"]["append"]["body"]
-        for body in ({}, None, [], 7, "x", whole | {"runs": [{}]}, whole | {"runs": None}, whole | {"runs": 7}, whole | {"runs": [None]}, whole | {"runs": [{**whole["runs"][0], "key": 7}]}, whole | {"runs": [{**whole["runs"][0], "key": "c" * 64}]},
-                     whole | {"runs": [{**whole["runs"][0], "number": "1"}]}, whole | {"runs": [{"number": 1, "key": whole["runs"][0]["key"]}]}, whole | {"writer": ["local"]},
-                     whole | {"core_key": None}, whole | {"preimage": None}, whole | {"obligation": ["t"]}, *({name: held for name, held in whole.items() if name != left} for left in whole)):
+        run = whole["runs"][0]
+        no_result = [{}, None, [], 7, "x", whole | {"writer": ["local"]}, whole | {"core_key": None}, whole | {"preimage": None}, whole | {"obligation": ["t"]},
+                     *({name: held for name, held in whole.items() if name != left} for left in whole if left != "runs")]
+        names_no_run = [{name: held for name, held in whole.items() if name != "runs"},
+                        *(whole | {"runs": runs} for runs in ([{}], None, 7, [None], [{**run, "key": 7}], [{**run, "key": "c" * 64}], [{**run, "number": "1"}], [{"number": 1, "key": run["key"]}]))]
+        for body, when in (*((body, "") for body in no_result), *((body, " at an earlier failure") for body in names_no_run)):
             with self.subTest(body=body):
                 junk = later({"do": {"append": {"kind": "evidence", "body": body}}})
-                self.assertEqual(told("status", junk), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])
+                self.assertEqual(told("status", junk), ["check t failed", f"  what it printed{when} is in {where('a')}", "check u passed"])
                 self.assertEqual(self.said("status", answer=junk)[0], 1)
 
         # A folder can be written again. What stands there is named only if the result says that it printed exactly this.
@@ -17217,7 +17364,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             with self.subTest(err=err), patch.object(pathlib.Path, "read_bytes", refuses):
                 self.assertEqual(told("status", failed), ["check t failed", "check u passed"])
                 self.assertEqual(self.said("status", answer=failed)[0], 1)
-        with patch.object(pathlib.Path, "glob", return_value=[runs / "r1-gone/captured.txt", captured]):
+        with patch.object(pathlib.Path, "glob", return_value=[runs / f"r1-{'0' * 16}/captured.txt", captured]):  # the first is gone meanwhile
             self.assertEqual(list(self.use.kept(self.project)), [captured.parent.name])
 
         # A check without an answer has no result to name its run, so what this run wrote and no result names is told.
@@ -17231,7 +17378,10 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             keep("e", "9")  # one that is run again, and one that an earlier run left
             (self.project / "kernel.py").write_text(self.KERNEL + "import os\nfor at, mark in enumerate('afe', 1):\n    folder = pathlib.Path('out/pinned-runs/r1-' + mark * 16)\n"
                                                     "    folder.mkdir(exist_ok=True)\n    (folder / 'captured.txt').write_text('not ok ' + mark)\n    os.utime(folder / 'captured.txt', (at, at))\n"
-                                                    "pathlib.Path('out/pinned-runs/r1-' + '7' * 16 + '/captured.txt').mkdir(parents=True, exist_ok=True)\n", encoding="utf-8")  # the last one is a folder, no file
+                                                    "pathlib.Path('out/pinned-runs/r1-' + '7' * 16 + '/captured.txt').mkdir(parents=True, exist_ok=True)\n"  # this one is a folder, no file
+                                                    # and what the executor names otherwise is nobody's run, whoever wrote it meanwhile
+                                                    "for name in ('r1-by-hand', 'r1-0123456789ABCDEF', 'r1-0123456789abcde', 'r1x-0123456789abcdef'):\n    folder = pathlib.Path('out/pinned-runs', name)\n"
+                                                    "    folder.mkdir(exist_ok=True)\n    (folder / 'captured.txt').write_text('not ok')\n", encoding="utf-8")
             answer = later(result(now, "failed", "f", **row)) | {"not_answered": ended, "counts": {**self.COUNTS, "obligations": 4, "checked": 1 + len(ended), "failed": 1, "error": len(ended)}}
             with self.subTest(row=row):  # in the order they ran
                 self.assertEqual(told("run", answer), ["check t failed", f"  what it printed is in {where('a')}", "check u passed", f"  what {words} printed is in {where('f', 'e')}"])

@@ -1,7 +1,7 @@
 ---
 id: "0080"
 title: A check that ended without an answer leaves a record that says why
-status: proposed
+status: accepted
 date: 2026-12-24
 governs:
   - protocol/ledger.md
@@ -125,3 +125,7 @@ The interim ends with the first protocol version after 0.2: there, a `passed` of
 - An agent or a person takes an `undecided` entry for evidence.
 - A ledger that grows with each run while nothing about the checks changes.
 - A provider for a real bounded checker can't fill `reach` from its tool's output, or fills it with `finished: true` when the tool only says that it ended.
+
+## Acceptance
+
+Accepted as written at `15fea4388208790753436663af581432c78ceae8` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/0080-build` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "**The next run does not try the check again.** An `undecided` entry lets a run skip a check, as an `unsupported` one does." The key was sealed on #165 before the reviewer started (comment 8102592701, SHA-256 `01877335def2e3085c85c4a6d775139f8575a02e487ff40999a03d850e37b584`) and revealed with the full review after it.
