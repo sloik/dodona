@@ -21,6 +21,7 @@ CONFIGURATION = "records/sessions.toml"
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
 UNKNOWN, OTHERS = "unknown", "others"
 NO_SESSION = frozenset({UNKNOWN, OTHERS, "not-recorded"})  # words that stand where a name is missing
+LISTS = ("workers:", "reviewers:")  # what an entry writes before several names, so no name begins with one of them
 
 
 class Unusable(ValueError):
@@ -28,7 +29,13 @@ class Unusable(ValueError):
 
 
 def is_name(value) -> bool:
-    return isinstance(value, str) and NAME.fullmatch(value) is not None and value not in NO_SESSION
+    return isinstance(value, str) and NAME.fullmatch(value) is not None and value not in NO_SESSION and not value.startswith(LISTS)
+
+
+def listed(field: str) -> list[str] | None:
+    """The sessions that an act's field lists: `workers:` and the names joined by `+`. None when it is no such list."""
+    names = field.removeprefix("workers:").split("+")
+    return names if field.startswith("workers:") and len(set(names)) == len(names) and all(map(is_name, names)) else None
 
 
 def starts_of(text: str) -> list[str]:

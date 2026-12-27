@@ -1393,7 +1393,7 @@ def record_observation_at_terminal(args) -> int:
         if (not isinstance(person, dict) or set(person) != {"id", "session"}
                 or not all(isinstance(part, str) and part.strip() for part in person.values())):
             raise DeliveryRefused(f"the observation must identify the {field} and their session")
-        if person["session"] in known.NO_SESSION:
+        if person["session"] in known.NO_SESSION or (field == "actor" and not known.is_name(person["session"])):
             raise DeliveryRefused(f"{person['session']!r} names no session: leave out an observation whose {field} is not known")
     if "transcript" in declaration:
         transcript = declaration["transcript"]
@@ -1408,6 +1408,10 @@ def record_observation_at_terminal(args) -> int:
         done_by = work_by(work_history(args, "HEAD"), judged, [declaration["actor"]["session"]])
         if declaration["worker"]["session"] != done_by.field():
             raise DeliveryRefused(f"the worker's session must name every session known to have done this work: {done_by.field()}")
+    elif (did := known.listed(declaration["worker"]["session"])) is None:
+        raise DeliveryRefused("the worker's session must list the sessions that did the work: `workers:` and their names, joined by `+`")
+    elif declaration["actor"]["session"] in did:
+        raise DeliveryRefused(f"{declaration['actor']['session']} did some of the work, so it does not observe it")
     ticket = "observation-" + secrets.token_hex(8)
     label = f"{args.intent}/{declaration['criterion']}"
 
