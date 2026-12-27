@@ -6064,10 +6064,42 @@
     {
       "name": "trusted base: what its provider takes for granted is recorded with each result",
       "model_case": null,
+      "witness": "run_run_cases: what a result takes for granted is kept and shown",
+      "file": "project-run.js",
+      "find": "    if (granted !== undefined) result.granted = granted;\n",
+      "replace": "    const own = session.manifest.trusted_base;\n    if (granted !== undefined) result.granted = [...own, ...granted];\n"
+    },
+    {
+      "name": "trusted base: a result without a list is recorded with its provider's",
+      "model_case": null,
       "witness": "run_run_cases: how far a check looked is kept and shown",
       "file": "project-run.js",
       "find": "    if (granted !== undefined) result.granted = granted;\n",
-      "replace": "    result.granted = [...session.manifest.trusted_base, ...(granted ?? [])];\n"
+      "replace": "    const own = session.manifest.trusted_base;\n    if (granted !== undefined || own.length > 0) result.granted = granted ?? own;\n"
+    },
+    {
+      "name": "trusted base: the texts of a result are compared after normalisation",
+      "model_case": null,
+      "witness": "run_status_cases: texts that only look alike are different texts",
+      "file": "status.js",
+      "find": "return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };",
+      "replace": "return { items: sortedCopy(new Set(lists.flat().map((text) => text.normalize('NFC')))), stated: lists.length === records.length };"
+    },
+    {
+      "name": "trusted base: the space at the end of a provider's text is left out",
+      "model_case": null,
+      "witness": "run_status_cases: texts that only look alike are different texts",
+      "file": "project-status.js",
+      "find": "granted.push({ binding: binding.name, provider: binding.provider, items: sortedSet(answer.manifest.trusted_base) });",
+      "replace": "granted.push({ binding: binding.name, provider: binding.provider, items: sortedSet(answer.manifest.trusted_base.map((text) => text.trim())) });"
+    },
+    {
+      "name": "trusted base: only the first list of a binding is shown",
+      "model_case": null,
+      "witness": "run_status_cases: a provider that says something else when it is asked again has both entries",
+      "file": "project-status.js",
+      "find": "granted.push({ binding: binding.name, provider: binding.provider, items: sortedSet(answer.manifest.trusted_base) });",
+      "replace": "if (!granted.some((entry) => entry.binding === binding.name)) granted.push({ binding: binding.name, provider: binding.provider, items: sortedSet(answer.manifest.trusted_base) });"
     },
     {
       "name": "trusted base: what a provider takes for granted is not reported",

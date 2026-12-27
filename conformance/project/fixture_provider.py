@@ -3,7 +3,7 @@
     python conformance/project/fixture_provider.py ANSWERS.json RECORD.jsonl
 
 ANSWERS.json holds `manifest` (the manifest to send; its echo is copied from hello unless
-`wrong_echo` is true), `checks` (for obligation.check, per obligation: `verdict`, `runs`, `by_exit` (passed when
+`wrong_echo` is true), `manifest_later` (fields that the manifest has instead when the provider was started before), `checks` (for obligation.check, per obligation: `verdict`, `runs`, `by_exit` (passed when
 the report's exit status is 0, failed otherwise), `strength_rank`, `no_tools_in_run`, `late_ms`, `edit_input` (a file changed while the check runs), `final_at_start`, `ends_at_start` (this verdict, with the plan's `reason`, as the first answer),
 `strength_class`, `tool_digest`, `missing_input`, `outputs`, `neither_or_both`, `declares_inputs` (the first answer carries `declared`), `break_at_result` (a reason: the answer to a run's
 report breaks the session that way after any configured `late_ms`), `bad_input_identity`, `extra_input`, `run_platform`, `wall_ms`, `wrong_id_at_result`,
@@ -151,6 +151,8 @@ BROKEN = {
 def main() -> int:
     answers = json.loads(open(sys.argv[1], encoding="utf-8").read())
     record = open(sys.argv[2], "a", encoding="utf-8")
+    if record.tell():  # an earlier session was recorded here
+        answers["manifest"] |= answers.get("manifest_later", {})
 
     def send(message: dict) -> None:
         sys.stdout.buffer.write(json.dumps(message, ensure_ascii=False).encode("utf-8") + b"\n")

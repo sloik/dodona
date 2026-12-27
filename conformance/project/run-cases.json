@@ -29125,9 +29125,10 @@
      }
     }
    },
+   "manifest": {"trusted_base": ["what t.check takes for granted"]},
    "case": {
     "name": "how far a check looked is kept and shown",
-    "why": "Decision 0080: what a provider states about its search stands in the evidence and in the report word for word. A failure found before the search was over stands.",
+    "why": "Decision 0080: what a provider states about its search stands in the evidence and in the report word for word. A failure found before the search was over stands. A result without a list has none, although its provider has one (decision 0093).",
     "expect": {
      "recorded": {
       "o1": "passed",
@@ -29187,9 +29188,10 @@
      "trusted_base": []
     }
    },
+   "manifest": {"trusted_base": ["what t.check takes for granted"]},
    "case": {
     "name": "what a result takes for granted is kept and shown",
-    "why": "Decision 0093: a final's list stands in the evidence word for word, and in the report sorted, each text once. An empty list is kept too.",
+    "why": "Decision 0093: a final's list stands in the evidence word for word, and in the report sorted, each text once. An empty list is kept too. What the provider takes for granted itself isn't mixed in.",
     "expect": {
      "recorded": {
       "o1": "passed",

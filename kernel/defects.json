@@ -5786,6 +5786,30 @@
       "file": "src/project_status.rs",
       "find": "        (\"judged\", judged),\n        (\"report\", report),\n",
       "replace": "        (\"judged\", judged),\n        (\"report\", {\n            let all: Vec<Value> = granted.iter().flat_map(|one| one.get(\"items\").array()).cloned().collect();\n            let mixed = format!(r#\"\"trusted_base\":{{\"items\":{}\"#, json::encode(&canonical_set(&all)));\n            json::parse(json::encode(&report).replace(r#\"\"trusted_base\":{\"items\":[]\"#, &mixed).as_bytes()).unwrap_or(report)\n        }),\n"
+    },
+    {
+      "name": "trusted base: the space at the end of a result's text is left out",
+      "model_case": null,
+      "witness": "status-judge: texts that only look alike are different texts",
+      "file": "src/status.rs",
+      "find": "    let mut items: Vec<Value> = lists.iter().flat_map(|list| list.array()).cloned().collect();\n",
+      "replace": "    let mut items: Vec<Value> =\n        lists.iter().flat_map(|list| list.array()).map(|text| json::string(text.str().trim())).collect();\n"
+    },
+    {
+      "name": "trusted base: the space at the end of a provider's text is left out",
+      "model_case": null,
+      "witness": "status-judge: texts that only look alike are different texts",
+      "file": "src/project_status.rs",
+      "find": "        let items = sort_set(strings(s.manifest.opt(\"trusted_base\")).unwrap_or_default());\n",
+      "replace": "        let given = strings(s.manifest.opt(\"trusted_base\")).unwrap_or_default();\n        let items = sort_set(given.iter().map(|text| text.trim().to_owned()).collect());\n"
+    },
+    {
+      "name": "trusted base: only the first list of a binding is shown",
+      "model_case": null,
+      "witness": "status-judge: a provider that says something else when it is asked again has both entries",
+      "file": "src/project_status.rs",
+      "find": "        granted.push(json::object(vec![\n            (\"binding\", json::string(&binding.name)),\n            (\"provider\", json::string(&binding.provider)),\n            (\"items\", texts(&items)),\n        ]));\n",
+      "replace": "        if granted.iter().all(|entry| entry.text(\"binding\") != Some(binding.name.as_str())) {\n            granted.push(json::object(vec![\n                (\"binding\", json::string(&binding.name)),\n                (\"provider\", json::string(&binding.provider)),\n                (\"items\", texts(&items)),\n            ]));\n        }\n"
     }
   ],
   "unit_defects": [
