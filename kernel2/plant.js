@@ -1,7 +1,8 @@
 'use strict';
-// Checks that the judges can fail. Copies kernel2/ to a temporary directory,
-// plants each defect from defects.json in the copy one at a time, and runs ALL
-// the judges against it. The manifest's `unit_defects` are a second class
+// Checks that the judges can fail. Copies kernel2/ to a temporary directory and puts
+// the unchanged copy to ALL the judges. Then it plants each defect from defects.json in
+// the copy, one at a time, and judges it by the cases that the defect names
+// (issue 531). The manifest's `unit_defects` are a second class
 // (issue 253): no kit case can judge them, so each names a unit test as its
 // witness, that test alone is run on the planted copy, and its catches are
 // counted separately (`unit_caught`), never inside the kit's `caught`, so
@@ -20,9 +21,12 @@
 // zero-based manifest positions and reports only whether its own subset was caught.
 //
 // Per defect it prints
-//   caught      a reporting judge rejected the defective copy with a complete report and,
-//               run a second time, rejected it again on a case it named both times; those cases are
-//               printed (judges are tried one at a time and the first rejection ends the defect's turn),
+//   caught      each case that the defect names rejected the defective copy, accepted it with the
+//               defect taken out, and rejected it again with the defect back in. Their judge gets the
+//               same question each time and ends with a complete report; those cases are printed.
+//               Without the second answer a judge that rejects whatever it is asked for alone would
+//               catch every defect. A defect that names no case goes to one judge after the other, and
+//               the first that rejects it, twice and on a case it named both times, has caught it,
 //   caught provisionally
 //               another auxiliary judge exited 1 both times. These judges name no case the runner
 //               can compare, so the catch is not shown to be on the same case and stays
@@ -32,7 +36,8 @@
 //   UNFINISHED  a judge or the unit tests did not finish (could not start, were signalled or ran
 //               out of time, printed no complete report, broke, or exited other than 0 or 1), or
 //               a rejection did not repeat on the same case: nothing was shown either way (issue 41),
-//   MISSED      every judge accepted it, or only the unit tests (node --test) rejected it,
+//   MISSED      a case that the defect names accepted it, and the line says what else rejects it; or the
+//               defect names none, and every judge accepted it or only the unit tests (node --test) did not,
 //   STALE       the text to replace was not found exactly once (nothing planted),
 //   BROKEN      the defective copy does not even load, so nothing was learned.
 // A unit defect prints `caught by unit test` when its named test, which passed on the
@@ -49,6 +54,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { fork, spawnSync } = require('node:child_process');
+const { isDeepStrictEqual } = require('node:util');
 const strictJson = require('./strict-json');
 
 const root = path.resolve(__dirname, '..');
@@ -68,9 +74,10 @@ const STATUS_JOBS = process.env.DODONA_STATUS_JOBS || '3';
 
 // Each judge: a name, the tool, the tool's own arguments before `--`, and the
 // arguments after `node <kernel>`. Reporting judges end with a structured footer. `count` names the total
-// used for that judge. Host-check and status count their skips separately.
+// used for that judge. Host-check and status count their skips separately. A judge that `chooses` can run
+// only the cases it is given (`--only`, issue 531). These four have most of the cases.
 const JUDGES = [
-  { name: 'run_kit', tool: 'run_kit.py', args: ['scenario'], count: 'scenarios' },
+  { name: 'run_kit', tool: 'run_kit.py', args: ['scenario'], count: 'scenarios', chooses: true },
   { name: 'run_ledger_cases', tool: 'run_ledger_cases.py', args: [], count: 'checks' },
   { name: 'run_key_vectors', tool: 'run_key_vectors.py', args: ['key'], count: 'vectors' },
   { name: 'run_attest_check', tool: 'run_attest_check.py', args: ['scenario'], count: 'cases' },
@@ -79,9 +86,9 @@ const JUDGES = [
   { name: 'run_vectors', tool: 'run_vectors.py', args: ['canonical'], count: 'vectors' },
   { name: 'run_path_vectors', tool: 'run_path_vectors.py', args: ['path', 'path-set'], count: 'vectors' },
   { name: 'run_provider_cases', tool: 'run_provider_cases.py', args: ['session'], count: 'cases' },
-  { name: 'run_check_cases', tool: 'run_check_cases.py', args: ['check'], count: 'judged' },
-  { name: 'run_status_cases', tool: 'run_status_cases.py', before: ['--jobs', STATUS_JOBS, '--kernel', OTHER_KERNEL], args: ['status'], count: 'judged' },
-  { name: 'run_run_cases', tool: 'run_run_cases.py', before: ['--run-receipts', '--kernel', OTHER_KERNEL], args: ['run'], count: 'judged' },
+  { name: 'run_check_cases', tool: 'run_check_cases.py', args: ['check'], count: 'judged', chooses: true },
+  { name: 'run_status_cases', tool: 'run_status_cases.py', before: ['--jobs', STATUS_JOBS, '--kernel', OTHER_KERNEL], args: ['status'], count: 'judged', chooses: true },
+  { name: 'run_run_cases', tool: 'run_run_cases.py', before: ['--run-receipts', '--kernel', OTHER_KERNEL], args: ['run'], count: 'judged', chooses: true },
   { name: 'native-executor-recovery', directory: 'conformance/project', tool: 'probe_native_executor_resume.py', args: ['run'], count: 'cases' },
 ];
 
@@ -120,7 +127,9 @@ function loads(copy, spawn = spawnSync) {
 
 // Read a reporting judge's final tally. A rejection carries its exact case names.
 // A missing, malformed or incomplete tally, a contradictory exit status, or stderr leaves the judge unfinished.
-function scenarioVerdict(run, count = 'scenarios') {
+// So does a tally of other cases than the ones in `only`, when a judge was to run just these, and a tally of some
+// cases when it was to run all. `accepted` says that none of the cases in `only` rejected the copy.
+function scenarioVerdict(run, count = 'scenarios', only = null) {
   const unfinished = { verdict: 'unfinished' };
   if (!ended(run) || (run.stderr || '') !== '') return unfinished;
   const lines = (run.stdout || '').trimEnd().split(/\r?\n/);
@@ -131,6 +140,8 @@ function scenarioVerdict(run, count = 'scenarios') {
     return unfinished;
   }
   if (!(report instanceof Map) || report.get('unfinished') !== 0n) return unfinished;
+  if (report.has('only') !== (only !== null)) return unfinished;
+  if (only !== null && !(Array.isArray(report.get('only')) && isDeepStrictEqual([...report.get('only')].sort(), [...only].sort()))) return unfinished;
   const total = report.get(count);
   const matched = report.get('matched');
   const rejected = report.get('rejected');
@@ -143,8 +154,10 @@ function scenarioVerdict(run, count = 'scenarios') {
     const skipped = report.get('skipped');
     if (typeof skipped !== 'bigint' || skipped < 0n || cases !== total + skipped) return unfinished;
   }
-  if (run.status === 0 && rejected.length === 0 && report.get('all_matched') === true) return { verdict: 'passed' };
+  if (only !== null && report.get(count === 'judged' ? 'cases' : count) !== BigInt(only.length)) return unfinished;
+  if (only === null && run.status === 0 && rejected.length === 0 && report.get('all_matched') === true) return { verdict: 'passed' };
   if (run.status === 1 && rejected.length > 0 && report.get('all_matched') === false) return { verdict: 'rejected', cases: rejected };
+  if (only !== null && run.status === 2 && rejected.length === 0 && report.get('all_matched') === false) return { verdict: 'accepted' };
   return unfinished;
 }
 
@@ -160,13 +173,16 @@ function auxiliaryVerdict(run) {
   return { verdict: 'rejected', mismatch: /MISMATCH/.test(stdout) };
 }
 
-function runJudge(judge, copy, spawn, judged = null) {
-  const run = spawn(PYTHON, [path.join(judge.directory ?? 'tools', judge.tool), ...(judge.before || []), '--', 'node', path.join(copy, 'dodona-kernel2.js'), ...judge.args], {
+// Runs one judge on the copy, or with `only` just these of its cases, which the judge reads from its standard input.
+function runJudge(judge, copy, spawn, judged = null, only = null) {
+  const some = only === null ? [] : ['--only'];
+  const run = spawn(PYTHON, [path.join(judge.directory ?? 'tools', judge.tool), ...some, ...(judge.before || []), '--', 'node', path.join(copy, 'dodona-kernel2.js'), ...judge.args], {
     cwd: root,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
+    ...(only === null ? {} : { input: JSON.stringify(only) }),
   });
-  const verdict = judge.count ? scenarioVerdict(run, judge.count) : auxiliaryVerdict(run);
+  const verdict = judge.count ? scenarioVerdict(run, judge.count, only) : auxiliaryVerdict(run);
   if (judged !== null && verdict.verdict === 'passed') {
     const lines = run.stdout.trimEnd().split(/\r?\n/);
     judged[judge.name] = { cases: lines.slice(0, -1).sort(), report: JSON.parse(lines[lines.length - 1]) };
@@ -180,7 +196,8 @@ function runJudge(judge, copy, spawn, judged = null) {
 //                                                           scenarios, ledger checks, vectors or cases that rejected it),
 //   { outcome: 'unfinished', name, why }                    a judge did not finish, or with `replay` its
 //                                                           rejection did not happen again on the same case.
-// With `replay`, a judge that rejects the copy is run once more, and only a rejection that repeats counts.
+// With `replay`, a judge that rejects the copy is run once more, on the cases that rejected it if it can, and only a
+// rejection that repeats counts.
 // In `judged`, when it is given, each judge that accepted the copy leaves its report.
 function judgeCopy(copy, judges = JUDGES, { replay = false, spawn = spawnSync, judged = null } = {}) {
   const notFinished = (name) => ({ outcome: 'unfinished', name, why: 'did not finish' });
@@ -192,7 +209,7 @@ function judgeCopy(copy, judges = JUDGES, { replay = false, spawn = spawnSync, j
     if (judge.count) {
       let cases = first.cases;
       if (replay) {
-        const again = runJudge(judge, copy, spawn);
+        const again = runJudge(judge, copy, spawn, null, judge.chooses ? first.cases : null);
         cases = again.verdict === 'rejected' ? first.cases.filter((name) => again.cases.includes(name)) : [];
         if (cases.length === 0) return unsteady(judge.name);
       }
@@ -214,8 +231,44 @@ function judgeCopy(copy, judges = JUDGES, { replay = false, spawn = spawnSync, j
   return { outcome: 'clean' };
 }
 
-// The verdict on one planted copy, counted in `counts`.
-function judgeDefect(copy, defect, counts, spawn, records) {
+// The cases that a defect names, each as `judge: case`.
+function namedCases(defect) {
+  const named = Object.values(defect.model_witnesses ?? {});
+  if (Object.hasOwn(defect, 'witness')) named.push(defect.witness);
+  return [...new Set(named)];
+}
+
+// Those of one judge, as the judge itself names them.
+function casesOf(judge, named) {
+  const prefix = `${judge.name}: `;
+  return named.filter((name) => name.startsWith(prefix)).map((name) => name.slice(prefix.length));
+}
+
+// Puts the copy to the named cases. Their judge gets the same question three times: about the planted copy, about the copy with
+// the defect taken out, and about the planted copy again. `takenOut` runs a function while the defect is out. Returns the cases
+// that rejected the planted copy both times in `rejecting`, or the outcome 'unfinished' for a judge that did not finish, that
+// rejects the unchanged copy too, or whose rejection did not happen again on any of its cases (issue 41).
+function judgeByName(copy, named, spawn, takenOut) {
+  const rejecting = [];
+  for (const judge of JUDGES) {
+    const asked = casesOf(judge, named);
+    if (asked.length === 0) continue;
+    const ask = () => runJudge(judge, copy, spawn, null, judge.chooses ? asked : null);
+    const runs = [ask(), takenOut(ask), ask()];
+    const unfinished = (why) => ({ outcome: 'unfinished', name: judge.name, why });
+    if (runs.some(({ verdict }) => verdict === 'unfinished')) return unfinished('did not finish');
+    if (runs[1].verdict === 'rejected') return unfinished('rejects the unchanged copy too');
+    const [first, second] = [runs[0], runs[2]].map((run) => asked.filter((name) => run.verdict === 'rejected' && run.cases.includes(name)));
+    const cases = first.filter((name) => second.includes(name));
+    if (cases.length === 0 && first.length + second.length > 0) return unfinished('did not reject again on replay');
+    rejecting.push(...cases.map((name) => `${judge.name}: ${name}`));
+  }
+  return { outcome: 'judged', rejecting };
+}
+
+// The verdict on one planted copy, counted in `counts`. If a case that the defect names accepts the copy, the defect is
+// missed whatever else rejects it, and the whole kit is asked only to say what does.
+function judgeDefect(copy, defect, counts, spawn, records, takenOut) {
   const load = loads(copy, spawn);
   if (load === null) {
     counts.unfinished += 1;
@@ -224,6 +277,21 @@ function judgeDefect(copy, defect, counts, spawn, records) {
   if (!load) {
     counts.broken += 1;
     return 'BROKEN';
+  }
+  const named = namedCases(defect);
+  let missing = [];
+  if (named.length) {
+    const asked = judgeByName(copy, named, spawn, takenOut);
+    if (asked.outcome === 'unfinished') {
+      counts.unfinished += 1;
+      return `UNFINISHED (${asked.name} ${asked.why})`;
+    }
+    missing = named.filter((name) => !asked.rejecting.includes(name));
+    if (missing.length === 0) {
+      counts.caught += 1;
+      if (records) records.push({ defect: defect.name, witnesses: asked.rejecting });
+      return `caught (${asked.rejecting.join(', ')})`;
+    }
   }
   const result = judgeCopy(copy, judgesFor(defect.file), { replay: true, spawn });
   if (result.outcome === 'clean') {
@@ -241,14 +309,11 @@ function judgeDefect(copy, defect, counts, spawn, records) {
     counts.missed += 1;
     return 'MISSED by the kit (only node --test rejects it)';
   }
+  if (missing.length) {
+    counts.missed += 1;
+    return `MISSED (the named witnesses did not reject on both runs: ${missing.join(', ')}; rejected by ${result.name}: ${result.cases.slice(0, 4).join(', ')})`;
+  }
   if (result.cases.length) {
-    const witnesses = Object.values(defect.model_witnesses ?? {});
-    if (Object.hasOwn(defect, 'witness')) witnesses.push(defect.witness);
-    const missing = witnesses.filter((witness) => !result.cases.some((name) => `${result.name}: ${name}` === witness));
-    if (missing.length) {
-      counts.missed += 1;
-      return `MISSED (the named witnesses did not reject on both runs: ${missing.join(', ')})`;
-    }
     counts.caught += 1;
     if (records) {
       records.push({ defect: defect.name, witnesses: result.cases.map((name) => `${result.name}: ${name}`) });
@@ -398,9 +463,7 @@ function main({
       log(`the unchanged copy is rejected by ${baseline.name}; nothing was planted`);
       baselineRejected = true;
       finished = true;
-    } else if (!unitBaseline()) {
-      // unitBaseline has logged why; nothing was planted.
-    } else {
+    } else if (unitBaseline()) {
       for (const defect of defects) {
         const file = path.join(copy, defect.file);
         const original = fs.readFileSync(file, 'utf8');
@@ -410,9 +473,17 @@ function main({
           verdict = 'STALE';
           counts.stale += 1;
         } else {
+          const takenOut = (ask) => {
+            fs.writeFileSync(file, original);
+            try {
+              return ask();
+            } finally {
+              fs.writeFileSync(file, planted);
+            }
+          };
           try {
             fs.writeFileSync(file, planted);
-            verdict = judgeDefect(copy, defect, counts, spawn, shard?.witnessLog ? records : null);
+            verdict = judgeDefect(copy, defect, counts, spawn, shard?.witnessLog ? records : null, takenOut);
           } finally {
             // The next defect, and the removal, must find the file as it was.
             fs.writeFileSync(file, original);

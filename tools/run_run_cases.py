@@ -1,7 +1,7 @@
 """Judge a command that runs a project's checks and reports its status (decision 0034).
 
     python tools/run_run_cases.py --kernel KERNEL... --status "STATUS COMMAND" [--jobs N] [--record-schema-check] [--output-reader PATH] -- RUN COMMAND...
-    python tools/run_run_cases.py --run-receipts --kernel CMD... -- CMD... run
+    python tools/run_run_cases.py --run-receipts [--only] --kernel CMD... -- CMD... run
 
 Each case in conformance/project/run-cases.json is a small project, set up afresh, with a provider that enumerates
 and takes checks as the case scripts them (conformance/project/fixture_provider.py) and an executor that answers
@@ -20,6 +20,8 @@ reference, tools/project_run.py, run on their own copies. Most of what is judged
 
 Cases that produce directories require --output-reader to name the built backend.
 With --record-schema-check, evidence newly appended to the ledger also has to match the native record schema.
+With --only the cases that a JSON list on standard input names are judged and no others, and the exit status is
+never 0 (tools/run_kit.py says why).
 """
 from __future__ import annotations
 
@@ -38,6 +40,7 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import canonical  # noqa: E402
 import ledger  # noqa: E402
+import run_kit  # noqa: E402
 import run_status_cases as rsc  # noqa: E402
 from run_status_cases import Skip, Unfinished, same  # noqa: E402
 
@@ -844,6 +847,8 @@ def main() -> int:
     ap.add_argument("--kernel", nargs="+", required=True)
     ap.add_argument("--status", help="the status command of the same kernel, as one string split as a shell would")
     ap.add_argument("--run-receipts", action="store_true", help="judge the receipt fixtures, using the native status command unless given")
+    ap.add_argument("--only", action="store_true",
+                    help="judge only the cases that a JSON list on standard input names; such a run never passes")
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--output-reader", type=pathlib.Path, help="the native directory output reader for cases that need it")
     ap.add_argument("--record-schema-check", action="store_true",
@@ -875,6 +880,9 @@ def main() -> int:
         spec = json.loads(CASES.read_text(encoding="utf-8"))
         cases = project_cases(spec, receipts_only=args.run_receipts)
         names = [case["name"] for case in cases]
+        only = run_kit.chosen(names) if args.only else None
+        if only is not None:
+            cases, names = [case for case in cases if case["name"] in only], only
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
             results = list(pool.map(one, cases))
     except Exception as err:
@@ -896,7 +904,7 @@ def main() -> int:
         else:
             matched += 1
             print(f"match    {name}")
-    return rsc.finish(len(cases), skipped, matched, rejected, unfinished)
+    return rsc.finish(len(cases), skipped, matched, rejected, unfinished, only)
 
 
 if __name__ == "__main__":

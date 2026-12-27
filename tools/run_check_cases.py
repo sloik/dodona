@@ -1,6 +1,6 @@
 """Judge a host against the misbehaving checker. Stage-0 helper (decision 0023).
 
-    python tools/run_check_cases.py -- <host command>
+    python tools/run_check_cases.py [--only] -- <host command>
 
 For each case in conformance/provider/check-cases.json the host command is
 started once, in a project directory of its own, with one JSON object on
@@ -51,7 +51,9 @@ signalled. A case is named by its mode, run ending and a
 digest of its whole curated content, so two cases with the same label differ.
 
 Exit status is 0 if every judged case matched, 1 if the run completed with
-mismatches, and 2 if any case did not finish or no case was judged.
+mismatches, and 2 if any case did not finish or no case was judged. With
+--only the cases that a JSON list on standard input names are judged and no
+others, and the exit status is never 0 (tools/run_kit.py says why).
 
 The reference host is `python tools/host.py check`.
 """
@@ -71,6 +73,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import canonical  # noqa: E402
+import run_kit  # noqa: E402
 import run_provider_cases as observing  # noqa: E402  the capped reads, id checks and cooperative stop
 
 KIT = ROOT / "conformance" / "provider"
@@ -102,6 +105,10 @@ def preflight(case: dict) -> bool:
 def case_id(case: dict) -> str:
     """A stable identifier of the whole curated case, beside its readable label."""
     return hashlib.sha256(json.dumps(case, sort_keys=True, ensure_ascii=True).encode("ascii")).hexdigest()[:16]
+
+
+def label_of(case: dict) -> str:
+    return f"{case['mode']} ({case['run']}) [{case_id(case)}]"
 
 
 def records(path: pathlib.Path) -> list:
@@ -334,16 +341,22 @@ def differences(case: dict, seen: dict) -> list[str]:
 
 
 def main() -> int:
-    if "--" not in sys.argv or sys.argv[-1] == "--":
+    split = sys.argv.index("--") if "--" in sys.argv else len(sys.argv)
+    some = "--only" in sys.argv and sys.argv.index("--only") < split
+    host = sys.argv[split + 1:]
+    if not host or split > 1 + some:  # no other option stands before the `--`
         print(__doc__)
         return 2
-    host = sys.argv[sys.argv.index("--") + 1:]
+    only = None
     try:
         spec = json.loads((KIT / "check-cases.json").read_text(encoding="utf-8"))
         cases = spec["cases"]
         if not isinstance(cases, list) or not all(isinstance(c, dict) and isinstance(c.get("mode"), str)
                                                   and isinstance(c.get("run"), str) for c in cases):
             raise ValueError("cases is not a list of modes with run endings")
+        if some:
+            only = run_kit.chosen([label_of(case) for case in cases])
+            cases = [case for case in cases if label_of(case) in only]
     except (OSError, ValueError, KeyError, TypeError) as err:
         print(f"UNFINISHED the cases could not be read: {type(err).__name__}: {err}")
         print(json.dumps({"cases": 0, "judged": 0, "skipped": 0, "matched": 0, "all_matched": False,
@@ -352,7 +365,7 @@ def main() -> int:
     rejected: list[str] = []
     unfinished = skipped = 0
     for case in cases:
-        label = f"{case['mode']} ({case['run']}) [{case_id(case)}]"
+        label = label_of(case)
         if sys.platform in case.get("not_on", []):
             skipped += 1
             print(f"skip     {label}: not on {sys.platform}, where the provider cannot make what the case needs")
@@ -387,13 +400,14 @@ def main() -> int:
     total = len(cases)
     judged = total - skipped
     # A case skipped on this platform is reported as skipped, never as matched.
-    print(json.dumps({"cases": total, "judged": judged, "skipped": skipped,
-                      "matched": judged - len(rejected) - unfinished,
-                      "all_matched": not rejected and not unfinished and judged > 0,
-                      "unfinished": unfinished, "rejected": rejected}))
+    report = {"cases": total, "judged": judged, "skipped": skipped,
+              "matched": judged - len(rejected) - unfinished,
+              "all_matched": only is None and not rejected and not unfinished and judged > 0,
+              "unfinished": unfinished, "rejected": rejected}
+    print(json.dumps(report if only is None else report | {"only": only}))
     if unfinished or not judged:
         return 2
-    return 1 if rejected else 0
+    return 1 if rejected else 0 if only is None else 2
 
 
 if __name__ == "__main__":
