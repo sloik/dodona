@@ -2823,6 +2823,72 @@ def gap_ruff_f401_stays_enabled() -> None:
         problems.append("the Ruff guard did not distinguish enabled F401 from its planted faults")
 
 
+# What the scripts here import that is neither Python's own nor in this repository, with what those bring along. pip is started with -m.
+LIBRARIES = {"attr", "attrs", "jsonschema", "jsonschema_specifications", "pip", "referencing", "rpds", "ruamel", "typing_extensions"}
+MODULE_NAMES_LINT = ('"$RUNNER_TEMP/lint/bin/ruff" check --no-cache --output-format=full --isolated --ignore-noqa --no-respect-gitignore '
+                     "--select A005 --config 'lint.flake8-builtins.strict-checking = true' .")
+
+
+def stand_in_problems(paths: list[str]) -> list[str]:
+    """Tracked files that could run in the place of a module that a script here imports. Python looks beside the script, and for a program without
+    a file in the folder where it starts, before it looks into its own library. Scripts here put more folders of this repository first."""
+    folders = {path.rpartition("/")[0] for path in paths if path.endswith(".py")} | {""}
+    found, places = set(), {}
+    for path in paths:
+        parts = path.split("/")
+        if path.endswith(".pyc") or "__pycache__" in parts:
+            found.add(f"{path} is compiled, and could run in the place of a module whose text says something else")
+        for depth, part in enumerate(parts):
+            folder, name, last = "/".join(parts[:depth]), part.split(".")[0], depth == len(parts) - 1
+            if folder not in folders or last and not part.endswith((".py", ".pyd", ".so")):
+                continue
+            if name in sys.stdlib_module_names or name in LIBRARIES:
+                found.add(f"{path} could run in the place of the module {name}")  # a folder too: it is a package, or stands in for a module this system lacks
+            if last or f"{'/'.join(parts[:depth + 1])}/__init__.py" in paths:
+                places.setdefault(name, set()).add("providers" if folder.startswith("providers/") else folder)  # each provider is a program of its own
+    return sorted(found) + [f"{name} is a module in {' and in '.join(sorted(where))}, so a script can get either" for name, where in sorted(places.items()) if len(where) > 1]
+
+
+def unknown_libraries(texts: dict[str, str]) -> list[str]:
+    """What the Python files import that `stand_in_problems` doesn't know as Python's, as this repository's or as a library."""
+    known = sys.stdlib_module_names | LIBRARIES | {path.rpartition("/")[2].removesuffix(".py") for path in texts}
+    found = set()
+    for path, text in texts.items():
+        for node in ast.walk(ast.parse(text)):
+            names = [each.name for each in node.names] if isinstance(node, ast.Import) else [node.module] if isinstance(node, ast.ImportFrom) and not node.level else []
+            found |= {f"{path} imports {name}, which LIBRARIES does not name" for name in names if name.split(".")[0] not in known}
+    return sorted(found)
+
+
+def gap_no_file_stands_in_for_a_module() -> None:
+    """A file named like a module that a script imports runs in its place, in every script of that folder. The shards and what vouches for them run
+    outside the checkout (decision 0089). The evidence, the trace and this check run in it, so no such file may get into main. ruff looks for them
+    too: it is a program of its own, which such a file cannot take over."""
+    paths = tracked_files()
+    if paths is None:
+        problems.append("stand-ins: git does not list the tracked files")
+        return
+    problems.extend(f"stand-ins: {found}" for found in (
+        *stand_in_problems(paths), *unknown_libraries({path: (ROOT / path).read_text(encoding="utf-8") for path in paths if path.endswith(".py")})))
+    for what, path in (("a module of Python's own beside the scripts", "tools/json.py"), ("one that is a package", ".github/site/argparse/__init__.py"),
+                       ("a folder in the place of one that this system lacks", "tools/msvcrt/words.txt"), ("one in the first folder", "json.py"),
+                       ("one that was built", "tools/fnmatch.so"), ("a library", "tools/referencing.py"), ("pip", "pip/__main__.py"),
+                       ("a compiled file", "tools/__pycache__/canonical.cpython-312.pyc"), ("a module of another folder", "tools/cite_run.py")):
+        if not stand_in_problems([*paths, path]):
+            problems.append(f"stand-ins check: {what} ({path}) was not noticed")
+    if stand_in_problems([*paths, "providers/another/provider.py", "docs/json.md", "tools/json.txt"]) != stand_in_problems(paths):
+        problems.append("stand-ins check: a file that nothing imports was refused")
+    if not unknown_libraries({"tools/one.py": "def late():\n    import requests.sessions\n"}):
+        problems.append("stand-ins check: a library that nobody named was not noticed")
+    try:
+        steps = workflow_jobs(pinned_workflow_reader()().load((ROOT / ".github/workflows/lint.yml").read_text(encoding="utf-8")))["python-and-workflows"]["steps"]
+    except Exception as err:  # noqa: BLE001 - an unreadable lint job leaves its commands unjudged
+        problems.append(f"stand-ins: cannot read the Python lint job: {err}")
+        return
+    if [set(step) for step in steps if step.get("run") == MODULE_NAMES_LINT] != [{"name", "run"}]:
+        problems.append("stand-ins: the Python lint must look for modules named like Python's own, with no setting or waiver from the checkout")
+
+
 def eslint_scope_problem(config: str) -> str | None:
     redeclare = r"""['"]no-redeclare['"]\s*\]?\s*:\s*\[?\s*([^,}\]\r\n]+)"""
     declarations = re.findall(redeclare, config)
@@ -4299,13 +4365,13 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
 
 SHARD_JOBS = {"planted-defects-rust-shards": ("planted-defects-rust", "rust"), "planted-defects-js-shards": ("planted-defects-js", "javascript")}
 SHARD_TREE = "${{ runner.temp }}/tree"
-SHARD_TREE_STEP = """mkdir -p "$RUNNER_TEMP/outcome" "$RUNNER_TEMP/alone/.github/site" "$RUNNER_TEMP/alone/tools"
+TREE_STEP = """mkdir -p "$RUNNER_TEMP/outcome" "$RUNNER_TEMP/alone/.github/site" "$RUNNER_TEMP/alone/tools"
 for file in .github/site/shard_tree.py tools/canonical.py; do git cat-file blob "HEAD:$file" > "$RUNNER_TEMP/alone/$file"; done
-python3 "$RUNNER_TEMP/alone/.github/site/shard_tree.py" build "$RUNNER_TEMP/tree" --checkout "$GITHUB_WORKSPACE" --record "$RUNNER_TEMP/outcome/inputs.json"
-find "$GITHUB_WORKSPACE" -mindepth 1 -delete
+python3 "$RUNNER_TEMP/alone/.github/site/shard_tree.py" build "$RUNNER_TEMP/tree" --checkout "$GITHUB_WORKSPACE"
 """
-LOOKUP_RUN = """python3 .github/site/shard_tree.py build "$RUNNER_TEMP/tree" --record "$RUNNER_TEMP/inputs.json"
-python3 .github/site/cite_run.py find "$RUNNER_TEMP/inputs.json" "$RUNNER_TEMP/cited" | tee -a "$GITHUB_STEP_SUMMARY"
+MEASURED_TREE = TREE_STEP.removesuffix("\n") + ' --record "$RUNNER_TEMP/outcome/inputs.json"\n'
+SHARD_TREE_STEP = MEASURED_TREE + 'find "$GITHUB_WORKSPACE" -mindepth 1 -delete\n'
+LOOKUP_RUN = MEASURED_TREE + """python3 "$RUNNER_TEMP/tree/.github/site/cite_run.py" find "$RUNNER_TEMP/outcome/inputs.json" "$RUNNER_TEMP/cited" --checkout "$GITHUB_WORKSPACE" | tee -a "$GITHUB_STEP_SUMMARY"
 if [ -d "$RUNNER_TEMP/cited" ]; then echo "cited=true" >> "$GITHUB_OUTPUT"; fi
 """
 NOT_CITED = {"if": "${{ always() && steps.find.outputs.cited != 'true' }}", "shell": "bash", "run": """rm -rf "$RUNNER_TEMP/cited"
@@ -4317,7 +4383,7 @@ CITED_GATE = """if [ "$CITED" = true ]; then ran=skipped; else ran=success; fi
 test "$SHARDS_RESULT" = "$ran"
 test "$UNCHANGED_RESULT" = "$ran"
 """
-CITED_CHECK = 'python3 .github/site/cite_run.py check "$RUNNER_TEMP/cited" | tee -a "$GITHUB_STEP_SUMMARY"'
+CITED_CHECK = 'python3 "$RUNNER_TEMP/tree/.github/site/cite_run.py" check "$RUNNER_TEMP/cited" --checkout "$GITHUB_WORKSPACE" | tee -a "$GITHUB_STEP_SUMMARY"'
 INSTALLERS = re.compile(r"\b(?:pip3?|npm|npx|cargo\s+install|gem|brew|apt|apt-get)\b")
 
 
@@ -4362,17 +4428,23 @@ def shard_input_problems(workflow: dict, listed: dict, exists=lambda path: (ROOT
             found.append(f"{name} must keep its outcome for each attempt, whether it passed or not")
         job = jobs.get(summary, {})
         runs = [str(step.get("run", "")) for step in job.get("steps") or []]
-        compared = [i for i, run in enumerate(runs) if run == f'python3 .github/site/shard_tree.py compare "$RUNNER_TEMP/unchanged/{kernel}.json" "$RUNNER_TEMP/outcomes" {kernel} 8']
-        reconciled = [i for i, run in enumerate(runs) if "kit_adequacy.py --reconcile" in run]
+        compared = [i for i, run in enumerate(runs) if run == f'python3 "$RUNNER_TEMP/tree/.github/site/shard_tree.py" compare "$RUNNER_TEMP/unchanged/{kernel}.json" "$RUNNER_TEMP/outcomes" {kernel} 8 --checkout "$GITHUB_WORKSPACE"']
+        reconciled = [i for i, run in enumerate(runs) if 'kit_adequacy.py" --reconcile' in run]
         if "unchanged-kernels" not in (job.get("needs") or []) or CITED_GATE not in runs \
                 or not compared or not reconciled or compared[0] > reconciled[0]:
             found.append(f"{summary} must compare the judges' reports with those of the full checkout before it counts anything")
         if not {"scope", "cite"} <= set(jobs.get(name, {}).get("needs") or []) or "cite" not in (job.get("needs") or []) \
                 or (job.get("env") or {}).get("CITED") != CITED or any("continue-on-error" in step for step in job.get("steps") or []):
             found.append(f"{summary} may pass over skipped shards only when the lookup succeeded in this run and made a citation")
+        if TREE_STEP not in runs or any(runs.index(TREE_STEP) > i for i, run in enumerate(runs) if "$RUNNER_TEMP/tree" in run and run != TREE_STEP):
+            found.append(f"{summary} must copy the declared inputs before it starts a script there")
         checks = [step for step in job.get("steps") or [] if step.get("run") == CITED_CHECK]
         if len(checks) != 1 or checks[0].get("if") != "${{ env.CITED == 'true' }}" or checks[0].get("shell") != "bash":
             found.append(f"{summary} must verify the citation again before it passes over skipped shards")
+    for name in ("cite", *(summary for summary, _ in SHARD_JOBS.values())):
+        for word in re.findall(r"\bpython3?\s+(\S+)", "\n".join(str(step.get("run", "")) for step in jobs.get(name, {}).get("steps") or [])):
+            if word != "-I" and not word.startswith(('"$RUNNER_TEMP/alone/', '"$RUNNER_TEMP/tree/')):
+                found.append(f"{name} must not start {word} in the checkout, where a file that nobody lists could stand in for a module")
     lookup = jobs.get("cite", {})
     steps = lookup.get("steps") or [{}]
     looks = next((step for step in steps if step.get("id") == "find"), {})
@@ -4411,46 +4483,89 @@ def shard_digest_problems(source: str, *tests: str) -> list[str]:
 
 
 # Files nobody lists, at the places where Python looks for a module before it finds the right one: beside the script, before its library
-# in tools/, a package or a compiled file before a module of the same name, and a module that Python's library tries and does without.
-STAND_INS = (".github/site/argparse.py", ".github/site/canonical.py", "tools/glob.py", "tools/fnmatch.py", "tools/msvcrt.py", "tools/canonical/__init__.py", None)
+# in tools/, a package or a compiled file before a module of the same name, a module that Python's library tries and does without, and one in
+# the folder where a program without a file starts.
+STAND_INS = (".github/site/argparse.py", ".github/site/canonical.py", "tools/glob.py", "tools/fnmatch.py", "tools/msvcrt.py", "tools/canonical/__init__.py", "json.py", None)
+
+
+@contextlib.contextmanager
+def stand_in_checkout(texts: dict[str, bytes]):
+    """A commit that holds `texts` and STAND_INS, and a way to run a step of the workflow in it, which also tells which stand-ins ran."""
+    with tempfile.TemporaryDirectory() as temporary:
+        work = pathlib.Path(temporary).resolve()
+        checkout, runner, programs, ran = work / "checkout", work / "runner", work / "programs", work / "ran"
+        for folder in (checkout, runner, programs):
+            folder.mkdir()
+        leaves = "open({!r}, 'a').write({!r} + '\\n')\n"
+        for name, text in (texts | {name: leaves.format(str(ran), name).encode("utf-8") for name in STAND_INS if name}).items():
+            (checkout / name).parent.mkdir(parents=True, exist_ok=True)
+            (checkout / name).write_bytes(text)
+        compiled = pathlib.Path(importlib.util.cache_from_source(str(checkout / "tools/canonical.py")))
+        compiled.parent.mkdir()
+        code = compile(leaves.format(str(ran), "a compiled canonical.py"), "tools/canonical.py", "exec")
+        compiled.write_bytes(importlib.util.MAGIC_NUMBER + (1).to_bytes(4, "little") + bytes(8) + marshal.dumps(code))  # 1: not compared with its source
+        for name, does in (("cargo", "echo one"), ("node", "echo one"), ("rustc", "echo one"), ("gh", "echo HTTP 404 >&2; exit 1")):
+            (programs / name).write_text(f"#!/bin/sh\n{does}\n", encoding="utf-8")
+            (programs / name).chmod(0o755)
+        for words in (["init", "-q"], ["add", "-Af"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "a head"]):
+            subprocess.run(["git", *words], cwd=checkout, check=True, capture_output=True)
+        environment = {**os.environ, "GITHUB_WORKSPACE": str(checkout), "RUNNER_TEMP": str(runner), "ImageOS": "ubuntu26", "ImageVersion": "1", "GITHUB_RUN_ID": "1",
+                       "GITHUB_EVENT_NAME": "push", "GITHUB_STEP_SUMMARY": str(work / "summary"), "GITHUB_OUTPUT": str(work / "output"),
+                       "PATH": f"{programs}{os.pathsep}{os.environ['PATH']}", "PYTHON": sys.executable}
+
+        def step(run: str) -> tuple[subprocess.CompletedProcess, list[str]]:
+            ran.unlink(missing_ok=True)
+            done = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", 'python3() { "$PYTHON" "$@"; }\n' + run], cwd=checkout,
+                                  env=environment, capture_output=True, text=True, timeout=60, check=False)
+            return done, [f"{name} ran, which nobody lists" for name in dict.fromkeys(ran.read_text(encoding="utf-8").splitlines())] if ran.exists() else []
+        yield checkout, runner, step
 
 
 def shard_step_problems(run: str) -> list[str]:
     """The first step of a shard, run in a small checkout that also holds STAND_INS. No file that isn't listed may run, and what stays is
     the tree of listed files and its record, with the checkout empty."""
     listed = [".github/site/shard-inputs.json", ".github/site/shard_tree.py", "kernel/main.rs", "tools/canonical.py"]
-    with tempfile.TemporaryDirectory() as temporary:
-        work = pathlib.Path(temporary).resolve()
-        checkout, runner, programs, ran = work / "checkout", work / "runner", work / "programs", work / "ran"
-        for folder in (checkout, runner, programs):
-            folder.mkdir()
-        texts = {listed[0]: json.dumps({"directories": ["kernel"], "files": [listed[0], listed[1], listed[3]]}), listed[2]: "fn main() {}\n"}
-        texts |= {name: (ROOT / name).read_text(encoding="utf-8") for name in (listed[1], listed[3])}
-        leaves = "open({!r}, 'a').write({!r} + '\\n')\n"
-        texts |= {name: leaves.format(str(ran), name) for name in STAND_INS if name}
-        for name, text in texts.items():
-            (checkout / name).parent.mkdir(parents=True, exist_ok=True)
-            (checkout / name).write_text(text, encoding="utf-8")
-        compiled = pathlib.Path(importlib.util.cache_from_source(str(checkout / listed[3])))
-        compiled.parent.mkdir()
-        code = compile(leaves.format(str(ran), "a compiled canonical.py"), listed[3], "exec")
-        compiled.write_bytes(importlib.util.MAGIC_NUMBER + (1).to_bytes(4, "little") + bytes(8) + marshal.dumps(code))  # 1: not compared with its source
-        for name in ("cargo", "node", "rustc"):
-            (programs / name).write_text("#!/bin/sh\necho one\n", encoding="utf-8")
-            (programs / name).chmod(0o755)
-        for words in (["init", "-q"], ["add", "-Af"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "a head"]):
-            subprocess.run(["git", *words], cwd=checkout, check=True, capture_output=True)
-        environment = {**os.environ, "GITHUB_WORKSPACE": str(checkout), "RUNNER_TEMP": str(runner), "ImageOS": "ubuntu26", "ImageVersion": "1",
-                       "PATH": f"{programs}{os.pathsep}{os.environ['PATH']}", "PYTHON": sys.executable}
-        done = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", 'python3() { "$PYTHON" "$@"; }\n' + run], cwd=checkout,
-                              env=environment, capture_output=True, text=True, timeout=60, check=False)
-        found = [f"{name} ran, which nobody lists" for name in dict.fromkeys(ran.read_text(encoding="utf-8").splitlines())] if ran.exists() else []
+    texts = {listed[0]: json.dumps({"directories": ["kernel"], "files": [listed[0], listed[1], listed[3]]}).encode("utf-8"), listed[2]: b"fn main() {}\n"}
+    with stand_in_checkout(texts | {name: (ROOT / name).read_bytes() for name in (listed[1], listed[3])}) as (checkout, runner, step):
+        done, found = step(run)
         if done.returncode:
             return [*found, f"it ended with exit {done.returncode}: {done.stderr.strip()[-200:]}"]
         held = sorted(path.relative_to(runner / "tree").as_posix() for path in (runner / "tree").rglob("*") if path.is_file())
         if held != listed or list(checkout.iterdir()) or not json.loads((runner / "outcome/inputs.json").read_text(encoding="utf-8"))["inputs"]:
             found.append(f"it leaves {held} in the tree and {sorted(path.name for path in checkout.iterdir())} in the checkout")
         return found
+
+
+def vouching_step_problems(jobs: dict) -> list[str]:
+    """The steps that look for a run to cite and that vouch for the shards, run as the workflow has them, in a commit of the listed files that
+    also holds STAND_INS. There is nothing to look at, so each must say so in its own words, and no stand-in may run. The same step started
+    in the checkout must run one."""
+    site = str(ROOT / ".github/site")
+    sys.path.insert(0, site)
+    try:
+        import shard_tree
+    finally:
+        sys.path.remove(site)
+    found = []
+    with stand_in_checkout({path: data for path, _, data in shard_tree.contents(ROOT)}) as (_, runner, step):
+        for name in ("cite", *(summary for summary, _ in SHARD_JOBS.values())):
+            shutil.rmtree(runner)
+            runner.mkdir()
+            runs = [run for each in jobs[name]["steps"] if "python3 " in (run := str(each.get("run", "")))]
+            told = [line.strip() for line in "\n".join(runs).splitlines() if line.strip().startswith("python3 -")]
+            for run, passes, words in [*((run, *next(((passes, words) for word, passes, words in (
+                    (" find ", True, "no run is cited: ReconciliationError"), (" compare ", False, "shard_tree: FileNotFoundError"), ("--reconcile", False, "mutation receipts refused: [Errno 2]"),
+                    (" check ", False, "no run is cited: FileNotFoundError")) if word in run), (True, ""))) for run in runs), *((line, True, '"caught": 1') for line in told)]:
+                (runner / "mutation-receipt.json").write_text('{"defects": 1, "caught": 1, "all_caught": true}', encoding="utf-8")  # a refusal leaves it empty
+                done, stood_in = step(run)
+                what = f"{name}: {run.strip().splitlines()[-1][:90]}"
+                found += [f"{what}: {each}" for each in stood_in]
+                if (done.returncode == 0) != passes or words not in done.stdout + done.stderr or "Traceback" in done.stderr:
+                    found.append(f"{what}: it ended with exit {done.returncode}: {(done.stdout + done.stderr).strip()[-300:]}")
+                beside = re.sub(r'"\$RUNNER_TEMP/(?:tree|alone)/((?:\.github/site|tools)/\w+\.py)"', r"\1", run).replace("python3 -I ", "python3 ")
+                if run != TREE_STEP and not step(beside.replace(f'{MEASURED_TREE.splitlines()[2]}\n', ""))[1]:
+                    found.append(f"{what}: started in the checkout it was not noticed")
+    return found
 
 
 def cited_trace_problems(workflow: dict) -> list[str]:
@@ -4493,7 +4608,7 @@ def gap_shards_run_on_their_declared_inputs() -> None:
                 2, {"name": "Install", "working-directory": SHARD_TREE, "run": "python3 -m pip install something"}),
             f"{name} passing whatever its runner says": lambda jobs, listed, name=name: step(jobs, name, "--shard").pop("shell"),
             f"{name} losing the outcome of a failure": lambda jobs, listed, name=name: jobs[name]["steps"][-1].pop("if"),
-            f"{summary} comparing nothing": lambda jobs, listed, summary=summary: jobs[summary]["steps"].remove(step(jobs, summary, "shard_tree.py compare")),
+            f"{summary} comparing nothing": lambda jobs, listed, summary=summary: jobs[summary]["steps"].remove(step(jobs, summary, " compare ")),
             f"{summary} not waiting for the full checkout": lambda jobs, listed, summary=summary: jobs[summary]["needs"].remove("unchanged-kernels"),
             f"the unchanged {kernel} kernel not judged in the full checkout": lambda jobs, listed, kernel=kernel: step(jobs, "unchanged-kernels", "--unchanged-only").update(
                 run="\n".join(line for line in step(jobs, "unchanged-kernels", "--unchanged-only")["run"].split("\n") if kernel not in line)),
@@ -4508,7 +4623,15 @@ def gap_shards_run_on_their_declared_inputs() -> None:
             f"{summary} not verifying the citation": lambda jobs, listed, summary=summary: jobs[summary]["steps"].pop(),
             f"{summary} ignoring a refused citation": lambda jobs, listed, summary=summary: jobs[summary]["steps"][-1].update({"continue-on-error": True}),
             f"{name} not waiting for the lookup": lambda jobs, listed, name=name: jobs[name]["needs"].remove("cite"),
+            f"{summary} without the declared tree": lambda jobs, listed, summary=summary: jobs[summary]["steps"].remove(step(jobs, summary, "shard_tree.py\" build")),
+            f"{summary} reading its receipt beside the checkout's files": lambda jobs, listed, summary=summary: step(jobs, summary, "--reconcile").update(
+                run=step(jobs, summary, "--reconcile")["run"].replace("python3 -I -c", "python3 -c")),
         }
+        plants |= {f"{summary} starting {script} in the checkout": lambda jobs, listed, summary=summary, script=script, word=word: step(jobs, summary, word).update(
+            run=step(jobs, summary, word)["run"].replace(f'"$RUNNER_TEMP/tree/{script}"', script))
+                   for script, word in ((".github/site/shard_tree.py", " compare "), ("tools/kit_adequacy.py", "--reconcile"), (".github/site/cite_run.py", "cite_run.py"))}
+    plants["a lookup in the checkout"] = lambda jobs, listed: step(jobs, "cite", "cite_run.py").update(
+        run=LOOKUP_RUN.replace('"$RUNNER_TEMP/tree/.github/site/cite_run.py"', ".github/site/cite_run.py"))
     plants["a lookup that sees only the last commit"] = lambda jobs, listed: jobs["cite"]["steps"][0]["with"].pop("fetch-depth")
     plants["a lookup that says it cites whatever it found"] = lambda jobs, listed: step(jobs, "cite", "cite_run.py").update(
         run=LOOKUP_RUN.replace('if [ -d "$RUNNER_TEMP/cited" ]; then echo "cited=true" >> "$GITHUB_OUTPUT"; fi', 'echo "cited=true" >> "$GITHUB_OUTPUT"'))
@@ -4551,6 +4674,7 @@ def gap_shards_run_on_their_declared_inputs() -> None:
         for what, run in (("run in the checkout", beside), ("run in the checkout with -P", beside.replace("python3 ", "python3 -P "))):
             if not shard_step_problems(run):
                 problems.append(f"declared inputs check: the first step of a shard, {what}, was not noticed")
+        problems.extend(f"declared inputs, what vouches for the shards: {found}" for found in vouching_step_problems(workflow["jobs"]))
 
     source = (ROOT / ".github/site/shard_tree.py").read_text(encoding="utf-8")
     problems.extend(f"declared inputs: the test {name} of shard_tree.py failed" for name in shard_digest_problems(source))
@@ -13006,7 +13130,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_unit_planted_defects_are_counted,
               gap_state_dump_defects_are_plantable,
               gap_js_status_exercises_retained_ledger_work,
-              gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_shards_run_on_their_declared_inputs, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses, gap_check_case_witnesses_name_a_printed_case,
+              gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_shards_run_on_their_declared_inputs, gap_no_file_stands_in_for_a_module, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses, gap_check_case_witnesses_name_a_printed_case,
               gap_site_driver_applies_case_timeouts,
               gap_site_start_observation_counts_attempts,
               gap_site_model_requests_use_protected_policy,
@@ -17587,6 +17711,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
                            (): "here has no file"}.items():
             with self.subTest(why=why):
                 self.assertEqual(self.use.fault([{"path": path, "kind": "file", "identity": "sha256:" + "a" * 64} for path in paths], "here"), why)
+                self.use.one_line(why or "").encode("utf-8")  # as it is printed, also a name that is no text
         self.assertEqual(self.use.fault([{"path": "a/pipe", "kind": "other"}], "here"), "here/a/pipe is neither a file nor a link")
         self.assertEqual(self.use.fault([{"path": "a/readme", "kind": "link", "target": "caf\udce9.txt"}], "here"), "the text of the link here/a/readme is not UTF-8")
         pipe, link = {"path": "a", "kind": "other"}, {"path": "z", "kind": "link", "target": "../x"}

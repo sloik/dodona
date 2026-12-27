@@ -181,6 +181,8 @@ A shard runs in a tree that holds only the files [shard-inputs.json](shard-input
 
 The script that builds this tree runs from a folder of its own. The folder holds only the script and the one module it needs, both taken from the commit. Python looks for a module beside the script before it looks into its own library. So if the script ran in the checkout, a file beside it that nobody listed, with the name `argparse.py` for example, would run in the shard as well, and no digest would show it ([decision 0089](../../decisions/0089-a-pull-requests-planted-defect-run-may-be-cited-when-git-shows-its-files.md)).
 
+What vouches for the shards runs in such a tree too. The job that looks for a run to cite and the two summaries build it first, and start every script in it with `--checkout`, which names the checkout to ask git about. The evidence collectors and the trace run in a checkout of `main`. So no file there may have the name of a module that a script imports: lint and `gap_no_file_stands_in_for_a_module` refuse it.
+
 - **What the digest covers.** `shard_tree.py build` writes the commit, the digest of the files as written, the runner's image, the versions of Rust, Node and Python, and `inputs`, one digest of the files and all of those. Each shard's log gives it on its second line, `inputs sha256:...`, after `source <commit>`, and the mutation receipt repeats it. When the shards of one kernel did not all run the same inputs, for example on two runner images, they still count, and the receipt's `inputs` is `null`.
 - **A file that is missing without an error.** A judge that skips a case because a file is absent still passes, with fewer cases. So each shard keeps what every judge reported for the unchanged kernel. The job `Unchanged kernels in the full checkout` runs the same judges once with every file present. The two summaries compare them, and any difference fails them.
 - **That this can fail.** The same job builds the tree without one judge tool, without `tools/canonical.py` and without one scenario, in turn. Each run must fail or report something else.
@@ -202,6 +204,7 @@ GitHub names only the head of a pull request's run, not the merge that ran. Such
 
 - The head, merged with each commit of `main` it can have met, always gives exactly the listed files of the commit that cites.
 - None of those commits of `main` differs in a listed file under `.github/`. So a pull request can't vouch for itself with a changed workflow or script.
+- None of those merges held a file, listed or not, that neither that commit of `main` nor the merge into `main` holds. So a pull request that adds a file and takes it out again after a full run plants once more.
 - Every pull request that had been opened from that branch when the run began goes into `main`, and its base was never changed or rewritten.
 
 After a squash or a rebase merge, the head isn't in `main`'s history. After a fast-forward, no commit of `main` merges it. In all three cases nothing of that pull request is cited.
@@ -227,6 +230,7 @@ In every other case the shards run, and the job says why in its summary. If the 
 - A miss older than 90 days cannot be found, because GitHub no longer keeps it. Whoever can delete a run deletes its miss as well.
 - A miss that finishes after the lookup does not undo that citation, but stops the next one.
 - A miss isn't looked for if its pull request was squashed or rebased, or went into another branch than `main` when it ran.
+- If `main` is ever moved onto a branch that had merged it, without a merge commit, nothing is cited any more: what `main` pointed to before then stands beside its line. The lookup names such a commit.
 - The lookup and its tests need git 2.38 or newer, for `git merge-tree --write-tree`.
 
 To see a digest's result fresh, start the workflow by hand.

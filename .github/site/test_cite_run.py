@@ -384,6 +384,34 @@ class CiteRunTests(unittest.TestCase):
         self.commit(SCRIPT, "two\n")
         self.refused("run 3 .*git does not show", record=self.merge())
 
+    def take_away(self, name: str, branch: str = "main") -> str:
+        git(self.root, "checkout", "-q", branch)
+        git(self.root, "rm", "-q", name)
+        git(self.root, "commit", "-q", "-m", f"{next(NUMBER)}: {name} goes")
+        head = git(self.root, "rev-parse", "HEAD")
+        git(self.root, "checkout", "-q", "main")
+        return head
+
+    def test_a_run_that_held_a_file_which_the_branch_took_away_again_is_not_cited(self):
+        """Such a file can stand in for a module that a step of that run loads, and then its success says nothing."""
+        self.on_branch("kernel/added.txt", "a change to a listed file")
+        self.planted(".github/site/argparse.py", "nobody lists this one")
+        head = self.take_away(".github/site/argparse.py", "topic")
+        self.refused("run 3 .*it held '.github/site/argparse.py'", "pull_request", self.record(self.trial_merge(head)), ["topic"])
+        self.refused("run 3 .*it held '.github/site/argparse.py'", record=self.merge())
+
+    def test_a_new_file_that_main_took_in_does_not_matter_though_main_may_drop_it_later(self):
+        self.on_branch("kernel/added.txt", "a change to a listed file")
+        self.planted("page.md", "a new page")
+        self.assertEqual(self.find(record=self.merge())["cited"]["run_id"], 3)
+        self.assertEqual(self.find(record=self.record(self.take_away("page.md")))["cited"]["run_id"], 3)
+
+    def test_a_file_that_main_itself_has_taken_away_meanwhile_does_not_matter(self):
+        self.commit("page.md", "a page of main")
+        self.planted()
+        self.take_away("page.md")
+        self.assertEqual(self.find(record=self.merge())["cited"]["run_id"], 3)
+
     def test_a_run_that_can_have_met_another_branch_than_main_is_not_cited(self):
         self.planted()
         merged, main = self.merge(), self.host.pulls["topic"][0]
@@ -526,6 +554,20 @@ class CiteRunTests(unittest.TestCase):
         self.refused("run 4, attempt 1 reported", record=last)
         self.host.listed["pull_request"].pop()
         self.assertEqual(self.find(record=last)["cited"]["run_id"], 5)
+
+    def test_nothing_is_cited_where_main_was_moved_onto_a_branch_that_had_merged_it(self):
+        """What main pointed to before then stands beside its line. So git's first parents don't name what the run met, and its miss would stay unseen."""
+        head = self.planted()[0]
+        self.host.add(5, self.commit("kernel2/other.txt", "main's own change"))
+        self.misses(4, head, self.trial_merge(head))
+        git(self.root, "checkout", "-q", "topic")
+        git(self.root, "merge", "-q", "-m", "main merged in", "main")
+        git(self.root, "checkout", "-q", "main")
+        git(self.root, "merge", "-q", "--ff-only", "topic")
+        moved = git(self.root, "rev-parse", "HEAD")
+        self.host.add(6, moved)
+        self.keep(6, moved)
+        self.refused("main once pointed to", record=self.record(self.commit("notes.md", "prose")))
 
     def lists(self, *more: str) -> str:
         """The list with more files in it, one to a line, so that two sides can add to it far enough apart."""
@@ -767,6 +809,12 @@ class CiteRunTests(unittest.TestCase):
                 self.host.listed["pull_request"], self.host.pulls["topic"], self.host.merges = [good], opened, dict(merges)
         self.assertEqual(cite_run.recheck(self.folder, commit, 4, self.host, self.root)["id"], 3)
 
+    def test_the_trace_refuses_where_main_once_pointed_beside_its_line(self):
+        head, commit = self.citing_a_pull_request()
+        self.host.add(8, head)
+        with self.assertRaisesRegex(NotCited, f"main once pointed to {head}"):
+            cite_run.recheck(self.folder, commit, 4, self.host, self.root)
+
     def test_the_trace_refuses_what_a_pull_requests_run_is_not(self):
         _, commit = self.citing_a_pull_request()
         asked, listed = self.host.run, self.host.listed["pull_request"]
@@ -848,6 +896,11 @@ class CiteRunTests(unittest.TestCase):
         between = self.merge("other")["commit"]
         self.assertEqual(self.host.met(head, self.merge()["commit"]), [between, self.now])
 
+    def test_a_commit_with_no_parent_shows_nothing(self):
+        """Without this, an empty list of merges would leave no doubt about any of them."""
+        with self.assertRaisesRegex(NotCited, "has no parent"):
+            self.host.met(self.now, self.old)
+
     def test_a_merge_that_git_cannot_make_is_refused(self):
         with self.assertRaisesRegex(NotCited, "git cannot merge"):
             self.host._merged(self.now, "0" * 40)
@@ -878,7 +931,22 @@ class CommandTests(unittest.TestCase):
             with self.subTest(event=event, base=base), unittest.mock.patch.object(shard_tree, "load", return_value={}), \
                     unittest.mock.patch.object(cite_run, "find", return_value={}) as found:
                 self.run_as("find", "record", "folder", GITHUB_EVENT_NAME=event, GITHUB_BASE_REF=base, GITHUB_HEAD_REF="topic", GITHUB_RUN_ID="7")
-                self.assertEqual((found.call_args.args[1], found.call_args.args[4], found.call_args.kwargs), (event, 7, {"own": own}))
+                self.assertEqual((found.call_args.args[1], found.call_args.args[4], found.call_args.kwargs), (event, 7, {"root": cite_run.ROOT, "own": own}))
+
+    def test_every_command_asks_git_about_the_checkout_it_is_given(self):
+        """The workflow starts it in a tree of listed files, which is no repository."""
+        with tempfile.TemporaryDirectory() as work, unittest.mock.patch.object(shard_tree, "load", return_value={}):
+            root = pathlib.Path(work).resolve()
+            git(root, "init", "-q", "-b", "main")
+            git(root, "commit", "-q", "--allow-empty", "-m", "the only one")
+            commit = git(root, "rev-parse", "HEAD")
+            for words in (["check", "cited"], ["recheck", "cited", "3", f"{work}/facts.json"], ["find", "record", "cited"]):
+                with self.subTest(words=words[0]), unittest.mock.patch.object(cite_run, words[0], return_value={}) as called:
+                    self.assertEqual(self.run_as(*words, "--checkout", work, GITHUB_RUN_ID="7"), 0)
+                    said = [*called.call_args.args, *called.call_args.kwargs.values()]
+                    self.assertIn(pathlib.Path(work), said)
+                    self.assertTrue(words[0] == "find" or commit in said)
+                    self.assertTrue(all(each.root == pathlib.Path(work) for each in said if isinstance(each, cite_run.GitHub)))
 
 
 class GitHubTests(unittest.TestCase):
@@ -895,8 +963,8 @@ class GitHubTests(unittest.TestCase):
         return cite_run.GitHub()
 
     def test_a_pull_request_tells_whether_main_was_always_its_base(self):
-        plain = [{"event": "ready_for_review"}] * 100
-        for events, moved in (([], False), (plain, False), ([*plain, {"event": "base_ref_changed"}], True), ([{"event": "automatic_base_change_succeeded"}], True),
+        plain = [{"id": number, "event": "ready_for_review"} for number in range(100)]
+        for events, moved in (([], False), (plain, False), ([*plain, {"id": 100, "event": "base_ref_changed"}], True), ([{"event": "automatic_base_change_succeeded"}], True),
                               ([{"event": "automatic_base_change_failed"}], False), ([{"event": "base_ref_force_pushed"}], True)):
             host = self.ask({"pulls?state=all&head=sloik:argo%2Ftopic": [{"number": 7, "created_at": "2026-12-01T10:00:00Z", "base": {"ref": "main"}}],
                              "issues/7/events": events})
@@ -940,6 +1008,25 @@ class GitHubTests(unittest.TestCase):
                     with self.assertRaisesRegex(NotCited, "incomplete"):
                         cite_run.GitHub().jobs(7)
                 self.assertEqual(len(first), readings)
+
+    def test_a_listing_that_says_no_total_is_read_until_two_readings_agree(self):
+        """What goes away while it is read moves the items across the pages, and one of them falls between."""
+        events = [{"id": number, "event": "labeled"} for number in range(150)]
+        for what, changes, readings in (("nothing changes", 0, 2), ("one goes away after the first page", 1, 3), ("it never stays the same", 9, None)):
+            first = []
+
+            def answer(path: str, first: list = first, changes: int = changes) -> bytes:
+                page = int(path.rpartition("=")[2])
+                first += [page] if page == 1 else []
+                gone = min(len(first) - (page == 1), changes)  # one more from the second page of each reading on
+                return json.dumps(events[gone:][100 * (page - 1):][:100]).encode("utf-8")
+            with self.subTest(what=what), unittest.mock.patch.object(cite_run, "github_api", answer):
+                if readings:
+                    self.assertEqual(cite_run.GitHub()._pages("issues/7/events"), events[changes:])
+                    self.assertEqual(len(first), readings)
+                else:
+                    with self.assertRaisesRegex(NotCited, "changes each time"):
+                        cite_run.GitHub()._pages("issues/7/events")
 
     def test_jobs_are_asked_for_in_small_pages(self):
         """A page of a hundred jobs takes the host about as long as it allows itself, and then it gives no answer."""
