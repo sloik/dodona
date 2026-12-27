@@ -155,16 +155,16 @@ def listed(path: pathlib.Path, place: str) -> str | None:
 
 
 def version_of(program: str) -> str | None:
-    """The version that a program says it has, or None if it names none."""
+    """The version that a program says it has, or None if it names none. One that failed may name the version of another program in its error."""
     said = subprocess.run([program, "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     version = re.search(r"[0-9]+(\.[0-9]+)+", said.stdout + said.stderr)
-    return version and version[0]
+    return version[0] if version and said.returncode == 0 else None
 
 
 def version_now(tool: dict) -> str:
     """A tool can be updated in place after the site file was written, and its version decides which checks get it. So it is asked again.
-    A version that you stated stays, and so does the one of a tool that stands in the project."""
-    if "asked" not in tool:
+    There is nobody to ask for a version that you stated, nor for the one of a tool that stands in the project."""
+    if tool["asked"] is None:
         return tool["version"]
     with contextlib.suppress(OSError, subprocess.TimeoutExpired):
         if version := version_of(tool["asked"]):
@@ -195,7 +195,7 @@ def tool_here(name: str, named: str | None, stated: str | None = None) -> dict:
     if path.is_dir() and (reason := listed(path, str(path))):
         raise Refused(f"the folder {path} cannot be measured whole: {reason}")
     if stated is not None:
-        return {"name": name, "version": stated, "path": str(path)}
+        return {"name": name, "version": stated, "path": str(path), "asked": None}
     try:
         version = version_of(str(program))
     except OSError as err:
@@ -203,7 +203,7 @@ def tool_here(name: str, named: str | None, stated: str | None = None) -> dict:
     except subprocess.TimeoutExpired as err:
         raise Refused(f"{program} --version did not end within a minute. {state_it}") from err
     if version is None:
-        raise Refused(f"{program} --version names no version. {state_it}")
+        raise Refused(f"{program} --version fails or names no version. {state_it}")
     return {"name": name, "version": version, "path": str(path), "asked": str(program)}
 
 
@@ -215,7 +215,7 @@ def stands_here(project: pathlib.Path, name: str, place: str) -> dict | str:
     path = (project / place).resolve()
     if not path.is_dir():
         return f"there is no folder {place} in the project"
-    return listed(path, place) or {"name": name, "version": "0", "path": str(path)}
+    return listed(path, place) or {"name": name, "version": "0", "path": str(path), "asked": None}
 
 
 def write_site(project: pathlib.Path, named: dict[str, str], stated: dict[str, str], line: str) -> None:
@@ -264,7 +264,7 @@ def write_site(project: pathlib.Path, named: dict[str, str], stated: dict[str, s
 
 def site_here(project: pathlib.Path) -> dict:
     site = host.strict_load(held(project / SITE, "Write it with `use.py site`"))
-    if not isinstance(site, dict) or not {"kernel", "executor", "tools", "providers", "reference_line"} <= set(site):
+    if not isinstance(site, dict) or not {"kernel", "executor", "tools", "providers", "reference_line"} <= set(site) or any("asked" not in tool for tool in site["tools"]):
         raise Refused(f"{SITE.as_posix()} lacks a part. Write it again with `use.py site`")
     return site
 

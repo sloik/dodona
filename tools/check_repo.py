@@ -8515,8 +8515,11 @@ OWN_PROVIDER_PLANTS = {
                                                                               "test_a_tool_outside_a_providers_constraint_is_refused"),
     "it goes on with the version from the day the site file was written": ('"version": version_now(tool)', '"version": tool["version"]',
                                                                           "test_a_tool_that_was_updated_in_place_says_its_new_version"),
-    "it asks a tool for the version that you stated": ('if "asked" not in tool:', 'if not tool.setdefault("asked", tool["path"]):',
+    "it asks a tool for the version that you stated": ('if tool["asked"] is None:', 'if not (tool := tool | {"asked": tool["path"]}):',
                                                        "test_a_tool_that_was_updated_in_place_says_its_new_version"),
+    "it takes a version from the words of a program that failed": (" if version and said.returncode == 0 else None", " if version else None",
+                                                                   "test_a_tool_that_cannot_say_its_version_has_it_from_you"),
+    "it goes on with a site file that says of no tool whom to ask": (' or any("asked" not in tool for tool in site["tools"])', "", "test_each_refusal_says_what_to_do"),
     "it takes a constraint that no kernel can read": ("        if fits is None:\n            raise Refused(", "        if fits is None:\n            print(", "test_a_tool_outside_a_providers_constraint_is_refused"),
 }
 if sys.platform != "win32":  # where a link needs a right that not every account has
@@ -17476,6 +17479,8 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertIn("lacks a part", self.said("status")[1])
         (self.project / "out/site.json").write_text(json.dumps({"kernel": ["x"], "executor": [], "tools": [], "providers": {}}), encoding="utf-8")
         self.assertIn("lacks a part", self.said("status")[1])  # written before a site named its line
+        self.site(kernel=["x"], executor=[], tools=[{"name": "ruler", "version": "1.0", "path": sys.executable}], providers={})
+        self.assertIn("lacks a part", self.said("status")[1])  # written before a site said whom to ask for a version
         self.assertIn("put your own there as providers/FOLDER/provider.py", told)
         for option in ("--tool", "--tool-version"):
             with self.subTest(option), self.assertRaisesRegex(SystemExit, "2"):
@@ -17514,10 +17519,10 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         # Decision 0088. A provider says where such a tool stands, and a project may lack it.
         for name in ("intents", "node-test"):
             shutil.copytree(ROOT / "providers" / name, self.project / "providers" / name, ignore=shutil.ignore_patterns("__pycache__"))
-        node, installed = {"name": "node", "version": "24.0.0", "path": sys.executable}, self.project / "node_modules"
+        node, installed = {"name": "node", "version": "24.0.0", "path": sys.executable, "asked": None}, self.project / "node_modules"
         self.enterContext(patch.object(self.use, "tool_here", return_value=node))
         self.enterContext(patch.object(self.use.shutil, "which", return_value="node-here"))
-        placed = {"name": "node-packages", "version": "0", "path": str(installed)}
+        placed = {"name": "node-packages", "version": "0", "path": str(installed), "asked": None}
 
         def site(*words: str) -> tuple[list[dict], str]:
             ended, told = self.said("site", *words)
@@ -17694,18 +17699,19 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         # a runner as the provider guide lays it out, a file that no system starts by itself, and a program without --version, as Go's is
         runner, archive, mute, foreign = self.top / "runner", self.top / "ruler.jar", subprocess.CompletedProcess([], 2, "flag provided but not defined\n", ""), \
             subprocess.CompletedProcess([], 0, "ruler \u0661.\u0662\n", "")  # digits, but none that a version may hold
+        failed = subprocess.CompletedProcess([], 2, "", "cannot start: it needs a runtime of 3.12 or later\n")  # another program's version
         runner.mkdir()
         (runner / "run.py").write_text("print('fits')\n", encoding="utf-8")
         archive.write_bytes(b"PK")
         self.enterContext(contextlib.redirect_stderr(io.StringIO()))  # that a file is small is said, and tested above
         for place, starts in ((runner, contextlib.nullcontext()), (archive, contextlib.nullcontext()),
-                              *((archive, patch.object(self.use.subprocess, "run", return_value=each)) for each in (mute, foreign)),
+                              *((archive, patch.object(self.use.subprocess, "run", return_value=each)) for each in (mute, foreign, failed)),
                               (archive, patch.object(self.use.subprocess, "run", side_effect=subprocess.TimeoutExpired("ruler", 60)))):
             with self.subTest(place=place.name, starts=starts):
                 with starts, self.assertRaisesRegex(self.use.Refused, "say it with --tool-version ruler=VERSION"):
                     self.use.tool_here("ruler", str(place))
                 with patch.object(self.use.subprocess, "run", side_effect=AssertionError("it was started")):
-                    self.assertEqual(self.use.tool_here("ruler", str(place), "1.0"), {"name": "ruler", "version": "1.0", "path": str(place)})
+                    self.assertEqual(self.use.tool_here("ruler", str(place), "1.0"), {"name": "ruler", "version": "1.0", "path": str(place), "asked": None})
         with self.assertRaisesRegex(self.use.Refused, "new is no version"):
             self.use.tool_here("ruler", str(runner), "new")
         with self.assertRaisesRegex(self.use.Refused, "there is nothing at"):
@@ -17718,7 +17724,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
     def test_a_tool_that_was_updated_in_place_says_its_new_version(self):
         """The site file kept the version from the day it was written, and that version decides which checks get the tool (decision 0092)."""
         itself, now = str(pathlib.Path(sys.executable).resolve()), ".".join(map(str, sys.version_info[:3]))
-        site = {"tools": [{"name": "python", "version": "2.7", "path": itself, "asked": itself}, {"name": "ruler", "version": "1.0", "path": itself}],
+        site = {"tools": [{"name": "python", "version": "2.7", "path": itself, "asked": itself}, {"name": "ruler", "version": "1.0", "path": itself, "asked": None}],
                 "reference_line": "main", "providers": {}}
         tools = self.use.request(self.project, site)[0]["site"]["tools"]
         self.assertEqual([(tool["name"], tool["version"]) for tool in tools], [("python", now), ("ruler", "1.0")])  # what you stated stays
