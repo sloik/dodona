@@ -948,7 +948,7 @@ def issue_problems(numbers: list[int], documents: dict[str, tuple[str, str]], me
     problems, notes = [], []
     given, refused, _ = waivers(messages)
     for number in numbers:
-        named = re.compile(rf"/issues/{number}\b|\bissue #?{number}\b")
+        named = re.compile(rf"/issues/{number}\b|\b[Ii]ssue #?{number}\b|(?<![\w/&#:])#{number}\b")  # `:` stands before a colour
         places = [f"{path}:{at}" for path, (before, after) in sorted(documents.items()) if not path.startswith(OF_THEIR_TIME)
                   for old in [set(before.splitlines())] for at, line in enumerate(after.splitlines(), 1) if named.search(line) and line in old]
         rule = f"issue-{number}"
@@ -2002,6 +2002,9 @@ def self_test(repo: Repo | None = None, with_git: bool = True) -> list[str]:
     for what, expect, documents, message in (
             ("a page that names the issue as before", "issue 7: this change closes it", {"docs/a.md": (f"# A\n\n{old}\n", f"# A\n\n{old}\nMore.\n")}, ""),
             ("a page that names it without a link", "docs/a.md:1.", {"docs/a.md": ("See issue #7.\n", "See issue #7.\n")}, ""),
+            ("a page that begins a sentence with it", "docs/a.md:1.", {"docs/a.md": ("Issue 7 is open.\n", "Issue 7 is open.\n")}, ""),
+            ("a page that gives its number alone", "docs/a.md:1.", {"docs/a.md": ("It waits (#7).\n", "It waits (#7).\n")}, ""),
+            ("a longer number, a colour and another repository's issue", None, {"docs/a.md": ("See #70, color:#7 and other/place#7.\n",) * 2}, ""),
             ("a page whose sentence changed with it", None, {"docs/a.md": (f"{old}\n", f"{old} No longer.\n")}, ""),
             ("a page that is new", None, {"docs/a.md": ("", f"{old}\n")}, ""),
             ("a page that names another issue", None, {"docs/a.md": ("See issues/70 and issue 71.\n", "See issues/70 and issue 71.\n")}, ""),

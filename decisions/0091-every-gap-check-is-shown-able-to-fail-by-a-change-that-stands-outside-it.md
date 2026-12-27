@@ -39,7 +39,7 @@ The planted defects of the two kernels have shown what else can go wrong with a 
 
 ## What this does not settle
 
-- **A control shows that a check can fail, not that it finds what it was written for.** A check with ten rules and one control can lose nine of them unnoticed. The review of a change has to see that.
+- **A control shows that a check can fail, not that it finds what it was written for.** A check with ten rules and one control can lose nine of them unnoticed. And the words that a control asks for can be made weaker: the metrics count the controls, not what they say. The review of a change has to see both.
 - **The unit tests in `tools/check_repo.py`,** and the scenarios and vectors, are counted by their names as well. An emptied scenario or vector is noticed when the kernels run the kit. An emptied unit test isn't.
 - **`tools/check_docs.py`,** whose checks `main` runs over every change. It has a self-test with plants of its own.
 
