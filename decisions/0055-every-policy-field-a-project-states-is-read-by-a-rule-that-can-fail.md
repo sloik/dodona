@@ -17,6 +17,8 @@ supersedes: []
 
 [Amended by 0084](0084-an-approval-of-a-policy-names-the-one-it-replaces-and-a-later-word-ends-it.md), once that record is accepted and built: the act names the change, with the policy it replaces, and a later act can end it.
 
+[Amended by 0102](0102-a-planted-defect-is-of-a-check-in-its-own-providers-answer.md), once that record is accepted and built: a planted defect shows only a check that its own provider gives in the same answer.
+
 ## Context
 
 The native `status` of both kernels reports `project_status: unknown` for dodona's own project. In the published trace of `main` at `90e7c63f` it gives two doubts:

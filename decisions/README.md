@@ -133,3 +133,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0095](0095-a-check-gives-the-same-answer-when-an-unlisted-file-changes.md) | A check gives the same answer when an unlisted file changes | proposed |
 | [0096](0096-a-planted-defect-is-judged-by-the-cases-it-names.md) | A planted defect is judged by the cases it names | accepted |
 | [0101](0101-two-bindings-may-check-the-same-file.md) | Two bindings may check the same file | proposed |
+| [0102](0102-a-planted-defect-is-of-a-check-in-its-own-providers-answer.md) | A planted defect is of a check in its own provider's answer | proposed |

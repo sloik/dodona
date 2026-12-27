@@ -51,11 +51,11 @@ Obligations are **enumerated by providers**, not invented by the kernel, because
 | `specified_by`, `targets` | Definition or artifact names. Without `targets`, it targets each of its inputs that `specified_by` does not name |
 | `kind` | `check`, `build`, `conformance` or `reproducibility` |
 | `expect` | `holds` or `violated` |
-| `defect_of` | For a planted defect: the obligation whose check it must break |
+| `defect_of` | For a planted defect, and only there: the obligation whose check it must break, one that the same provider gives in the same answer |
 | `config` | Bounds, flags, seeds, worker counts and limits |
 | `inputs` | The files a check of it may read. The kernel gives the check these and no others. Without them, it may read every file the kernel named in its question |
 
-**Planted defects are obligations.** An obligation with `expect: violated` passes when the checker finds the violation it names. Its `defect_of` field ties it to the obligation it guards. This is how dodona's own rule, that a check must be shown able to fail, becomes something the kernel tracks instead of a habit.
+**Planted defects are obligations.** An obligation with `expect: violated` passes when the checker finds the violation it names. Its `defect_of` field ties it to the obligation it guards, and its key says which one that is, so it can't vouch for a check that its own tool never ran ([decision 0102](decisions/0102-a-planted-defect-is-of-a-check-in-its-own-providers-answer.md)). This is how dodona's own rule, that a check must be shown able to fail, becomes something the kernel tracks instead of a habit.
 
 **Build is an obligation too.** `artifact.build` produces artifact nodes under an obligation of kind `build`. Anything that consumes the artifact depends on that obligation's inputs, so changing the compiler invalidates the tests of what it compiled.
 

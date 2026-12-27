@@ -560,10 +560,14 @@ function byName(a, b) {
 
 // Step 5 and 6. Obligations and their keys.
 
+function isPlanted(item) {
+  return Object.hasOwn(item, 'defect_of');
+}
+
 function obligationHasShape(item) {
   return isObject(item) && isString(own(item, 'name')) && item.name !== '' && isString(own(item, 'kind'))
     && isStrings(own(item, 'specified_by')) && (!Object.hasOwn(item, 'targets') || isStrings(item.targets)) && isString(own(item, 'expect'))
-    && isObject(own(item, 'config')) && (!Object.hasOwn(item, 'defect_of') || (isString(item.defect_of) && item.expect === 'violated'));
+    && isObject(own(item, 'config')) && (!isPlanted(item) || isString(item.defect_of));
 }
 
 // The two lists an obligation may leave out, as if its provider had written them (decision
@@ -601,6 +605,7 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
   const listed = [];
   const refused = [];
   const ruledOut = [];
+  const withoutCheck = []; // planted defects whose check their own binding rejects
   for (const binding of bindings.filter((b) => b.capabilities.includes('obligation.enumerate')).sort(byName)) {
     const files = claims.get(binding.name);
     const identities = new Map(files.map((file) => [file.path, file.identity]));
@@ -617,6 +622,11 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
       || !items.every(obligationHasShape)) {
       throw new Stop('bad-answer', `binding ${binding.name}: the answer does not have the shape the contract gives`);
     }
+    for (const item of items) { // decision 0102
+      if (isPlanted(item) !== (item.expect === 'violated')) {
+        throw new Stop('bad-answer', `binding ${binding.name}: ${item.name} must have \`defect_of\` exactly when it expects \`violated\``);
+      }
+    }
     const every = files.map((file) => file.path);
     for (const item of items) fillLists(item, every);
     for (const item of items) {
@@ -626,13 +636,14 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
       const inputs = new Set(item.inputs);
       if (![...item.specified_by, ...item.targets].every((rel) => inputs.has(rel))) throw new Stop('unknown-file', item.name);
     }
-    // Decision 0102: a planted defect is of a check that this answer gives, or says that it can't give.
-    const isPlanted = (item) => Object.hasOwn(item, 'defect_of');
-    const checks = new Set([...items.filter((item) => !isPlanted(item)), ...rejected].map((item) => item.name));
-    for (const item of items) {
-      if (isPlanted(item) && !checks.has(item.defect_of)) {
+    // Decision 0102: a planted defect is of a check that this answer gives. If the answer rejects that check, the defect shows nothing.
+    const checks = new Set(items.filter((item) => !isPlanted(item)).map((item) => item.name));
+    const rejectedNames = new Set(rejected.map((entry) => entry.name));
+    for (const item of items.filter((planted) => isPlanted(planted) && !checks.has(planted.defect_of))) {
+      if (!rejectedNames.has(item.defect_of)) {
         throw new Stop('unknown-obligation', `${item.name} is a planted defect of ${item.defect_of}, and binding ${binding.name} gives no such check`);
       }
+      withoutCheck.push({ name: item.name, of: item.defect_of, by: binding.name });
     }
     const version = `${manifest.version}+${digests.get(binding.provider)}+${site.runner}`;
     const given = toolsGiven(site, binding, manifest, declared, ruledOut);
@@ -648,7 +659,8 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
       if (item.inputs === every && everyClosure === null) everyClosure = closureOf(every);
       found.set(item.name, {
         preimage: {
-          obligation: identityOf({ binding: binding.name, name: item.name }),
+          // A planted defect's key also says whose check it must break (decision 0102).
+          obligation: identityOf({ binding: binding.name, name: item.name, ...(isPlanted(item) ? { defect_of: item.defect_of } : {}) }),
           kind: 'check',
           inputs: {
             specified_by: contentsOf(item.specified_by),
@@ -662,7 +674,7 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
         },
         // Decision 0055 rule 4: a planted defect names the obligation it guards, and the
         // status rules read it from what is judged.
-        ...(isString(item.defect_of) ? { defect_of: item.defect_of } : {}),
+        ...(isPlanted(item) ? { defect_of: item.defect_of } : {}),
       });
       listed.push({ binding: binding.name, name: item.name });
     }
@@ -688,6 +700,9 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
       for (const key of ['code', 'detail']) if (isString(own(entry, key))) why[key] = entry[key];
       refused.push(why);
     }
+  }
+  for (const { name, of, by } of withoutCheck) {
+    if (found.has(of)) throw new Stop('unknown-obligation', `${name} is a planted defect of ${of}, which binding ${by} rejects and another binding gives`);
   }
   listed.sort((a, b) => compareUnits(a.binding, b.binding) || compareUnits(a.name, b.name));
   return { found, listed, unchecked: sortedSet(refused.map((why) => why.name)), why: canonicalSet(refused), notGiven: canonicalSet(ruledOut) };

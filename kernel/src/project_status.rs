@@ -1480,7 +1480,7 @@ fn obligation_shaped(o: &Value) -> bool {
         && o.text("expect").is_some()
         && is_object(o.opt("config"))
         && o.opt("defect_of")
-            .is_none_or(|d| matches!(d, Value::String(_)) && o.text("expect") == Some("violated"))
+            .is_none_or(|d| matches!(d, Value::String(_)))
 }
 
 /// Files with their identities, sorted by path. Obligations that may read the
@@ -1583,6 +1583,8 @@ fn obligations(
         kept: Vec::new(),
         checks: Vec::new(),
     };
+    // Planted defects whose check their own binding rejects: name, check, binding.
+    let mut without_check: Vec<(String, String, String)> = Vec::new();
     for binding in listing(&project.bindings, "obligation.enumerate") {
         let files: &[(String, String)] = claims
             .iter()
@@ -1622,6 +1624,11 @@ fn obligations(
         if !items.iter().all(obligation_shaped) {
             return bad("an obligation does not have the shape the contract gives");
         }
+        // Decision 0102.
+        let unclear = |o: &&Value| o.opt("defect_of").is_some() != (o.text("expect") == Some("violated"));
+        if let Some(o) = items.iter().find(unclear) {
+            return bad(&format!("{} must have `defect_of` exactly when it expects `violated`", o.get("name").str()));
+        }
         let known: BTreeMap<&str, &str> = files
             .iter()
             .map(|(p, i)| (p.as_str(), i.as_str()))
@@ -1653,16 +1660,21 @@ fn obligations(
                 return stop("unknown-file", o.get("name").str().to_owned());
             }
         }
-        // Decision 0102: a planted defect is of a check that this answer gives, or says that it can't give.
+        // Decision 0102: a planted defect is of a check that this answer gives. If the
+        // answer rejects that check, the defect shows nothing.
         let plain = items.iter().filter(|o| o.opt("defect_of").is_none());
-        let checks: BTreeSet<&str> = plain.chain(rejected).map(|o| o.get("name").str()).collect();
+        let checks: BTreeSet<&str> = plain.map(|o| o.get("name").str()).collect();
+        let rejected_names: BTreeSet<&str> = rejected.iter().map(|r| r.get("name").str()).collect();
         for o in items {
             let of = match o.text("defect_of") {
                 Some(of) if !checks.contains(of) => of,
                 _ => continue,
             };
             let (name, by) = (o.get("name").str(), &binding.name);
-            return stop("unknown-obligation", format!("{name} is a planted defect of {of}, and binding {by} gives no such check"));
+            if !rejected_names.contains(of) {
+                return stop("unknown-obligation", format!("{name} is a planted defect of {of}, and binding {by} gives no such check"));
+            }
+            without_check.push((name.to_owned(), of.to_owned(), by.clone()));
         }
         let provider = input.provider(&binding.provider).map_or("", |p| &p.code);
         // As a check is started with them, and without their versions, as a key holds them.
@@ -1695,13 +1707,13 @@ fn obligations(
             } else {
                 closure_of(inputs)
             };
+            // A planted defect's key also says whose check it must break (decision 0102).
+            let mut question = vec![("binding", json::string(&binding.name)), ("name", json::string(name))];
+            question.extend(o.text("defect_of").map(|of| ("defect_of", json::string(of))));
             let preimage = json::object(vec![
                 (
                     "obligation",
-                    json::string(&canonical::identity(&json::object(vec![
-                        ("binding", json::string(&binding.name)),
-                        ("name", json::string(name)),
-                    ]))),
+                    json::string(&canonical::identity(&json::object(question))),
                 ),
                 ("kind", json::string("check")),
                 (
@@ -1776,6 +1788,12 @@ fn obligations(
                 ceiling,
                 session,
             });
+        }
+    }
+    for (name, of, by) in &without_check {
+        if out.found.iter().any(|(given, _)| given == of) {
+            let why = format!("{name} is a planted defect of {of}, which binding {by} rejects and another binding gives");
+            return stop("unknown-obligation", why);
         }
     }
     out.listed

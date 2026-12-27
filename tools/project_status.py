@@ -323,8 +323,7 @@ def code_digest(root: pathlib.Path, paths: list[str]) -> str:
 def obligation_shape(item) -> bool:
     return isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"] != "" and isinstance(item.get("kind"), str) \
         and strings(item.get("specified_by")) and strings(item.get("targets", [])) and isinstance(item.get("expect"), str) \
-        and isinstance(item.get("config"), dict) and isinstance(item.get("defect_of", ""), str) \
-        and ("defect_of" not in item or item["expect"] == "violated")
+        and isinstance(item.get("config"), dict) and isinstance(item.get("defect_of", ""), str)
 
 
 def definitions_of(root: pathlib.Path, site: dict, bindings: list[dict], claims: dict) -> list[dict] | None:
@@ -400,7 +399,7 @@ def tools_given(binding: str, manifest: dict, tools: list[dict], declared: list[
 def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims: dict, declared: list[dict]) -> tuple[dict, list, list, list]:
     """What each provider lists, what it could not make into a check, with its own words (decision 0082 rule 1), and which tools
     its checks are not given (decision 0092)."""
-    found, listed, unchecked, not_given = {}, [], [], []
+    found, listed, unchecked, not_given, without_check = {}, [], [], [], []
     for binding in sorted((b for b in bindings if "obligation.enumerate" in b["capabilities"]), key=lambda b: sort_key(b["name"])):
         files = claims[binding["name"]]
         identity = {f["path"]: f["identity"] for f in files}
@@ -421,6 +420,9 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
                 or not all(isinstance(r, dict) and isinstance(r.get("name"), str) for r in rejected) \
                 or not all(obligation_shape(item) for item in items):
             raise Stop("bad-answer", f"binding {binding['name']}: the answer does not have the shape the contract gives")
+        for item in items:  # decision 0102
+            if ("defect_of" in item) != (item["expect"] == "violated"):
+                raise Stop("bad-answer", f"binding {binding['name']}: {item['name']} must have `defect_of` exactly when it expects `violated`")
         for item in items:
             host.fill_lists(item, [f["path"] for f in files])
         for item in items:
@@ -430,11 +432,12 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
         for item in items:
             if not set(item["specified_by"] + item["targets"]) <= set(item["inputs"]):
                 raise Stop("unknown-file", item["name"])
-        # Decision 0102: a planted defect is of a check that this answer gives, or says that it can't give.
-        checks = {item["name"] for item in items if "defect_of" not in item} | {r["name"] for r in rejected}
-        for item in items:
-            if "defect_of" in item and item["defect_of"] not in checks:
+        # Decision 0102: a planted defect is of a check that this answer gives. If the answer rejects that check, the defect shows nothing.
+        checks, rejected_names = {item["name"] for item in items if "defect_of" not in item}, {r["name"] for r in rejected}
+        for item in (item for item in items if "defect_of" in item and item["defect_of"] not in checks):
+            if item["defect_of"] not in rejected_names:
                 raise Stop("unknown-obligation", f"{item['name']} is a planted defect of {item['defect_of']}, and binding {binding['name']} gives no such check")
+            without_check.append((item["name"], item["defect_of"], binding["name"]))
         tools, ruled_out = tools_given(binding["name"], sess.manifest, site["tools"], declared)
         not_given += ruled_out
         for item in items:
@@ -445,7 +448,7 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
             specified_by, targets = set(item["specified_by"]), set(item["targets"])
             version = f"{sess.manifest['version']}+{site['providers'][binding['provider']]['digest']}+{site['runner']}"
             found[item["name"]] = {"preimage": {
-                "obligation": canonical.identity({"binding": binding["name"], "name": item["name"]}), "kind": "check",
+                "obligation": host.question(binding["name"], item), "kind": "check",
                 "inputs": {"specified_by": host.set_digest(f["identity"] for f in given if f["path"] in specified_by),
                            "targets": host.set_digest(f["identity"] for f in given if f["path"] in targets),
                            "closure": host.set_digest(canonical.identity({"path": f["path"], "identity": f["identity"]}) for f in given),
@@ -458,6 +461,9 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
             ENUMERATED[item["name"]] = {"binding": binding, "item": item, "inputs": given, "tools": tools}
         unchecked += [{"binding": binding["name"], "name": r["name"], **{key: r[key] for key in ("code", "detail") if isinstance(r.get(key), str)}}
                       for r in rejected]
+    for name, of, by in without_check:
+        if of in found:
+            raise Stop("unknown-obligation", f"{name} is a planted defect of {of}, which binding {by} rejects and another binding gives")
     listed.sort(key=lambda o: (sort_key(o["binding"]), sort_key(o["name"])))
     return found, listed, canonical_set(unchecked), canonical_set(not_given)
 

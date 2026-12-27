@@ -2723,48 +2723,112 @@
       "witness": "run_status_cases: a planted defect that names a check of another binding",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (isPlanted(item) && !checks.has(item.defect_of)) {",
-      "replace": "if (isPlanted(item) && !checks.has(item.defect_of) && !found.has(item.defect_of)) {"
+      "find": "isPlanted(planted) && !checks.has(planted.defect_of))) {",
+      "replace": "isPlanted(planted) && !checks.has(planted.defect_of) && !found.has(planted.defect_of))) {"
     },
     {
       "name": "status step 5: a planted defect may name a check that nobody gives",
       "witness": "run_status_cases: a planted defect that names a check nobody gives",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (isPlanted(item) && !checks.has(item.defect_of)) {",
-      "replace": "if (isPlanted(item) && item.defect_of === '') {"
+      "find": "if (!rejectedNames.has(item.defect_of)) {",
+      "replace": "if (item.defect_of === '') {"
     },
     {
       "name": "status step 5: a planted defect may name a planted defect",
       "witness": "run_status_cases: a planted defect that names another planted defect",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "[...items.filter((item) => !isPlanted(item)), ...rejected]",
-      "replace": "[...items, ...rejected]"
+      "find": "    const checks = new Set(items.filter((item) => !isPlanted(item)).map((item) => item.name));\n",
+      "replace": "    const checks = new Set(items.map((item) => item.name));\n"
     },
     {
       "name": "status step 5: a planted defect may not stand before its check",
       "witness": "run_status_cases: a planted defect listed before its check",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (isPlanted(item) && !checks.has(item.defect_of)) {",
-      "replace": "if (isPlanted(item) && ![...items.slice(0, items.indexOf(item)), ...rejected].some((other) => other.name === item.defect_of)) {"
+      "find": "isPlanted(planted) && !checks.has(planted.defect_of))) {",
+      "replace": "isPlanted(planted) && !items.slice(0, items.indexOf(planted)).some((other) => other.name === planted.defect_of))) {"
     },
     {
       "name": "status step 5: a planted defect of a rejected check is refused",
       "witness": "run_status_cases: a planted defect of a check that its provider rejects",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "[...items.filter((item) => !isPlanted(item)), ...rejected]",
-      "replace": "items.filter((item) => !isPlanted(item))"
+      "find": "if (!rejectedNames.has(item.defect_of)) {",
+      "replace": "if (!checks.has(item.defect_of)) {"
     },
     {
       "name": "status step 5: a planted defect may expect its check to hold",
       "witness": "run_status_cases: a planted defect that expects its check to hold",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "(isString(item.defect_of) && item.expect === 'violated')",
-      "replace": "isString(item.defect_of)"
+      "find": "if (isPlanted(item) !== (item.expect === 'violated')) {",
+      "replace": "if (!isPlanted(item) && item.expect === 'violated') {"
+    },
+    {
+      "name": "status step 5: an obligation that expects a violation may name no check",
+      "witness": "run_status_cases: an obligation that expects a violation and names no check",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "if (isPlanted(item) !== (item.expect === 'violated')) {",
+      "replace": "if (isPlanted(item) && item.expect !== 'violated') {"
+    },
+    {
+      "name": "status step 5: a planted defect that names no check is judged after the lists of files",
+      "witness": "run_status_cases: a planted defect that names no check, beside a list of inputs that is not sorted",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    for (const item of items) { // decision 0102\n",
+      "replace": "    for (const item of items.every((one) => !isStrings(one.inputs) || isSortedSet(one.inputs)) ? items : []) {\n"
+    },
+    {
+      "name": "status step 5: the check that a planted defect names is judged before the files",
+      "witness": "run_status_cases: a planted defect of nobody beside a file that was not given",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    const every = files.map((file) => file.path);\n    for (const item of items) fillLists(item, every);\n",
+      "replace": "    const every = files.map((file) => file.path);\n    for (const item of items) fillLists(item, every);\n    const names = new Set([...items, ...rejected].map((item) => item.name));\n    for (const item of items) if (isPlanted(item) && !names.has(item.defect_of)) throw new Stop('unknown-obligation', item.name);\n"
+    },
+    {
+      "name": "status step 5: a name given twice is judged before the checks that planted defects name",
+      "witness": "run_status_cases: a planted defect of nobody beside a name given twice",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    const checks = new Set(items.filter((item) => !isPlanted(item)).map((item) => item.name));\n",
+      "replace": "    if (new Set(items.map((item) => item.name)).size < items.length) throw new Stop('duplicate-obligation', binding.name);\n    const checks = new Set(items.filter((item) => !isPlanted(item)).map((item) => item.name));\n"
+    },
+    {
+      "name": "status step 5: a planted defect of a rejected check may show another binding's check",
+      "witness": "run_status_cases: a planted defect of a check that its own binding rejects and another one gives",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (found.has(of)) throw new Stop('unknown-obligation'",
+      "replace": "    if (of === '') throw new Stop('unknown-obligation'"
+    },
+    {
+      "name": "status step 5: the name of a rejected check is looked for only in the bindings before",
+      "witness": "run_status_cases: the same where the binding that rejects the check comes first",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "      withoutCheck.push({",
+      "replace": "      if (found.has(item.defect_of)) withoutCheck.push({"
+    },
+    {
+      "name": "status step 5: the key of a planted defect does not say whose it is",
+      "witness": "run_status_cases: a planted defect's results for another check, or for none that the key names, do not count",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "name: item.name, ...(isPlanted(item) ? { defect_of: item.defect_of } : {}) }),",
+      "replace": "name: item.name }),"
+    },
+    {
+      "name": "status step 5: the key of every obligation says whose planted defect it is",
+      "witness": "run_status_cases: a key holds one digest for each list of files",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "name: item.name, ...(isPlanted(item) ? { defect_of: item.defect_of } : {}) }),",
+      "replace": "name: item.name, defect_of: item.defect_of ?? '' }),"
     },
     {
       "name": "status step 6: the provider's code digest is cut to 15 digits",

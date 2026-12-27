@@ -1002,9 +1002,15 @@ def set_digest(members) -> str:
     return canonical.identity(canonical.sort_set(list(members)))
 
 
+def question(binding: str, obligation: dict) -> str:
+    """What a key says of the obligation itself: its binding, its name and, for a planted defect, whose check it must break (decision 0102)."""
+    of = {"defect_of": obligation["defect_of"]} if "defect_of" in obligation else {}
+    return canonical.identity({"binding": binding, "name": obligation["name"], **of})
+
+
 def preimage(obligation: dict, inputs: list[dict], tools: list[dict], manifest: dict) -> dict:
     """The inputs a result depends on (conformance/vectors/core-key.json)."""
-    return {"obligation": canonical.identity({"binding": obligation["binding"], "name": obligation["name"]}), "kind": "check",
+    return {"obligation": question(obligation["binding"], obligation), "kind": "check",
             "inputs": {"specified_by": set_digest(f["identity"] for f in inputs if f["path"] in obligation["specified_by"]),
                        "targets": set_digest(f["identity"] for f in inputs if f["path"] in obligation["targets"]),
                        # A file is its name and its content: renaming or swapping two files is a change.
