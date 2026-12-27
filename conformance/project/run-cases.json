@@ -29716,6 +29716,148 @@
      ]
     }
    }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "case": {
+    "name": "a check is told a site's floor as it stands",
+    "why": "The site says >=1.9, and the provider accepts 1 and everything later. The start of each check gives the version as the site has it, so a provider can tell a floor from a version (decision 0092, point 3).",
+    "site_edit": {
+     "tools": [
+      {
+       "name": "checker",
+       "version": ">=1.9",
+       "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+     ]
+    },
+    "expect": {
+     "not_given": [],
+     "not_answered": [],
+     "batches": 1,
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "written_kinds": [
+      "evidence",
+      "evidence"
+     ],
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "checked": 2,
+      "passed": 2
+     },
+     "status": {
+      "obligations": {
+       "o1": "passed",
+       "o2": "passed"
+      }
+     }
+    }
+   },
+   "manifest": {
+    "tools": [
+     {
+      "name": "checker",
+      "constraint": ">=1"
+     }
+    ]
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "case": {
+    "name": "a check without a verdict keeps neither how far it looked nor what it took for granted",
+    "why": "Only the evidence of a verdict has these fields. One provider ends the check in its first answer, the other after a run, and both send them beside a verdict that is none (decisions 0080 and 0093).",
+    "expect": {
+     "batches": 1,
+     "recorded": {},
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "checked": 2,
+      "error": 1,
+      "unsupported": 1
+     },
+     "retry_checked": 1,
+     "not_answered": [
+      {
+       "binding": "checks",
+       "ended": "error",
+       "name": "o2",
+       "provider_reason": "the-tool-broke"
+      },
+      {
+       "binding": "checks",
+       "ended": "unsupported",
+       "name": "o1",
+       "provider_reason": "no-such-tool"
+      }
+     ],
+     "undecided": [
+      [
+       "o2",
+       "error",
+       "the-tool-broke",
+       "provider"
+      ]
+     ],
+     "written_kinds": [
+      "unsupported",
+      "undecided"
+     ],
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "unknown",
+        "reason": "unsupported",
+        "unsupported_reason": "no-such-tool",
+        "non_vacuous": "none-planted"
+       },
+       "o2": {
+        "status": "unknown",
+        "reason": "error",
+        "undecided": {
+         "reason": "the-tool-broke",
+         "by": "provider"
+        },
+        "non_vacuous": "none-planted"
+       }
+      }
+     }
+    }
+   },
+   "checks": {
+    "o1": {
+     "ends_at_start": "unsupported",
+     "reason": "no-such-tool",
+     "reach": {
+      "finished": true,
+      "stated": {
+       "depth": 12
+      }
+     },
+     "trusted_base": [
+      "the clock is right"
+     ]
+    },
+    "o2": {
+     "verdict": "error",
+     "reason": "the-tool-broke",
+     "reach": {
+      "finished": true,
+      "stated": {
+       "depth": 12
+      }
+     },
+     "trusted_base": [
+      "the clock is right"
+     ]
+    }
+   }
   }
  ]
 }

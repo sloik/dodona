@@ -91,7 +91,8 @@ function manifestProblem(manifest) {
   if (check !== undefined && 'strength' in check
     && !(isObject(check.strength) && isString(check.strength.class) && RANKS.includes(check.strength.rank))) return 'bad-manifest';
   if (!Array.isArray(manifest.tools) || !manifest.tools.every((tool) => isObject(tool) && isString(tool.name) && TOOL_NAME.test(tool.name)
-    && (!('constraint' in tool) || isString(tool.constraint)))) return 'bad-manifest';
+    && (!('constraint' in tool) || isString(tool.constraint))
+    && (!('in_project' in tool) || (isString(tool.in_project) && tool.in_project !== '')))) return 'bad-manifest';
   if (!isGranted(manifest.trusted_base)) return 'bad-manifest';
   return null;
 }

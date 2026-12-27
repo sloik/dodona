@@ -4,7 +4,7 @@
 
 ANSWERS.json holds `manifest` (the manifest to send; its echo is copied from hello unless
 `wrong_echo` is true), `manifest_later` (fields that the manifest has instead when the provider was started before), `checks` (for obligation.check, per obligation: `verdict`, `runs`, `by_exit` (passed when
-the report's exit status is 0, failed otherwise), `strength_rank`, `no_tools_in_run`, `late_ms`, `edit_input` (a file changed while the check runs), `final_at_start`, `ends_at_start` (this verdict, with the plan's `reason`, as the first answer),
+the report's exit status is 0, failed otherwise), `strength_rank`, `no_tools_in_run`, `late_ms`, `edit_input` (a file changed while the check runs), `final_at_start`, `ends_at_start` (this verdict, with the plan's `reason`, and its `reach` and `trusted_base` where it has them, as the first answer),
 `strength_class`, `tool_digest`, `missing_input`, `outputs`, `neither_or_both`, `declares_inputs` (the first answer carries `declared`), `break_at_result` (a reason: the answer to a run's
 report breaks the session that way after any configured `late_ms`), `bad_input_identity`, `extra_input`, `run_platform`, `wall_ms`, `wrong_id_at_result`,
 `reach` and `trusted_base` (what the final gives as each)),
@@ -44,7 +44,8 @@ def check_answer(script: dict, body: dict) -> dict:
         if script.get(name, {}).get("final_at_start"):
             return {"final": {"verdict": "passed", "strength": {"class": "c", "rank": "bounded"}}}  # no run behind it
         if script.get(name, {}).get("ends_at_start"):
-            return {"final": {"verdict": script[name]["ends_at_start"], "reason": script[name]["reason"]}}
+            plan = script[name]
+            return {"final": {"verdict": plan["ends_at_start"], "reason": plan["reason"], **{field: plan[field] for field in ("reach", "trusted_base") if field in plan}}}
         if script.get(name, {}).get("declares_inputs"):
             # A further input named in the first answer: not built, so a host refuses the answer (issue 225).
             return {"next": describe(script, body), "declared": body["inputs"][:1]}

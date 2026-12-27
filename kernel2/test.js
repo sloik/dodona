@@ -1842,3 +1842,11 @@ test('ledger-append: depth is counted over the whole request, its outermost obje
     fs.rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test('versions: one of millions of numbers is compared like any other', () => {
+  const { accepts } = require('./versions');
+  const long = `1${'.0'.repeat(5000000)}`;
+  assert.equal(accepts('>=1', long), true, 'as the version');
+  assert.equal(accepts(`=${long}`, '1.0'), true, 'as the constraint');
+  assert.equal(accepts('>=1', `${long}.x`), false, 'with a letter at its end');
+});

@@ -5562,8 +5562,8 @@
       "model_case": "(project status)",
       "witness": "run_status_cases: which versions a constraint accepts",
       "file": "versions.js",
-      "find": "[mine[at] ?? '', theirs[at] ?? '']",
-      "replace": "[mine[at] ?? ' ', theirs[at] ?? ' ']"
+      "find": "[one[at] ?? '', other[at] ?? '']",
+      "replace": "[one[at] ?? ' ', other[at] ?? ' ']"
     },
     {
       "name": "version constraints: a floor is taken for a version",
@@ -5602,40 +5602,40 @@
       "model_case": "(project status)",
       "witness": "run_status_cases: which versions a constraint accepts",
       "file": "versions.js",
-      "find": "  return clauses.every(([, operator, limit]) => {\n",
-      "replace": "  return clauses.some(([, operator, limit]) => {\n"
+      "find": "  return constraint.split(',').every((clause) => {\n",
+      "replace": "  return constraint.split(',').some((clause) => {\n"
     },
     {
       "name": "version constraints: a clause outside the grammar is passed over",
       "model_case": "(project status)",
       "witness": "run_status_cases: which versions a constraint accepts",
       "file": "versions.js",
-      "find": "constraint.split(',').map((clause) => CLAUSE.exec(clause));\n",
-      "replace": "constraint.split(',').map((clause) => CLAUSE.exec(clause)).filter((clause) => clause !== null);\n"
+      "find": "    if (limit === null) return false;\n",
+      "replace": "    if (limit === null) return true;\n"
     },
     {
       "name": "version constraints: a version outside the grammar is compared",
       "model_case": "(project status)",
       "witness": "run_status_cases: which versions a constraint accepts",
       "file": "versions.js",
-      "find": "  if (!VERSION.test(lowest) || clauses.includes(null)) return false;\n",
-      "replace": "  if (clauses.includes(null)) return false;\n"
+      "find": "  const lowest = numbers(floor ? version.slice(2) : version);\n  if (lowest === null) return false;\n",
+      "replace": "  const lowest = (floor ? version.slice(2) : version).split('.').map((number) => number.replace(/^0+/, ''));\n"
     },
     {
       "name": "version constraints: any digit of Unicode is one",
       "model_case": "(project status)",
       "witness": "run_status_cases: which versions a constraint accepts",
       "file": "versions.js",
-      "find": "const VERSION = /^[0-9]+(?:\\.[0-9]+)*$/;",
-      "replace": "const VERSION = /^\\p{Nd}+(?:\\.\\p{Nd}+)*$/u;"
+      "find": "/^[0-9]+$/.test(number)",
+      "replace": "/^\\p{Nd}+$/u.test(number)"
     },
     {
       "name": "version constraints: a line may end a version",
       "model_case": "(project status)",
       "witness": "run_status_cases: which versions a constraint accepts",
       "file": "versions.js",
-      "find": "const VERSION = /^[0-9]+(?:\\.[0-9]+)*$/;",
-      "replace": "const VERSION = /^[0-9]+(?:\\.[0-9]+)*$/m;"
+      "find": "/^[0-9]+$/.test(number)",
+      "replace": "/^[0-9]+$/m.test(number)"
     },
     {
       "name": "version constraints: the provider's are not compared",
@@ -5798,6 +5798,126 @@
       "replace": "(tool.constraint == null || isString(tool.constraint))"
     },
     {
+      "name": "version constraints: only the first three numbers are compared",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "at < Math.max(one.length, other.length)",
+      "replace": "at < 3"
+    },
+    {
+      "name": "version constraints: a second = in an operator is passed over",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "numbers(clause.slice(operator.length))",
+      "replace": "numbers(clause.slice(operator.length).replace(/^=/, ''))"
+    },
+    {
+      "name": "version constraints: a clause without an operator is read as <",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": ".find((sign) => clause.startsWith(sign));",
+      "replace": ".find((sign) => clause.startsWith(sign)) ?? '';"
+    },
+    {
+      "name": "version constraints: a [[tool]] outside the grammar is passed over",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a [[tool]] whose constraint is outside the grammar accepts no version",
+      "file": "project-status.js",
+      "find": ".concat(declared.filter((entry) => entry.name === tool.name).map(",
+      "replace": ".concat(declared.filter((entry) => entry.name === tool.name && /[0-9]/.test(entry.constraint)).map("
+    },
+    {
+      "name": "version constraints: a [[tool]] outside the grammar refuses the project",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a [[tool]] whose constraint is outside the grammar accepts no version",
+      "file": "project-status.js",
+      "find": "isString(tool.name) && isString(tool.constraint)))",
+      "replace": "isString(tool.name) && isString(tool.constraint) && /[0-9]/.test(tool.constraint)))"
+    },
+    {
+      "name": "version constraints: the project's is compared only where the provider has one",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: the project's constraint holds where the provider has none",
+      "file": "project-status.js",
+      "find": ".concat(declared.filter((entry) => entry.name === tool.name).map(",
+      "replace": ".concat(declared.filter((entry) => entry.name === tool.name && entries.some((one) => Object.hasOwn(one, 'constraint'))).map("
+    },
+    {
+      "name": "version constraints: a manifest's name is compared without its case",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a constraint on a tool of nearly the same name rules nothing out",
+      "file": "project-status.js",
+      "find": "manifest.tools.filter((entry) => entry.name === tool.name);",
+      "replace": "manifest.tools.filter((entry) => entry.name.toLowerCase() === tool.name.toLowerCase());"
+    },
+    {
+      "name": "version constraints: a [[tool]]'s name is compared without its case",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a constraint on a tool of nearly the same name rules nothing out",
+      "file": "project-status.js",
+      "find": ".concat(declared.filter((entry) => entry.name === tool.name).map(",
+      "replace": ".concat(declared.filter((entry) => entry.name.toLowerCase() === tool.name.toLowerCase()).map("
+    },
+    {
+      "name": "version constraints: one in_project lifts every constraint of that name",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: in_project lifts no constraint but the one beside it",
+      "file": "project-status.js",
+      "find": "&& !Object.hasOwn(entry, 'in_project'))",
+      "replace": "&& !entries.some((one) => Object.hasOwn(one, 'in_project')))"
+    },
+    {
+      "name": "version constraints: a binding that lists no check is not named",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a binding that lists no check still names the tool that it isn't given",
+      "file": "project-status.js",
+      "find": "toolsGiven(site, binding, manifest, declared, ruledOut);",
+      "replace": "toolsGiven(site, binding, manifest, declared, items.length > 0 ? ruledOut : []);"
+    },
+    {
+      "name": "version constraints: a check is told a floor as if it were the version",
+      "model_case": "(project status)",
+      "witness": "run_run_cases: a check is told a site's floor as it stands",
+      "file": "project-status.js",
+      "find": "({ name: tool.name, version: tool.version, digest: tool.digest })),",
+      "replace": "({ name: tool.name, version: tool.version.replace('>=', ''), digest: tool.digest })),"
+    },
+    {
+      "name": "version constraints: a manifest's in_project may be null",
+      "model_case": null,
+      "witness": "run_check_cases: tool-in-project-null (exited) [215ef16e3fff716b]",
+      "file": "host-rules.js",
+      "find": "(!('in_project' in tool) || (isString(tool.in_project) && tool.in_project !== ''))",
+      "replace": "(tool.in_project == null || (isString(tool.in_project) && tool.in_project !== ''))"
+    },
+    {
+      "name": "version constraints: a manifest's in_project may be a number",
+      "model_case": null,
+      "witness": "run_check_cases: tool-in-project-not-text (exited) [34619fe1bc193fd4]",
+      "file": "host-rules.js",
+      "find": "(!('in_project' in tool) || (isString(tool.in_project) && tool.in_project !== ''))",
+      "replace": "(tool.in_project !== null && tool.in_project !== '')"
+    },
+    {
+      "name": "version constraints: a manifest's in_project may be empty",
+      "model_case": null,
+      "witness": "run_check_cases: tool-in-project-empty (exited) [29850cfc6c7d449e]",
+      "file": "host-rules.js",
+      "find": "(!('in_project' in tool) || (isString(tool.in_project) && tool.in_project !== ''))",
+      "replace": "(!('in_project' in tool) || isString(tool.in_project))"
+    },
+    {
+      "name": "version constraints: a manifest with an in_project is refused",
+      "model_case": null,
+      "witness": "run_check_cases: tool-in-the-project (exited) [cafa98d914054305]",
+      "file": "host-rules.js",
+      "find": "(!('in_project' in tool) || (isString(tool.in_project) && tool.in_project !== ''))",
+      "replace": "!('in_project' in tool)"
+    },
+    {
       "name": "trusted base: a result without a list counts as one that takes nothing for granted",
       "model_case": null,
       "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
@@ -5928,7 +6048,7 @@
     {
       "name": "trusted base: a check that takes something for granted is shown at the lowest level",
       "model_case": null,
-      "witness": "run_status_cases: a conflict shows what each of its results takes for granted",
+      "witness": "run_status_cases: a result says what it takes for granted, and its provider what all its results do",
       "file": "status.js",
       "find": "    put(levels, name, obligationLevel(judged.status, records));\n",
       "replace": "    put(levels, name, judged.trusted_base?.items.length > 0 ? 'asserted' : obligationLevel(judged.status, records));\n"

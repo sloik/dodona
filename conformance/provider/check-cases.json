@@ -707,6 +707,38 @@
       "runs": 0
     },
     {
+      "mode": "tool-in-the-project",
+      "run": "exited",
+      "outcome": "verdict",
+      "verdict": "passed",
+      "why": "A control for the three cases after it: a manifest may say in which folder of the project a tool stands (decision 0088).",
+      "runs": 1
+    },
+    {
+      "mode": "tool-in-project-not-text",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "why": "The folder in which a tool stands, where a manifest names one, is text. A kernel doesn't compare the constraint beside it (decision 0092).",
+      "runs": 0
+    },
+    {
+      "mode": "tool-in-project-null",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "why": "A folder of null is there, and it is no text.",
+      "runs": 0
+    },
+    {
+      "mode": "tool-in-project-empty",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "why": "An empty text names no folder.",
+      "runs": 0
+    },
+    {
       "mode": "stops-reading",
       "run": "exited",
       "outcome": "refused",
