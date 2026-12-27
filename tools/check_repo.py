@@ -8702,6 +8702,20 @@ OWN_PROVIDER_PLANTS = {
     "an assumption can write a line of the report": ("status.printable_label(item).replace(", "item.replace(", "test_no_name_can_write_a_line_of_the_report"),
     "one assumption reads like two": (""".replace('"', '\\\\"')""", "", "test_what_results_take_for_granted_is_their_providers_word"),
     "a list that isn't whole reads as if it were": ('if given.get("stated", True) else', "if True else", "test_what_results_take_for_granted_is_their_providers_word"),
+    "its report keeps to itself how the runs were isolated": ("    if had:\n", "    if False:\n", "test_a_pass_with_too_little_isolation_says_so"),
+    "its report names a level that no check has": (" for word in reversed(project_status.ISOLATION) if word in had)", " for word in reversed(project_status.ISOLATION))",
+                                                   "test_a_pass_with_too_little_isolation_says_so"),
+    "its report keeps to itself that a pass had too little isolation": ("        if name in loose and ", "        if False and ", "test_a_pass_with_too_little_isolation_says_so"),
+    "its report says that a check doesn't count on which nothing rests": ("(name in waited_for or asks and guards.get(name) in rested_on)", "(name in waited_for or asks or True)",
+                                                                          "test_a_pass_with_too_little_isolation_says_so"),
+    "its report keeps to itself why a noticed mistake shows nothing": ("(name in waited_for or asks and guards.get(name) in rested_on)", "name in waited_for",
+                                                                       "test_a_pass_with_too_little_isolation_says_so"),
+    "its report says that a check doesn't count whose samples are complete": ("for link in links if status.rests_on_results(answer, *link)}", "for link in links}",
+                                                                              "test_a_pass_with_too_little_isolation_says_so"),
+    "its report keeps to itself why samples are never complete": ("if status.rests_on_results(answer, *link)}", 'if link[-1] not in link[2].get("varying", {})}',
+                                                                  "test_a_pass_with_too_little_isolation_says_so"),
+    "its report says that a mistake went unnoticed that was noticed": ("status.not_shown(answer, name)", '"a check with a mistake planted for it has not passed"',
+                                                                       "test_a_pass_with_too_little_isolation_says_so"),
 }
 if sys.platform != "win32":  # where a link needs a right that not every account has
     OWN_PROVIDER_PLANTS["it does not measure a folder whose version was stated"] = (
@@ -13001,7 +13015,7 @@ def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
     checks = {"good": {"status": "passed"}, "bad": {"status": "failed"}, "split": {"status": "conflict"}}
 
     def report(final: str, inner: str, required=("i",), doubts=(), unapplied=(), goal=None, criterion=None, amended=None,
-               asks=True, good=None, **statuses) -> dict:
+               asks=True, good=None, floor=None, had=None, planted=None, **statuses) -> dict:
         intents, answers = json.loads(json.dumps(goals)), json.loads(json.dumps(shown))
         if goal:
             intents[goal]["criteria"]["1"] = criterion
@@ -13009,9 +13023,9 @@ def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
             answers[goal]["amended_criteria"] = {"1": amended}
         for name, status in statuses.items():
             answers[name]["status"] = status
-        policy = {"required": list(required), "non_vacuity": asks}
-        found = {**checks, "good": {"status": "passed", "non_vacuous": good}} if good else checks
-        return {"judged": {"kind": "status", "policy": policy, "intents": intents},
+        policy = {"required": list(required), "non_vacuity": asks, **({"min_isolation": floor} if floor else {})}
+        found = {**checks, "good": {"status": "passed", **({"non_vacuous": good} if good else {}), **({"isolation": had} if had else {})}, **(planted or {})}
+        return {"judged": {"kind": "status", "policy": policy, "intents": intents, "obligations": {"good": {}, **{name: {"defect_of": "good"} for name in planted or {}}}},
                 "report": {"intents": answers, "obligations": found, "project": {"status": inner}},
                 "project_status": final, "policy_source": "fixture", "project_doubts": list(doubts), "policy_not_applied": list(unapplied)}
 
@@ -13021,6 +13035,11 @@ def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
     wrong_sample["report"]["intents"]["i"]["varying_samples"] = {"1": {"good": {"verdict": "failed", "completed": [1, 2, 3]}}}
     no_sample = report("unknown", "unknown", goal="i", criterion={**bad, "varying": {"bad": {"runs": 3, "agree": 2}}}, i="open")
     no_sample["report"]["intents"]["i"]["varying_samples"] = {"1": {"bad": {"verdict": "unknown", "completed": []}}}
+    enough_samples = report("unknown", "unknown", goal="i", criterion=sampled, i="draft", child="fulfilled", floor="best-effort", had="none", required=("i",))
+    enough_samples["judged"]["intents"]["i"]["children"] = []
+    enough_samples["report"]["intents"]["i"]["varying_samples"] = {"1": {"good": {"verdict": "passed", "completed": [1, 2, 3]}}}
+    open_samples = copy.deepcopy(enough_samples)
+    open_samples["report"]["intents"]["i"]["varying_samples"] = {"1": {"good": {"verdict": "pending", "completed": []}}}
     undefined = report("unknown", "unknown", doubts=["a required intent's child is not defined"], i="open")
     undefined["judged"]["intents"]["i"]["children"].append("nobody")
     unplanted = "check good passed and does not count, because no mistake is planted for it: intent i, criterion 1"
@@ -13062,6 +13081,27 @@ def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
         "no mistake planted for a check that is not needed yet": (
             report("unknown", "unknown", required=("grandchild",), good="none-planted", goal="grandchild", criterion={**timed, "checked_by": ["good"]}, grandchild="draft"),
             ["intent grandchild is draft"]),
+        "a passed check with less isolation than the policy asks for": (
+            report("unknown", "unknown", required=("grandchild",), floor="enforced", had="best-effort", grandchild="open"),
+            ["intent grandchild is open", "check good passed and does not count, because the policy asks for isolation enforced, and its runs had best-effort: intent grandchild, criterion 1"]),
+        "a passed check whose results say nothing of isolation": (
+            report("unknown", "unknown", required=("grandchild",), floor="best-effort", grandchild="open"),
+            ["intent grandchild is open", "check good passed and does not count, because the policy asks for isolation best-effort, and its runs had none: intent grandchild, criterion 1"]),
+        "a passed check with as much isolation as the policy asks for": (
+            report("unknown", "unknown", required=("grandchild",), floor="best-effort", had="best-effort", grandchild="draft"), ["intent grandchild is draft"]),
+        "too little isolation for a check that is not needed yet": (
+            report("unknown", "unknown", required=("grandchild",), floor="best-effort", had="none", goal="grandchild", criterion={**timed, "checked_by": ["good"]}, grandchild="draft"),
+            ["intent grandchild is draft"]),
+        "a planted mistake noticed with too little isolation": (
+            report("unknown", "unknown", required=("grandchild",), good="not-shown", floor="best-effort", had="best-effort", planted={"p": {"status": "passed", "isolation": "none"}}, grandchild="open"),
+            ["intent grandchild is open", "check good passed and does not count, because a check with a mistake planted for it had too little isolation: intent grandchild, criterion 1"]),
+        "one planted mistake unnoticed, and another noticed with too little isolation": (
+            report("unknown", "unknown", required=("grandchild",), good="not-shown", floor="best-effort", had="best-effort", grandchild="open",
+                   planted={"p": {"status": "passed", "isolation": "none"}, "q": {"status": "failed", "isolation": "best-effort"}}),
+            ["intent grandchild is open", "check good passed and does not count, because a check with a mistake planted for it has not passed: intent grandchild, criterion 1"]),
+        "samples with enough isolation of a check whose own results had none": (enough_samples, ["intent i is draft"]),
+        "samples that no run with enough isolation has filled": (
+            open_samples, ["intent i is draft", "check good passed and does not count, because the policy asks for isolation best-effort, and its runs had none: intent i, criterion 1"]),
         "nothing required": (report("nothing-required", "nothing-required", required=()), ["the policy requires no intent"]),
         "a status with no reason in the report": (report("unknown", "passed"), ["the project is unknown, and the report does not say why"]),
         "a kernel that refused the project": ({"refused": "bad-project", "detail": "line 3: not in the subset of TOML a kernel reads"},
@@ -13456,6 +13496,17 @@ def gap_dodonas_own_checks_get_their_tools() -> None:
             except SystemExit as err:
                 if f"no check may use {name} {version} (" not in str(err):
                     problems.append(f"tools/status.py stops for {name} {version} and doesn't say so: {err}")
+    # A field of the policy that it doesn't hand to the status rules asks for something in the kernels and for nothing here.
+    import policy_input
+    stated = {"policy": policy_input.VERSION, "reference": "main", "required": {"intents": ["0001"]}, "minimum": {"non_vacuity": True, "isolation": "best-effort"},
+              "gates": {"min_hard": 2, "max_deferred_days": 30, "varying": {"min_runs": 3, "min_agree_percent": 67}},
+              "separation": {"floor": {kind: {"level": "apart", **({"source": "attested"} if kind in policy_input.SOURCES else {})} for kind in policy_input.FLOOR_DEFAULTS}}}
+    if unstated := {field for field in policy_input.APPLIED - set(policy_input.leaves(stated)) if not any(leaf[:len(field)] == field for leaf in policy_input.leaves(stated))}:
+        problems.append(f"the check of the policy that tools/status.py applies states no {sorted('.'.join(field) for field in unstated)}")
+    asked, handed = policy_input.reduce(stated), status.scenario([], "writer", stated)["policy"]
+    for field in sorted(asked.keys() - {"not_applied", "reference", "change_policy_source"}):  # these three are read outside the status rules
+        if handed.get(field) != asked[field]:
+            problems.append(f"tools/status.py hands the status rules {handed.get(field)!r} for {field} where the policy asks for {asked[field]!r}")
 
 
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
@@ -18159,6 +18210,47 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
                 lines = self.said("status", answer=answer)[1].splitlines()
                 self.assertEqual(lines[lines.index(f"check t {status}") + 1:-1], wanted)
                 self.assertEqual([line for line in lines if "does not count" in line], wanted)  # said once, and of this check
+
+    def test_a_pass_with_too_little_isolation_says_so(self):
+        """Decision 0094, rule 9: how many checks have which level, and each check whose pass the policy's minimum holds back."""
+        def told(checks: dict, asks: str | None = None, vacuity: bool = False, planted: dict | None = None, rests_on: tuple = ("t",), samples: str | None = None) -> list[str]:
+            """What the report says about these checks: from the first of them on, without the last line, which names the policy."""
+            answer = copy.deepcopy(self.ANSWER)
+            answer["judged"]["policy"] |= {"non_vacuity": vacuity, **({"min_isolation": asks} if asks else {})}
+            answer["judged"]["intents"]["0001"]["criteria"]["1"]["checked_by"] = list(rests_on)
+            if samples:
+                answer["judged"]["intents"]["0001"]["criteria"]["1"]["varying"] = {"t": {"min_runs": 3, "min_agree_percent": 67}}
+                answer["report"]["intents"]["0001"]["varying_samples"] = {"1": {"t": {"verdict": samples}}} if samples != "none" else {}
+            answer["judged"]["obligations"] = {name: {"preimage": {}} | ({"defect_of": planted[name]} if name in (planted or {}) else {}) for name in checks}
+            answer["report"]["obligations"] = {name: dict(zip(("status", "isolation", "non_vacuous"), words)) for name, words in checks.items()}
+            lines = self.said("status", answer=answer)[1].splitlines()
+            return lines[lines.index(f"check {min(checks)} {checks[min(checks)][0]}"):-1]
+
+        counted = "isolation of the runs, by their executors' own word: "
+        held = "  it does not count: policy.toml asks for isolation best-effort, and its runs had none. Each run checks it again"
+        self.assertEqual(told({"s": ("conflict", "enforced"), "t": ("passed", "best-effort"), "u": ("failed", "none"), "v": ("passed", "none"), "w": ("unknown",)}),
+                         ["check s conflict", "check t passed", "check u failed", "check v passed", "check w unknown", counted + "enforced for 1 check, best-effort for 1 check, none for 2 checks"])
+        self.assertEqual(told({"t": ("passed",)}), ["check t passed"])  # an answer from before the word was kept
+        for asks, verdict, had, wanted in (
+                ("best-effort", "passed", "none", [held]), ("best-effort", "passed", "best-effort", []), ("best-effort", "passed", "enforced", []), ("none", "passed", "none", []),
+                ("enforced", "passed", "best-effort", ["  it does not count: policy.toml asks for isolation enforced, and its runs had best-effort. Each run checks it again"]),
+                ("best-effort", "failed", "none", []), ("best-effort", "conflict", "none", [])):
+            with self.subTest(asks=asks, verdict=verdict, had=had):
+                self.assertEqual(told({"t": (verdict, had)}, asks), [f"check t {verdict}", *wanted, f"{counted}{had} for 1 check"])
+        one, two = f"{counted}none for 1 check", f"{counted}best-effort for 1 check, none for 1 check"
+        self.assertEqual(told({"t": ("passed", "none")}, "best-effort", rests_on=("s",)), ["check t passed", one])  # nothing rests on it, so nothing is held back
+        # Samples are held back while they are pending. Complete ones don't rest on the check's other results, and neither does a failure.
+        for samples, wanted in (("pending", [held]), ("none", [held]), ("passed", []), ("failed", []), ("conflict", [])):
+            with self.subTest(samples=samples):
+                self.assertEqual(told({"t": ("passed", "none")}, "best-effort", samples=samples), ["check t passed", *wanted, one])
+        # The planted check passed, so it isn't the one to look at for a mistake that went unnoticed. It counts only where the policy asks for it.
+        planted = {"p": ("passed", "none"), "t": ("passed", "best-effort", "not-shown")}
+        self.assertEqual(told(planted, "best-effort", True, {"p": "t"}), [
+            "check p passed", "  it shows nothing: policy.toml asks for isolation best-effort, and its runs had none. Each run checks it again",
+            "check t passed", "  it does not count: a check with a mistake planted for it had too little isolation", two])
+        self.assertEqual(told(planted, "best-effort", False, {"p": "t"}), ["check p passed", "check t passed", two])
+        self.assertEqual(told(planted | {"q": ("failed", "none")}, "best-effort", True, {"p": "t", "q": "t"})[-2:],
+                         ["  it does not count: a check with a mistake planted for it has not passed", f"{counted}best-effort for 1 check, none for 2 checks"])
 
     def test_the_report_names_what_is_missing(self):
         nothing = {"gate": "hard", "checked_by": []}

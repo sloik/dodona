@@ -487,15 +487,19 @@ def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[st
         lines += [f"  criterion {clean(row['criterion'])} asks for {clean(row['pattern'])}, and no check has such a name" for row in answer["not_matched"] if row["intent"] == name]
     lines += map(ruled_out, answer["not_given"])
     asks = answer["judged"]["policy"].get("non_vacuity") is True
-    rested_on = {check for intent in answer["judged"]["intents"].values() for criterion in intent["criteria"].values() for check in criterion["checked_by"]}
-    vacuous = {"none-planted": "it does not count: no mistake is planted for it, and policy.toml asks for one",
-               "not-shown": "it does not count: a check with a mistake planted for it has not passed"}
+    links = [(intent, ident, criterion, check) for intent, item in answer["judged"]["intents"].items() for ident, criterion in item["criteria"].items() for check in criterion["checked_by"]]
+    rested_on = {link[-1] for link in links}
+    waited_for = {link[-1] for link in links if status.rests_on_results(answer, *link)}
+    guards = {name: item.get("defect_of") for name, item in answer["judged"].get("obligations", {}).items()}
+    loose = status.too_loose(answer)
     keys = {name: canonical.identity(item["preimage"]) for name, item in answer["judged"].get("obligations", {}).items()}
     results = [each for each in results_of(answer["judged"]) if each["core_key"] == keys.get(each["obligation"])]  # of the files as they are now
     for name, item in sorted(report["obligations"].items()):
         lines.append(f"check {clean(name)} {item['status']}" + (f" ({IN_WORDS.get(item['reason'], item['reason'])})" if "reason" in item else "") + why(item))
-        if asks and name in rested_on and item["status"] == "passed" and item.get("non_vacuous") in vacuous:
-            lines.append(f"  {vacuous[item['non_vacuous']]}")
+        if name in loose and (name in waited_for or asks and guards.get(name) in rested_on):
+            lines.append(f"  it {'does not count' if name in waited_for else 'shows nothing'}: policy.toml asks for {loose[name]}. Each run checks it again")
+        if asks and name in rested_on and item["status"] == "passed" and item.get("non_vacuous") in ("none-planted", "not-shown"):
+            lines.append("  it does not count: " + ("no mistake is planted for it, and policy.toml asks for one" if item["non_vacuous"] == "none-planted" else status.not_shown(answer, name)))
         if item.get("trusted_base", {}).get("items"):
             lines.append("  " + granted(item["trusted_base"]))
         if item["status"] == "failed":
@@ -505,6 +509,10 @@ def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[st
                     when = "" if each is failures[0] else " at an earlier failure"  # the last one can have printed something else
                     lines.append(f"  what it printed{when} is in {output(folders)}")
                     break
+    had = [item["isolation"] for item in report["obligations"].values() if item.get("isolation") in project_status.ISOLATION]
+    if had:
+        lines.append("isolation of the runs, by their executors' own word: "
+                     + ", ".join(f"{word} for {had.count(word)} check{'' if had.count(word) == 1 else 's'}" for word in reversed(project_status.ISOLATION) if word in had))
     lines += [f"binding {clean(row['binding'])} {granted(row)}" for row in answer["trusted_base"] if row["items"]]
     for name in answer["not_checkable"]:
         refusals = [row for row in answer["not_checkable_why"] if row["name"] == name]

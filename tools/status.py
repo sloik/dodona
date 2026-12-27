@@ -182,8 +182,8 @@ def scenario(ledger_entries: list[dict], writer: str, policy: dict) -> dict:
                        "attestors": policy.get("attestors", {}), "makes": policy.get("makes", []),
                        **{key: gates[key] for key in ("varying", "max_deferred_days") if key in gates},
                        **({"deferred_observation_source": close["source"]} if "source" in close else {}),
-                       **({"non_vacuity": policy["minimum"]["non_vacuity"]}
-                          if "non_vacuity" in policy.get("minimum", {}) else {})},
+                       **{name: policy["minimum"][field] for field, name in (("non_vacuity", "non_vacuity"), ("isolation", "min_isolation"))
+                          if field in policy.get("minimum", {})}},
             "obligations": obligations, "intents": read_intents({o["name"]: o["binding"] for o in found}),
             "steps": [{"do": {"append": {"kind": e["kind"], "body": e["body"]}}} for e in ledger_entries] or
                      [{"do": {"change": {"obligation": next(iter(sorted(obligations))), "preimage": obligations[next(iter(sorted(obligations)))]["preimage"]}}}]}
@@ -274,6 +274,29 @@ def render(report: dict, torn: bool, entries: int, note: str) -> str:
     return "\n".join(lines)
 
 
+def too_loose(report: dict) -> dict[str, str]:
+    """The passed checks whose runs had less isolation than the policy asks for, each with the words for it. Such a pass counts for no
+    criterion, and the pass of a planted defect's check shows nothing (decision 0094, rule 5)."""
+    scale, rank = project_status.ISOLATION, project_status.isolation_rank
+    asked = rank(report["judged"]["policy"].get("min_isolation"))
+    had = {name: rank(found.get("isolation")) for name, found in report["report"]["obligations"].items() if found.get("status") == "passed"}
+    return {name: f"isolation {scale[asked]}, and its runs had {scale[level]}" for name, level in had.items() if level < asked}
+
+
+def rests_on_results(report: dict, intent: str, ident: str, criterion: dict, link: str) -> bool:
+    """Whether a criterion still waits for what this check's own results say. One that samples the check stops when its samples are complete,
+    and a run with too little isolation fills none of them (decision 0094, rule 7)."""
+    samples = report["report"]["intents"].get(intent, {}).get("varying_samples", {}).get(ident, {})
+    return link not in criterion.get("varying", {}) or samples.get(link, {}).get("verdict", "pending") == "pending"
+
+
+def not_shown(report: dict, link: str) -> str:
+    """What is wrong with the checks of the mistakes that are planted for this one."""
+    planted = [name for name, item in report["judged"].get("obligations", {}).items() if item.get("defect_of") == link]
+    passed = [report["report"]["obligations"].get(name, {}).get("status") == "passed" for name in planted]
+    return "a check with a mistake planted for it " + ("had too little isolation" if passed and all(passed) else "has not passed")
+
+
 def not_passed_because(report: dict, criteria: dict[str, dict]) -> list[str]:
     """What keeps a project from `passed`, a line for each thing and in the report's own words, by the rule for a project's
     status in conformance/README.md. Empty for a passed project and for no other: who has to look for the reason may miss it."""
@@ -290,7 +313,7 @@ def not_passed_because(report: dict, criteria: dict[str, dict]) -> list[str]:
         elif intents[name]["status"] not in ("delivered", "fulfilled"):
             why.append(f"intent {name} is {intents[name]['status']}")
     asks = report["judged"]["policy"].get("non_vacuity") is True
-    unshown = {"none-planted": "no mistake is planted for it", "not-shown": "a check with a mistake planted for it has not passed"}
+    loose = too_loose(report)
     below = [name for name in required if name in intents]
     for name in below:
         for child in report["judged"]["intents"][name].get("children", []):
@@ -302,11 +325,15 @@ def not_passed_because(report: dict, criteria: dict[str, dict]) -> list[str]:
             samples = intents[name].get("varying_samples", {}).get(ident, {})
             for link in [] if criterion["gate"] == "soft" else criterion["checked_by"]:
                 found = obligations.get(link, {})
-                verdict = samples.get(link, {}).get("verdict") if link in criterion.get("varying", {}) else found.get("status")
+                sampled = link in criterion.get("varying", {})
+                verdict = samples.get(link, {}).get("verdict", "pending") if sampled else found.get("status")
                 if verdict in ("failed", "conflict"):
                     why.append(f"check {link} is {verdict}: intent {name}, criterion {ident}")
-                elif asks and verdict == "passed" and criterion["gate"] != "deferred" and found.get("non_vacuous") in unshown:
-                    why.append(f"check {link} passed and does not count, because {unshown[found['non_vacuous']]}: intent {name}, criterion {ident}")
+                elif criterion["gate"] != "deferred":
+                    lacks = [f"the policy asks for {loose[link]}"] if link in loose and rests_on_results(report, name, ident, criterion, link) else []
+                    if asks and verdict == "passed" and found.get("non_vacuous") in ("none-planted", "not-shown"):
+                        lacks.append("no mistake is planted for it" if found["non_vacuous"] == "none-planted" else not_shown(report, link))
+                    why += [f"check {link} passed and does not count, because {reason}: intent {name}, criterion {ident}" for reason in lacks]
     return why or [f"the project is {report['project_status']}, and the report does not say why"]
 
 
