@@ -5,9 +5,11 @@ status: proposed
 date: 2026-12-27
 governs:
   - conformance/README.md
+  - docs/gap-checks.md
   - kernel/defects.json
   - kernel2/defects.json
   - kernel2/plant.js
+  - tools/check_repo.py
   - tools/kit_adequacy.py
   - tools/run_check_cases.py
   - tools/run_kit.py
