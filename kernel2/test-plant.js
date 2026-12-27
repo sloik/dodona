@@ -14,16 +14,25 @@ const { fork } = require('node:child_process');
 const { compileFunction } = require('node:vm');
 const plant = require('./plant.js');
 
+function parsePlanted(source, file, defect) {
+  const bindings = ['exports', 'require', 'module', '__filename', '__dirname'];
+  const planted = plant.plantedText(source, defect);
+  assert.notEqual(planted, null, `expected one replacement anchor for ${defect.name}`);
+  assert.doesNotThrow(() => compileFunction(planted, bindings, { filename: file }), defect.name);
+}
+
+test('a syntax check refuses overlapping places even when the changed file parses', () => {
+  assert.throws(() => parsePlanted('// aaa', 'rule.js', { name: 'overlap', find: 'aa', replace: 'b' }),
+    /expected one replacement anchor for overlap/);
+});
+
 test('each planted JavaScript defect parses before running the kit', () => {
   const sources = new Map();
   const { defects, unit_defects: unitDefects } = require('./defects.json');
-  const bindings = ['exports', 'require', 'module', '__filename', '__dirname'];
   for (const defect of [...defects, ...unitDefects]) {
     const file = path.join(__dirname, defect.file);
     if (!sources.has(file)) sources.set(file, fs.readFileSync(file, 'utf8'));
-    const parts = sources.get(file).split(defect.find);
-    assert.equal(parts.length, 2, `expected one replacement anchor for ${defect.name}`);
-    assert.doesNotThrow(() => compileFunction(parts.join(defect.replace), bindings, { filename: file }), defect.name);
+    parsePlanted(sources.get(file), file, defect);
   }
 });
 
@@ -421,7 +430,7 @@ function batch(t, answers, options = {}) {
   const tmp = path.join(dir, 'tmp');
   fs.mkdirSync(source, { recursive: true });
   fs.mkdirSync(path.join(tmp, 'kernel2-plant-other'), { recursive: true });
-  fs.writeFileSync(path.join(source, 'rule.js'), 'a = 1; b = 2;');
+  fs.writeFileSync(path.join(source, 'rule.js'), options.sourceText ?? 'a = 1; b = 2;');
   const manifest = 'manifest' in options ? options.manifest : JSON.stringify({ defects: [
     { name: 'first', file: 'rule.js', find: 'a = 1', replace: 'a = 0' },
     { name: 'second', file: 'rule.js', find: 'b = 2', replace: 'b = 0' },
@@ -749,6 +758,23 @@ test('a defect of either list goes in only where its text stands exactly once', 
       { manifest: JSON.stringify({ defects: [], unit_defects: [{ ...defect, unit_witness: 'test.js: the named witness' }] }) });
     assert.deepEqual([unit.code, unit.report.unit_caught, unit.report.unit_stale], once ? [0, 1, 0] : [1, 0, 1], find);
   }
+});
+
+test('one place accepts a literal replacement, including an empty one', () => {
+  const source = 'x aa y';
+  assert.equal(plant.plantedText(source, { find: 'aa', replace: '$&' }), 'x $& y');
+  assert.equal(plant.plantedText(source, { find: 'aa', replace: '' }), 'x  y');
+});
+
+test('overlapping matches leave both lists stale and the source unchanged', (t) => {
+  const defect = { name: 'kit overlap', file: 'rule.js', find: 'aa', replace: 'b' };
+  const manifest = JSON.stringify({ defects: [defect],
+    unit_defects: [{ ...defect, name: 'unit overlap', unit_witness: 'test.js: the named witness' }] });
+  const run = batch(t, { run_kit: [kit([]), kit(['plan/a']), kit(['plan/a'])], unit: [done(0), tap(true), tap(false), tap(false)] },
+    { sourceText: 'aaa', manifest });
+  assert.deepEqual([run.code, run.report.stale, run.report.unit_stale, run.report.caught, run.report.unit_caught], [1, 1, 1, 0, 0]);
+  assert.deepEqual(run.seen, ['aaa']);
+  assert.deepEqual(run.removed, ['aaa']);
 });
 
 test('a unit defect is caught by its named test and counted apart from the kit', (t) => {

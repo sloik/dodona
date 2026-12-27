@@ -1,7 +1,7 @@
 ---
 id: "0087"
 title: Two stars in a pattern stand for any number of folders
-status: proposed
+status: accepted
 date: 2026-12-26
 governs:
   - conformance/README.md
@@ -59,3 +59,7 @@ No project in this repository uses `**`, so no key changes here.
 - A file that another tool's `**` takes at some depth and that dodona leaves out without saying so.
 - A pattern without `**` that takes other files than before.
 - A project file that a kernel accepts although two stars stand beside something else in a segment.
+
+## Acceptance
+
+Accepted as written at `330ae3e905d0fc92f364357ef75bdd2dd8057d82` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/ordinary-projects` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "**1. A segment that is exactly `**` stands for any number of whole segments, but never for none.**" The key was sealed on #165 before the reviewer started (comment 8113868766, SHA-256 `d4bcce69326c4c0ad46326786135d02c1248c9e1009f53cd7a147e120d4a0bd5`) and revealed with the full review after it.

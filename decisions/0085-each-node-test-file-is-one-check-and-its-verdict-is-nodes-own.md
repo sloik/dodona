@@ -1,7 +1,7 @@
 ---
 id: "0085"
 title: Each Node test file is one check, and its verdict is Node's own
-status: proposed
+status: accepted
 date: 2026-12-26
 governs:
   - conformance/provider/node-test-fixture.json
@@ -125,3 +125,7 @@ Neither kernel changes. A project that uses the Node provider gets new keys once
 - A file that loads `node:test` and that the report doesn't mention.
 - A planted mistake that counts as noticed although the test it names passed, or failed for something other than its own code.
 - A project whose criteria need single tests and that can't reasonably split its files.
+
+## Acceptance
+
+Accepted as written at `330ae3e905d0fc92f364357ef75bdd2dd8057d82` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/ordinary-projects` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "A test or a case passed, even if another test in the file failed, and the exit status is 0" The key was sealed on #165 before the reviewer started (comment 8113868766, SHA-256 `d1f8490b2d859e3df5ed47b3b19bc3fe3c1b1bca14946763716212ca81bb1323`) and revealed with the full review after it.
