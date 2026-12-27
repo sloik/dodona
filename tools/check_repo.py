@@ -3905,7 +3905,7 @@ def state_dump_defect_problems(where: str, listed, read_defects, read_source) ->
             found.append(f"{label}: {kernel}/defects.json has {len(named)} defects of that name, not one")
             continue
         source = read_source(kernel, named[0]["file"])
-        count = 0 if source is None else source.count(named[0]["find"])
+        count = 0 if source is None else check_states.anchor_count(source, named[0]["find"])
         if count != 1:
             found.append(f"{label}: its text to replace is in {kernel}/{named[0]['file']} {count} times, not once")
     return found
@@ -3929,9 +3929,12 @@ def gap_state_dump_defects_are_plantable() -> None:
         problems.extend(state_dump_defect_problems(where, listed, read_defects, read_source))
     # The controls: each planted entry must be refused.
     fake = {"kernel": [{"name": "real", "file": "a", "find": "once"}, {"name": "twice", "file": "a", "find": "x"},
-                       {"name": "gone", "file": "a", "find": "absent"}],
+                       {"name": "gone", "file": "a", "find": "absent"},
+                       {"name": "overlap", "file": "c", "find": "aba"},
+                       {"name": "empty", "file": "d", "find": ""}],
             "kernel2": [{"name": "real", "file": "b", "find": "once"}]}
-    sources = {("kernel", "a"): "once x x", ("kernel2", "b"): "once"}
+    sources = {("kernel", "a"): "once x x", ("kernel2", "b"): "once",
+               ("kernel", "c"): "ababa", ("kernel", "d"): ""}
 
     def judged(*entries):
         return state_dump_defect_problems("control", {"defects": list(entries)}, fake.get, lambda k, f: sources.get((k, f)))
@@ -3940,6 +3943,7 @@ def gap_state_dump_defects_are_plantable() -> None:
     controls = {"no such defect": dict(good, name="not there"), "an unknown kernel": dict(good, kernel="kernel3"),
                 "an entry without a reason": {"kernel": "kernel2", "name": "real"},
                 "an entry with an empty reason": dict(good, kernel="kernel2", why="  "), "text found twice": dict(good, name="twice"),
+                "overlapping matches": dict(good, name="overlap"), "empty text": dict(good, name="empty"),
                 "text not found": dict(good, name="gone"), "an entry listed twice": good}
     if judged(good):
         problems.append("state-dump defects: the check refused a well-formed entry")
@@ -20282,6 +20286,7 @@ class CheckStatesPlantedTests(unittest.TestCase):
         "import json\nimport sys\n\n"
         "TOOL_MATTERS = True\n"
         "# a remark that changes nothing\n"
+        "# ababa\n"
         "if sys.argv[1:] != ['states']:\n    sys.exit(4)\n"
         "request = json.load(sys.stdin)\n"
         "results = []\n"
@@ -20305,6 +20310,7 @@ class CheckStatesPlantedTests(unittest.TestCase):
          "find": "# a remark that changes nothing", "replace": "# a remark that still changes nothing"},
         {"name": "the text to replace is gone", "file": "kernel.py", "find": "NOT_IN_THE_KERNEL", "replace": "x"},
         {"name": "the text to replace is there twice", "file": "kernel.py", "find": "counts(", "replace": "tally("},
+        {"name": "the two matches overlap", "file": "kernel.py", "find": "aba", "replace": "x"},
         {"name": "the kernel stops answering", "file": "kernel.py",
          "find": "request = json.load(sys.stdin)", "replace": "sys.exit(3)"},
         {"name": "the kernel no longer builds", "file": "kernel.py",
@@ -20377,6 +20383,15 @@ class CheckStatesPlantedTests(unittest.TestCase):
             self.assertEqual(summary["outcome"], "stale")
             self.assertIs(summary["caught"], False)
             self.assertIn("STALE", output)
+
+    def test_overlapping_matches_are_stale_before_the_first_build(self):
+        with patch.object(check_states, "build", wraps=check_states.build) as build:
+            code, output, summary = self.planted("the two matches overlap")
+        self.assertEqual(code, 2, output)
+        self.assertEqual(summary["outcome"], "stale")
+        self.assertIs(summary["caught"], False)
+        self.assertIn("2 times, not once", output)
+        build.assert_not_called()
 
     def test_a_kernel_that_stops_answering_is_unfinished_not_caught(self):
         code, output, summary = self.planted("the kernel stops answering")
