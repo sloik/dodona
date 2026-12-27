@@ -21,6 +21,7 @@ use crate::proc::{self, Ending, Tree};
 use crate::session::{hello, manifest_ok};
 use crate::status;
 use crate::varying;
+use crate::versions;
 use crate::wire::{self, Log, Peer};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -130,6 +131,10 @@ fn sort_set(mut items: Vec<String>) -> Vec<String> {
     items.dedup();
     items
 }
+/// An object with these fields of another one.
+fn fields_of(v: &Value, fields: &[&str]) -> Value {
+    json::object(fields.iter().map(|k| (*k, v.get(k).clone())).collect())
+}
 /// JSON values as a set: each distinct value, told apart by its canonical text, once,
 /// sorted by that text as the canonical encoding sorts keys.
 fn canonical_set(values: &[Value]) -> Value {
@@ -215,12 +220,9 @@ struct Input {
     platform_given: Value,
     writer: String,
     runner: String,
-    /// The site's tools as `{"name", "digest"}`, the form a key holds.
-    tools: Value,
     /// The site's tools as `{"name", "version", "digest"}`, the form a check is
-    /// started with. Read by the run command only.
-    #[allow(dead_code)]
-    tools_given: Value,
+    /// started with.
+    tools: Value,
     providers: Vec<(String, Provider)>,
     deadline_ms: u64,
     /// Where every session notes what it sends a provider and reads from one:
@@ -401,16 +403,12 @@ fn read_input(input: &[u8]) -> Step<Input> {
             )
         }
     };
-    let field = |t: &Value, fields: &[&str]| {
-        json::object(fields.iter().map(|k| (*k, t.get(k).clone())).collect())
-    };
-    let tools_given = Value::Array(
+    let tools = Value::Array(
         tools
             .iter()
-            .map(|t| field(t, &["name", "version", "digest"]))
+            .map(|t| fields_of(t, &["name", "version", "digest"]))
             .collect(),
     );
-    let tools = Value::Array(tools.iter().map(|t| field(t, &["name", "digest"])).collect());
     // The whole object, as the site gives it: a platform may say more than its
     // os and arch (protocol/common.schema.json: `libc`, `emulated_on`).
     let platform_given = platform.cloned().unwrap_or(Value::Null);
@@ -505,7 +503,6 @@ fn read_input(input: &[u8]) -> Step<Input> {
         writer,
         runner,
         tools,
-        tools_given,
         providers: read,
         deadline_ms,
         recorder: None,
@@ -622,7 +619,15 @@ fn pattern_ok(p: &str) -> bool {
     relative(p) && p.split('/').all(pattern_segment)
 }
 
-fn read_project(raw: &[u8]) -> Step<(Vec<Binding>, Option<String>)> {
+/// What the later steps use of the project file.
+struct Project {
+    bindings: Vec<Binding>,
+    /// The name and the constraint of each `[[tool]]`.
+    tools: Vec<(String, String)>,
+    name: Option<String>,
+}
+
+fn read_project(raw: &[u8]) -> Step<Project> {
     let bad = |why: String| stop("bad-project", why);
     let text = match std::str::from_utf8(raw) {
         Ok(t) => t,
@@ -636,12 +641,13 @@ fn read_project(raw: &[u8]) -> Step<(Vec<Binding>, Option<String>)> {
         Nowhere,
         Single(&'static str),
         Binding,
-        Other,
+        Platform,
+        Tool,
     }
     let mut here = Here::Nowhere;
     let (mut project, mut policy): (Option<Table>, Option<Table>) = (None, None);
     let mut bindings: Vec<Table> = Vec::new();
-    let mut others: Vec<Table> = Vec::new();
+    let (mut platforms, mut tools): (Vec<Table>, Vec<Table>) = (Vec::new(), Vec::new());
     for (number, line) in text.split('\n').enumerate() {
         let number = number + 1;
         if line.chars().any(forbidden) {
@@ -676,9 +682,14 @@ fn read_project(raw: &[u8]) -> Step<(Vec<Binding>, Option<String>)> {
                 here = Here::Binding;
                 continue;
             }
-            "[[platform]]" | "[[tool]]" => {
-                others.push(Vec::new());
-                here = Here::Other;
+            "[[platform]]" => {
+                platforms.push(Vec::new());
+                here = Here::Platform;
+                continue;
+            }
+            "[[tool]]" => {
+                tools.push(Vec::new());
+                here = Here::Tool;
                 continue;
             }
             _ => {}
@@ -701,7 +712,8 @@ fn read_project(raw: &[u8]) -> Step<(Vec<Binding>, Option<String>)> {
             Here::Single("project") => project.as_mut(),
             Here::Single(_) => policy.as_mut(),
             Here::Binding => bindings.last_mut(),
-            Here::Other => others.last_mut(),
+            Here::Platform => platforms.last_mut(),
+            Here::Tool => tools.last_mut(),
         };
         match table {
             Some(t) if !t.iter().any(|(k, _)| k == key) => t.push((key.to_owned(), value)),
@@ -747,12 +759,26 @@ fn read_project(raw: &[u8]) -> Step<(Vec<Binding>, Option<String>)> {
             return bad(format!("two bindings are named {}", b.name));
         }
     }
+    let mut declared = Vec::new();
+    for table in tools {
+        let get = |k: &str| table.iter().find(|(key, _)| key == k).map(|(_, v)| v);
+        match (get("name"), get("constraint")) {
+            (Some(Toml::Text(name)), Some(Toml::Text(constraint))) => {
+                declared.push((name.clone(), constraint.clone()));
+            }
+            _ => return bad("a tool needs a name and a constraint, both text".into()),
+        }
+    }
     // The project's name selects a scoped criterion's patterns (decision 0048).
     let name = project.as_ref().and_then(|t| t.iter().find(|(k, _)| k == "name")).and_then(|(_, v)| match v {
         Toml::Text(n) => Some(n.clone()),
         _ => None,
     });
-    Ok((out, name))
+    Ok(Project {
+        bindings: out,
+        tools: declared,
+        name,
+    })
 }
 
 // Step 4. Files a binding claims.
@@ -1331,6 +1357,8 @@ struct Obligations {
     not_checkable: Vec<String>,
     /// What each provider refused, with its own words for it (decision 0082 rule 1).
     refused: Vec<Value>,
+    /// Which tools the checks of a binding are not given, and why (decision 0092).
+    not_given: Vec<Value>,
     /// For the run command only (empty for `status`): the session of each
     /// binding that lists `obligation.check`, kept open, sorted by binding.
     kept: Vec<Kept>,
@@ -1468,13 +1496,62 @@ fn closure_of(files: &[(String, String)]) -> Value {
     set_digest(files.iter().map(one).collect())
 }
 
+/// The site's tools that a check of this binding is given, in the site's order: those
+/// the provider's manifest names, less each one that a constraint rules out, the
+/// provider's own or the project's (decision 0092). What did so goes to `ruled_out`.
+fn tools_given(
+    input: &Input,
+    binding: &str,
+    manifest: &Value,
+    declared: &[(String, String)],
+    ruled_out: &mut Vec<Value>,
+) -> Vec<Value> {
+    let mut given = Vec::new();
+    for tool in input.tools.array() {
+        let (name, version) = (tool.get("name").str(), tool.get("version").str());
+        let named = |t: &&Value| t.text("name") == Some(name);
+        let entries: Vec<&Value> = manifest.get("tools").array().iter().filter(named).collect();
+        if entries.is_empty() {
+            continue; // pinned for another provider, so it changes no key of this one
+        }
+        // A tool that stands in the project has no version of its own (decision 0088).
+        let provider = entries
+            .iter()
+            .filter(|t| t.opt("in_project").is_none())
+            .filter_map(|t| t.text("constraint"))
+            .map(|constraint| (constraint, "provider"));
+        let project = declared
+            .iter()
+            .filter(|(n, _)| n == name)
+            .map(|(_, constraint)| (constraint.as_str(), "project"));
+        let against: Vec<Value> = provider
+            .chain(project)
+            .filter(|(constraint, _)| !versions::accepts(constraint, version))
+            .map(|(constraint, by)| {
+                json::object(vec![
+                    ("binding", json::string(binding)),
+                    ("tool", json::string(name)),
+                    ("version", json::string(version)),
+                    ("constraint", json::string(constraint)),
+                    ("by", json::string(by)),
+                ])
+            })
+            .collect();
+        if against.is_empty() {
+            given.push(tool.clone());
+        }
+        ruled_out.extend(against);
+    }
+    given
+}
+
 /// Steps 5 and 6. With `keep` (the run command), the session of a binding
 /// that lists `obligation.check` stays open, and what each check is started
 /// with is kept; without it (the status command), every session is ended as
 /// soon as its answer is read, before the answer is judged.
 fn obligations(
     input: &Input,
-    bindings: &[Binding],
+    project: &Project,
     claims: &[(String, Vec<(String, String)>)],
     keep: bool,
 ) -> Step<Obligations> {
@@ -1483,10 +1560,11 @@ fn obligations(
         listed: Vec::new(),
         not_checkable: Vec::new(),
         refused: Vec::new(),
+        not_given: Vec::new(),
         kept: Vec::new(),
         checks: Vec::new(),
     };
-    for binding in listing(bindings, "obligation.enumerate") {
+    for binding in listing(&project.bindings, "obligation.enumerate") {
         let files: &[(String, String)] = claims
             .iter()
             .find(|(n, _)| *n == binding.name)
@@ -1557,31 +1635,10 @@ fn obligations(
             }
         }
         let provider = input.provider(&binding.provider).map_or("", |p| &p.code);
-        // The site's tools that the provider's manifest names, in the site's order.
-        let named_tools: Vec<&str> = list(manifest.opt("tools"))
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|t| t.text("name"))
-            .collect();
-        let tools = Value::Array(
-            input
-                .tools
-                .array()
-                .iter()
-                .filter(|t| t.text("name").is_some_and(|n| named_tools.contains(&n)))
-                .cloned()
-                .collect(),
-        );
-        // The same tools, as a check is started with them: with their versions.
-        let tools_given = Value::Array(
-            input
-                .tools_given
-                .array()
-                .iter()
-                .filter(|tool| tool.text("name").is_some_and(|name| named_tools.contains(&name)))
-                .cloned()
-                .collect(),
-        );
+        // As a check is started with them, and without their versions, as a key holds them.
+        let given = tools_given(input, &binding.name, &manifest, &project.tools, &mut out.not_given);
+        let tools = Value::Array(given.iter().map(|t| fields_of(t, &["name", "digest"])).collect());
+        let given = Value::Array(given);
         let version = format!(
             "{}+{}+{}",
             manifest.get("version").str(),
@@ -1641,7 +1698,7 @@ fn obligations(
                     name: name.to_owned(),
                     obligation: as_checked(o, &binding.name, inputs),
                     inputs: inputs.clone(),
-                    tools: tools_given.clone(),
+                    tools: given.clone(),
                     platform: input.platform_given.clone(),
                     preimage: preimage.clone(),
                 });
@@ -2561,7 +2618,8 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
         Ok(p) => p,
         Err(e) => return stop("unreadable-file", format!("{}: {e}", input.project)),
     };
-    let (bindings, project_name) = read_project(&project)?;
+    let project = read_project(&project)?;
+    let bindings = &project.bindings;
     // Step 3.
     let mut not_served: Vec<(String, String)> = bindings
         .iter()
@@ -2609,11 +2667,11 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
             }
         }
     }
-    let definitions = definitions(input, &bindings, &claims)?;
+    let definitions = definitions(input, bindings, &claims)?;
     // Steps 5 and 6.
-    let mut obligations = obligations(input, &bindings, &claims, keep)?;
+    let mut obligations = obligations(input, &project, &claims, keep)?;
     // Step 7.
-    let intents = intents(input, &bindings, &claims, &obligations.listed, definitions.is_some(), project_name.as_deref())?;
+    let intents = intents(input, bindings, &claims, &obligations.listed, definitions.is_some(), project.name.as_deref())?;
     let touch_collisions = definitions.as_ref().map(|index| touch_report(index, &intents.touches));
     // Step 8.
     let read = ledgers(input)?;
@@ -2897,6 +2955,7 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
         ("not_checkable", texts(&obligations.not_checkable)),
         ("not_checkable_why", canonical_set(&obligations.refused)),
         ("not_matched", canonical_set(&intents.missing)),
+        ("not_given", canonical_set(&obligations.not_given)),
         ("policy_not_applied", texts(&input.not_applied)),
         (
             "project_doubts",
@@ -6453,6 +6512,7 @@ mod run_input {
                     listed: vec![],
                     not_checkable: vec![],
                     refused: vec![],
+                    not_given: vec![],
                     kept: vec![],
                     checks: vec![],
                 },

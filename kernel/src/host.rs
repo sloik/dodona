@@ -746,6 +746,10 @@ pub fn manifest(m: &Value) -> Option<(Vec<String>, Ceiling)> {
     {
         return None;
     }
+    let constraint = |t: &Value| t.opt("constraint").is_none_or(|c| matches!(c, Value::String(_)));
+    if !manifest.get("tools").array().iter().all(constraint) {
+        return None;
+    }
     let declared = field_of(manifest.opt("tools"), "name");
     Some((declared.into_iter().map(str::to_owned).collect(), ceiling))
 }

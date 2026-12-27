@@ -2294,8 +2294,8 @@
       "name": "status step 6: the key holds every site tool, named by the manifest or not",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "                .filter(|t| t.text(\"name\").is_some_and(|n| named_tools.contains(&n)))\n",
-      "replace": "                .filter(|t| t.text(\"name\").is_some())\n"
+      "find": "        let tools = Value::Array(given.iter().map(|t| fields_of(t, &[\"name\", \"digest\"])).collect());\n",
+      "replace": "        let tools = Value::Array(input.tools.array().iter().map(|t| fields_of(t, &[\"name\", \"digest\"])).collect());\n"
     },
     {
       "name": "status step 7: a rejected intent file is ignored",
@@ -5178,6 +5178,254 @@
       "file": "src/host.rs",
       "find": ".then(|| f.opt(\"reach\").cloned().unwrap_or_else(|| json::string(\"not-stated\")));",
       "replace": ".then(|| f.opt(\"reach\").map(|reach| json::object(vec![(\"finished\", reach.get(\"finished\").clone()), (\"stated\", json::object(vec![]))])).unwrap_or_else(|| json::string(\"not-stated\")));"
+    },
+    {
+      "name": "version constraints: numbers are compared as machine numbers",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "        here.len().cmp(&there.len()).then_with(|| here.cmp(there))\n",
+      "replace": "        let value = |n: &str| n.parse::<u64>().unwrap_or(0);\n        value(here).cmp(&value(there))\n"
+    },
+    {
+      "name": "version constraints: numbers are compared as text",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "        here.len().cmp(&there.len()).then_with(|| here.cmp(there))\n",
+      "replace": "        here.cmp(there)\n"
+    },
+    {
+      "name": "version constraints: zeros in front of a number count",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "n.trim_start_matches('0')",
+      "replace": "n"
+    },
+    {
+      "name": "version constraints: a number that a version lacks is no zero",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "(one.get(at).unwrap_or(&\"\"), other.get(at).unwrap_or(&\"\"))",
+      "replace": "(one.get(at).unwrap_or(&\" \"), other.get(at).unwrap_or(&\" \"))"
+    },
+    {
+      "name": "version constraints: a floor is taken for a version",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "(floor.is_none() && (fits(\"=\", Ordering::is_eq) || fits(\"<\", Ordering::is_lt)))",
+      "replace": "fits(\"=\", Ordering::is_eq) || fits(\"<\", Ordering::is_lt)"
+    },
+    {
+      "name": "version constraints: a floor is never accepted",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "numbers(floor.unwrap_or(version))",
+      "replace": "numbers(version)"
+    },
+    {
+      "name": "version constraints: the version named by >= is not accepted",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "fits(\">=\", Ordering::is_ge)",
+      "replace": "fits(\">=\", Ordering::is_gt)"
+    },
+    {
+      "name": "version constraints: the version named by < is accepted",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "fits(\"<\", Ordering::is_lt)",
+      "replace": "fits(\"<\", Ordering::is_le)"
+    },
+    {
+      "name": "version constraints: one clause that holds is enough",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "    constraint.split(',').all(|clause| {\n",
+      "replace": "    constraint.split(',').any(|clause| {\n"
+    },
+    {
+      "name": "version constraints: an empty clause is passed over",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "    constraint.split(',').all(|clause| {\n",
+      "replace": "    constraint.split(',').filter(|c| !c.is_empty()).all(|clause| {\n"
+    },
+    {
+      "name": "version constraints: a number may be empty",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "!n.is_empty() && n.bytes()",
+      "replace": "n.bytes()"
+    },
+    {
+      "name": "version constraints: any digit of Unicode is one",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "n.bytes().all(|b| b.is_ascii_digit())",
+      "replace": "n.chars().all(char::is_numeric)"
+    },
+    {
+      "name": "version constraints: the provider's are not compared",
+      "model_case": null,
+      "witness": "status-judge: a pass does not count while its tool's version is ruled out by the provider",
+      "file": "src/project_status.rs",
+      "find": "            .filter_map(|t| t.text(\"constraint\"))\n",
+      "replace": "            .filter_map(|t| t.text(\"constraint\").filter(|_| false))\n"
+    },
+    {
+      "name": "version constraints: the project's are not compared",
+      "model_case": null,
+      "witness": "status-judge: a pass does not count while its tool's version is ruled out by the project",
+      "file": "src/project_status.rs",
+      "find": "            .filter(|(n, _)| n == name)\n",
+      "replace": "            .filter(|(n, _)| n == name && n.is_empty())\n"
+    },
+    {
+      "name": "version constraints: the project's count for every tool",
+      "model_case": null,
+      "witness": "status-judge: a tool without a constraint is given whatever its version says",
+      "file": "src/project_status.rs",
+      "find": "            .filter(|(n, _)| n == name)\n",
+      "replace": "            .filter(|(n, _)| !n.is_empty())\n"
+    },
+    {
+      "name": "version constraints: only a manifest's first entry of a name counts",
+      "model_case": null,
+      "witness": "status-judge: every entry of a manifest with a tool's name has to accept its version",
+      "file": "src/project_status.rs",
+      "find": "array().iter().filter(named).collect();",
+      "replace": "array().iter().filter(named).take(1).collect();"
+    },
+    {
+      "name": "version constraints: only the first [[tool]] of a name counts",
+      "model_case": null,
+      "witness": "status-judge: every [[tool]] with a tool's name has to accept its version",
+      "file": "src/project_status.rs",
+      "find": "            .filter(|(n, _)| n == name)\n",
+      "replace": "            .filter(|(n, _)| n == name)\n            .take(1)\n"
+    },
+    {
+      "name": "version constraints: the one beside in_project is compared",
+      "model_case": null,
+      "witness": "status-judge: a tool that stands in the project has no version to compare",
+      "file": "src/project_status.rs",
+      "find": "            .filter(|t| t.opt(\"in_project\").is_none())\n",
+      "replace": ""
+    },
+    {
+      "name": "version constraints: a tool that stands in the project is given whatever the project says",
+      "model_case": null,
+      "witness": "status-judge: the project's own constraint holds for a tool that stands in it too",
+      "file": "src/project_status.rs",
+      "find": "        if against.is_empty() {\n",
+      "replace": "        if against.is_empty() || entries.iter().any(|t| t.opt(\"in_project\").is_some()) {\n"
+    },
+    {
+      "name": "version constraints: a tool that no provider names is reported",
+      "model_case": null,
+      "witness": "status-judge: only a tool that the site has can be ruled out",
+      "file": "src/project_status.rs",
+      "find": "        if entries.is_empty() {\n            continue; // pinned for another provider, so it changes no key of this one\n        }\n",
+      "replace": ""
+    },
+    {
+      "name": "version constraints: a tool that is ruled out stays in the key",
+      "model_case": null,
+      "witness": "status-judge: a pass that was made without a tool counts while the site's version of it is ruled out",
+      "file": "src/project_status.rs",
+      "find": "        let tools = Value::Array(given.iter().map(|t| fields_of(t, &[\"name\", \"digest\"])).collect());\n",
+      "replace": "        let named = |t: &&Value| manifest.get(\"tools\").array().iter().any(|m| m.text(\"name\") == t.text(\"name\"));\n        let tools = Value::Array(input.tools.array().iter().filter(named).map(|t| fields_of(t, &[\"name\", \"digest\"])).collect());\n"
+    },
+    {
+      "name": "version constraints: a check is started with a tool that is ruled out",
+      "model_case": null,
+      "witness": "run-receipts-judge: a check is asked without a tool that the project's constraint rules out",
+      "file": "src/project_status.rs",
+      "find": "        let given = Value::Array(given);\n",
+      "replace": "        let named = |t: &&Value| manifest.get(\"tools\").array().iter().any(|m| m.text(\"name\") == t.text(\"name\"));\n        let given = Value::Array(input.tools.array().iter().filter(named).cloned().collect());\n"
+    },
+    {
+      "name": "version constraints: only the first that rules a tool out is reported",
+      "model_case": null,
+      "witness": "status-judge: the provider and the project can both rule a tool out",
+      "file": "src/project_status.rs",
+      "find": "        ruled_out.extend(against);\n",
+      "replace": "        ruled_out.extend(against.into_iter().take(1));\n"
+    },
+    {
+      "name": "version constraints: what rules a tool out is reported as it came",
+      "model_case": null,
+      "witness": "status-judge: the provider and the project can both rule a tool out",
+      "file": "src/project_status.rs",
+      "find": "        (\"not_given\", canonical_set(&obligations.not_given)),\n",
+      "replace": "        (\"not_given\", Value::Array(obligations.not_given.clone())),\n"
+    },
+    {
+      "name": "version constraints: a tool that is left out is not reported",
+      "model_case": null,
+      "witness": "status-judge: a pass does not count while its tool's version is ruled out by the provider",
+      "file": "src/project_status.rs",
+      "find": "        (\"not_given\", canonical_set(&obligations.not_given)),\n",
+      "replace": "        (\"not_given\", canonical_set(&[])),\n"
+    },
+    {
+      "name": "version constraints: the report names the wrong side",
+      "model_case": null,
+      "witness": "status-judge: a pass does not count while its tool's version is ruled out by the project",
+      "file": "src/project_status.rs",
+      "find": "(constraint.as_str(), \"project\")",
+      "replace": "(constraint.as_str(), \"provider\")"
+    },
+    {
+      "name": "version constraints: a [[tool]] may lack a constraint",
+      "model_case": null,
+      "witness": "status-judge: a [[tool]] without a constraint",
+      "file": "src/project_status.rs",
+      "find": "            _ => return bad(\"a tool needs a name and a constraint, both text\".into()),\n",
+      "replace": "            (Some(Toml::Text(_)), None) => {}\n            _ => return bad(\"a tool needs a name and a constraint, both text\".into()),\n"
+    },
+    {
+      "name": "version constraints: a [[tool]] may lack a name",
+      "model_case": null,
+      "witness": "status-judge: a [[tool]] without a name",
+      "file": "src/project_status.rs",
+      "find": "            _ => return bad(\"a tool needs a name and a constraint, both text\".into()),\n",
+      "replace": "            (None, Some(Toml::Text(_))) => {}\n            _ => return bad(\"a tool needs a name and a constraint, both text\".into()),\n"
+    },
+    {
+      "name": "version constraints: a manifest's may not be left out",
+      "model_case": null,
+      "witness": "status-judge: a tool without a constraint is given whatever its version says",
+      "file": "src/host.rs",
+      "find": ".is_none_or(|c| matches!(c, Value::String(_)));\n    if !manifest.get(\"tools\")",
+      "replace": ".is_some_and(|c| matches!(c, Value::String(_)));\n    if !manifest.get(\"tools\")"
+    },
+    {
+      "name": "version constraints: a manifest's may be a number",
+      "model_case": null,
+      "witness": "host-check-judge: tool-constraint-not-text (exited) [103ee6a51e947ac9]",
+      "file": "src/host.rs",
+      "find": ".is_none_or(|c| matches!(c, Value::String(_)));\n    if !manifest.get(\"tools\")",
+      "replace": ".is_none_or(|c| !matches!(c, Value::Null | Value::Array(_)));\n    if !manifest.get(\"tools\")"
+    },
+    {
+      "name": "version constraints: a manifest's may be null",
+      "model_case": null,
+      "witness": "host-check-judge: tool-constraint-null (exited) [6b0d80c92e07b285]",
+      "file": "src/host.rs",
+      "find": ".is_none_or(|c| matches!(c, Value::String(_)));\n    if !manifest.get(\"tools\")",
+      "replace": ".is_none_or(|c| matches!(c, Value::String(_) | Value::Null));\n    if !manifest.get(\"tools\")"
     }
   ],
   "unit_defects": [
