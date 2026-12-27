@@ -75,6 +75,9 @@ IN_WORDS = {"never-run": "never-run: no result yet for these exact files, tools 
 A_DAY = 86_400_000  # ms, the longest a kernel can be asked to wait for one batch (decision 0038)
 # A policy that differs and has neither of these doubts was let in by an approval (decision 0055 rules 1 and 2).
 NOT_COMPARED, NOT_APPROVED = "the policy was not compared with the reference it names", "the policy differs from its reference and no change of policy counts"
+# The most that an act can show today: nothing here can vouch for its writer's words (conformance/README.md, project status scenarios).
+IN_REACH, ON_ITS_WORD = ("self", "helper"), "declared"
+AT_MOST = "than any act can show today (level helper, source declared at most)"
 
 
 class Refused(Exception):
@@ -292,14 +295,27 @@ def ended(answer: dict) -> int:
     return 2 if "refused" in answer else 0
 
 
-def compared(answer: dict, where: str) -> str:
-    """The report's last line: which policy this one was compared with, and whether it is the same."""
+def out_of_reach(policy: dict) -> list[str]:
+    """The kinds of act of which this policy asks more than any act can show today, so that none of them counts (issue 458)."""
+    vouched = {kind for kind, field in policy_input.SOURCES.items() if policy.get(field, ON_ITS_WORD) != ON_ITS_WORD}
+    return sorted(kind for kind, level in policy["floors"].items() if level not in IN_REACH or kind in vouched)
+
+
+def unreached(policy: dict) -> list[str]:
+    return [f"policy.toml asks more of an act of kind {kind} {AT_MOST}. So none counts until [separation.floor.{kind}] asks for no more than that"
+            for kind in out_of_reach(policy)]
+
+
+def compared(answer: dict, where: str, there: dict | None) -> str:
+    """The report's last line: which policy this one was compared with, and whether it is the same. `there` is that policy."""
     where, comparison = one_line(where), answer.get("policy_comparison", {})
     match comparison.get("comparison"):
         case "same":
             return f"policy the same as on {where}"
         case "differs":
             differs, doubts = f"policy not the same as on {where}", set(answer["project_doubts"])
+            if NOT_APPROVED in doubts and there and "change-policy" in out_of_reach(there):
+                return f"{differs}. No approval can let it count: the policy there asks more of one {AT_MOST}. It counts once the policy there is the same"
             if NOT_APPROVED in doubts:
                 return f"{differs}. To let it count, an act of kind change-policy in the owner's ledger has to name {comparison['change_identity']}"
             return differs if NOT_COMPARED in doubts else (
@@ -373,10 +389,10 @@ def output(folders: list[str]) -> str:
     return " and ".join(f"{RUNS}{folder}/{PRINTED}" for folder in folders)
 
 
-def short(answer: dict, where: str, notes: list[str], project: pathlib.Path, before: dict[str, int]) -> list[str]:
+def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[str, int]) -> list[str]:
     """The report as an agent reads it first: every status, for whatever is not passed the reason, and what the model asks of
     each intent's headline: how strong the evidence is and how far apart the work and its judging were (MODEL.md, Separation).
-    `before` holds the runs whose output was there when this began."""
+    `notes` are the lines that the kernel doesn't know of. `before` holds the runs whose output was there when this began."""
     report, clean = answer["report"], status.printable_label
     lines = [f"project {answer['project_status']}"] + [f"  doubt: {doubt}" for doubt in answer["project_doubts"]]
     lines += [f"policy.toml states {clean(field)}, and no rule applies it" for field in answer["policy_not_applied"]]
@@ -422,7 +438,7 @@ def short(answer: dict, where: str, notes: list[str], project: pathlib.Path, bef
         there, named = kept(project), {folder for each in results for folder in runs_of(each)}
         if folders := sorted((folder for folder, at in there.items() if before.get(folder) != at and folder not in named), key=lambda folder: (there[folder], folder)):
             lines.append(f"  what {'it' if len(answer['not_answered']) == 1 else 'they'} printed is in {output(folders)}")
-    return [*lines, *notes, compared(answer, where)]
+    return [*lines, *notes]
 
 
 def main() -> int:
@@ -466,11 +482,12 @@ def main() -> int:
         answer = ask(site, args.verb, json.dumps(asked).encode("utf-8"), project)
         if "refused" in answer:
             raise Refused(f"the kernel refuses this project: {answer['refused']}: {answer['detail']}")
+        notes = [*arrived(project, site), *unreached(asked["policy"]), compared(answer, where, asked.get("reference_policy"))]
         if args.json:
             print(json.dumps(answer))
-            print("\n".join([*arrived(project, site), compared(answer, where)]), file=sys.stderr)
+            print("\n".join(notes), file=sys.stderr)
         else:
-            print("\n".join(short(answer, where, arrived(project, site), project, before)))
+            print("\n".join(short(answer, notes, project, before)))
         return ended(answer)
     except (Refused, host.Refused, policy_input.NotValid, ValueError, OSError, subprocess.SubprocessError) as err:
         print(f"refused: {one_line(str(err))}", file=sys.stderr)

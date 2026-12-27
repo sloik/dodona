@@ -16802,6 +16802,50 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.policy('policy = "0.2"', 'reference = "easy"\npolicy = "0.2"')  # a policy that names another line is not let in by anybody
         self.assertEqual(self.compared(approved())[0], differs)
 
+    def test_a_floor_that_no_act_reaches_is_named(self):
+        """A policy may ask for more than any act can show today. Then the advice to write one leads nowhere, and an intent stays a
+        draft without a word about the reason (issue 458). Which floors those are is the reference judge's word."""
+        import project_status
+
+        differs = "policy not the same as on refs/heads/main"
+        most = "than any act can show today (level helper, source declared at most)"
+        in_vain = f"{differs}. No approval can let it count: the policy there asks more of one {most}. It counts once the policy there is the same"
+        best = {"kind": "change-policy", "result": "agreed", "actor": {"id": "a", "session": "s"}, "worker": {"id": "b", "session": "t"}}
+        self.git("init", "-q", "-b", "main")
+        written = (self.project / "policy.toml").read_text(encoding="utf-8")
+
+        def floors(text: str) -> None:
+            (self.project / "policy.toml").write_text(written + text, encoding="utf-8", newline="\n")
+
+        def named(kind: str) -> str:
+            return f"policy.toml asks more of an act of kind {kind} {most}. So none counts until [separation.floor.{kind}] asks for no more than that"
+
+        for asks in (*(f'level = "{level}"' for level in project_status.LEVELS), 'level = "self"\nsource = "attested"', 'level = "helper"\nsource = "declared"'):
+            with self.subTest(asks=asks):
+                floors(f"\n[separation.floor.change-policy]\n{asks}\n")
+                self.git("add", "-A")
+                self.git("commit", "-q", "--allow-empty", "-m", "one")
+                self.policy('["0001"]', "[]")
+                line, there, here = self.compared()
+                approved = self.compared({**best, "target": self.use.canonical.identity({"policy": here, "replaces": there})})[0]
+                reached = approved.startswith(f"{differs}. An approval in the owner's ledger lets it count")
+                self.assertEqual((approved, line) if not reached else line, (in_vain, in_vain) if not reached else self.held_back("refs/heads/main", there, here))
+                self.assertEqual(named("change-policy") in self.said("status")[1].splitlines(), not reached)
+                floors("")  # what counts is the policy on the line, whatever this one asks for
+                self.assertEqual(self.compared()[0] == in_vain, not reached)
+        for kind in ("confirm-baseline", "close-deferred", "grant-amendment", "match-check"):
+            for level, told in (("helper", []), ("apart", [named(kind)])):
+                with self.subTest(kind=kind, level=level):
+                    floors(f'\n[separation.floor.{kind}]\nlevel = "{level}"\n')
+                    for words in (("status",), ("status", "--json")):
+                        self.assertEqual([line for line in self.said(*words)[1].splitlines() if "than any act can show" in line], told)
+        floors('\n[separation.floor.close-deferred]\nlevel = "self"\nsource = "attested"\n\n[separation.floor.grant-amendment]\nlevel = "tested"\n')
+        self.git("commit", "-q", "-a", "-m", "two others on the line")
+        self.assertEqual([line for line in self.said("status")[1].splitlines() if most in line], [named("close-deferred"), named("grant-amendment")])
+        self.policy('["0001"]', "[]")
+        line, there, here = self.compared()
+        self.assertEqual(line, self.held_back("refs/heads/main", there, here))  # those two say nothing about an approval
+
     def test_a_run_names_its_ledger_and_its_executor_and_a_status_does_not(self):
         for verb, more in (("status", set()), ("run", {"ledger", "executor", "batch_wait_floor_ms"})):
             self.said(verb)
