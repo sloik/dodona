@@ -26,12 +26,12 @@ test('the checked source has a named catch for each planted defect', () => {
   const expected = json('source.json');
   assert.match(expected.commit, /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u);
   assert.ok(Number.isInteger(expected.shards) && expected.shards > 0);
-  // A run may cite the shards of an earlier commit over the same inputs (decision 0067). The receipt then names the commit
-  // that ran, and one digest joins the two. Without a citation the shards ran this very commit.
+  // A run may cite the shards of an earlier run over the same inputs (decisions 0067 and 0089). The receipt then names the
+  // commit that ran, which is this one if the same commit runs again, and one digest joins the two. Without a citation the
+  // shards ran this very commit.
   const { citation } = expected;
   assert.ok(citation === null || (/^sha256:[a-f0-9]{64}$/u.test(citation.inputs) && Number.isInteger(citation.run_id)));
   const ran = citation === null ? expected.commit : citation.commit;
-  assert.ok(citation === null || ran !== expected.commit);
   for (const kernel of ['rust', 'javascript']) {
     const manifest = read(`${kernel}/defects.json`);
     const receipt = json(`${kernel}/receipt.json`);

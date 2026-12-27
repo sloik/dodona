@@ -1,13 +1,15 @@
 """The tree a planted-defect shard runs in, and one digest for all that went into it (decision 0067).
 
-    python .github/site/shard_tree.py build DIRECTORY --record FILE
+    python .github/site/shard_tree.py build DIRECTORY --record FILE [--checkout FOLDER]
     python .github/site/shard_tree.py log RECORD CATCHES FILE
     python .github/site/shard_tree.py compare JUDGED OUTCOMES KERNEL COUNT
 
 `build` copies the files that shard-inputs.json lists, as they are in the commit checked out, into a new directory, and
 writes FILE: the commit, the digest of the files written, what this machine runs them with, and `inputs`, one digest of the
 last two. A listed directory stands for every tracked file under it. The shard then runs in DIRECTORY with the checkout
-removed, so a file nobody listed is missing there and cannot change a result unnoticed.
+removed, so a file nobody listed is missing there and cannot change a result unnoticed. Before that, this script runs, and it
+imports canonical.py. In the checkout another file could stand in for either, or for a module of Python's. So a shard copies the
+two out of the commit into a folder of their own, starts this one there, and names the checkout with --checkout.
 
 `log` writes a shard's log: the commit and `inputs` from RECORD, then the named catches.
 
@@ -56,7 +58,7 @@ def tracked(root: pathlib.Path, commit: str = "HEAD") -> dict[str, tuple[str, st
     for entry in git(root, "ls-tree", "-r", "-z", "--full-tree", commit).split(b"\0")[:-1]:
         head, path = entry.split(b"\t", 1)
         mode, _, name = head.decode("ascii").split(" ")
-        found[path.decode("utf-8")] = (mode, name)
+        found[path.decode("utf-8", "surrogateescape")] = (mode, name)  # git takes any bytes for a name, and most files aren't listed
     return found
 
 
@@ -66,7 +68,7 @@ def listed(root: pathlib.Path, commit: str = "HEAD", here: dict[str, tuple[str, 
     if LIST not in here:
         raise Refused(f"{LIST} is not tracked")
     said = json.loads(git(root, "cat-file", "blob", here[LIST][1]).decode("utf-8"))
-    if set(said) != {"directories", "files"} or not all(isinstance(each, str) for part in said.values() for each in part):
+    if not isinstance(said, dict) or set(said) != {"directories", "files"} or not all(isinstance(each, str) for part in said.values() for each in part):
         raise Refused(f"{LIST} needs exactly the lists `directories` and `files`")
     chosen: list[str] = []
     for folder in said["directories"]:
@@ -213,6 +215,7 @@ def main() -> int:
     making = commands.add_parser("build")
     making.add_argument("directory", type=pathlib.Path)
     making.add_argument("--record", type=pathlib.Path, required=True)
+    making.add_argument("--checkout", type=pathlib.Path, default=ROOT, help="the checkout to copy from, when this script runs outside it")
     logging = commands.add_parser("log")
     for name in ("shard_record", "catches", "file"):
         logging.add_argument(name, type=pathlib.Path)
@@ -224,7 +227,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         if args.command == "build":
-            said = build(ROOT, args.directory)
+            said = build(args.checkout, args.directory)
             args.record.write_text(json.dumps(said, indent=2) + "\n", encoding="utf-8")
         elif args.command == "log":
             record = load(args.shard_record)

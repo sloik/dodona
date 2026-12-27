@@ -675,6 +675,16 @@ A tool counts only if it can be measured whole. Homebrew's Python and a virtual 
 
 It hands its runner to `node --eval` as text, and that text may hold none of the characters that [an argument may not](#rules-for-checks-that-need-tools). A runner that is a tool of its own, like `ruler-runner` above, has no such limit.
 
+**A compiler** rests on more than its own folder, and each check builds with it from nothing. For a Swift package on a Mac:
+
+1. `/usr/bin/swift` only starts the compiler that Xcode has selected. `xcrun --find swift` names that one. Its tool is the folder `usr` that holds `bin/swift`.
+2. The system's headers and XCTest stand elsewhere, in the folder that `xcrun --show-sdk-platform-path` names. Make it a second tool, so that a new SDK makes the old results stale. As above, a run names one file of it, `${tool:macos-platform}/Developer/SDKs/MacOSX.sdk/SDKSettings.json`, and the runner goes up from there. Xcode's whole folder `Developer` can't be a tool, because a link in it leads out.
+3. The build asks `xcrun` for that folder again. So let the runner compare the two, and answer with an error if they differ.
+4. What is left can't be recorded as a tool: `xcrun` itself, the runner's own Python, the system's libraries. List it in the manifest's `trusted_base`. No report shows that list yet ([issue 434](https://github.com/sloik/dodona/issues/434)).
+5. Every run starts in a folder of its own that holds nothing but its inputs. So each check builds the whole package, and a planted mistake builds it twice. With one check for each test file, a small package took nine minutes, where `swift test` takes seconds.
+6. The files of a test target compile together. So a check for one test file still needs all files of its target as inputs, and a change in any of them makes its result stale. One check for each test target is quicker, and says less about what failed.
+7. Give the build a home and caches inside the run's folder. Otherwise a result rests on what an earlier build has left behind.
+
 Go on with [step 3 of the page](first-run.md#3-commit-and-ask).
 
 ### Other checks
