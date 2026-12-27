@@ -636,10 +636,10 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
       const inputs = new Set(item.inputs);
       if (![...item.specified_by, ...item.targets].every((rel) => inputs.has(rel))) throw new Stop('unknown-file', item.name);
     }
-    // Decision 0102: a planted defect is of a check that this answer gives. If the answer rejects that check, the defect shows nothing.
-    const checks = new Set(items.filter((item) => !isPlanted(item)).map((item) => item.name));
+    // Decision 0102: a planted defect is of another obligation of this answer. If the answer rejects that one, the defect shows nothing.
+    const names = new Set(items.map((item) => item.name));
     const rejectedNames = new Set(rejected.map((entry) => entry.name));
-    for (const item of items.filter((planted) => isPlanted(planted) && !checks.has(planted.defect_of))) {
+    for (const item of items.filter((planted) => isPlanted(planted) && !names.has(planted.defect_of))) {
       if (!rejectedNames.has(item.defect_of)) {
         throw new Stop('unknown-obligation', `${item.name} is a planted defect of ${item.defect_of}, and binding ${binding.name} gives no such check`);
       }
@@ -702,7 +702,19 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
     }
   }
   for (const { name, of, by } of withoutCheck) {
-    if (found.has(of)) throw new Stop('unknown-obligation', `${name} is a planted defect of ${of}, which binding ${by} rejects and another binding gives`);
+    const giver = listed.find((o) => o.name === of);
+    if (giver) throw new Stop('unknown-obligation', `${name} is a planted defect of ${of}, which binding ${by} rejects and binding ${giver.binding} gives`);
+  }
+  const settled = new Set(); // From one planted defect to the next, the names must come to a check (decision 0102).
+  for (const first of found.keys()) {
+    const walk = new Set();
+    let name = first;
+    while (!settled.has(name) && found.has(name) && isPlanted(found.get(name))) {
+      if (walk.has(name)) throw new Stop('unknown-obligation', `following \`defect_of\` from ${name} leads back to it, and never to a check`);
+      walk.add(name);
+      name = found.get(name).defect_of;
+    }
+    for (const passed of walk) settled.add(passed);
   }
   listed.sort((a, b) => compareUnits(a.binding, b.binding) || compareUnits(a.name, b.name));
   return { found, listed, unchecked: sortedSet(refused.map((why) => why.name)), why: canonicalSet(refused), notGiven: canonicalSet(ruledOut) };

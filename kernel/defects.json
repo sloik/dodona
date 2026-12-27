@@ -2475,8 +2475,8 @@
       "witness": "status-judge: a planted defect that names a check of another binding",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "                Some(of) if !checks.contains(of) => of,\n",
-      "replace": "                Some(of) if !checks.contains(of) && !out.found.iter().any(|(given, _)| given == of) => of,\n"
+      "find": "                Some(of) if !names.contains(of) => of,\n",
+      "replace": "                Some(of) if !names.contains(of) && !out.found.iter().any(|(given, _)| given == of) => of,\n"
     },
     {
       "name": "status step 5: a planted defect may name a check that nobody gives",
@@ -2487,19 +2487,35 @@
       "replace": "            if of.is_empty() {\n"
     },
     {
-      "name": "status step 5: a planted defect may name a planted defect",
-      "witness": "status-judge: a planted defect that names another planted defect",
+      "name": "status step 5: a planted defect may name itself",
+      "witness": "status-judge: a planted defect that names itself",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "let plain = items.iter().filter(|o| o.opt(\"defect_of\").is_none());",
-      "replace": "let plain = items.iter().filter(|o| o.text(\"name\").is_some());"
+      "find": "            if !walk.insert(name.clone()) {\n",
+      "replace": "            if walk.len() == 1 && walk.contains(&name) {\n                break;\n            }\n            if !walk.insert(name.clone()) {\n"
+    },
+    {
+      "name": "status step 5: planted defects may name each other in a circle",
+      "witness": "status-judge: planted defects that name each other in a circle",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            if !walk.insert(name.clone()) {\n",
+      "replace": "            if walk.len() > 1 && walk.contains(&name) {\n                break;\n            }\n            if !walk.insert(name.clone()) {\n"
+    },
+    {
+      "name": "status step 5: a planted defect of a planted defect is refused",
+      "witness": "status-judge: a planted defect of a planted defect",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        let names: BTreeSet<&str> = items.iter().map(|o| o.get(\"name\").str()).collect();\n",
+      "replace": "        let names: BTreeSet<&str> = items.iter().filter(|o| o.opt(\"defect_of\").is_none()).map(|o| o.get(\"name\").str()).collect();\n"
     },
     {
       "name": "status step 5: a planted defect may not stand before its check",
       "witness": "status-judge: a planted defect listed before its check",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "                Some(of) if !checks.contains(of) => of,\n",
+      "find": "                Some(of) if !names.contains(of) => of,\n",
       "replace": "                Some(of) if !items.iter().take_while(|p| *p != o).any(|p| p.text(\"name\") == Some(of)) => of,\n"
     },
     {
@@ -2508,7 +2524,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "            if !rejected_names.contains(of) {\n",
-      "replace": "            if !rejected_names.contains(of) || !checks.contains(of) {\n"
+      "replace": "            if !rejected_names.contains(of) || !names.contains(of) {\n"
     },
     {
       "name": "status step 5: a planted defect may expect its check to hold",
@@ -2547,16 +2563,16 @@
       "witness": "status-judge: a planted defect of nobody beside a name given twice",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "        // Decision 0102: a planted defect is of a check that this answer gives. If the\n",
-      "replace": "        let mut names = BTreeSet::new();\n        if let Some(o) = items.iter().find(|o| !names.insert(o.get(\"name\").str())) {\n            return stop(\"duplicate-obligation\", o.get(\"name\").str().to_owned());\n        }\n        // Decision 0102: a planted defect is of a check that this answer gives. If the\n"
+      "find": "        // Decision 0102: a planted defect is of another obligation of this answer. If the\n",
+      "replace": "        let mut names = BTreeSet::new();\n        if let Some(o) = items.iter().find(|o| !names.insert(o.get(\"name\").str())) {\n            return stop(\"duplicate-obligation\", o.get(\"name\").str().to_owned());\n        }\n        // Decision 0102: a planted defect is of another obligation of this answer. If the\n"
     },
     {
       "name": "status step 5: a planted defect of a rejected check may show another binding's check",
       "witness": "status-judge: a planted defect of a check that its own binding rejects and another one gives",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "        if out.found.iter().any(|(given, _)| given == of) {\n",
-      "replace": "        if of.is_empty() {\n"
+      "find": "        if let Some((giver, _)) = out.listed.iter().find(|(_, given)| given == of) {\n",
+      "replace": "        if let Some((giver, _)) = out.listed.iter().find(|(_, given)| given == of && of.is_empty()) {\n"
     },
     {
       "name": "status step 5: the name of a rejected check is looked for only in the bindings before",

@@ -2723,8 +2723,8 @@
       "witness": "run_status_cases: a planted defect that names a check of another binding",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "isPlanted(planted) && !checks.has(planted.defect_of))) {",
-      "replace": "isPlanted(planted) && !checks.has(planted.defect_of) && !found.has(planted.defect_of))) {"
+      "find": "isPlanted(planted) && !names.has(planted.defect_of))) {",
+      "replace": "isPlanted(planted) && !names.has(planted.defect_of) && !found.has(planted.defect_of))) {"
     },
     {
       "name": "status step 5: a planted defect may name a check that nobody gives",
@@ -2735,19 +2735,35 @@
       "replace": "if (item.defect_of === '') {"
     },
     {
-      "name": "status step 5: a planted defect may name a planted defect",
-      "witness": "run_status_cases: a planted defect that names another planted defect",
+      "name": "status step 5: a planted defect may name itself",
+      "witness": "run_status_cases: a planted defect that names itself",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "    const checks = new Set(items.filter((item) => !isPlanted(item)).map((item) => item.name));\n",
-      "replace": "    const checks = new Set(items.map((item) => item.name));\n"
+      "find": "      if (walk.has(name)) throw new Stop('unknown-obligation'",
+      "replace": "      if (walk.size === 1 && walk.has(name)) break;\n      if (walk.has(name)) throw new Stop('unknown-obligation'"
+    },
+    {
+      "name": "status step 5: planted defects may name each other in a circle",
+      "witness": "run_status_cases: planted defects that name each other in a circle",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "      if (walk.has(name)) throw new Stop('unknown-obligation'",
+      "replace": "      if (walk.size > 1 && walk.has(name)) break;\n      if (walk.has(name)) throw new Stop('unknown-obligation'"
+    },
+    {
+      "name": "status step 5: a planted defect of a planted defect is refused",
+      "witness": "run_status_cases: a planted defect of a planted defect",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    const names = new Set(items.map((item) => item.name));\n",
+      "replace": "    const names = new Set(items.filter((item) => !isPlanted(item)).map((item) => item.name));\n"
     },
     {
       "name": "status step 5: a planted defect may not stand before its check",
       "witness": "run_status_cases: a planted defect listed before its check",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "isPlanted(planted) && !checks.has(planted.defect_of))) {",
+      "find": "isPlanted(planted) && !names.has(planted.defect_of))) {",
       "replace": "isPlanted(planted) && !items.slice(0, items.indexOf(planted)).some((other) => other.name === planted.defect_of))) {"
     },
     {
@@ -2756,7 +2772,7 @@
       "model_case": "(project status)",
       "file": "project-status.js",
       "find": "if (!rejectedNames.has(item.defect_of)) {",
-      "replace": "if (!checks.has(item.defect_of)) {"
+      "replace": "if (!names.has(item.defect_of)) {"
     },
     {
       "name": "status step 5: a planted defect may expect its check to hold",
@@ -2788,23 +2804,23 @@
       "model_case": "(project status)",
       "file": "project-status.js",
       "find": "    const every = files.map((file) => file.path);\n    for (const item of items) fillLists(item, every);\n",
-      "replace": "    const every = files.map((file) => file.path);\n    for (const item of items) fillLists(item, every);\n    const names = new Set([...items, ...rejected].map((item) => item.name));\n    for (const item of items) if (isPlanted(item) && !names.has(item.defect_of)) throw new Stop('unknown-obligation', item.name);\n"
+      "replace": "    const every = files.map((file) => file.path);\n    for (const item of items) fillLists(item, every);\n    const listedOrRejected = new Set([...items, ...rejected].map((item) => item.name));\n    for (const item of items) if (isPlanted(item) && !listedOrRejected.has(item.defect_of)) throw new Stop('unknown-obligation', item.name);\n"
     },
     {
       "name": "status step 5: a name given twice is judged before the checks that planted defects name",
       "witness": "run_status_cases: a planted defect of nobody beside a name given twice",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "    const checks = new Set(items.filter((item) => !isPlanted(item)).map((item) => item.name));\n",
-      "replace": "    if (new Set(items.map((item) => item.name)).size < items.length) throw new Stop('duplicate-obligation', binding.name);\n    const checks = new Set(items.filter((item) => !isPlanted(item)).map((item) => item.name));\n"
+      "find": "    const names = new Set(items.map((item) => item.name));\n",
+      "replace": "    if (new Set(items.map((item) => item.name)).size < items.length) throw new Stop('duplicate-obligation', binding.name);\n    const names = new Set(items.map((item) => item.name));\n"
     },
     {
       "name": "status step 5: a planted defect of a rejected check may show another binding's check",
       "witness": "run_status_cases: a planted defect of a check that its own binding rejects and another one gives",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "    if (found.has(of)) throw new Stop('unknown-obligation'",
-      "replace": "    if (of === '') throw new Stop('unknown-obligation'"
+      "find": "    if (giver) throw new Stop('unknown-obligation'",
+      "replace": "    if (giver && of === '') throw new Stop('unknown-obligation'"
     },
     {
       "name": "status step 5: the name of a rejected check is looked for only in the bindings before",

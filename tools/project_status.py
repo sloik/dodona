@@ -432,9 +432,9 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
         for item in items:
             if not set(item["specified_by"] + item["targets"]) <= set(item["inputs"]):
                 raise Stop("unknown-file", item["name"])
-        # Decision 0102: a planted defect is of a check that this answer gives. If the answer rejects that check, the defect shows nothing.
-        checks, rejected_names = {item["name"] for item in items if "defect_of" not in item}, {r["name"] for r in rejected}
-        for item in (item for item in items if "defect_of" in item and item["defect_of"] not in checks):
+        # Decision 0102: a planted defect is of another obligation of this answer. If the answer rejects that one, the defect shows nothing.
+        names, rejected_names = {item["name"] for item in items}, {r["name"] for r in rejected}
+        for item in (item for item in items if "defect_of" in item and item["defect_of"] not in names):
             if item["defect_of"] not in rejected_names:
                 raise Stop("unknown-obligation", f"{item['name']} is a planted defect of {item['defect_of']}, and binding {binding['name']} gives no such check")
             without_check.append((item["name"], item["defect_of"], binding["name"]))
@@ -463,7 +463,17 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
                       for r in rejected]
     for name, of, by in without_check:
         if of in found:
-            raise Stop("unknown-obligation", f"{name} is a planted defect of {of}, which binding {by} rejects and another binding gives")
+            giver = next(o["binding"] for o in listed if o["name"] == of)
+            raise Stop("unknown-obligation", f"{name} is a planted defect of {of}, which binding {by} rejects and binding {giver} gives")
+    settled: set[str] = set()  # From one planted defect to the next, the names must come to a check (decision 0102).
+    for name in found:
+        walk: dict[str, None] = {}
+        while name not in settled and "defect_of" in found.get(name, {}):
+            if name in walk:
+                raise Stop("unknown-obligation", f"following `defect_of` from {name} leads back to it, and never to a check")
+            walk[name] = None
+            name = found[name]["defect_of"]
+        settled |= walk.keys()
     listed.sort(key=lambda o: (sort_key(o["binding"]), sort_key(o["name"])))
     return found, listed, canonical_set(unchecked), canonical_set(not_given)
 

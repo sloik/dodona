@@ -1660,17 +1660,16 @@ fn obligations(
                 return stop("unknown-file", o.get("name").str().to_owned());
             }
         }
-        // Decision 0102: a planted defect is of a check that this answer gives. If the
-        // answer rejects that check, the defect shows nothing.
-        let plain = items.iter().filter(|o| o.opt("defect_of").is_none());
-        let checks: BTreeSet<&str> = plain.map(|o| o.get("name").str()).collect();
+        // Decision 0102: a planted defect is of another obligation of this answer. If the
+        // answer rejects that one, the defect shows nothing.
+        let names: BTreeSet<&str> = items.iter().map(|o| o.get("name").str()).collect();
         let rejected_names: BTreeSet<&str> = rejected.iter().map(|r| r.get("name").str()).collect();
         for o in items {
+            let (name, by) = (o.get("name").str(), &binding.name);
             let of = match o.text("defect_of") {
-                Some(of) if !checks.contains(of) => of,
+                Some(of) if !names.contains(of) => of,
                 _ => continue,
             };
-            let (name, by) = (o.get("name").str(), &binding.name);
             if !rejected_names.contains(of) {
                 return stop("unknown-obligation", format!("{name} is a planted defect of {of}, and binding {by} gives no such check"));
             }
@@ -1791,10 +1790,26 @@ fn obligations(
         }
     }
     for (name, of, by) in &without_check {
-        if out.found.iter().any(|(given, _)| given == of) {
-            let why = format!("{name} is a planted defect of {of}, which binding {by} rejects and another binding gives");
+        if let Some((giver, _)) = out.listed.iter().find(|(_, given)| given == of) {
+            let why = format!("{name} is a planted defect of {of}, which binding {by} rejects and binding {giver} gives");
             return stop("unknown-obligation", why);
         }
+    }
+    // From one planted defect to the next, the names must come to a check (decision 0102).
+    let named = |(name, judged)| Some((name, Value::text(judged, "defect_of")?));
+    let planted: BTreeMap<&String, &str> = out.found.iter().map(|(n, o)| (n, o)).filter_map(named).collect();
+    let mut settled: BTreeSet<String> = BTreeSet::new();
+    for first in planted.keys() {
+        let mut walk = BTreeSet::new();
+        let mut name = (*first).clone();
+        while let Some(next) = planted.get(&name).filter(|_| !settled.contains(&name)) {
+            if !walk.insert(name.clone()) {
+                let why = format!("following `defect_of` from {name} leads back to it, and never to a check");
+                return stop("unknown-obligation", why);
+            }
+            name = (*next).to_owned();
+        }
+        settled.append(&mut walk);
     }
     out.listed
         .sort_by(|a, b| order(&a.0, &b.0).then_with(|| order(&a.1, &b.1)));
