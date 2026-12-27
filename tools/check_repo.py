@@ -12433,11 +12433,64 @@ def gap_session_probe_fits_the_message_schema() -> None:
             problems.append(f"session probe check: a request body with {change} was not refused")
 
 
+def provider_fixture_controls(spec: dict, cases: list[dict]) -> list[str]:
+    """Which controls of the provider's fixture are missing (decisions 0072 and 0102)."""
+    missing = {
+        "change": "no accepted fixture gives a second change as the unanswered case",
+        "error": "no accepted fixture gives an obligation alone as the unanswered case",
+        "reason": "no accepted fixture says why the tool always answers",
+        "chain": "no accepted fixture has a planted defect of a planted defect that leads to a check",
+        "circle": "no fixture breaks names alone with a circle of distinct names",
+        "self": "no fixture breaks names alone with a defect that names itself",
+    }
+    fixture = run_provider_kit.provider_fixture
+    for case in cases:
+        if case["breaks"] not in ([], ["names"]):
+            continue
+        try:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
+                path = fixture.lay_out(spec, case, pathlib.Path(work).resolve())
+                actual, report = fixture.judge(path, run_provider_kit.fixture_misfits)
+        except (OSError, run_provider_kit.KitDefect) as err:
+            return [f"cannot read the control {case['name']!r}: {err}"]
+        if actual is None or list(report.broken) != case["breaks"] or report.exit_status() == 2:
+            continue  # fixture_cases reports the mismatch
+        obligations = actual["obligations"]
+        if not case["breaks"]:
+            second = actual.get("unanswered", {})
+            if not second and any(one["verdict"] == "error" for one in obligations):
+                missing.pop("error", None)
+            if "impossible_because" in second:
+                missing.pop("reason", None)
+            if "input" in second:
+                missing.pop("change", None)
+
+        names = {one["name"] for one in obligations}
+        links = {one["name"]: one["defect_of"] for one in obligations if "defect_of" in one}
+        if len(names) != len(obligations) or not names.issuperset(links.values()):
+            continue  # a duplicate or an absent name would itself explain a refusal
+        # Repeatedly remove names that no remaining defect points to. Only circles survive.
+        circle = set(links)
+        while circle:
+            targets = {links[name] for name in circle} & circle
+            if targets == circle:
+                break
+            circle = targets
+        if not case["breaks"]:
+            if not circle and any(target in links for target in links.values()):
+                missing.pop("chain", None)
+        elif len(circle) == 1:
+            missing.pop("self", None)
+        elif circle and all(links[name] != name for name in circle):
+            missing.pop("circle", None)
+    return list(missing.values())
+
+
 def provider_fixture_problems(cases: list[dict], rules: dict, guide: str, readme: str, complete: dict) -> list[str]:
     """What would let a rule about a provider's fixture go unshown or untold (decision 0072, part 3)."""
     found = []
     if len([case for case in cases if not case["breaks"]]) < 4 or cases[0]["breaks"]:
-        found.append("the first case must be a complete fixture, and a control is needed for each of the three ways to give the unanswered case and for a planted defect of a planted defect")
+        found.append("the first case must be a complete fixture, and at least four fixtures must be accepted")
     shown = {rule for case in cases for rule in case["breaks"]}
     found += [f"no planted fixture breaks the rule {rule} alone, so nothing shows that it can refuse"
               for rule in rules if [rule] not in [case["breaks"] for case in cases]]
@@ -12468,6 +12521,7 @@ def gap_provider_fixture_shows_every_rule() -> None:
     readme = (ROOT / "conformance" / "README.md").read_text(encoding="utf-8")
     cases, rules = spec["cases"], fixture.RULES
     problems.extend(f"provider fixture: {found}" for found in provider_fixture_problems(cases, rules, guide, readme, spec["fixture"]))
+    problems.extend(f"provider fixture: {found}" for found in provider_fixture_controls(spec, cases))
     for what, changed in {
             "a rule with no planted fixture": ([c for c in cases if c["breaks"] != ["changes"]], rules, guide, readme),
             "a case for a rule the kit lacks": ([*cases, {"name": "x", "breaks": ["no-such"]}], rules, guide, readme),
@@ -12481,6 +12535,13 @@ def gap_provider_fixture_shows_every_rule() -> None:
     }.items():
         if not provider_fixture_problems(*changed, spec["fixture"]):
             problems.append(f"provider fixture check: {what} was not noticed")
+    # Keep one refusal for names. It must not be able to stand in for the other.
+    for links, missing in [({"a": "a"}, "a circle of distinct names"), ({"a": "b", "b": "a"}, "a defect that names itself")]:
+        planted = [{"name": name, "defect_of": target, "verdict": "passed"} for name, target in links.items()]
+        only = {"name": "a circle", "breaks": ["names"], "set": {"obligations": spec["fixture"]["obligations"] + planted}}
+        changed = [case for case in cases if case["breaks"] != ["names"]] + [only]
+        if not any(missing in problem for problem in provider_fixture_controls(spec, changed)):
+            problems.append(f"provider fixture check: the loss of {missing} was not noticed")
     wrong, unfinished = run_provider_kit.fixture_cases(spec)
     problems.extend(f"provider fixture: {name}: {why}" for name, why in (wrong | unfinished).items())
     # Each rule must be what refuses its case: with the rule silenced, its cases must no longer come out as expected.
