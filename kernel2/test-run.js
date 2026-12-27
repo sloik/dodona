@@ -323,10 +323,10 @@ test('planted: a transcript checked against ledgers but not their locks takes th
 
 // Step 10, the plan. A snapshot as the status command's steps 2 to 10 leave it, given
 // as listed (not yet sorted), rejected and the status rules' report.
-function snapshotWith(listed, statuses, unchecked = []) {
+function snapshotWith(listed, statuses, unchecked = [], policy = {}) {
   const obligations = {};
   for (const [name, status] of Object.entries(statuses)) obligations[name] = status === 'unknown' ? { status, reason: 'never-run' } : { status };
-  return { obligations: { listed, unchecked }, report: { obligations } };
+  return { judged: { policy }, obligations: { listed, unchecked }, report: { obligations } };
 }
 
 const MIXED = snapshotWith(
@@ -342,6 +342,21 @@ const MIXED_PLAN = {
   known_unsupported: 0,
   not_checkable: ['ghost', 'z2'],
 };
+
+test('plan: a pass below the isolation minimum is checked again, a failure and a conflict are not', () => {
+  const names = ['none', 'less', 'enough', 'more', 'failed', 'conflict'];
+  const words = { none: undefined, less: 'none', enough: 'best-effort', more: 'enforced', failed: 'none', conflict: 'none' };
+  const checked = (policy) => {
+    const statuses = Object.fromEntries(names.map((name) => [name, ['failed', 'conflict'].includes(name) ? name : 'passed']));
+    const snapshot = snapshotWith(names.map((name) => ({ binding: 'b', name })), statuses, [], policy);
+    for (const name of names) if (words[name]) snapshot.report.obligations[name].isolation = words[name];
+    return planOf(snapshot).check.map(({ name }) => name);
+  };
+  assert.deepEqual(checked({ min_isolation: 'best-effort' }), ['less', 'none']);
+  assert.deepEqual(checked({ min_isolation: 'enforced' }), ['enough', 'less', 'none']);
+  assert.deepEqual(checked({ min_isolation: 'none' }), []);
+  assert.deepEqual(checked({}), []);
+});
 
 test('plan: unknown is checked, passed, failed and conflict reused, by binding and then name', () => {
   assert.deepEqual(planOf(MIXED), MIXED_PLAN);
@@ -378,10 +393,10 @@ test('plan: a listed obligation the report gives no status of its own is a fault
   const report = { obligations: {} };
   report.obligations.__proto__ = { status: 'passed' };
   assert.equal(Object.hasOwn(report.obligations, '__proto__'), false);
-  assert.throws(() => planOf({ obligations: { listed: [{ binding: 'b', name: '__proto__' }], unchecked: [] }, report }), /no status of its own/);
+  assert.throws(() => planOf({ judged: { policy: {} }, obligations: { listed: [{ binding: 'b', name: '__proto__' }], unchecked: [] }, report }), /no status of its own/);
   // Given as its own key, the same name is planned as any other.
   const own = { obligations: JSON.parse('{"__proto__": {"status": "unknown", "reason": "never-run"}}') };
-  assert.deepEqual(planOf({ obligations: { listed: [{ binding: 'b', name: '__proto__' }], unchecked: [] }, report: own }).check, [{ binding: 'b', name: '__proto__' }]);
+  assert.deepEqual(planOf({ judged: { policy: {} }, obligations: { listed: [{ binding: 'b', name: '__proto__' }], unchecked: [] }, report: own }).check, [{ binding: 'b', name: '__proto__' }]);
 });
 
 test('plan: nothing listed, and everything current, check nothing', () => {
@@ -972,18 +987,19 @@ test('batches: two bindings, two rounds, reports in any order, passed back in th
   );
   // Each run its own valid report, told apart by fields a host does not judge, and the
   // reports given in reverse: each must reach the check whose run_key it names.
-  const reportOf = (round, at) => ({ ...EXITED, exit_status: 10 * round + at, log: `round ${round} run ${at}` });
+  // A check keeps the weakest word of its own runs, and each receipt its run's exit status (decision 0094).
+  const reportOf = (round, at) => ({ ...EXITED, exit_status: 10 * round + at, log: `round ${round} run ${at}`, isolation: round === 1 ? 'enforced' : 'best-effort' });
   const { execute, batches } = scripted((runs, round) => ({
     answer: { ended: true, reports: runs.map((run, at) => ({ run_key: run.run_key, report: reportOf(round, at) })).reverse() },
   }));
   const ends = await checkAll(sessions, PLAN_TWO, os.tmpdir(), execute);
   const receipt = (batch, at) => {
     const sent = batches[batch].batch.runs[at];
-    return { number: sent.number, key: sent.run_key, report: identityOf(reportOf(batch + 1, at)) };
+    return { number: sent.number, key: sent.run_key, report: identityOf(reportOf(batch + 1, at)), exit_status: 10 * (batch + 1) + at };
   };
   assert.deepEqual(ends, [
-    { binding: 'alpha', name: 'a1', outcome: 'passed', strength: { class: 'c', rank: 'bounded' }, runs: [receipt(0, 0), receipt(1, 0)] },
-    { binding: 'zeta', name: 'a2', outcome: 'failed', strength: { class: 'c', rank: 'sampled' }, runs: [receipt(0, 1)] },
+    { binding: 'alpha', name: 'a1', outcome: 'passed', strength: { class: 'c', rank: 'bounded' }, runs: [receipt(0, 0), receipt(1, 0)], isolation: 'best-effort' },
+    { binding: 'zeta', name: 'a2', outcome: 'failed', strength: { class: 'c', rank: 'sampled' }, runs: [receipt(0, 1)], isolation: 'enforced' },
   ]);
   // One executor call per round: both first runs, in the order the checks started; then alpha's second.
   assert.deepEqual(batches.map(({ batch }) => batch.runs.map((run) => run.number)), [[1, 1], [2]]);
@@ -1012,15 +1028,15 @@ test('batches: two checks on one kept session take its ids in turn, each report 
     answering({ final: FINAL }),
     answering({ final: { verdict: 'failed', strength: { class: 'c', rank: 'sampled' } } }),
   ]);
-  const reportFor = (at) => ({ ...EXITED, exit_status: at, log: `run ${at}` });
+  const reportFor = (at) => ({ ...EXITED, exit_status: at, log: `run ${at}`, ...(at === 0 ? { isolation: 'best-effort' } : {}) });
   const { execute, batches } = scripted((runs) => ({
     answer: { ended: true, reports: runs.map((run, at) => ({ run_key: run.run_key, report: reportFor(at) })).reverse() },
   }));
   const ends = await checkAll([session], { check: [{ binding: 'alpha', name: 'a1' }, { binding: 'alpha', name: 'a2' }] }, os.tmpdir(), execute);
-  const receipt = (at) => ({ number: 1, key: batches[0].batch.runs[at].run_key, report: identityOf(reportFor(at)) });
+  const receipt = (at) => ({ number: 1, key: batches[0].batch.runs[at].run_key, report: identityOf(reportFor(at)), exit_status: at });
   assert.deepEqual(ends, [
-    { binding: 'alpha', name: 'a1', outcome: 'passed', strength: { class: 'c', rank: 'bounded' }, runs: [receipt(0)] },
-    { binding: 'alpha', name: 'a2', outcome: 'failed', strength: { class: 'c', rank: 'sampled' }, runs: [receipt(1)] },
+    { binding: 'alpha', name: 'a1', outcome: 'passed', strength: { class: 'c', rank: 'bounded' }, runs: [receipt(0)], isolation: 'best-effort' },
+    { binding: 'alpha', name: 'a2', outcome: 'failed', strength: { class: 'c', rank: 'sampled' }, runs: [receipt(1)], isolation: 'none' },
   ]);
   assert.equal(batches.length, 1);
   assert.deepEqual(batches[0].batch.runs.map((run) => run.run), [RUN, RUN_B]);

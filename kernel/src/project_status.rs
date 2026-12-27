@@ -4944,8 +4944,9 @@ mod run_input {
             let fields: Vec<&str> = first.object().iter().map(|(k, _)| k.as_str()).collect();
             assert_eq!(
                 fields,
-                ["obligation", "preimage", "core_key", "platform", "writer", "verdict", "strength", "level", "runs"]
+                ["obligation", "preimage", "core_key", "platform", "writer", "verdict", "strength", "level", "isolation", "runs"]
             );
+            assert_eq!(first.text("isolation"), Some("best-effort"));
             assert_eq!(json::encode(first.get("runs")), json::encode(&Value::Array(finished[0].receipts.clone())));
             // Nothing else changed its verdict.
             let left: Vec<&str> = finished.iter().map(verdict_of).collect();
@@ -6683,6 +6684,33 @@ mod run_input {
             assert_eq!(p.reused.len() + p.known_unsupported + p.to_check.len(), p.obligations);
             // A name listed and rejected is checked as listed, and counted as not checkable.
             assert_eq!((p.obligations, p.not_checkable), (6, 1));
+        }
+
+        /// Decision 0094: a failure and a conflict count, however their runs were isolated.
+        #[test]
+        fn a_pass_below_the_isolation_minimum_is_checked_again() {
+            let results = [
+                ("o1", "passed", None),
+                ("o2", "passed", Some("none")),
+                ("o3", "passed", Some("best-effort")),
+                ("o4", "passed", Some("enforced")),
+                ("o5", "failed", Some("none")),
+                ("o6", "conflict", Some("none")),
+            ];
+            let obligations = results
+                .iter()
+                .map(|(name, status, isolation)| {
+                    let mut item = vec![("status", json::string(status))];
+                    item.extend(isolation.map(|word| ("isolation", json::string(word))));
+                    (name.to_string(), json::object(item))
+                })
+                .collect();
+            let report = json::object(vec![("obligations", Value::Object(obligations))]);
+            let listed: Vec<_> = results.iter().map(|(name, ..)| pair("t", name)).collect();
+            let checked = |minimum| plan(&listed, &[], &report, minimum).to_check;
+            assert_eq!(checked(0), vec![]);
+            assert_eq!(checked(1), vec![pair("t", "o1"), pair("t", "o2")]);
+            assert_eq!(checked(2), vec![pair("t", "o1"), pair("t", "o2"), pair("t", "o3")]);
         }
 
         #[test]
