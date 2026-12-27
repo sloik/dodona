@@ -127,8 +127,9 @@ function loads(copy, spawn = spawnSync) {
 
 // Read a reporting judge's final tally. A rejection carries its exact case names.
 // A missing, malformed or incomplete tally, a contradictory exit status, or stderr leaves the judge unfinished.
-// So does a tally of other cases than the ones in `only`, when a judge was to run just these, and a tally of some
-// cases when it was to run all. `accepted` says that none of the cases in `only` rejected the copy.
+// So does a tally of other cases than the ones in `only`, when a judge was to run just these, one that skipped a case it
+// was asked for, and a tally of some cases when it was to run all. `accepted` says that none of the cases in `only` rejected
+// the copy.
 function scenarioVerdict(run, count = 'scenarios', only = null) {
   const unfinished = { verdict: 'unfinished' };
   if (!ended(run) || (run.stderr || '') !== '') return unfinished;
@@ -154,7 +155,7 @@ function scenarioVerdict(run, count = 'scenarios', only = null) {
     const skipped = report.get('skipped');
     if (typeof skipped !== 'bigint' || skipped < 0n || cases !== total + skipped) return unfinished;
   }
-  if (only !== null && report.get(count === 'judged' ? 'cases' : count) !== BigInt(only.length)) return unfinished;
+  if (only !== null && total !== BigInt(only.length)) return unfinished;
   if (only === null && run.status === 0 && rejected.length === 0 && report.get('all_matched') === true) return { verdict: 'passed' };
   if (run.status === 1 && rejected.length > 0 && report.get('all_matched') === false) return { verdict: 'rejected', cases: rejected };
   if (only !== null && run.status === 2 && rejected.length === 0 && report.get('all_matched') === false) return { verdict: 'accepted' };

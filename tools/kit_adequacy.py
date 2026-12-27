@@ -249,7 +249,8 @@ def run_report(command: list[str], count: str, label: str = "", judged: dict | N
     kernel process did not finish, disagrees with the exit status, or anything was written to stderr.
     In `judged`, when it is given, a judge that passed leaves its report and its other lines under `label`.
     With `only` the judge runs just these cases, and 'accepted' says that none of them rejected the kernel. A report of
-    any other cases is 'unfinished' then, and so is a report of some cases when all were to run."""
+    any other cases is 'unfinished' then, and so is one that skipped a case it was asked for: that case was not judged.
+    A report of some cases is 'unfinished' too when all were to run."""
     try:
         result = run_with_deadline(command, only)
         report = json.loads(result.stdout.splitlines()[-1], object_pairs_hook=distinct_fields)
@@ -272,7 +273,6 @@ def run_report(command: list[str], count: str, label: str = "", judged: dict | N
         cases, skipped = report.get("cases"), report.get("skipped")
         if type(cases) is not int or type(skipped) is not int or skipped < 0 or cases != total + skipped:
             return "unfinished", []
-        total = cases
     if only and total != len(only):
         return "unfinished", []
     if not only and result.returncode == 0 and not rejected and report.get("all_matched") is True:
