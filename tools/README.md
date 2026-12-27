@@ -13,6 +13,7 @@ Stage-0 helpers ([decision 0023](../decisions/0023-stage-0-checks-run-in-ci-with
 | [check_intents_provider.py](check_intents_provider.py) | Checks how the Markdown intents provider reports criteria and the obligations that check them |
 | [check_models.py](check_models.py) | Judges every model-check case listed in `spec/*/expected.json` |
 | [check_repo.py](check_repo.py) | The repository checks that need no model checker; must pass before a push ([gap checks](../docs/gap-checks.md)) |
+| [check_gap_controls.py](check_gap_controls.py) | Shows that each gap check of `check_repo.py` can still fail: it makes the change that [gap-controls.json](gap-controls.json) names for the check in a copy, and the check has to report it ([gap checks](../docs/gap-checks.md)) |
 | [check_states.py](check_states.py) | Requires a kernel to give the model's own answer on every state a model reached; with `--planted KERNEL:NAME`, requires a copy with one planted defect to differ on at least one |
 | [check_transcript.py](check_transcript.py) | Validates every message of a recorded provider session against the protocol schemas |
 | [confirm.py](confirm.py) | The owner confirms an intent's criteria and gates, at a terminal, into `records/owner.ledger` |
@@ -46,6 +47,7 @@ Stage-0 helpers ([decision 0023](../decisions/0023-stage-0-checks-run-in-ci-with
 | [run_run_cases.py](run_run_cases.py) | Judges a project's run against scripted providers and a batch executor |
 | [run_status_cases.py](run_status_cases.py) | Judges a project's status against scripted providers and the reference report |
 | [run_vectors.py](run_vectors.py) | Judges a kernel against the canonical-encoding vectors |
+| [sessions.py](sessions.py) | Reads from the commits which sessions did the work that an entry judges. `confirm.py` and `check_docs.py` use it, and [records/sessions.toml](../records/sessions.toml) says which lines of a commit message name a session |
 | [status.py](status.py) | Reports this project's status. Supply `--as-of` as a UTC second to judge deferred deadlines. With `--from-native-report`, lists each effective criterion without current evidence, and the tools that no check was given. It is a stage-0 helper whose keys hold every pinned tool, so it reports nothing where a constraint rules one out ([decision 0092](../decisions/0092-a-tool-in-a-version-that-was-ruled-out-is-not-given-to-a-check.md)). A kernel's own `status` does |
 | [tooltree.py](tooltree.py) | Reference for the [digest of a tool tree](../protocol/tool-tree-digest.md) |
 | [use.py](use.py) | For a project of your own: writes down where this machine has its tools, asks a kernel for a status or a run, and tells the answer in a few lines. [A first run](../docs/first-run.md) uses it |

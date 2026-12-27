@@ -346,6 +346,15 @@ class ProviderGuideReceipt(unittest.TestCase):
         self.assertFalse(judged("asserted", "observed", 3, **{"2": "asserted"}), "a hard criterion below its level")
         self.assertFalse(judged("asserted", "observed", 3, **{"4": "none"}), "a criterion that nobody expects")
 
+    def test_a_report_that_lacks_something_does_not_count(self):
+        whole = {"score": {"met": 3, "of": 3}, "deferred_schedule": {"3": {"state": "observed"}}, "criterion_levels": {"1": "sampled", "2": "sampled", "3": "asserted"}}
+        self.assertTrue(trace.counts_exactly(whole, "0003"))
+        for what, report in {**{f"no {field}": {name: held for name, held in whole.items() if name != field} for field in whole},
+                             "a gate without its state": whole | {"deferred_schedule": {"3": {}}}, "a gate that is none": whole | {"deferred_schedule": {"3": None}},
+                             "gates that are none": whole | {"deferred_schedule": None}}.items():
+            with self.subTest(what=what):
+                self.assertFalse(trace.counts_exactly(report, "0003"))
+
     def test_the_deferred_criteria_are_exactly_the_expected_ones(self):
         def judged(name, levels, *deferred):
             return trace.counts_exactly({"score": {"met": sum(level != "none" for level in levels.values()), "of": len(levels)},
