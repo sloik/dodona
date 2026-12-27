@@ -983,8 +983,8 @@
       "name": "ledger: a torn ending is not cut off before appending",
       "model_case": null,
       "file": "src/ledger.rs",
-      "find": "        f.set_len(contents.end as u64)?;\n",
-      "replace": ""
+      "find": "write_lines(&mut f, contents.end as u64, line(&entry).as_bytes())",
+      "replace": "write_lines(&mut f, data.len() as u64, line(&entry).as_bytes())"
     },
     {
       "name": "ledger: an append to a corrupt ledger is allowed",
@@ -3138,6 +3138,14 @@
       "replace": "(\"delivery\", selected.map_or(Value::Null, |(_, _, at)| Value::Number(at)))"
     },
     {
+      "name": "ledger: a failed append leaves part of its line",
+      "witness": "ledger-judge: a short write leaves only whole entries and a guarded retry works",
+      "model_case": null,
+      "file": "src/ledger.rs",
+      "find": "write_lines(&mut f, contents.end as u64, line(&entry).as_bytes())",
+      "replace": "f.set_len(contents.end as u64).and_then(|_| f.append(line(&entry).as_bytes())).and_then(|_| f.sync_all()).map_err(|e| failed(\"cannot write the ledger\", e))"
+    },
+    {
       "name": "ledger: a conditional append ignores the reviewed head",
       "model_case": null,
       "file": "src/ledger.rs",
@@ -3428,6 +3436,14 @@
       "file": "src/canonical.rs",
       "find": "|| entries(\"artifacts\", &ARTIFACT)",
       "replace": "|| entries(\"\", &ARTIFACT)"
+    },
+    {
+      "name": "status step 4: a star tries every split of the name",
+      "witness": "status-judge: a pattern with many stars that matches nothing is answered at once",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            run_on(&mut reach);\n            rest = &rest[1..];\n            continue;",
+      "replace": "            return reach.iter().enumerate().any(|(start, &matched)| {\n                matched && (start..=name.len()).any(|i| segment_matches(&rest[1..], &name[i..]))\n            });"
     },
     {
       "name": "status step 4: a literal after the last star is not required",

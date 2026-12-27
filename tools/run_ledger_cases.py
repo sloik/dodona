@@ -7,14 +7,16 @@ The kernel is given the subcommands `ledger-append` and `ledger-read`, as
 conformance/README.md describes. The expected file is built here from the
 reference encoder, so the kernel's bytes are compared with something no kernel
 produced. A kernel that answers, wrongly, is reported as `MISMATCH` under the
-check's name; a kernel that could not be started, timed out, was ended by a
-signal or exited with a status other than 0, and a judge that could not go on
+check's name. A kernel that could not be started, timed out, was ended by a
+signal or exited with a status other than 0 outside the two write failures
+described below, and a judge that could not go on
 (a file it could not write, a writer it could not start or wait for), end the
 run as `UNFINISHED`. Exit status is 0 if every check matched, 1 if the run
 completed with mismatches, and 2 if it did not complete or no check ran.
 Output that is not JSON from a kernel that exited with 0 is a wrong answer.
-A check this system cannot set up (a folder that cannot be written, where the
-judge itself can write it) is printed as SKIPPED with the reason, is not
+Two cases judge a failed write. An exit above 0 for an unwritable folder is
+a mismatch. Only the deliberately short write expects exit 2 with no answer.
+A check this system cannot set up is printed as SKIPPED with the reason, is not
 counted among the checks, and is named in the summary's `skipped`. A skip does
 not change the exit status: a run with every other check matched exits 0, and
 `all_matched` speaks only of the checks counted, so a reader that needs every
@@ -41,6 +43,7 @@ import canonical  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WRITER_MISMATCH = 3
 HELD_WAIT_MS = 1500
+SHORT_WRITE = "a short write leaves only whole entries and a guarded retry works"
 
 
 class Deep(dict):
@@ -112,6 +115,48 @@ def entries_of(answer) -> list[dict] | None:
 def line(entry: dict) -> bytes:
     raw = canonical.encode(entry).encode("utf-8")
     return b"dodona1 %d %s " % (len(raw), hashlib.sha256(raw).hexdigest().encode("ascii")) + raw + b"\n"
+
+
+def file_size_limit(size: int):
+    """Limit just the kernel process. A write past the end must fail instead of ending it by signal."""
+    try:
+        import resource
+        import signal
+    except ImportError:
+        return None
+    if not hasattr(resource, "RLIMIT_FSIZE") or not hasattr(signal, "SIGXFSZ"):
+        return None
+
+    def apply():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (size, size))
+
+    return apply
+
+
+def short_write(command: list[str], path: pathlib.Path, good: bytes, previous: str, limit) -> tuple[bool, str]:
+    # A freshly opened append handle can be at offset zero when the limit is applied. Make the line itself
+    # longer than the entire limit, even though only seven bytes more should fit after the existing entries.
+    item = {"kind": "note", "body": "x" * len(good)}
+    entry = dict(item, previous=previous)
+    request = dict(item, ledger=str(path), wait_ms=0)
+    lock = path.with_name(path.name + ".lock")
+    path.write_bytes(good + b"torn")
+    for mode in ("torn tail", "reviewed head"):
+        if mode == "reviewed head":
+            request["if_previous"] = previous
+        done = subprocess.run(command + ["ledger-append"], input=json.dumps(request).encode("utf-8"),
+                              capture_output=True, timeout=60, preexec_fn=limit)
+        if done.returncode not in (0, 2):
+            raise Unfinished(f"short write ({mode}): the kernel exited with {done.returncode}")
+        if done.returncode != 2 or done.stdout:
+            return False, f"{mode}: exit {done.returncode}, {len(done.stdout)} bytes of output"
+        if not path.exists() or path.read_bytes() != good or lock.exists():
+            return False, f"{mode}: the whole entries did not stand alone or the lock remained"
+    again = ask(command, "ledger-append", request)
+    if again != {"appended": canonical.identity(entry)} or not path.exists() or path.read_bytes() != good + line(entry) or lock.exists():
+        return False, "the guarded retry with room did not append the entry once and release the lock"
+    return True, ""
 
 
 def main() -> int:
@@ -358,6 +403,12 @@ def main() -> int:
                       f"answered {answer}; files before {before} and after {left}")
         if why_not is not None:
             skipped.append((BEING_REMOVED, why_not))
+
+        limit = file_size_limit(len(good) + 7)
+        if limit is None:
+            skipped.append((SHORT_WRITE, "this system cannot limit how large a file the kernel writes"))
+        else:
+            check(SHORT_WRITE, *short_write(command, folder / "short.ledger", good, last_id, limit))
 
         # Two writers at once.
         shared = folder / "shared.ledger"
