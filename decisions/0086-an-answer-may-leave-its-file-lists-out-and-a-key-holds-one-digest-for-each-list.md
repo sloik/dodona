@@ -1,7 +1,7 @@
 ---
 id: "0086"
 title: An answer may leave its file lists out, and a key holds one digest for each list
-status: proposed
+status: accepted
 date: 2026-12-26
 governs:
   - MODEL.md
@@ -98,3 +98,7 @@ The cases come first and are seen to fail.
 - A result that still counts after a file of its binding changed, though its check left `inputs` out.
 - A provider that writes its lists out and one that leaves them out, with different keys for the same files, provider version and configuration.
 - A binding with fewer than 4,000 checks and 8,000 files whose answer is too long although its provider leaves the lists out.
+
+## Acceptance
+
+Accepted as written at `330ae3e905d0fc92f364357ef75bdd2dd8057d82` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/ordinary-projects` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "because equal lists give equal digests, and different lists that give the same digest still count as the same key" The key was sealed on #165 before the reviewer started (comment 8113868766, SHA-256 `fd1c9e505a19b5adfa1b90d058e2e1edfb3a406bfdcea68d5bd0bc2210bb6797`) and revealed with the full review after it.
