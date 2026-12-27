@@ -421,8 +421,8 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
                 or not all(obligation_shape(item) for item in items):
             raise Stop("bad-answer", f"binding {binding['name']}: the answer does not have the shape the contract gives")
         for item in items:  # decision 0102
-            if ("defect_of" in item) != (item["expect"] == "violated"):
-                raise Stop("bad-answer", f"binding {binding['name']}: {item['name']} must have `defect_of` exactly when it expects `violated`")
+            if item["expect"] != ("violated" if "defect_of" in item else "holds"):
+                raise Stop("bad-answer", f"binding {binding['name']}: {item['name']} expects `{item['expect']}`. It must be `violated` with a `defect_of`, and `holds` without one")
         for item in items:
             host.fill_lists(item, [f["path"] for f in files])
         for item in items:

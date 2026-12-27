@@ -2516,7 +2516,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                Some(of) if !names.contains(of) => of,\n",
-      "replace": "                Some(of) if !items.iter().take_while(|p| *p != o).any(|p| p.text(\"name\") == Some(of)) => of,\n"
+      "replace": "                Some(of) if !items.iter().take_while(|p| !std::ptr::eq(*p, o)).any(|p| p.text(\"name\") == Some(of)) => of,\n"
     },
     {
       "name": "status step 5: a planted defect of a rejected check is refused",
@@ -2531,16 +2531,24 @@
       "witness": "status-judge: a planted defect that expects its check to hold",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "o.opt(\"defect_of\").is_some() != (o.text(\"expect\") == Some(\"violated\"));",
-      "replace": "o.opt(\"defect_of\").is_none() && o.text(\"expect\") == Some(\"violated\");"
+      "find": "o.text(\"expect\") != Some(if o.opt(\"defect_of\").is_some() { \"violated\" } else { \"holds\" });",
+      "replace": "o.opt(\"defect_of\").is_none() && o.text(\"expect\") != Some(\"holds\");"
     },
     {
       "name": "status step 5: an obligation that expects a violation may name no check",
       "witness": "status-judge: an obligation that expects a violation and names no check",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "o.opt(\"defect_of\").is_some() != (o.text(\"expect\") == Some(\"violated\"));",
-      "replace": "o.opt(\"defect_of\").is_some() && o.text(\"expect\") != Some(\"violated\");"
+      "find": "o.text(\"expect\") != Some(if o.opt(\"defect_of\").is_some() { \"violated\" } else { \"holds\" });",
+      "replace": "o.text(\"expect\") != Some(if o.opt(\"defect_of\").is_some() { \"violated\" } else { \"holds\" }) && o.text(\"expect\") != Some(\"violated\");"
+    },
+    {
+      "name": "status step 5: an obligation may expect any word",
+      "witness": "status-judge: an obligation that expects a word the protocol doesn't have",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "o.text(\"expect\") != Some(if o.opt(\"defect_of\").is_some() { \"violated\" } else { \"holds\" });",
+      "replace": "o.opt(\"defect_of\").is_some() != (o.text(\"expect\") == Some(\"violated\"));"
     },
     {
       "name": "status step 5: a planted defect that names no check is judged after the lists of files",

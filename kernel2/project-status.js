@@ -623,8 +623,8 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
       throw new Stop('bad-answer', `binding ${binding.name}: the answer does not have the shape the contract gives`);
     }
     for (const item of items) { // decision 0102
-      if (isPlanted(item) !== (item.expect === 'violated')) {
-        throw new Stop('bad-answer', `binding ${binding.name}: ${item.name} must have \`defect_of\` exactly when it expects \`violated\``);
+      if (item.expect !== (isPlanted(item) ? 'violated' : 'holds')) {
+        throw new Stop('bad-answer', `binding ${binding.name}: ${item.name} expects \`${item.expect}\`. It must be \`violated\` with a \`defect_of\`, and \`holds\` without one`);
       }
     }
     const every = files.map((file) => file.path);

@@ -1625,9 +1625,10 @@ fn obligations(
             return bad("an obligation does not have the shape the contract gives");
         }
         // Decision 0102.
-        let unclear = |o: &&Value| o.opt("defect_of").is_some() != (o.text("expect") == Some("violated"));
+        let unclear = |o: &&Value| o.text("expect") != Some(if o.opt("defect_of").is_some() { "violated" } else { "holds" });
         if let Some(o) = items.iter().find(unclear) {
-            return bad(&format!("{} must have `defect_of` exactly when it expects `violated`", o.get("name").str()));
+            let (name, expect) = (o.get("name").str(), o.get("expect").str());
+            return bad(&format!("{name} expects `{expect}`. It must be `violated` with a `defect_of`, and `holds` without one"));
         }
         let known: BTreeMap<&str, &str> = files
             .iter()

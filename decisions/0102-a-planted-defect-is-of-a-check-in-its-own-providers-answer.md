@@ -43,7 +43,7 @@ The two providers that come with dodona make none of these mistakes. Whoever wri
    **The names lead to a check.** The obligation may be a planted defect too: a second defect shows that the first is found for the right reason, and one of dodona's own model checks is such a one. It counts for no check. But from one planted defect to the next, the names have to come to an obligation that isn't one. If they lead back to where they began, the project is refused with `unknown-obligation` as well.
 
    **One exception,** so that one broken check doesn't take the whole report away: the name may stand in the answer's `rejected`. Then the planted defect keeps its own result and shows nothing. If any binding gives a check of that name, the project is refused all the same, because the defect would show that one.
-2. **An obligation has `defect_of` exactly when it expects `violated`.** One without the other is `bad-answer`.
+2. **`expect` is `violated` with a `defect_of`, and `holds` without one.** Anything else is `bad-answer`, also a third word: until now a misspelt one was taken for `holds`.
 3. **The key of a planted defect says whose it is.** In a key, `obligation` is the identity of `{"binding", "name"}`. For a planted defect that object also holds `defect_of`. So a result counts only for the check that it was made for. The key of every other check stays as it is.
 
 ## What this costs
@@ -69,10 +69,10 @@ The two providers that come with dodona make none of these mistakes. Whoever wri
 
 The cases come first and are seen to fail.
 
-1. **Sixteen status cases:** each way to name a wrong check, a name that comes later in the answer, a planted defect of a planted defect, a circle, a rejected check, both halves of rule 2, the order of the refusals, and a key written out by hand.
-2. **Sixteen planted defects for each kernel,** one for each part of the rules that could be left out or turned round.
+1. **Seventeen status cases:** each way to name a wrong check, a name that comes later in the answer, a planted defect of a planted defect, a circle, a rejected check, three ways to break rule 2, the order of the refusals, and a key written out by hand.
+2. **Seventeen planted defects for each kernel,** one for each part of the rules that could be left out or turned round.
 3. **One run case** in which a planted defect is checked and its result shows the check.
-4. **dodona's own model checks** get their keys from `tools/host.py`. It uses the same function as the reference, so the two can't differ.
+4. **`tools/host.py` makes keys too,** for dodona's older report on its model checks. It shares the function with the reference, so the two can't differ.
 5. **Claim C37** needs a recorded run, because its files change.
 
 ## What would show this wrong

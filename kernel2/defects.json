@@ -2779,16 +2779,24 @@
       "witness": "run_status_cases: a planted defect that expects its check to hold",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (isPlanted(item) !== (item.expect === 'violated')) {",
-      "replace": "if (!isPlanted(item) && item.expect === 'violated') {"
+      "find": "if (item.expect !== (isPlanted(item) ? 'violated' : 'holds')) {",
+      "replace": "if (!isPlanted(item) && item.expect !== 'holds') {"
     },
     {
       "name": "status step 5: an obligation that expects a violation may name no check",
       "witness": "run_status_cases: an obligation that expects a violation and names no check",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (isPlanted(item) !== (item.expect === 'violated')) {",
-      "replace": "if (isPlanted(item) && item.expect !== 'violated') {"
+      "find": "if (item.expect !== (isPlanted(item) ? 'violated' : 'holds')) {",
+      "replace": "if (item.expect !== (isPlanted(item) ? 'violated' : 'holds') && item.expect !== 'violated') {"
+    },
+    {
+      "name": "status step 5: an obligation may expect any word",
+      "witness": "run_status_cases: an obligation that expects a word the protocol doesn't have",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "if (item.expect !== (isPlanted(item) ? 'violated' : 'holds')) {",
+      "replace": "if (isPlanted(item) !== (item.expect === 'violated')) {"
     },
     {
       "name": "status step 5: a planted defect that names no check is judged after the lists of files",
