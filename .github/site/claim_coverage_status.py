@@ -36,6 +36,7 @@ MODEL_PATH = re.compile(r"spec/[^/]+/[^/]+\.tla", re.ASCII)
 CLAIMED_MODEL = re.compile(r"^## Modelled in `([\w-]+)/[\w-]+\.tla`$", re.ASCII | re.MULTILINE)
 INTENT_PATH = re.compile(r"intents/[0-9][^/]*\.md", re.ASCII)
 SCENARIO_PATH = re.compile(r"(?:conformance|kernel2|spec|tools)/[\w./-]+", re.ASCII)
+SCRIPT = re.compile(r".+\.[cm]?js", re.ASCII)
 
 
 def tracked_files(commit: str) -> set[str]:
@@ -72,6 +73,12 @@ def scenario_paths(raw: bytes) -> set[str]:
     return paths
 
 
+def staged_as(path: str) -> str:
+    """Where a claimed file is staged. Node's provider takes a script of its binding for a test if it is named like one or loads node:test
+    (decision 0085). So a script that a claim only names gets `.txt` after its name, and claim-coverage.test.js reads it there."""
+    return f"{path}.txt" if SCRIPT.fullmatch(path) and path not in (TEST, DEFECTS_TEST, RUNS_TEST, READER) else path
+
+
 def stage_inputs(commit: str, root: Path, *, include_project_inputs: bool = False) -> set[str]:
     tracked = tracked_files(commit)
     models = {path for path in tracked if MODEL_PATH.fullmatch(path)}
@@ -96,7 +103,7 @@ def stage_inputs(commit: str, root: Path, *, include_project_inputs: bool = Fals
     identities = {}
     for path in sorted(inputs):
         raw = scenarios if path == SCENARIOS else checkout_file(commit, path)
-        write(root / path, raw)
+        write(root / staged_as(path), raw)
         identities[path] = identity(raw)
 
     write(root / SOURCE, json.dumps({"commit": commit, "inputs": identities}, sort_keys=True).encode())
@@ -104,7 +111,7 @@ def stage_inputs(commit: str, root: Path, *, include_project_inputs: bool = Fals
     # trace stages them with its folder in their file paths, so the manifest does not name them.
     for path in SIDECARS:
         write(root / path, checkout_file(commit, path))
-    return coverage | {SOURCE, *SIDECARS}
+    return {*map(staged_as, coverage), SOURCE, *SIDECARS}
 
 
 def stage_project(commit: str, root: Path) -> dict:

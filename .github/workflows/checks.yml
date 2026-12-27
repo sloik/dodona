@@ -806,8 +806,32 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # These two counts read nothing that another job makes. After the planted defects they could only fail two hours late.
+  claim-evidence:
+    name: Count claim and output trial evidence
+    needs: scope
+    if: (github.event_name == 'pull_request' && needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.DODONA_NODE_FIXTURE_VERSION }}
+          package-manager-cache: false
+      - name: Check the exact Node fixture runtime
+        run: python3 .github/site/check_node_runtime.py
+      - name: Build the native kernel for the claim and output trial projects
+        run: cargo build --release --locked --manifest-path kernel/Cargo.toml
       - name: Count the claim coverage criterion in both kernels
-        run: '"$RUNNER_TEMP/venv-mutation/bin/python" .github/site/claim_coverage_status.py --kernel kernel/target/release/dodona-kernel --output out/claim-coverage-evidence'
+        shell: bash
+        run: |
+          V="$RUNNER_TEMP/venv-claims"
+          python3 -m venv "$V"
+          "$V/bin/python" -m pip install --quiet --require-hashes -r .github/schema-validator.txt
+          "$V/bin/python" .github/site/claim_coverage_status.py --kernel kernel/target/release/dodona-kernel --output out/claim-coverage-evidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: claim-coverage-evidence
@@ -816,14 +840,13 @@ jobs:
           overwrite: true
 
       - name: Count the output trial criterion in both kernels
-        run: '"$RUNNER_TEMP/venv-mutation/bin/python" .github/site/output_trial_status.py --kernel kernel/target/release/dodona-kernel --output out/output-trial-evidence'
+        run: '"$RUNNER_TEMP/venv-claims/bin/python" .github/site/output_trial_status.py --kernel kernel/target/release/dodona-kernel --output out/output-trial-evidence'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: output-trial-evidence
           path: out/output-trial-evidence
           if-no-files-found: error
           overwrite: true
-
 
   vector-evidence:
     name: Count platform vector evidence

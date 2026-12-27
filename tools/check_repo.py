@@ -7062,6 +7062,7 @@ def node_fixture_problems(workflow: dict) -> list[str]:
     routes = {
         "checks": (partition, python, ("tools/run_kit.py -- node", "providers/node-test/test_provider.py")),
         "mutation-evidence": (None, "python3", (".github/site/mutation_status.py",)),
+        "claim-evidence": (None, "python3", (".github/site/claim_coverage_status.py", ".github/site/output_trial_status.py")),
         "vector-evidence": (None, "python3", (".github/site/vector_status.py",)),
     }
     for job, (condition, interpreter, commands) in routes.items():
@@ -7979,6 +7980,94 @@ def gap_staged_output_trial_reads_beside_itself() -> None:
     # Control: the same staging without the record must fail, or the run above shows nothing.
     if run(drop_record=True).returncode == 0:
         problems.append("output trial: the staged check passed without its record; the staging control was not refused")
+
+
+def gap_staged_claims_list_only_their_own_checks() -> None:
+    # Every file that a claim names is staged in the claims' own binding, and Node's provider takes a script there for a test if it loads
+    # node:test (decision 0085). So kernel2/test-plant.js, which a claim names, became one more check, which can't run there, and the count
+    # was refused after two hours of planted defects (#521). Here the provider lists what is staged, and the claims' check reads it.
+    import importlib.util
+
+    site = str(ROOT / ".github/site")
+    sys.path.insert(0, site)
+    try:
+        import claim_coverage_status as claims
+        from mutation_status import planted_defects
+    finally:
+        sys.path.remove(site)
+    spec = importlib.util.spec_from_file_location("dodona_node_test_provider", ROOT / "providers/node-test/provider.py")
+    provider = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(provider)
+    commit, committed = claims.git("rev-parse", "--verify", "HEAD").decode("ascii").strip(), claims.checkout_file
+    # One script that loads node:test under a name of its own, and two whose names alone make them tests.
+    named = ("kernel2/test-plant.js", "kernel2/test.js", "conformance/project/output-trial.test.js")
+    catalogue = json.loads(committed(commit, claims.SCENARIOS))
+    catalogue["sampled"]["C20"] += [{"path": path, "line": "'use strict';"} for path in named]
+
+    with tempfile.TemporaryDirectory(prefix="dodona-staged-claims-") as work, patch.object(
+            claims, "checkout_file", lambda commit, path: json.dumps(catalogue).encode() if path == claims.SCENARIOS else committed(commit, path)):
+        root = pathlib.Path(work)
+        staged = claims.stage_inputs(commit, root)
+        own = {*claims.OBLIGATIONS.values(), *(name for names in planted_defects(root, claims.OBLIGATIONS).values() for name in names)}
+
+        def listed() -> set[str]:
+            with contextlib.chdir(root):
+                return {item["name"] for item in provider.enumerate_obligations(
+                    {"files": [{"path": file.relative_to(root).as_posix()} for file in root.rglob("*") if file.is_file()]})["obligations"]}
+
+        def reads() -> subprocess.CompletedProcess:
+            return subprocess.run(["node", "--test", claims.TEST], cwd=root, capture_output=True, text=True, timeout=120)
+
+        if listed() != own:
+            problems.append(f"claim coverage: where the claims are counted, Node's provider lists {sorted(listed() - own)} as well, and leaves out {sorted(own - listed())}")
+            return
+        done = reads()
+        if done.returncode != 0:
+            problems.append("claim coverage: its check fails on what is staged for it: " + " | ".join((done.stdout + done.stderr).strip().splitlines()[-12:]))
+            return
+        # Controls: the check reads each of these scripts where it is staged, and under its own name the provider would list it.
+        for path in named:
+            data, = [root / name for name in staged if name.startswith(path)]
+            held = data.read_bytes()
+            data.write_bytes(b"")
+            if reads().returncode == 0:
+                problems.append(f"claim coverage: the staged check passed without the text of {path}, which a claim names")
+            data.write_bytes(held)
+            data.rename(root / path)
+            if listed() == own:
+                problems.append(f"claim coverage: {path} staged under its own name was not noticed")
+            (root / path).rename(data)
+
+
+def late_evidence_problems(jobs: dict) -> list[str]:
+    """A count of evidence that reads nothing of another job, but waits for the planted defects, and one that no job makes."""
+    def waits(name: str) -> set[str]:
+        needs = jobs[name].get("needs") or []
+        direct = {needs} if isinstance(needs, str) else set(needs)
+        return direct.union(*map(waits, direct))
+    found, made = [], set()
+    for name, job in jobs.items():
+        for line in "\n".join(str(step.get("run", "")) for step in job.get("steps") or []).splitlines():
+            for script in re.findall(r" \.github/site/(\w+_status\.py) ", line):
+                made.add(script)
+                if "--artifacts " not in line and any(other.startswith("planted-defects") for other in waits(name)):
+                    found.append(f"{name} runs {script}, which reads nothing of another job, only after the planted defects")
+    return found + [f"no job runs {script}" for script in ("claim_coverage_status.py", "guide_status.py", "output_trial_status.py") if script not in made]
+
+
+def gap_evidence_that_needs_no_planted_defect_does_not_wait_for_one() -> None:
+    # The claims and the output trial were counted in the job that waits for the planted defects, though they read nothing of theirs. So
+    # their failure on #521 showed after two hours, and each correction would have cost two more.
+    jobs = workflow_jobs(pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")))
+    found = late_evidence_problems(jobs)
+    problems.extend(f"checks.yml: {each}" for each in found)
+    if found:
+        return
+    for what, job, change in (("the claims counted after the planted defects", "claim-evidence", {"needs": ["scope", "planted-defects-js"]}),
+                              ("the guide counted after a job that waits for them", "provider-guide-evidence", {"needs": "mutation-evidence"}),
+                              ("the output trial counted nowhere", "claim-evidence", {"steps": [step for step in jobs["claim-evidence"]["steps"] if "output_trial" not in str(step.get("run", ""))]})):
+        if not late_evidence_problems({**jobs, job: {**jobs[job], **change}}):
+            problems.append(f"checks.yml: {what} was not noticed")
 
 
 def gap_combined_trace_requires_provider_guide() -> None:
@@ -12443,6 +12532,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_claim_defects_agree_with_the_model_provider,
                gap_output_trial_is_current_and_bound,
                gap_staged_output_trial_reads_beside_itself,
+               gap_staged_claims_list_only_their_own_checks, gap_evidence_that_needs_no_planted_defect_does_not_wait_for_one,
                gap_combined_trace_requires_platform_vectors,
                gap_evidence_files_declare_one_test,
                gap_combined_trace_requires_mutation_evidence,
