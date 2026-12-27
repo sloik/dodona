@@ -5,7 +5,8 @@
 
 A `check` gives its executor one run, and a site's executor takes a batch, as a project run gives it (tools/project_run.py).
 So the run is passed on as a batch of one, and the one report comes back. Two JSON lines are added to RECORD: one when the
-run is asked for, and one when the report is there. The second gives the tools that ran and, in `trouble`, why the run
+run is asked for, with the identity of its description, and one when the report is there. The second gives the tools
+that ran and, in `trouble`, why the run
 shows nothing about the provider, if there is a reason. A host ends a check in `error` on its own when a report does not
 keep its rules, so those rules are asked here too, with the reference host's code. Without this a machine that could not
 run the tool would read as a verdict of `error`, and a fixture that expects one would agree. No host asks whether each
@@ -20,6 +21,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "tools"))
+import canonical  # noqa: E402
 import host  # noqa: E402
 
 
@@ -83,14 +85,14 @@ def trouble(run: dict, report) -> str | None:
     return None
 
 
-def troubles(lines: list[str]) -> list[str | None]:
-    """What RECORD says of each run that was asked for, in order. A run with no second line was ended before its report."""
-    found: list[str | None] = []
+def runs(lines: list[str]) -> list[tuple[str, str | None]]:
+    """The description and any trouble with each run, in order. A run with no second line ended before its report."""
+    found: list[tuple[str, str | None]] = []
     for each in map(json.loads, lines):
         if "asked" in each:
-            found.append("it was ended before its executor reported")
+            found.append((each["description"], "it was ended before its executor reported"))
         else:
-            found[-1] = each["trouble"]
+            found[-1] = found[-1][0], each["trouble"]
     return found
 
 
@@ -102,7 +104,7 @@ def add(record: str, line: dict) -> None:
 def main() -> int:
     record, _, *executor = sys.argv[1:]
     item = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-    add(record, {"asked": item["number"]})
+    add(record, {"asked": item["number"], "description": canonical.identity(item["run"])})
     report, why = None, None
     try:
         done = subprocess.run(executor, input=json.dumps({"runs": [item]}).encode("utf-8"), stdout=subprocess.PIPE)

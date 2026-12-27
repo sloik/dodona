@@ -20,7 +20,10 @@
       "why": "The control: it agrees with its fixture through both kernels, follows the change and says when the ruler gave no answer.",
       "breaks": [],
       "exit": 0,
-      "whole": true
+      "whole": true,
+      "says": {
+        "undeclared_inputs": "Tried each unlisted fixture file alone, absent and with different bytes. This tests no other files, environment variables, network access or reads by the tool."
+      }
     },
     {
       "mode": "always-passes",
@@ -136,7 +139,8 @@
         ]
       ],
       "not_run": [
-        "reach"
+        "reach",
+        "unlisted"
       ],
       "exit": 1
     },
@@ -153,7 +157,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1
     },
@@ -170,7 +175,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1
     },
@@ -187,7 +193,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1
     },
@@ -204,7 +211,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1
     },
@@ -221,7 +229,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1
     },
@@ -238,7 +247,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1
     },
@@ -255,7 +265,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1
     },
@@ -272,7 +283,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1
     },
@@ -289,7 +301,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1
     },
@@ -307,7 +320,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1
     },
@@ -326,7 +340,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1,
       "edit": {
@@ -407,7 +422,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1,
       "edit": {
@@ -445,7 +461,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1,
       "edit": {
@@ -483,7 +500,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1,
       "edit": {
@@ -521,7 +539,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1,
       "edit": {
@@ -559,7 +578,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1,
       "edit": {
@@ -589,7 +609,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1
     },
@@ -608,7 +629,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1,
       "edit": {
@@ -635,7 +657,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 2
     },
@@ -653,7 +676,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 1,
       "name": "a fixture that is not complete",
@@ -709,7 +733,8 @@
       "not_run": [
         "verdicts",
         "reach",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 2,
       "name": "kernels that disagree",
@@ -748,7 +773,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 2,
       "name": "kernels that disagree on a wrong provider",
@@ -763,7 +789,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 2,
       "name": "a kernel that stops",
@@ -777,7 +804,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 2,
       "name": "a kernel that confirms no teardown",
@@ -792,7 +820,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 2,
       "name": "one kernel given twice",
@@ -807,7 +836,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 2,
       "name": "a site without the tool",
@@ -821,7 +851,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 2,
       "name": "an executor that is unavailable",
@@ -835,7 +866,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 2,
       "name": "an executor that cancels",
@@ -849,7 +881,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 2,
       "name": "an executor that times out",
@@ -863,7 +896,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 2,
       "name": "an executor that runs another tool",
@@ -877,7 +911,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 2,
       "name": "an executor that says nothing",
@@ -891,7 +926,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 2,
       "name": "an executor that loses the output",
@@ -905,7 +941,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 2,
       "name": "an executor that keeps the output elsewhere",
@@ -919,7 +956,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 2,
       "name": "an executor that ends its caller",
@@ -933,7 +971,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 2
     },
@@ -945,7 +984,8 @@
         "verdicts",
         "reach",
         "unanswered",
-        "follows-change"
+        "follows-change",
+        "unlisted"
       ],
       "exit": 2,
       "because": "kept.txt, which the run declared, did not come back"
@@ -957,11 +997,94 @@
       "exit": 0
     },
     {
+      "mode": "needs-an-unlisted-file",
+      "why": "Only the absence of wide.txt changes the verdict for narrow. Replacing the bytes leaves it there.",
+      "breaks": [
+        [
+          "unlisted",
+          "another-verdict"
+        ]
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "reads-an-unlisted-file",
+      "why": "A missing narrow.txt means the usual value. Only other bytes change the verdict for wide.",
+      "breaks": [
+        [
+          "unlisted",
+          "another-verdict"
+        ]
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "compares-two-unlisted-files",
+      "why": "Two settings agree when both disappear or both get the same other bytes. The kit has to try them separately.",
+      "edit": {
+        "set": {
+          "files": [
+            "copy.txt",
+            "narrow.txt",
+            "wide.txt"
+          ]
+        },
+        "files": {
+          "project/copy.txt": "short\n"
+        }
+      },
+      "breaks": [
+        [
+          "unlisted",
+          "another-verdict"
+        ]
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "chooses-a-limit-from-an-unlisted-file",
+      "why": "Only the run limit of a planted defect changes. The number of runs and the verdict stay the same.",
+      "breaks": [
+        [
+          "unlisted",
+          "another-run"
+        ]
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "right",
+      "name": "the second kernel stops during an unlisted file trial",
+      "why": "The missing answer leaves just this rule unjudged. Other checks still find the original bytes.",
+      "second": "stops-on-unlisted",
+      "breaks": [],
+      "not_run": [
+        "unlisted"
+      ],
+      "exit": 2,
+      "says": {
+        "undeclared_inputs": "The trials of unlisted fixture files did not finish."
+      }
+    },
+    {
+      "mode": "lists-the-file-it-reads",
+      "why": "The check of wide lists narrow.txt as an input too. Its contents can matter.",
+      "breaks": [],
+      "exit": 0,
+      "whole": true,
+      "says": {
+        "undeclared_inputs": "Tried each unlisted fixture file alone, absent and with different bytes. This tests no other files, environment variables, network access or reads by the tool."
+      }
+    },
+    {
       "mode": "leaves-its-lists-out",
       "why": "The control for an obligation without `inputs` and `targets`: its check may read every file (decision 0086).",
       "breaks": [],
       "exit": 0,
-      "whole": true
+      "whole": true,
+      "says": {
+        "undeclared_inputs": "Every fixture file is an input of every check. There was no unlisted file to try."
+      }
     },
     {
       "mode": "right",

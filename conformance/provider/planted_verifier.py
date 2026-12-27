@@ -4,9 +4,9 @@
 
 It judges part 3 of the provider kit (decision 0072), as `planted_provider.py` judges parts 1 and 2, whose session it
 uses. It checks that no line of a text file is longer than ten characters, and plants one defect for `narrow.txt`. In
-the modes `right`, `declares-a-file-it-may-lack`, `leaves-its-lists-out` and `can-use-a-tool-of-the-project` it must be
-accepted. Every other mode is wrong in one place or asks for what the planted site cannot do, and `answer-cases.json` says what
-the kit must report of it.
+the modes `right`, `declares-a-file-it-may-lack`, `leaves-its-lists-out`, `lists-the-file-it-reads` and
+`can-use-a-tool-of-the-project` it must be accepted. Every other mode is wrong in one place or asks for what the
+planted site cannot do, and `answer-cases.json` says what the kit must report of it.
 """
 import pathlib
 import sys
@@ -38,8 +38,12 @@ def manifest() -> dict:
 def obligations(paths: list[str]) -> list[dict]:
     found = []
     for path in paths:
+        if MODE == "compares-two-unlisted-files" and path == "copy.txt":
+            continue  # a setting, with no check of its own
         name = path.removesuffix(".txt")
         plain = {"name": name, "kind": "check", "specified_by": [path], "targets": [path], "expect": "holds", "config": {}, "inputs": [path]}
+        if MODE == "lists-the-file-it-reads" and name == "wide":
+            plain["inputs"] = ["narrow.txt", "wide.txt"]
         found.append(plain)
         if name == "narrow":
             found.append({**plain, "name": "narrow::defect:long-line", "expect": "violated", "defect_of": "narrow", "config": {"plant": "long-line"}})
@@ -72,6 +76,15 @@ def verdict(obligation: dict, said: str) -> dict:
     """What the ruler's output means for the obligation. No output is no answer, never a verdict."""
     planted = obligation["expect"] == "violated"
     answer = {"fits": "passed", "too": "failed"}.get(said.split(" ")[0])
+    if answer and MODE == "needs-an-unlisted-file" and obligation["name"] == "narrow" and not pathlib.Path("wide.txt").is_file():
+        answer = "failed"
+    if answer and obligation["name"] == "wide":
+        def setting(path: str) -> bytes:
+            return pathlib.Path(path).read_bytes() if pathlib.Path(path).is_file() else b"short\n"
+        if MODE in ("reads-an-unlisted-file", "lists-the-file-it-reads", "leaves-its-lists-out") and setting("narrow.txt") != b"short\n":
+            answer = "passed"
+        if MODE == "compares-two-unlisted-files" and setting("narrow.txt") != setting("copy.txt"):
+            answer = "passed"
     if answer and planted:
         answer = {"passed": "failed", "failed": "passed"}[answer]
     if MODE == "always-passes":
@@ -123,6 +136,8 @@ def answer(request: dict, offered: list, started: dict) -> dict:
                               "args": ["../" + args[0]] if MODE == "describes-a-run-no-host-accepts" else args,
                               "inputs": body["inputs"], "outputs": outputs(), "limits": {"wall_ms": 20000, "output_bytes": 1000},
                               "platform": body["platform"], "tools": [{"name": t["name"], "digest": t["digest"]} for t in body["tools"] if t["name"] != "shelf"]}}
+            if MODE == "chooses-a-limit-from-an-unlisted-file" and body["obligation"].get("defect_of") and not pathlib.Path("wide.txt").is_file():
+                given["next"]["limits"]["output_bytes"] = 2000
     elif body["check"] in started:
         said = pathlib.Path(body["report"]["captured_output"]["path"]).read_text(encoding="utf-8")
         given = {"final": verdict(started[body["check"]], said)}

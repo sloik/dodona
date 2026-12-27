@@ -539,6 +539,7 @@ Only a provider that passes all three parts passes the kit. One that offers no `
 | `reach` | answers | Every `passed` and `failed` says how far the check looked, in the final's `reach` ([the rules for checks](#rules-for-checks-that-need-tools) say what to put there). The kit judges that it is there, not whether it is true |
 | `unanswered` | answers | When the tool exits without answering, you answer `error`, after a run. A fixture that says why its tool always answers leaves this out, and the result quotes the reason |
 | `follows-change` | answers | After the declared change the verdict is the one stated, and with the bytes back it is the first one again |
+| `unlisted` | answers | The verdict and the runs you ask for stay the same when a fixture file outside this check's inputs disappears or its bytes change |
 | `undeclared` | only with `--undeclared` | After a change your fixture does not declare, the verdict is the one stated by whoever made it |
 
 The kit asks for every capability of the protocol, whether you offer it or not. Its requests are well-formed, name small text files that exist in the folder, and mean nothing to your tool: an `error` such as `invalid-request` is a good answer, and so is a `result` that lists nothing. If you answer a check with `next`, the kit runs nothing; it sends back the report of a run that exited with status 1 and printed nothing, and you must answer that too.
@@ -583,7 +584,11 @@ Each rule ends `held`, `BROKEN` with the reason, or `NOT RUN`. The exit status i
 
 The last line is the result, as JSON. Beside the rules it names the kit's commit, the protocol version, the platform, and your provider: the name and version of its manifest and the digest of each file its command names. When your answers were judged it also names the kernels, the executor and who supplied it, the fixture's files and the tools, each with its digest. Keep it whole when you record a run, and say who wrote the fixture. The kit's `commit` is `null` when its files are a copy and not a checkout: then write down yourself which commit they are from.
 
-The kit judges a provider only on what its fixture exercises: a wrong verdict in a case your fixture does not hold goes unnoticed. The kit does not look for files a provider reads and does not declare, so a pass of a rule says nothing about that. Without a fixture it does not judge whether your verdicts are right or whether the runs you describe would be accepted ([Rules for checks that need tools](#rules-for-checks-that-need-tools)). It never judges a whole project's run. One difference to know of: a manifest without `tools` fits the schema and passes here, but a check refuses it (`bad-manifest`), so always give the list, empty if you need none.
+**Files outside the inputs.** If the limit for `wide.txt` comes from `limit.txt`, put both files in the fixture and list both in that check's `inputs`. Otherwise changing the limit can leave an old pass in force. Omitting `inputs` includes every file given to your provider.
+
+The kit tries one unlisted fixture file at a time. In a private copy it asks the first kernel again with that file absent and the second with different bytes. It compares each kernel with its own first answer. A different verdict breaks `unlisted` with `another-verdict`. Changing even one option in a requested run breaks it with `another-run`, even if the verdict stays the same. The result's `undeclared_inputs` says what was tried or why there was nothing to try. If a trial cannot finish, it earns no pass. It does not vary environment variables or network access. The kit cannot tell which files your tool opened.
+
+The kit judges a provider only on what its fixture exercises: a wrong verdict in a case your fixture does not hold goes unnoticed. Without a fixture it does not judge whether your verdicts are right or whether the runs you describe would be accepted ([Rules for checks that need tools](#rules-for-checks-that-need-tools)). It never judges a whole project's run. One difference to know of: a manifest without `tools` fits the schema and passes here, but a check refuses it (`bad-manifest`), so always give the list, empty if you need none.
 
 ### Planting a defect for a tool that only reads files
 
@@ -698,5 +703,5 @@ Go on with [step 3 of the page](first-run.md#3-commit-and-ask).
 Use the [canonical encoding](../protocol/canonical-encoding.md) and
 [path check](../protocol/path-check.md) vectors for identities and paths.
 The [conformance kit](../conformance/README.md) describes the native project
-commands and the cases they exercise. A conformance kit that perturbs a
-provider's environment to find undeclared inputs remains future work.
+commands and the cases they exercise. See [decision 0095](../decisions/0095-a-check-gives-the-same-answer-when-an-unlisted-file-changes.md)
+for the limits of the provider kit's file trials.

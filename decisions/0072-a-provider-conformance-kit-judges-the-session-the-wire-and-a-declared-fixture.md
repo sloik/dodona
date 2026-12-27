@@ -15,6 +15,8 @@ amends:
 
 # 0072. A provider conformance kit judges the session, the wire, and a fixture the provider's author declares
 
+[Amended by 0095](0095-a-check-gives-the-same-answer-when-an-unlisted-file-changes.md), once that record is accepted and built. Part 3 tries changes to fixture files a check leaves out of its inputs.
+
 ## Context
 
 Intent 0003's deferred criterion 3 closes when "an agent given only the documents in protocol/ and docs/ writes a provider for a tool the authors did not choose, and the provider passes the conformance kit". The conformance kit judges hosts and kernels. [protocol/README.md](../protocol/README.md) lists "a conformance kit that judges a provider rather than a host" as still to be written. Until one exists, no 0003/3 trial can meet the condition. The criterion's 90-day clock started with 0003's delivery, and [decision 0066](0066-in-a-project-its-agents-own-the-trial-session-records-a-deferred-gates-observation.md) leaves the kit undecided.

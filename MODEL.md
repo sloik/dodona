@@ -239,7 +239,9 @@ Declared by each provider in its manifest, for example: the model checker is cor
 
 Reported per record, for example: this proof used these axioms; this run was not isolated.
 
-Assumptions 1, 2 and 5 are not left as pure trust. The executor's report is compared with the lock, and a second run under the same key can expose a wrong verdict as a conflict. A second platform can do the same only when both give the check the same key. None of that removes the assumption; it makes violations more likely to be seen. Nothing looks for undeclared inputs today: when a check reads a file or an environment variable its provider did not list, a change to it changes no key, and an old pass is used again ([issue 426](https://github.com/sloik/dodona/issues/426)).
+Assumptions 1, 2 and 5 are not left as pure trust. The executor's report is compared with the lock, and a second run under the same key can expose a wrong verdict as a conflict. A second platform can do the same only when both give the check the same key. None of that removes the assumption; it makes violations more likely to be seen. A file or environment variable outside the declared inputs can still change the verdict without changing the key. An old pass may then be used again ([issue 426](https://github.com/sloik/dodona/issues/426)).
+
+[Decision 0095](decisions/0095-a-check-gives-the-same-answer-when-an-unlisted-file-changes.md) gives the provider kit a way to expose some such mistakes. The kit tries one unlisted fixture file at a time. It repeats the same check and compares the verdict and the runs the provider asks for. It does not vary environment variables or network access. A pass leaves the assumption in place.
 
 ## 7. Agent interface
 

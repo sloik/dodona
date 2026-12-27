@@ -7,7 +7,8 @@ conformance kit; `answer-cases.json` names the ways each misbehaves.
 Executor modes: `runs`; `is-unavailable`, `cancels` and `times-out`, which end every run that way; `runs-another-tool`, which
 reports another digest; `says-nothing`, which prints no answer; `loses-the-output`, which names bytes that are not there;
 `keeps-the-output-elsewhere`, which names them by a path no host reads; `ends-its-caller`, so that no report comes back.
-Host modes: `agrees`; `turns-verdicts`, which answers `passed` for `failed` and the reverse; `stops`, which exits with an
+Host modes: `agrees`; `turns-verdicts`, which answers `passed` for `failed` and the reverse; `stops-on-unlisted`, which
+ends when the kit tries other bytes in an unlisted file; `stops`, which exits with an
 error; `confirms-no-teardown`, which could not confirm that the provider was ended; `shows-no-reach`, which leaves out
 how far a result looked, as a kernel from before decision 0080 does; `shows-another-reach`, which says it did not finish.
 """
@@ -66,7 +67,7 @@ def executor(mode: str) -> int:
 
 
 def second_host(mode: str) -> int:
-    if mode == "stops":
+    if mode == "stops" or mode == "stops-on-unlisted" and not pathlib.Path("wide.txt").read_bytes().isascii():
         return 1
     done = subprocess.run([sys.executable, str(HOST), "check"], input=sys.stdin.buffer.read(), stdout=subprocess.PIPE)
     answer = json.loads(done.stdout)
