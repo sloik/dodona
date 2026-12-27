@@ -47,6 +47,7 @@ Stage-0 helpers ([decision 0023](../decisions/0023-stage-0-checks-run-in-ci-with
 | [run_run_cases.py](run_run_cases.py) | Judges a project's run against scripted providers and a batch executor |
 | [run_status_cases.py](run_status_cases.py) | Judges a project's status against scripted providers and the reference report |
 | [run_vectors.py](run_vectors.py) | Judges a kernel against the canonical-encoding vectors |
+| [sessions.py](sessions.py) | Reads from the commits which sessions did the work that an entry judges. `confirm.py` and `check_docs.py` use it, and [records/sessions.toml](../records/sessions.toml) says which lines of a commit message name a session |
 | [status.py](status.py) | Reports this project's status. Supply `--as-of` as a UTC second to judge deferred deadlines. With `--from-native-report`, lists each effective criterion without current evidence |
 | [tooltree.py](tooltree.py) | Reference for the [digest of a tool tree](../protocol/tool-tree-digest.md) |
 | [use.py](use.py) | For a project of your own: writes down where this machine has its tools, asks a kernel for a status or a run, and tells the answer in a few lines. [A first run](../docs/first-run.md) uses it |

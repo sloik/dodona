@@ -5,6 +5,8 @@ status: proposed
 date: 2026-12-24
 governs:
   - tools/confirm.py
+  - tools/sessions.py
+  - records/sessions.toml
   - records/README.md
 supersedes: []
 amends:
@@ -34,13 +36,13 @@ dodona is still being built. A rule that would put this project back to `draft` 
 
 **3. The tool collects them, and the agent that starts the reviewers adds what it knows.** The tool reads the names that the commits give. A commit that names no session is shown by its identity, and the tool asks who made it. The answer is a session, or `unknown`. Which line of a commit names its session is configuration, because each agent's harness writes its own. A harness that has no name for its sessions can use any one plain name for the length of a sitting.
 
-**4. A reviewer who is among the workers is refused.** The tool stops before a kernel is asked. That is what 0053 already demands of a reviewer, and today nothing compares the two.
+**4. A reviewer who is among the workers is refused.** So is one who made any other commit that the tool can see, on whatever branch and also after the state that is judged. The tool stops before a kernel is asked. That is what 0053 already demands of a reviewer, and today nothing compares the two. With rule 6 it also follows that a session which judged doesn't commit the entry: its commit would rule it out of every later one. An agent that works on the project commits it, as the brief for a confirming reviewer already says.
 
 **5. An unknown maker is shown and doesn't stop the entry, as long as at least one session is known.** The number of commits whose maker is unknown is shown before the entry is made. It is written beside the entry in `records/README.md`, also when it is zero, because the ledger alone would show a clean `helper`. The act then says: these reviewers are none of the sessions we know of. It doesn't say more than that, and neither may a text about it.
 
-**6. From now on a commit names its session.** The check that compares a change with `main` refuses a commit to an intent, or to a file that an intent's checks name, that gives none. So the number of unknown makers can only stay or fall.
+**6. From now on a commit names its session.** The check that compares a change with `main` refuses a commit that changes a file itself and names none. It asks this for every file, not only for the ones an entry judges today. Which files a check names is known only after a run, and rule 4 needs every session that changed this repository. A commit made before the rule reached its branch isn't asked. So the number of unknown makers can only stay or fall.
 
-**7. The six confirmations already made stay as they are until each intent is next confirmed.** This is an interim rule. It ends for an intent with its next confirmation, and any change of an intent's criteria already asks for one. Until then `records/README.md` says, beside each, that the worker's session was never recorded and that `helper` rests on the reviewers' word alone. A repository check counts the entries with the old text and refuses a seventh.
+**7. Entries made before this is built stay as they are.** There were six confirmations when this record was written, and more entries have been made since with the tool as it was. For a confirmation this is an interim rule. It ends with the next confirmation of that intent, and any change of an intent's criteria already asks for one. An observation is made once, so it keeps the text. `records/README.md` says, beside each of these entries, that the worker's session was never recorded and that `helper` rests on the word of whoever judged. A repository check names them one by one and refuses the old text in any other.
 
 ## What this makes weaker
 
@@ -67,13 +69,15 @@ What stays: a reviewer declares in its report that it never worked on this repos
 - An entry made after this is built whose worker's session is a text that names no session.
 - An entry whose reviewers include a session that worked on what it judges.
 - Commits whose maker is `unknown` that keep being made, so that the lists say less each time.
-- A seventh entry with the old text, or a text that calls the six old confirmations separate without saying what is missing.
+- An entry made after this is built that holds the old text, or a text that calls the older entries separate without saying what is missing.
 
 ## Consequences
 
-Nothing below is built, and until this record is accepted the tool writes what it writes today. Each check comes first and is seen to fail.
+Each check below came first and was seen to fail. All of it reaches `main` in one change, and only once this record is accepted.
 
-1. **`tools/confirm.py`** collects the sessions, asks about commits without one, refuses a reviewer among the workers, and writes the list or nothing. Tests cover each refusal, with a planted copy that drops it.
-2. **`tools/check_repo.py`** counts the old text in the owner's ledger, and refuses an entry made under rule 5 without its number in `records/README.md`. The check on new commits goes where a change is compared with `main`, because a shallow copy of the repository has no history to read.
-3. **`records/README.md`** and the briefs for reviewers say what the worker's session means and what it doesn't show.
-4. **Projects that use dodona** keep writing the field themselves. The guide tells them what to put there, and that an empty one earns nothing.
+1. **`tools/confirm.py`** collects the sessions, asks about commits that name none, refuses a reviewer who changed this repository, and writes the list. It refuses an entry about work that no known session did, which would be graded `self`. Tests cover each refusal, with planted copies that drop them.
+2. **`tools/sessions.py`** reads the names from the history, and [`records/sessions.toml`](../records/sessions.toml) says which lines of a commit message give one.
+3. **`tools/check_docs.py`**, which compares a change with `main`, asks each commit for its session. That can't be done in `tools/check_repo.py`, because a shallow copy of the repository has no history to read. The two files that rule 6 is read with now count as deciding how a change is judged, so a change to them needs a review by a session apart from its author.
+4. **`tools/check_repo.py`** holds the owner's ledger and the table in [`records/README.md`](../records/README.md) together: a list of names in every act, or nothing; one row for each entry; the old text only in the entries made before this; and no reviewer among the workers.
+5. **`records/README.md`** and the briefs for reviewers say what the worker's session means and what it doesn't show. The briefs ask each reviewer for the name its harness knows it by.
+6. **Projects that use dodona** write the field themselves. [The guide](../docs/first-run.md) says what to put there and that an empty one earns nothing.
