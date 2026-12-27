@@ -529,6 +529,13 @@
    "says": "evidence-record.schema.json: no strength condition for"
   },
   {
+   "check": "gap_evidence_that_needs_no_planted_defect_does_not_wait_for_one",
+   "file": ".github/workflows/checks.yml",
+   "find": "    name: Count claim and output trial evidence\n    needs: scope\n",
+   "replace": "    name: Count claim and output trial evidence\n    needs: [scope, planted-defects-js]\n",
+   "says": "claim-evidence runs claim_coverage_status.py, which reads nothing of another job, only after the planted defects"
+  },
+  {
    "check": "gap_executor_capture_uses_file_ref_contract",
    "file": "tools/host.py",
    "find": "set(capture) - {\"path\", \"identity\", \"name\"}",
@@ -559,8 +566,8 @@
   {
    "check": "gap_full_qualification_job_limit",
    "file": ".github/workflows/checks.yml",
-   "find": "    timeout-minutes: 60",
-   "replace": "    timeout-minutes: 61",
+   "find": "    timeout-minutes: 60\n    steps: &platform_steps\n",
+   "replace": "    timeout-minutes: 61\n    steps: &platform_steps\n",
    "says": "checks.yml: full qualification must set a 60-minute job limit"
   },
   {
@@ -919,6 +926,13 @@
    "find": "V=\"$RUNNER_TEMP/venv-vectors\"",
    "replace": "python3 -m venv \"$V\"",
    "says": "require .github/site/vector_status.py"
+  },
+  {
+   "check": "gap_no_file_stands_in_for_a_module",
+   "file": ".github/workflows/lint.yml",
+   "find": " --isolated --ignore-noqa --no-respect-gitignore",
+   "replace": " --isolated --no-respect-gitignore",
+   "says": "the Python lint must look for modules named like Python's own, with no setting or waiver from the checkout"
   },
   {
    "check": "gap_no_generated_files_are_tracked",
@@ -1473,6 +1487,13 @@
    "find": "working_comparison",
    "replace": "working_comparisoq",
    "says": "Stage-0 status must report the policy bytes it used and the"
+  },
+  {
+   "check": "gap_staged_claims_list_only_their_own_checks",
+   "file": ".github/site/claim_coverage_status.py",
+   "find": "return f\"{path}.txt\" if SCRIPT.fullmatch(path) and path not in",
+   "replace": "return f\"{path}.txt\" if not path and path not in",
+   "says": "where the claims are counted, Node's provider lists"
   },
   {
    "check": "gap_staged_output_trial_reads_beside_itself",
