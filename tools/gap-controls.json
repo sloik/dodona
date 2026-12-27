@@ -92,6 +92,13 @@
    "says": ", which its tool-versions.txt does not record"
   },
   {
+   "check": "gap_a_run_of_some_cases_never_passes_for_all",
+   "file": ".github/workflows/checks.yml",
+   "find": "tools/run_kit.py -- kernel/target/release/dodona-kernel scenario",
+   "replace": "tools/run_kit.py --only -- kernel/target/release/dodona-kernel scenario",
+   "says": ".github/workflows/checks.yml: names --only beside a judge of the kit"
+  },
+  {
    "check": "gap_a_second_valid_review_is_refused",
    "file": "records/confirmation-brief.md",
    "find": "--attempts FILE",
@@ -473,6 +480,13 @@
    "find": "    \"kernel/design\": ",
    "replace": "    \"kernel/other\": ",
    "says": "model case kernel/design has no scenario in the conformance kit and no stated reason"
+  },
+  {
+   "check": "gap_every_planted_defect_names_its_case",
+   "file": "kernel2/defects.json",
+   "find": "\"witness\": \"run_kit: varying/wait_for_every_slot\"",
+   "replace": "\"witnesses\": \"run_kit: varying/wait_for_every_slot\"",
+   "says": "kernel2/defects.json: 1 planted defects name no case that rejects them"
   },
   {
    "check": "gap_every_property_has_a_defect",
