@@ -55,7 +55,7 @@ The two providers that come with dodona make none of these mistakes. Whoever wri
 
 - **Whether the defect is a good one.** A provider can plant something that has little to do with what the check is about. The kernel only knows that the check noticed it.
 - **A second defect that isn't caught.** Then the first one may have been found for the wrong reason. The report says that the second failed, and the check still counts as shown.
-- **A goal that rests only on planted defects.** It is met when they pass, even if the check itself never ran. That was so before, and whoever confirms a goal sees the names of its checks.
+- **A goal that rests only on planted defects.** It is met when they pass, even if the check itself never ran. That was so before, and one of dodona's own goals does it on purpose. But a confirmation covers only the names of a goal's checks. If one of them becomes a planted defect under the same name, the goal still counts it ([issue 539](https://github.com/sloik/dodona/issues/539)).
 - **What else a key leaves out.** The `kind` of an obligation isn't in it. If two files have the same text, the key doesn't say which of them is in `specified_by` and which in `targets`. That only matters when a provider takes these from a file that it doesn't list among the check's inputs.
 
 ## Alternatives considered
