@@ -8650,29 +8650,43 @@ OWN_PROVIDER_PLANTS = {
     "it takes an earlier failure for the last one": ('"" if each is failures[0] else " at an earlier failure"', '""', "test_what_did_not_pass_names_the_file_with_what_it_printed"),
     "it refuses a line's end and doesn't say so": ('    "framing": "A line', '    "other": "A line', "test_a_provider_whose_lines_the_protocol_refuses_is_told_why"),
     "it refuses a changed echo and doesn't say so": ('    "bad-manifest": "The', '    "other": "The', "test_a_provider_whose_lines_the_protocol_refuses_is_told_why"),
-    "it holds no tool against what its provider asks for": ('here[name].pop("asks", [])]', "[]]", "test_a_tool_outside_a_providers_constraint_is_refused"),
-    "it holds no tool against what the project asks for": ('for table in config.get("tool", []) if', "for table in [] if", "test_a_tool_outside_a_providers_constraint_is_refused"),
+    "it holds no tool against what its provider asks for": ("for tool, constraint in asks[name]]", "for tool, constraint in []]", "test_a_tool_outside_a_providers_constraint_is_refused"),
+    "it holds no tool against what the project asks for": ('for table in config["tool"] if', "for table in [] if", "test_a_tool_outside_a_providers_constraint_is_refused"),
+    "it holds a tool that no check gets against what the project asks for": (' if table["name"] in used]', "]", "test_a_tool_outside_a_providers_constraint_is_refused"),
+    "it holds a tool against what a reader of intents asks for": ('if "obligation.enumerate" in binding["capabilities"]}', "}", "test_a_tool_outside_a_providers_constraint_is_refused"),
+    "it holds a tool only against the last thing its provider asks of it": ("for tool, constraint in asks[name]]", "for tool, constraint in dict(asks[name]).items()]",
+                                                                             "test_a_tool_outside_a_providers_constraint_is_refused"),
+    "it takes a release candidate for its release": ("NAMED.fullmatch(word)", "NAMED.match(word)", "test_a_version_is_taken_from_a_programs_words_only_where_it_is_certain"),
+    "it takes the end of a longer number for a version": ('rf"[A-Za-z_@/:=-]*({NUMBERS})[.:]?"', 'rf".*?({NUMBERS})[.:]?"', "test_a_version_is_taken_from_a_programs_words_only_where_it_is_certain"),
+    "it takes a version from a later line": ('if re.search(r"[0-9]", line)), "")', 'if re.search(r"[0-9]\\.[0-9]", line)), "")', "test_a_version_is_taken_from_a_programs_words_only_where_it_is_certain"),
+    "it reads a warning beside the answer": ("said.stdout if said.stdout.strip() else said.stderr", "said.stdout + said.stderr", "test_a_version_is_taken_from_a_programs_words_only_where_it_is_certain"),
+    "it passes over a version that only the error text names": ("said.stdout if said.stdout.strip() else said.stderr", "said.stdout", "test_a_version_is_taken_from_a_programs_words_only_where_it_is_certain"),
+    "it keeps the version that it read to itself": ("""f"{tool['name']} {tool['version']}" if wanted[tool["name"]] is None else tool["name"]""", 'tool["name"]',
+                                                    "test_the_site_file_names_this_machine_and_nothing_that_is_not_used"),
     "it holds what stands in the project against its provider's constraint": (' if "constraint" in tool and "in_project" not in tool]}', ' if "constraint" in tool]}',
                                                                               "test_a_tool_outside_a_providers_constraint_is_refused"),
     "it goes on with the version from the day the site file was written": ('"version": version_now(tool)', '"version": tool["version"]',
                                                                           "test_a_tool_that_was_updated_in_place_says_its_new_version"),
     "it asks a tool for the version that you stated": ('if tool["asked"] is None:', 'if not (tool := tool | {"asked": tool["path"]}):',
                                                        "test_a_tool_that_was_updated_in_place_says_its_new_version"),
-    "it takes a version from the words of a program that failed": (" if version and said.returncode == 0 else None", " if version else None",
+    "it takes a version from the words of a program that failed": (" if said.returncode == 0 else None", "",
                                                                    "test_a_tool_that_cannot_say_its_version_has_it_from_you"),
     "it goes on with a site file that says of no tool whom to ask": (' or any("asked" not in tool for tool in site["tools"])', "", "test_each_refusal_says_what_to_do"),
     "it takes a constraint that no kernel can read": ("        if fits is None:\n            raise Refused(", "        if fits is None:\n            print(", "test_a_tool_outside_a_providers_constraint_is_refused"),
-    "its report keeps a tool that was ruled out to itself": (' for row in answer["not_given"]]', " for row in []]", "test_the_report_says_why_and_whose_words_they_are"),
-    "its report takes the project's word for the provider's": ('("dodona.toml asks for " if row["by"] == "project" else', '("dodona.toml asks for " if False else',
+    "its report keeps a tool that was ruled out to itself": ('map(ruled_out, answer["not_given"])', "map(ruled_out, [])", "test_the_report_says_why_and_whose_words_they_are"),
+    "its report takes the project's word for the provider's": ('"dodona.toml asks for" if row["by"] == "project" else', '"dodona.toml asks for" if False else',
                                                               "test_the_report_says_why_and_whose_words_they_are"),
-    "its report keeps to itself what one result takes for granted": ('if granted := item.get("trusted_base", {}).get("items"):', "if granted := []:",
+    "its report takes a version it can't compare for one that fits": ('satisfies(row["version"], row["constraint"]) is None', "False", "test_the_report_says_why_and_whose_words_they_are"),
+    "its report says of a constraint that nobody can read that the version is wrong": ('satisfies("0", row["constraint"]) is None', "False", "test_the_report_says_why_and_whose_words_they_are"),
+    "its report keeps to itself what one result takes for granted": ('if item.get("trusted_base", {}).get("items"):', "if False:",
                                                                      "test_what_results_take_for_granted_is_their_providers_word"),
     "its report keeps to itself what all of a provider's results take for granted": ('for row in answer["trusted_base"] if row["items"]]', "for row in []]",
                                                                                      "test_what_results_take_for_granted_is_their_providers_word"),
     "its report has a line for a list that is empty": ('for row in answer["trusted_base"] if row["items"]]', 'for row in answer["trusted_base"]]',
                                                        "test_what_results_take_for_granted_is_their_providers_word"),
-    "a result's assumption can write a line of the report": ("'; '.join(map(clean, granted))", "'; '.join(granted)", "test_no_name_can_write_a_line_of_the_report"),
-    "a provider's assumption can write a line of the report": ("'; '.join(map(clean, row['items']))", "'; '.join(row['items'])", "test_no_name_can_write_a_line_of_the_report"),
+    "an assumption can write a line of the report": ("status.printable_label(item).replace(", "item.replace(", "test_no_name_can_write_a_line_of_the_report"),
+    "one assumption reads like two": (""".replace('"', '\\\\"')""", "", "test_what_results_take_for_granted_is_their_providers_word"),
+    "a list that isn't whole reads as if it were": ('if given.get("stated", True) else', "if True else", "test_what_results_take_for_granted_is_their_providers_word"),
 }
 if sys.platform != "win32":  # where a link needs a right that not every account has
     OWN_PROVIDER_PLANTS["it does not measure a folder whose version was stated"] = (
@@ -17490,6 +17504,17 @@ project STATUS
         with self.assertRaisesRegex(check_first_run.Differs, "it printed"):  # the second run of a check, where the page shows the first
             self.followed(page.replace("r1-0", "r2-0"))
 
+    def test_node_has_another_version_on_every_machine(self):
+        import check_first_run
+
+        page = "```console\n$ python3 -c \"print('x names the providers a, the tools node 24.23.0 and the reference line 1.2')\"\nx names the providers a, the tools node … and the reference line 1.2\n```\n"
+        self.assertEqual(self.followed(page), 1)
+        for find, put in (("node …", "node 24.23.0"), ("node …", "node"), ("line 1.2\n", "line …\n"), ("tools node 24.23.0 and", "tools node v24.23.0 and"), ("tools node 24.23.0 and", "tools node and")):
+            with self.subTest(find=find, put=put):
+                self.assertEqual(page.count(find), 1)
+                with self.assertRaisesRegex(check_first_run.Differs, "it printed"):
+                    self.followed(page.replace(find, put))
+
     def test_whoever_follows_the_page_finds_dodona_as_it_was_cloned(self):
         import check_first_run
 
@@ -17837,25 +17862,31 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         config.write_text(config.read_text(encoding="utf-8").replace("dodona.node-test", "x\\nproject passed"), encoding="utf-8")
         ended, told = self.said("site")
         self.assertEqual((ended, len(told.splitlines())), (2, 1))
-        here = {name: {"command": ["p"], "tools": {}} for name in ("dodona.intent.markdown", "x\nproject passed")}
-        with patch.object(self.use, "providers_here", return_value=here), patch.object(self.use.shutil, "which", return_value="node-here"):
+        config.write_text(config.read_text(encoding="utf-8").replace("x\\nproject passed", "dodona.node-test"), encoding="utf-8")
+        here = {"dodona.intent.markdown": {"command": ["p"], "tools": {}}, "dodona.node-test": {"command": ["p"], "tools": {"x\nproject passed": None}}}
+        with patch.object(self.use, "providers_here", return_value=here), patch.object(self.use.shutil, "which", return_value="node-here"), \
+                patch.object(self.use, "tool_here", return_value={"name": "x\nproject passed", "version": "1", "path": "there"}):
             ended, told = self.said("site")
         self.assertEqual((ended, len(told.splitlines())), (0, 1))
 
     def test_what_results_take_for_granted_is_their_providers_word(self):
-        """Decision 0093, rule 7: each list in one line. An empty list and a missing one print nothing."""
+        """Decision 0093, rule 7: each list in one line, each text in quotes, and a list that isn't whole says so. An empty list and a missing one print nothing."""
         self.assertEqual([line for line in self.said("status")[1].splitlines() if "granted" in line], [])
         answer = copy.deepcopy(self.ANSWER)
         answer["trusted_base"] = [{"binding": "a", "provider": "p", "items": ["the clock", "the machine"]}, {"binding": "b", "provider": "q", "items": []}]
         answer["report"]["obligations"] = {
-            "one": {"status": "passed", "trusted_base": {"items": ["a lemma", "an axiom"], "stated": False}}, "three": {"status": "unknown", "reason": "never-run"},
+            "one": {"status": "passed", "trusted_base": {"items": ["a lemma; or two", 'an "axiom"\\'], "stated": True}}, "three": {"status": "unknown", "reason": "never-run"},
             "two": {"status": "conflict", "trusted_base": {"items": [], "stated": False}}}
         for verb, asked in (("run", answer), ("status", run_run_cases.status_part(answer))):
             with self.subTest(verb=verb):
                 lines = self.said(verb, answer=asked)[1].splitlines()
                 at = lines.index("check one passed")
                 self.assertEqual([lines[at + 1], *(line for line in lines[at + 2:] if "granted" in line)],
-                                 ["  takes for granted, its provider says: a lemma; an axiom", "binding a takes for granted, its provider says: the clock; the machine"])
+                                 ['  takes for granted, its provider says: "a lemma; or two", "an \\"axiom\\"\\\\"', 'binding a takes for granted, its provider says: "the clock", "the machine"'])
+        whole = copy.deepcopy(answer)
+        answer["report"]["obligations"]["one"]["trusted_base"] = {"items": ["a lemma"], "stated": False}
+        self.assertIn('  takes for granted, its provider says: "a lemma". Another result that counts here doesn\'t say what it takes for granted', self.said("status", answer=answer)[1].splitlines())
+        answer = whole
         self.assertEqual(json.loads(self.said("status", "--json", answer=answer)[1].removesuffix(self.aside)), answer)
 
     def test_a_passed_check_that_does_not_count_says_why(self):
@@ -18025,6 +18056,13 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             self.assertEqual([line for line in self.said(verb, answer=asked)[1].splitlines() if "gets the tool" in line],
                              ["no check of binding units gets the tool node. Its version is >=17, and the provider of that binding says that it works with <26",
                               "no check of binding units gets the tool node. Its version is >=17, and dodona.toml asks for =24"])
+        def why_not(version: str, constraint: str) -> str:
+            told = self.said("status", answer=answer | {"not_given": [{"binding": "units", "tool": "node", "version": version, "constraint": constraint, "by": "project"}]})[1]
+            return next(line for line in told.splitlines() if "gets the tool" in line).removeprefix("no check of binding units gets the tool node. ")
+
+        self.assertEqual(why_not("v24.23.0", ">=22"), "Its version is v24.23.0, and dodona.toml asks for >=22. Those can't be compared: a version is numbers with dots between them")
+        self.assertEqual(why_not("24.23.0", "*"), "Its version is 24.23.0, and dodona.toml asks for *. That is no constraint, so it accepts no version")
+        self.assertEqual(why_not("24.23.0", ""), "Its version is 24.23.0, and dodona.toml asks for an empty text. That is no constraint, so it accepts no version")
         for told in (["no check can be made of both.js in binding b. Its provider says: not-mine", "no check can be made of both.js in binding c",  # which provider, where there are two
                       "no check can be made of two.js. Its provider says: multiple-tests: it holds 2", "no check can be made of x"],
                      ["ran 3 of 3 checks: 2 error, 1 refused", "  a ended as error. Its provider says: tool-error", "  b ended as error", "  c ended as refused. The host says: too-many-runs"]):
@@ -18087,7 +18125,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         ruler = {"name": "node", "version": "24.0.0", "path": "there"}
         with patch.object(self.use.shutil, "which", return_value="node-here"), patch.object(self.use, "tool_here", return_value=ruler) as asked:
             ended, told = self.said("site")
-            self.assertEqual((ended, told), (0, "out/site.json names the providers dodona.intent.markdown, dodona.node-test, the tools node and the reference line main\n"
+            self.assertEqual((ended, told), (0, "out/site.json names the providers dodona.intent.markdown, dodona.node-test, the tools node 24.0.0 and the reference line main\n"
                                                 "it leaves out node-packages: there is no folder node_modules in the project\n"))
             asked.assert_called_once_with("node", None, None)
             site = json.loads((self.project / "out/site.json").read_text(encoding="utf-8"))
@@ -18136,7 +18174,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         (installed / "adder/index.js").write_text("module.exports = 1;\n", encoding="utf-8")
 
         tools, told = site()
-        self.assertEqual((tools, "leaves out" in told, "the tools node, node-packages and" in told), ([node, placed], False, True))
+        self.assertEqual((tools, "leaves out" in told, "the tools node 24.0.0, node-packages and" in told), ([node, placed], False, True))
         before, said = asked()
         (installed / "adder/index.js").write_text("module.exports = 2;\n", encoding="utf-8")
         after = asked()[0]
@@ -18307,6 +18345,23 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             with self.assertRaisesRegex(self.use.Refused, "cannot be measured whole: the link .*saw leads out of it$"):
                 self.use.tool_here("ruler", str(runner), "1.0")
 
+    def test_a_version_is_taken_from_a_programs_words_only_where_it_is_certain(self):
+        """The first number with a dot was taken, whatever stood around it: a release candidate counted as its release, and GraalVM for Java 21 as 35.1.
+        The version decides which results count (decision 0092), so one that isn't certain has to come from you."""
+        for said, beside, version in (
+                ("v24.23.0\n", "", "24.23.0"), ("Python 3.12.3\n", "", "3.12.3"), ("go version go1.22.3 linux/arm64\n", "", "1.22.3"), ("jq-1.7.1\n", "", "1.7.1"), ("curl/8.7.1\n", "", "8.7.1"),
+                ("GNU bash, version 5.2.37(1)-release (aarch64)\n", "", "5.2.37"), ("ruler, version 1.2.\nIt needs Python 3.8.\n", "", "1.2"), ("Ruler, it measures\n\nversion: 0.11.0\n", "", "0.11.0"),
+                ("openjdk 21.0.13 2026-10-20 LTS\nOpenJDK Runtime Environment Temurin-21.0.13+11 (build 21.0.13+11-LTS)\n", "", "21.0.13"),
+                ("", "Python 2.7.18\n", "2.7.18"), ("tool 1.2", "3 warnings\n", "1.2"), ("tool 1.2\n", "Python 3.12.3\n", "1.2"),
+                # What touches the number makes another version of it.
+                *((words, "", None) for words in ("v24.0.0-rc.1\n", "v22.0.0-nightly2024\n", "Python 3.14.0rc2\n", "ruler 2.6.10p210\n", "ruler 1.2+3\n", "ruler 1.2.x\n", "ruler 1.2_3\n", "ruler 1.2~3\n",
+                                                  "ruler >=1.2\n", "ruler ^1.2\n", "ruler 3rc1.2\n", "ruler 21+35.1\n", "ruler 1.2-3 made with 3.12.3\n")),
+                # A number in a later line, or beside the answer, can be another program's.
+                ("java 21 2023-09-19\nJava(TM) SE Runtime Environment Oracle GraalVM 21+35.1 (build 21+35-jvmci-23.1-b15)\n", "", None),
+                ("ruler 21\nmade with Python 3.12.3\n", "", None), ("ruler 21\n", "made with Python 3.12.3\n", None)):
+            with self.subTest(said=said, beside=beside), patch.object(self.use.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, said, beside)):
+                self.assertEqual(self.use.version_of("ruler"), version)
+
     def test_a_tool_that_was_updated_in_place_says_its_new_version(self):
         """The site file kept the version from the day it was written, and that version decides which checks get the tool (decision 0092)."""
         itself, now = str(pathlib.Path(sys.executable).resolve()), ".".join(map(str, sys.version_info[:3]))
@@ -18435,11 +18490,39 @@ for line in sys.stdin.buffer:
         self.assertEqual(ended, 0, told)
         for project, reason in ((table("ruler-runner", ">=1") + table("ruler-runner", "<1.4"), "ruler-runner is 1.4, and dodona.toml asks for <1.4. Name another with --tool ruler-runner=PATH"),
                                 (table("ruler-runner", "1.4"), "dodona.toml asks for 1.4, and that is no constraint, so no check would get ruler-runner. dodona's docs/configuration.md says how one is written"),
-                                (table("shelf", ">=1"), "shelf is what stands in the project at shelf. That has the version 0 for a kernel, and dodona.toml asks for >=1")):
+                                (table("ruler-runner", ""), "dodona.toml asks for an empty text, and that is no constraint, so no check would get ruler-runner. dodona's docs/configuration.md says how one is written"),
+                                (table("shelf", ">=1"), "shelf is what stands in the project at shelf. That has the version 0 for a kernel, and dodona.toml asks for >=1"),
+                                # A file that no kernel reads is refused here, in the words of the reference.
+                                *((written, f"no kernel reads this dodona.toml: {why}. dodona's docs/configuration.md says what one may hold") for written, why in (
+                                    ('\n[tool]\nname = "ruler-runner"\nconstraint = ">=1"\n', f"line {len(plain.splitlines()) + 2}: not in the subset of TOML a kernel reads"),
+                                    ('\n[[tool]]\nname = ["ruler-runner"]\nconstraint = ">=1"\n', "a tool needs a name and a constraint, both text"),
+                                    ('\n[[tool]]\nname = "ruler-runner"\n', "a tool needs a name and a constraint, both text"), ('\n[[tool]]\nconstraint = ">=1"\n', "a tool needs a name and a constraint, both text"),
+                                    ('\n[[tool]]\nname = "ruler-runner"\nconstraint = 22\n', f"line {len(plain.splitlines()) + 4}: not in the subset of TOML a kernel reads")))):
             with self.subTest(project=project):
                 ended, told = site(">=1", project=project)
                 self.assertEqual((ended, told.splitlines()[-1]), (2, f"refused: {reason}"))
                 self.assertFalse((self.project / "out/site.json").exists())
+        # A provider that only reads intents makes no check, so what it asks for rules nothing out (a kernel gives its tools to nobody).
+        (self.project / "providers/reader").mkdir()
+        (self.project / "providers/reader/provider.py").write_text(self.RULER.replace("trial.ruler", "trial.reader").replace('"constraint": ">=1"} for tool in ("python", "ruler-runner")', '"constraint": ">=99"} for tool in ("python", "scale")'),
+                                                                   encoding="utf-8")
+        (self.project / "scale").mkdir()
+        (self.project / "scale/a").write_text("a", encoding="utf-8")
+        apart = plain.replace('name = "intents"\nprovider = "trial.ruler"', 'name = "intents"\nprovider = "trial.reader"')
+        self.assertNotEqual(apart, plain)
+        config.write_text(apart + table("scale", ">=9"), encoding="utf-8", newline="\n")
+        (runner.parent / "provider.py").write_text(self.RULER, encoding="utf-8")
+        named = ("site", "--tool", f"python={sys.executable}", "--tool", "ruler-runner=providers/ruler/runner", "--tool-version", "ruler-runner=1.4", "--tool", "scale=scale", "--tool-version", "scale=1.0")
+        ended, told = self.said(*named)
+        self.assertEqual(ended, 0, told)
+        # A manifest can name a tool twice, and then both entries hold.
+        for first, last in (("<3", ">=1"), (">=1", "<3")):
+            with self.subTest(first=first, last=last):
+                twice = self.RULER.replace('"constraint": ">=1"} for tool in ("python", "ruler-runner")]', '"constraint": ">=1"} for tool in ("python", "ruler-runner")] + [{"name": "python", "constraint": limit} for limit in ' + repr((first, last)) + "]")
+                self.assertNotEqual(twice, self.RULER)
+                (runner.parent / "provider.py").write_text(twice, encoding="utf-8")
+                ended, told = self.said(*named)
+                self.assertEqual((ended, "works with <3" in told.splitlines()[-1]), (2, True), told)
         # Nor does a provider have to state one.
         (runner.parent / "provider.py").write_text(self.RULER.replace(', "constraint": ">=1"', ""), encoding="utf-8")
         config.write_text(plain, encoding="utf-8", newline="\n")

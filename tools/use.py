@@ -1,7 +1,7 @@
 """Use dodona on a project of your own. Stage-0 helper (decision 0023).
 
     python ../dodona/tools/use.py site [--tool NAME=PATH] [--tool-version NAME=VERSION] [--line NAME]   # write down what this machine has, in out/site.json
-    python ../dodona/tools/use.py status [--json]           # what is shown for the files as they are now; runs nothing
+    python ../dodona/tools/use.py status [--json]           # what is shown for the files as they are now; runs no check
     python ../dodona/tools/use.py run [--json]              # run the checks that have no result yet, then report the same
     python ../dodona/tools/use.py ask VERB FILE             # hand a request you wrote to the kernel, and print its answer
 
@@ -14,8 +14,8 @@ short. The kernel judges, and nothing here does. It confirms nothing either: an 
 tool from the PATH unless you name it. A result is kept for the exact bytes of a tool, so what is not measured can change
 unnoticed. A small program loads the rest of itself from elsewhere, as Homebrew's Node and every Java do, so it is not
 taken from the PATH: name a build that is one file, or a folder that holds all of it. A tool is asked for its version with
---version. For one that can't say it, such as a script in a folder, you say it. The site file is yours to edit, for another
-kernel.
+--version, here and again before each `status` and `run`. You say it for one that can't, such as a script in a folder, and for
+one whose answer isn't numbers and dots alone, such as 24.0.0-rc.1. The site file is yours to edit, for another kernel.
 
 `status` and `run` compare your policy.toml with the one on the line the site file names, `main` unless you said `--line`:
 origin's as last fetched, or this clone's own if there is no origin. The report says which. policy.toml names its line
@@ -43,7 +43,6 @@ import stat
 import subprocess
 import sys
 import time
-import tomllib
 import traceback
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -55,11 +54,12 @@ import canonical  # noqa: E402
 import host  # noqa: E402
 import pathcheck  # noqa: E402
 import policy_input  # noqa: E402
+import project_status  # noqa: E402
 import status  # noqa: E402
 import tooltree  # noqa: E402
 from provider_answers import Unseen, measured  # noqa: E402
 from run_provider_kit import observed_identity as identity, this_platform  # noqa: E402
-from versions import VERSION, satisfies  # noqa: E402
+from versions import NUMBERS, VERSION, satisfies  # noqa: E402
 
 SITE, VALIDATOR = pathlib.Path("out/site.json"), pathlib.Path("out/python")
 RUNS, PRINTED = "out/pinned-runs/", "captured.txt"  # where the executor keeps a folder for each run, and in it what the run printed
@@ -67,12 +67,15 @@ FOLDER = re.compile(r"r[0-9]+-[0-9a-f]{16}")  # what the executor calls such a f
 KEY = re.compile(r"sha256:[0-9a-f]{64}")
 ASKED_FOR = {"obligation.enumerate", "intent.index"}  # the capabilities a kernel's status asks a provider for
 SMALL = 1 << 20  # bytes; a program below this is almost always only the start of one
+# A word that names a version: letters may lead up to the number, as in v24.23.0 or jq-1.7.1, and a full stop or a colon may end it.
+NAMED = re.compile(rf"[A-Za-z_@/:=-]*({NUMBERS})[.:]?")
 WHY = {  # what the host's code for a refused provider means, where a provider that works elsewhere can run into it on Windows
     "framing": "A line it wrote ends with a carriage return or starts with a byte-order mark. On Windows, Python's print adds the carriage "
                "return, so write bytes",
     "bad-manifest": "The first line it wrote is no manifest that the protocol knows, or gives the echo back changed. On Windows, Python can read "
                     "sys.stdin in another encoding, which changes it, so read sys.stdin.buffer",
 }
+NO_WORDS = "an empty text"  # how a constraint that holds nothing is told
 IN_WORDS = {"never-run": "never-run: no result yet for these exact files, tools and provider"}  # it may have run often, with others
 A_DAY = 86_400_000  # ms, the longest a kernel can be asked to wait for one batch (decision 0038)
 # A policy that differs and has neither of these doubts was let in by an approval (decision 0055 rules 1 and 2).
@@ -155,11 +158,20 @@ def listed(path: pathlib.Path, place: str) -> str | None:
         return f"a part of {place} cannot be read"
 
 
+def version_in(said: str) -> str | None:
+    """The version in a program's words, or None if it isn't certain. It stands in the first line with a digit: where that names none with a dot, as in
+    `java 21 2023-09-19`, a number further down belongs to something else. And nothing touches it: 24.0.0-rc.1 is another version than 24.0.0."""
+    line = next((line for line in said.splitlines() if re.search(r"[0-9]", line)), "")
+    word = next((word for word in re.split(r"[\s()\[\]{}\"'`,;]+", line) if re.search(r"[0-9]\.[0-9]", word)), "")
+    named = NAMED.fullmatch(word)
+    return named[1] if named else None
+
+
 def version_of(program: str) -> str | None:
-    """The version that a program says it has, or None if it names none. One that failed may name the version of another program in its error."""
+    """The version that a program says it has, or None. One that failed may name the version of another program in its error, and so may a warning:
+    the error text is read only where nothing else was printed."""
     said = subprocess.run([program, "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
-    version = re.search(r"[0-9]+(\.[0-9]+)+", said.stdout + said.stderr)
-    return version[0] if version and said.returncode == 0 else None
+    return version_in(said.stdout if said.stdout.strip() else said.stderr) if said.returncode == 0 else None
 
 
 def version_now(tool: dict) -> str:
@@ -204,7 +216,7 @@ def tool_here(name: str, named: str | None, stated: str | None = None) -> dict:
     except subprocess.TimeoutExpired as err:
         raise Refused(f"{program} --version did not end within a minute. {state_it}") from err
     if version is None:
-        raise Refused(f"{program} --version fails or names no version. {state_it}")
+        raise Refused(f"{program} --version fails, or names no version that is numbers and dots alone, as 24.0.0-rc.1 isn't. {state_it}")
     return {"name": name, "version": version, "path": str(path), "asked": str(program)}
 
 
@@ -220,15 +232,22 @@ def stands_here(project: pathlib.Path, name: str, place: str) -> dict | str:
 
 
 def write_site(project: pathlib.Path, named: dict[str, str], stated: dict[str, str], line: str) -> None:
-    config = tomllib.loads(held(project / "dodona.toml", "Start this in the folder of your project").decode("utf-8"))
-    needed = sorted({str(binding.get("provider")) for binding in config.get("binding", []) if ASKED_FOR & set(binding.get("capabilities", []))})
+    try:
+        config = project_status.read_project(held(project / "dodona.toml", "Start this in the folder of your project"))
+    except project_status.Stop as err:
+        raise Refused(f"no kernel reads this dodona.toml: {err.detail}. dodona's docs/configuration.md says what one may hold") from err
+    needed = sorted({binding["provider"] for binding in config["binding"] if ASKED_FOR & set(binding["capabilities"])})
     here = providers_here(project)
     if lacking := [name for name in needed if name not in here]:
         raise Refused(f"dodona.toml names {', '.join(lacking)}, and no folder in providers/ holds it. Copy it there from dodona's own providers/, "
                       "or put your own there as providers/FOLDER/provider.py")
     wanted: dict[str, str | None] = {}  # each tool, and where in the project it stands if it does
-    limits = [(tool, constraint, f"{name} says that it works with {constraint}") for name in needed for tool, constraint in here[name].pop("asks", [])]
-    limits += [(table.get("name"), table["constraint"], f"dodona.toml asks for {table['constraint']}") for table in config.get("tool", []) if isinstance(table.get("constraint"), str)]
+    # A kernel gives a tool to checks alone, so what the provider of another binding asks for rules nothing out.
+    checks = {binding["provider"] for binding in config["binding"] if "obligation.enumerate" in binding["capabilities"]}
+    asks = {name: here[name].pop("asks", []) for name in needed}
+    used = {tool for name in checks for tool in here[name]["tools"]}
+    limits = [(tool, constraint, f"{name} says that it works with {constraint or NO_WORDS}") for name in sorted(checks) for tool, constraint in asks[name]]
+    limits += [(table["name"], table["constraint"], f"dodona.toml asks for {table['constraint'] or NO_WORDS}") for table in config["tool"] if table["name"] in used]
     for name in needed:
         for tool, place in here[name].pop("tools").items():
             if wanted.setdefault(tool, place) != place:
@@ -257,7 +276,8 @@ def write_site(project: pathlib.Path, named: dict[str, str], stated: dict[str, s
             "left_out": {name: wanted[name] for name, tool in found.items() if not isinstance(tool, dict)}}
     (project / SITE).parent.mkdir(exist_ok=True)
     (project / SITE).write_text(json.dumps(site, indent=1) + "\n", encoding="utf-8")
-    print(one_line(f"{SITE.as_posix()} names the providers {', '.join(needed)}, the tools {', '.join(tool['name'] for tool in tools) or 'none'} and the reference line {line}"))
+    shown = [f"{tool['name']} {tool['version']}" if wanted[tool["name"]] is None else tool["name"] for tool in tools]  # what stands in the project has no version
+    print(one_line(f"{SITE.as_posix()} names the providers {', '.join(needed)}, the tools {', '.join(shown) or 'none'} and the reference line {line}"))
     for name, why_not in found.items():
         if isinstance(why_not, str):
             print(one_line(f"it leaves out {name}: {why_not}"))
@@ -376,6 +396,24 @@ def why(check: dict) -> str:
     return says("The host" if reason == "no-reason-given" else "Its provider", reason)
 
 
+def ruled_out(row: dict) -> str:
+    """Why the checks of a binding go without a tool (decision 0092). v24.23.0 beside >=22 looks as if it fitted, so the report says when nothing could be compared."""
+    clean, why_not = status.printable_label, ""
+    if satisfies("0", row["constraint"]) is None:
+        why_not = ". That is no constraint, so it accepts no version"
+    elif satisfies(row["version"], row["constraint"]) is None:
+        why_not = ". Those can't be compared: a version is numbers with dots between them"
+    asks = "dodona.toml asks for" if row["by"] == "project" else "the provider of that binding says that it works with"
+    return (f"no check of binding {clean(row['binding'])} gets the tool {clean(row['tool'])}. Its version is {clean(row['version'])}, "
+            f"and {asks} {clean(row['constraint']) or NO_WORDS}{why_not}")
+
+
+def granted(given: dict) -> str:
+    """What results rest on and nobody checked, in their provider's words (decision 0093). Each text is in quotes, because it can hold whatever would part it from the next."""
+    texts = ", ".join('"' + status.printable_label(item).replace('"', '\\"') + '"' for item in given["items"])
+    return f"takes for granted, its provider says: {texts}" + ("" if given.get("stated", True) else ". Another result that counts here doesn't say what it takes for granted")
+
+
 def kept(project: pathlib.Path) -> dict[str, int]:
     """The folder of each run whose output is still there, and when it was written."""
     found = {}
@@ -447,8 +485,7 @@ def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[st
                   for each, criterion in sorted(answer["judged"]["intents"][name]["criteria"].items())
                   if criterion["gate"] != "deferred" and not criterion["checked_by"]]
         lines += [f"  criterion {clean(row['criterion'])} asks for {clean(row['pattern'])}, and no check has such a name" for row in answer["not_matched"] if row["intent"] == name]
-    lines += [f"no check of binding {clean(row['binding'])} gets the tool {clean(row['tool'])}. Its version is {clean(row['version'])}, and "
-              + ("dodona.toml asks for " if row["by"] == "project" else "the provider of that binding says that it works with ") + clean(row["constraint"]) for row in answer["not_given"]]
+    lines += map(ruled_out, answer["not_given"])
     asks = answer["judged"]["policy"].get("non_vacuity") is True
     rested_on = {check for intent in answer["judged"]["intents"].values() for criterion in intent["criteria"].values() for check in criterion["checked_by"]}
     vacuous = {"none-planted": "it does not count: no mistake is planted for it, and policy.toml asks for one",
@@ -459,8 +496,8 @@ def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[st
         lines.append(f"check {clean(name)} {item['status']}" + (f" ({IN_WORDS.get(item['reason'], item['reason'])})" if "reason" in item else "") + why(item))
         if asks and name in rested_on and item["status"] == "passed" and item.get("non_vacuous") in vacuous:
             lines.append(f"  {vacuous[item['non_vacuous']]}")
-        if granted := item.get("trusted_base", {}).get("items"):
-            lines.append(f"  takes for granted, its provider says: {'; '.join(map(clean, granted))}")
+        if item.get("trusted_base", {}).get("items"):
+            lines.append("  " + granted(item["trusted_base"]))
         if item["status"] == "failed":
             failures = [each for each in reversed(results) if each["obligation"] == name and each["verdict"] == "failed"]
             for each in failures:
@@ -468,8 +505,7 @@ def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[st
                     when = "" if each is failures[0] else " at an earlier failure"  # the last one can have printed something else
                     lines.append(f"  what it printed{when} is in {output(folders)}")
                     break
-    lines += [f"binding {clean(row['binding'])} takes for granted, its provider says: {'; '.join(map(clean, row['items']))}"
-              for row in answer["trusted_base"] if row["items"]]
+    lines += [f"binding {clean(row['binding'])} {granted(row)}" for row in answer["trusted_base"] if row["items"]]
     for name in answer["not_checkable"]:
         refusals = [row for row in answer["not_checkable_why"] if row["name"] == name]
         several = len({row["binding"] for row in refusals}) > 1

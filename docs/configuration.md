@@ -91,11 +91,11 @@ There is no *or*, no wildcard and no spaces. Which version the resolver picks wh
 
 **No check gets a tool in a version that was ruled out** ([decision 0092](../decisions/0092-a-tool-in-a-version-that-was-ruled-out-is-not-given-to-a-check.md)). A kernel holds the version that the site states against the constraint beside the tool in the provider's manifest, and against that of every `[[tool]]` with its name. If one of them doesn't accept it, the checks of that provider go without the tool. A pass that was made with it doesn't count, and counts again once the site states a version that fits. The report's field `not_given` names the tool and each constraint that ruled it out.
 
-- **What can't be compared is ruled out too:** a version with letters in it, and a constraint outside this grammar, such as `*`. State the version in numbers, `24.23.0` and not `v24.23.0`.
+- **What can't be compared is ruled out too:** a version with letters in it, and a constraint outside this grammar, such as `*`. State the version in numbers, `24.23.0` and not `v24.23.0`. No version in numbers stands for a release candidate: `24.0.0-rc.1` comes before 24.0.0, so `24.0.0` would be another version.
 - **A site may state a floor,** such as `>=17`, where a tool is updated without notice. It stands for 17 and every later version, so `>=17` accepts it, and `>=17,<26` doesn't.
 - **A tool that stands in the project** ([decision 0088](../decisions/0088-installed-packages-are-a-tool-that-stands-in-the-projects-own-folder.md)) has no version, and the site states `0`. Only the project's own constraint is held against that.
 
-The version is the site's word: no kernel asks the tool. `tools/use.py site` asks it, and refuses a tool that would be ruled out.
+The version is the site's word: no kernel asks the tool. `tools/use.py site` asks it, prints what it says, and refuses a tool that would be ruled out. It takes an answer only if that is numbers and dots alone, but for letters in front, such as `v24.23.0`. For any other you state the version.
 
 ### Generate a draft lock from staged releases
 
