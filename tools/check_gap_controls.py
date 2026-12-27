@@ -25,7 +25,7 @@ from run_kit import read_answer
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LIST = "tools/gap-controls.json"
-LIMIT = 900  # seconds for one check; the slowest takes about one minute
+LIMIT = 900  # seconds for one check; the slowest takes about a minute
 ALONE = """
 import contextlib, io, json, sys
 sys.path.insert(0, "tools")
@@ -49,21 +49,19 @@ class Control(NamedTuple):
     says: str
 
 
-def read(root: pathlib.Path) -> tuple[dict[str, Control], dict[str, str]]:
-    """The control of each check that has one, and the reason of each that has none."""
+def read(root: pathlib.Path) -> dict[str, Control]:
+    """The control of each check."""
     try:
         said = read_answer((root / LIST).read_text(encoding="utf-8"))
         controls = [Control(**{"find": None, "replace": None} | entry) for entry in said.pop("controls")]
-        reasons = [(entry.pop("check"), entry.pop("reason"), entry) for entry in said.pop("without")]
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
         raise Unreadable(f"{LIST} cannot be read: {type(err).__name__}: {err}") from None
-    words = [word for one in controls for word in (one.check, one.file, one.find or "", one.replace or "", one.says)] + [word for name, reason, _ in reasons for word in (name, reason)]
-    if said or any(more for _, _, more in reasons) or not all(isinstance(word, str) for word in words):
-        raise Unreadable(f"{LIST} holds something that is no control and no reason")
-    names = [one.check for one in controls] + [name for name, _, _ in reasons]
+    if said or not all(isinstance(word, str) for one in controls for word in (one.check, one.file, one.find or "", one.replace or "", one.says)):
+        raise Unreadable(f"{LIST} holds something that is no control")
+    names = [one.check for one in controls]
     if twice := sorted({name for name in names if names.count(name) > 1}):
         raise Unreadable(f"{LIST} names {', '.join(twice)} twice")
-    return {one.check: one for one in controls}, {name: reason for name, reason, _ in reasons}
+    return {one.check: one for one in controls}
 
 
 def misfit(root: pathlib.Path, one: Control) -> str | None:
@@ -88,12 +86,11 @@ def misfit(root: pathlib.Path, one: Control) -> str | None:
 def list_problems(root: pathlib.Path, registered: list[str]) -> list[str]:
     """What is wrong with the list, for the checks that are registered. Nothing is run."""
     try:
-        controls, reasons = read(root)
+        controls = read(root)
     except Unreadable as err:
         return [str(err)]
-    found = [f"{name} has no control in {LIST}, and no reason stands there either" for name in registered if name not in controls and name not in reasons]
-    found += [f"{LIST} names {name}, which is no registered gap check" for name in [*controls, *reasons] if name not in registered]
-    found += [f"{LIST} gives no reason why {name} has no control" for name, reason in reasons.items() if len(reason.split()) < 6]
+    found = [f"{name} has no control in {LIST}" for name in registered if name not in controls]
+    found += [f"{LIST} names {name}, which is no registered gap check" for name in controls if name not in registered]
     return found + [f"the control of {name} no longer fits: {why}" for name, one in controls.items() if (why := misfit(root, one))]
 
 
@@ -181,7 +178,7 @@ def main() -> int:
     options.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
     given = options.parse_args()
     try:
-        controls, reasons = read(ROOT)
+        controls = read(ROOT)
         if unknown := [name for name in given.names if name not in controls]:
             raise Unreadable(f"{LIST} has no control for {', '.join(unknown)}")
     except Unreadable as err:
@@ -191,7 +188,7 @@ def main() -> int:
     faults = tried(ROOT, chosen, max(1, min(given.jobs, len(chosen))))
     for name, said in faults.items():
         print(f"PROBLEM {name}: {said}")
-    print(f"gap checks seen to fail: {len(chosen) - len(faults)} of {len(chosen)}" + (f", and {len(reasons)} have a reason not to be tried" if reasons and not given.names else ""))
+    print(f"gap checks seen to fail: {len(chosen) - len(faults)} of {len(chosen)}")
     return 1 if faults else 0
 
 

@@ -29,13 +29,13 @@ The planted defects of the two kernels have shown what else can go wrong with a 
 
 ## Decision
 
-**1. Each gap check of `tools/check_repo.py` has a control in a list of its own,** `tools/gap-controls.json`. A control is one change of the repository that the check has to refuse: a file, a text that stands in it exactly once, what takes its place, and words from the problem that the check has to report. A control can also be a new file.
+**1. Each gap check of `tools/check_repo.py` has a control in a list of its own,** `tools/gap-controls.json`. A control is one change of the repository that the check has to refuse: a file, a text that stands in it exactly once, what takes its place, and words from the problem that the check has to report. A control can also be a new file, or a file that goes.
 
 **2. The controls are tried on every change of the code.** `tools/check_gap_controls.py` takes a copy of the checkout. The check runs there alone, in a process of its own, first without the change and then with it. The control holds only if the check reports nothing the first time, and the second time ends by itself and reports a problem with those words. A check that dies of the change, or says something else, hasn't noticed it.
 
 **3. A control that no longer fits is a failure.** If its text is gone or stands there twice, `tools/check_repo.py` says so, and somebody has to write a new one. An ordinary edit of a check doesn't touch its control.
 
-**4. No gap check comes without a control.** `tools/check_repo.py` compares the list with the checks it runs. A check that can't have one stands in the same file with its reason. The metrics count the checks that have one, so none can move to the reasons without being seen.
+**4. No gap check comes without a control.** `tools/check_repo.py` compares the list with the checks it runs, and there is no way to leave one out: each of the 247 checks of today has one. The metrics count them by the name of the check, so none can go away unseen.
 
 ## What this does not settle
 
@@ -51,11 +51,14 @@ The planted defects of the two kernels have shown what else can go wrong with a 
 
 ## Consequences
 
-@@CONSEQUENCES@@
+- Every change of the code runs each gap check twice more, in a lint job of its own. On a Linux machine with four cores that took six minutes.
+- Whoever adds a gap check writes its control too: a file, a text, and a few words of the problem.
+- An edit that takes away the text of a control has to bring another one. `tools/check_repo.py` says so before anything is pushed.
+- The first run over the whole list found three mistakes in work that was about to be proposed. Two lists of jobs didn't name the new lint job. And one gap check was red, because a mistake that it plants looked for a line that had been rewritten.
 
 ## What would show this wrong
 
 - A gap check that reports nothing at all while its control still holds.
 - A control that holds although the check died of the change.
 - An ordinary edit of a check, one that keeps what it refuses, that makes its control fail.
-- A gap check that stands in no list, neither with a control nor with a reason.
+- A gap check that can't have a control of one of these three kinds.

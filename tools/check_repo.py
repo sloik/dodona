@@ -18896,17 +18896,16 @@ GAP_CHECKS = [gap_word, gap_names]
         for words in (("init", "-q", "-b", "main"), ("add", "-A"), ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "one")):
             check_gap_controls.git(self.root, *words)
 
-    def keep(self, controls: list, without: dict | None = None) -> None:
+    def keep(self, controls: list) -> None:
         entries = [{key: value for key, value in one._asdict().items() if value is not None} for one in controls]
-        text = json.dumps({"controls": entries, "without": [{"check": name, "reason": reason} for name, reason in (without or {}).items()]})
-        (self.root / check_gap_controls.LIST).write_text(text, encoding="utf-8")
+        (self.root / check_gap_controls.LIST).write_text(json.dumps({"controls": entries}), encoding="utf-8")
 
     def check_is(self, old: str, new: str) -> None:
         self.assertEqual(self.CHECKS.count(old), 1)
         (self.root / "tools/check_repo.py").write_text(self.CHECKS.replace(old, new), encoding="utf-8", newline="\n")
 
     def faults(self) -> dict:
-        return check_gap_controls.tried(self.root, list(check_gap_controls.read(self.root)[0].values()), 1)
+        return check_gap_controls.tried(self.root, list(check_gap_controls.read(self.root).values()), 1)
 
     def test_a_check_that_reports_its_change_holds(self):
         self.assertEqual(self.faults(), {})
@@ -18954,22 +18953,21 @@ GAP_CHECKS = [gap_word, gap_names]
         (self.root / "notes.md").unlink()
         self.assertIn("there is no file notes.md", self.faults().get("gap_word", "it holds"))
 
-    def test_the_list_names_each_check_once_with_a_control_that_fits_or_a_reason(self):
-        both, reason = ["gap_word", "gap_names"], "only a person can see what this one asks for"
+    def test_the_list_names_each_check_once_with_a_control_that_fits(self):
+        both = ["gap_word", "gap_names"]
         self.assertEqual(check_gap_controls.list_problems(self.root, both), [])
-        self.assertEqual(check_gap_controls.list_problems(self.root, [*both, "gap_more"]), ["gap_more has no control in tools/gap-controls.json, and no reason stands there either"])
+        self.assertEqual(check_gap_controls.list_problems(self.root, [*both, "gap_more"]), ["gap_more has no control in tools/gap-controls.json"])
         self.assertEqual(check_gap_controls.list_problems(self.root, both[:1]), ["tools/gap-controls.json names gap_names, which is no registered gap check"])
-        for controls, without, said in (([self.WORD], {"gap_names": reason}, None), ([self.WORD], {"gap_names": "not possible"}, "gives no reason why gap_names has no control"),
-                                        ([self.WORD, self.NEW], {"gap_word": reason}, "names gap_word twice"), ([self.WORD, self.NEW, self.NEW], {}, "names gap_names twice"),
-                                        ([self.WORD._replace(find="o"), self.NEW], {}, "its text stands 4 times in notes.md"), ([self.WORD._replace(replace="good"), self.NEW], {}, "it changes nothing"),
-                                        ([self.WORD._replace(says=" "), self.NEW], {}, "does not say what the check has to report"), ([self.WORD, self.NEW._replace(file="notes.md")], {}, "is there already"),
-                                        ([self.WORD._replace(says=7), self.NEW], {}, "holds something that is no control and no reason")):
+        for controls, said in (([self.WORD], "gap_names has no control"), ([self.WORD, self.NEW, self.NEW], "names gap_names twice"),
+                               ([self.WORD._replace(find="o"), self.NEW], "its text stands 4 times in notes.md"), ([self.WORD._replace(replace="good"), self.NEW], "it changes nothing"),
+                               ([self.WORD._replace(says=" "), self.NEW], "does not say what the check has to report"), ([self.WORD, self.NEW._replace(file="notes.md")], "is there already"),
+                               ([self.WORD._replace(says=7), self.NEW], "holds something that is no control")):
             with self.subTest(said=said, controls=controls):
-                self.keep(controls, without)
+                self.keep(controls)
                 found = check_gap_controls.list_problems(self.root, both)
-                self.assertEqual(len(found), 0 if said is None else 1, found)
-                self.assertIn(said or "", "".join(found))
-        for text in ("", "[]", '{"controls": []}', '{"controls": [{}], "without": []}', '{"controls": [], "without": [], "more": 1}', '{"controls": [], "without": [], "without": []}'):
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(said, found[0])
+        for text in ("", "[]", "{}", '{"controls": [{}]}', '{"controls": [], "without": []}', '{"controls": [], "controls": []}'):
             with self.subTest(text=text):
                 (self.root / check_gap_controls.LIST).write_text(text, encoding="utf-8")
                 self.assertRegex("".join(check_gap_controls.list_problems(self.root, [])), "cannot be read|holds something")

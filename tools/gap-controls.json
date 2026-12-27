@@ -1719,6 +1719,5 @@
    "replace": "fetch-depth: 0\n          ref: ${{ github.event.pull_request.head.sha }}",
    "says": "checks out the pull request's head under pull_request_target"
   }
- ],
- "without": []
+ ]
 }
