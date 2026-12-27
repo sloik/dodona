@@ -2003,28 +2003,38 @@ def gap_a_defect_guards_something_whatever_its_name() -> None:
 UNDECLARED_KIT = re.compile(r"\bkit\b[^.;,]*\b(?:perturbs|looks? for|finds?|detects?)\b", re.I)
 
 
+KIT_TRIAL = "The kit tries one unlisted fixture file at a time."
+KIT_LIMIT = "It does not vary environment variables or network access."
+
+
 def undeclared_input_claims(model: str, guide: str) -> list[str]:
-    """The guide says a kit that looks for undeclared inputs is future work, so the model may not say one does."""
-    if "to find undeclared inputs remains future work" not in " ".join(guide.split()):
-        return ["docs/writing-a-provider.md no longer says that a kit \"to find undeclared inputs remains future work\", so what "
-                "MODEL.md says of one was not judged: keep the sentence, or retire this check with the kit that makes it untrue"]
-    return [f"MODEL.md says a kit looks for undeclared inputs, and docs/writing-a-provider.md says that is future work: {part}"
-            for sentence in re.split(r"(?<=\.)\s", model) if "undeclared input" in sentence.lower()
-            for part in [" ".join(sentence.split())] if UNDECLARED_KIT.search(part)]
+    """The kit tries unlisted fixture files (0095). A general search for undeclared inputs would promise more."""
+    found = []
+    for name, text in (("MODEL.md", model), ("docs/writing-a-provider.md", guide)):
+        words = " ".join(text.split())
+        if KIT_TRIAL not in words or KIT_LIMIT not in words:
+            found.append(f"{name} must say what the kit tries and what it leaves alone")
+        for sentence in re.split(r"(?<=\.)\s", words):
+            if "undeclared input" in sentence.lower() and (UNDECLARED_KIT.search(sentence) or "nothing looks for" in sentence.lower()):
+                found.append(f"{name} contradicts the kit's limited trial of fixture files: {sentence}")
+    return found
 
 
 def gap_the_model_claims_no_kit_for_undeclared_inputs() -> None:
-    """Issue 426: MODEL.md said the kit perturbs a provider's environment; no case does, and the guide said so."""
+    """Issue 426: MODEL.md said the kit perturbs a provider's environment. No case does, even with 0095."""
     problems.extend(undeclared_input_claims((ROOT / "MODEL.md").read_text(encoding="utf-8"),
                                             (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8")))
-    old = "The conformance kit perturbs a provider's environment to look for undeclared inputs, and more."
-    later = "A kit that perturbs an environment to find undeclared inputs\nremains future work."
-    if not undeclared_input_claims(old, later):
-        problems.append("the undeclared-input check missed the sentence it was written for")
-    if not undeclared_input_claims("Nothing looks for undeclared inputs today.", "The kit has a case for them."):
-        problems.append("the undeclared-input check turned itself off without a word when the guide's sentence changed")
-    if undeclared_input_claims("Nothing looks for undeclared inputs today.", later):
-        problems.append("the undeclared-input check refused a sentence that says nothing looks for them")
+    good = KIT_TRIAL + "\n" + KIT_LIMIT
+    if undeclared_input_claims(good, good):
+        problems.append("the undeclared-input check refused the limited trial")
+    for what, model, guide in (
+            ("the old claim", good + " The conformance kit perturbs a provider's environment to look for undeclared inputs, and more.", good),
+            ("a denial of the new trial", good + " Nothing looks for undeclared inputs today.", good),
+            ("a silent guide", good, "The kit has a case for them."),
+            ("a missing limit", KIT_TRIAL, good),
+            ("a missing trial", good, KIT_LIMIT)):
+        if not undeclared_input_claims(model, guide):
+            problems.append(f"the undeclared-input check missed {what}")
 
 
 def cfg_constants(cfg: str) -> dict[str, str]:
@@ -11875,6 +11885,9 @@ def gap_provider_kit_notices_unlisted_files() -> None:
     cases = json.loads((ROOT / "conformance/provider/answer-cases.json").read_text(encoding="utf-8"))["cases"]
     if "unlisted" not in kit.Report((kit.FIXTURE,)).rules():
         problems.append("provider answers: no rule tries a file the check did not list")
+    if not any(case.get("second") == "stops-on-unlisted" and not case["breaks"] and case.get("not_run") == ["unlisted"]
+               and case["exit"] == 2 and "undeclared_inputs" in case.get("says", {}) for case in cases):
+        problems.append("provider answers: a stopped file trial needs a case with just that rule unjudged")
     for mode, reason in {
         "needs-an-unlisted-file": "another-verdict",
         "reads-an-unlisted-file": "another-verdict",
@@ -12007,8 +12020,8 @@ def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide:
             found.append(f"{name} does not say that the provider kit judges a provider only on what its fixture exercises")
         if "`session and wire judged; answers not judged`" not in text:
             found.append(f"{name} does not give the words a result of the provider kit is reported in")
-        if "does not look for files a provider reads and does not declare" not in text:
-            found.append(f"{name} does not say that the provider kit looks for no undeclared input")
+        if KIT_TRIAL not in " ".join(text.split()) or KIT_LIMIT not in " ".join(text.split()):
+            found.append(f"{name} does not describe the trial of unlisted fixture files and its limits")
     if run_provider_kit.GRACE_SECONDS != 1 or "up to one second after `shutdown`" not in guide:
         found.append("the provider kit and the guide give a provider different times to exit")
     return found
@@ -12039,7 +12052,8 @@ def gap_provider_kit_shows_every_rule() -> None:
             "a document silent on what a fixture leaves out": (cases, planted, workflow, guide.replace("only on what its fixture exercises", "on everything"), readme),
             "a control that lets a result say more": ([{**cases[0], "judged": "passed"}, *cases[1:]], planted, workflow, guide, readme),
             "a guide that says a polite provider passes": (cases, planted, workflow, guide.replace("answers not judged", "passed"), readme),
-            "a document silent on undeclared inputs": (cases, planted, workflow, guide, readme.replace("does not look for files", "looks for files")),
+            "a document silent on undeclared inputs": (cases, planted, workflow, guide, readme.replace(KIT_TRIAL, "")),
+            "a guide promising more than the kit can test": (cases, planted, workflow, guide.replace(KIT_LIMIT, ""), readme),
             "a guide that gives another time to exit": (cases, planted, workflow, guide.replace("up to one second after", "some time after"), readme),
     }.items():
         if not provider_kit_problems(*changed):
@@ -15282,6 +15296,74 @@ class HarnessJudgeTests(unittest.TestCase):
                 patch.object(run_harness_check, "make_cases", side_effect=OSError(errno.ENOSPC, "No space left")):
             code = run_harness_check.main()
         self.assertEqual((code, json.loads(output.getvalue().splitlines()[-1])["unfinished"]), (2, 1))
+
+
+class UnlistedFileTests(unittest.TestCase):
+    """Decision 0095. Hold the request still and observe the private copy at each call, including an early end."""
+
+    def setUp(self):
+        kit = run_provider_kit
+        self.api = kit.provider_answers
+        self.report = kit.Report((kit.FIXTURE,))
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        folder = pathlib.Path(tmp.name)
+        self.judge = self.api.Answers([], {}, folder, folder, folder, platform={}, deadline_ms=1, report=self.report,
+                                      enumerate_in=None, misfits=None, identity=None)
+        self.judge.records.mkdir()
+        self.files = {"listed": b"fixed", "settings/a": b"\xff", "settings/b": b""}
+        for name, data in self.files.items():
+            self.judge.write(name, data)
+        self.judge.fixture = {"files": list(self.files), "obligations": [{"name": "quiet", "verdict": "error"}]}
+        self.obligation = {"name": "quiet", "inputs": [{"path": "listed"}]}
+        self.replies = {"first": self.api.Reply("error", ("a", "b"), None), "second": self.api.Reply("error", ("c", "d"), None)}
+        with patch.object(self.judge, "ask", return_value={"quiet": copy.deepcopy(self.obligation)}), \
+                patch.object(self.judge, "through", side_effect=lambda kernel, _: self.replies[kernel]):
+            self.judge.no_answer()
+
+    def contents(self):
+        root = self.judge.project
+        return {name: (root / name).read_bytes() for name in self.files if (root / name).is_file()}
+
+    def trial(self, answer):
+        with patch.object(self.judge, "through", side_effect=answer):
+            self.judge.step("unlisted", self.judge.unlisted)
+        self.assertEqual(self.contents(), self.files)
+        return self.report.state("unlisted")
+
+    def test_one_file_at_a_time_in_the_same_check_through_the_same_kernel(self):
+        seen = []
+
+        def watch(kernel, obligation):
+            self.assertEqual(obligation, self.obligation)
+            now = self.contents()
+            changed = [name for name, data in self.files.items() if now.get(name) != data]
+            self.assertEqual(len(changed), 1)
+            self.assertEqual(changed[0] in now, kernel == "second")
+            seen.append((kernel, changed[0]))
+            return self.replies[kernel]
+
+        self.assertEqual(self.trial(watch), "held")
+        self.assertCountEqual(seen, [(kernel, name) for kernel in self.replies for name in ("settings/a", "settings/b")])
+
+    def test_the_order_of_runs_matters_even_in_an_error(self):
+        self.assertEqual(self.trial(lambda kernel, _: self.replies[kernel]._replace(runs=self.replies[kernel].runs[::-1])), "BROKEN")
+        self.assertEqual(list(self.report.broken), [("unlisted", "another-run")])
+
+    def test_a_refusal_in_place_of_a_verdict_breaks_the_rule(self):
+        self.assertEqual(self.trial(lambda kernel, _: self.replies[kernel]._replace(verdict="refused: bad-run")), "BROKEN")
+        self.assertEqual(list(self.report.broken), [("unlisted", "another-verdict")])
+
+    def test_the_bytes_come_back_when_either_kernel_stops(self):
+        for stopped in self.replies:
+            def stop(kernel, obligation):
+                if kernel == stopped:
+                    raise self.api.Unseen("stopped")
+                return self.replies[kernel]
+            self.report.missed.clear()
+            self.assertEqual(self.trial(stop), "NOT RUN")
+            self.assertIn("settings/a", self.report.missed["unlisted"])
+            self.assertFalse(self.report.broken)
 
 
 class ProviderJudgeTests(unittest.TestCase):
@@ -20320,6 +20402,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PathVectorJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(AttestJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(HarnessJudgeTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(UnlistedFileTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ProviderJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CheckHostJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RefusedIntentTests))

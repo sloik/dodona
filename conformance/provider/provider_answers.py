@@ -3,7 +3,8 @@
 
 run_provider_kit.py uses this when it is given `--fixture FILE --site FILE` and a provider. The fixture is judged first
 (provider_fixture.py). Then its project is copied to a private folder, the provider enumerates the obligations there, and
-each is taken through each kernel's `check` command. The declared change is made in the copy and undone again.
+each is taken through each kernel's `check` command. Unlisted files are tried one at a time (decision 0095).
+The declared change is made in the copy and undone again.
 
 The site file is JSON, and names only what this machine has:
 
@@ -30,6 +31,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+from typing import NamedTuple
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -54,6 +56,7 @@ RULES = {
     "reach": "says how far it looked with every passed or failed verdict it gives",
     "unanswered": "ends in error when its tool exits without answering, unless its fixture says why the tool always answers",
     "follows-change": "its verdict follows the declared change, and comes back with the bytes",
+    "unlisted": "its verdict and the runs it asks for stay the same when an unlisted fixture file changes",
 }
 # Judged only when a change is handed in that the fixture's author did not declare.
 UNDECLARED = "a change that the fixture's author did not declare gives the verdict stated by whoever made it"
@@ -127,6 +130,12 @@ def measured(path: pathlib.Path, identity: Callable[[bytes], str]) -> str:
         raise Unseen(f"{path.name} could not be measured: {err.told if isinstance(err, tooltree.Unusable) else type(err).__name__}") from err
 
 
+class Reply(NamedTuple):
+    verdict: str
+    runs: tuple[str, ...]  # ordered identities of the run descriptions
+    reach: object
+
+
 class Answers:
     """One provider, its fixture and a site. `enumerate_in` asks the provider for its obligations in a folder, `misfits`
     says where a fixture breaks its schema, and `report` is where what was found is written. `undeclared` is the file of a
@@ -144,7 +153,7 @@ class Answers:
         self.site: dict = {}
         self.tools: list[dict] = []
         self.in_place: dict[str, str] = {}  # the tools of the fixture that stand in its project, and where
-        self.checks = 0
+        self.originals: dict[str, tuple[dict, Reply, Reply]] = {}
         self.reaches = 0  # results that said how far they looked
 
     # What each step found. A step's rule is held only if it came to its end and nothing under it was broken or missed.
@@ -175,12 +184,13 @@ class Answers:
             for rule in (*RULES, *apart):
                 self.report.missed[rule] = "the provider offers no obligation.check, and this part judges verifiers only"
             return
-        after = ("verdicts", "reach", "unanswered", "follows-change", *apart)
+        after = ("verdicts", "reach", "unanswered", "follows-change", "unlisted", *apart)
         if not self.step("fixture", self.read_fixture, ("enumerated", *after)) or not self.step("enumerated", self.enumerated, after):
             return
         self.step("verdicts", lambda: self.listed(lambda verdict: verdict != "error", "verdicts"))
-        self.step("follows-change", self.follow_the_change)
         self.step("unanswered", self.no_answer)
+        self.step("unlisted", self.unlisted)
+        self.step("follows-change", self.follow_the_change)
         if apart:
             self.step("undeclared", self.follow_the_undeclared)
         self.step("reach", self.reached)  # last: every result above was asked for its reach
@@ -279,12 +289,11 @@ class Answers:
             found[one["name"]] = one | {"inputs": [identities[path] for path in one["inputs"]]}
         return found
 
-    def through(self, kernel: str, obligation: dict) -> tuple[str, int, object]:
-        """One check through one kernel: the verdict, or `refused: REASON`, how many runs it took, and the reach it shows."""
-        self.checks += 1
+    def through(self, kernel: str, obligation: dict) -> Reply:
+        """One check through one kernel. The executor command stays the same when we repeat the request."""
         self.records.mkdir(exist_ok=True)
-        record = self.records / f"{self.checks}.jsonl"
-        record.touch()
+        record = self.records / "runs.jsonl"
+        record.write_bytes(b"")
         asked = {"root": str(self.project), "provider": self.provider, "inputs": obligation["inputs"], "tools": self.tools, "platform": self.platform,
                  "obligation": {"binding": self.fixture["binding"], **{key: value for key, value in obligation.items() if key != "inputs"}},
                  "executor": [sys.executable, str(RELAY), str(record), "--", *self.site["executor"]], "deadline_ms": self.deadline_ms}
@@ -299,22 +308,23 @@ class Answers:
             raise Unseen(f"the {kernel} kernel gave no answer: {type(err).__name__}") from err
         finally:
             tree.end()
-        runs = relay_executor.troubles(record.read_text(encoding="utf-8").splitlines())
-        for number, trouble in enumerate(runs, 1):
+        runs = relay_executor.runs(record.read_text(encoding="utf-8").splitlines())
+        for number, (_, trouble) in enumerate(runs, 1):
             if trouble is not None:
                 raise Unseen(f"run {number} for {obligation['name']!r} through the {kernel} kernel shows nothing: {trouble}")
+        descriptions = tuple(description for description, _ in runs)
         said, reason = (answer.get("verdict"), answer.get("reason")) if isinstance(answer, dict) else (None, None)
         if status != 0 or not isinstance(answer, dict) or answer.get("outcome") not in ("verdict", "refused"):
             raise Unseen(f"the {kernel} kernel gave no answer that can be read")
         if answer["outcome"] == "refused":
             if str(reason).startswith(NOT_THE_PROVIDERS):
                 raise Unseen(f"the {kernel} kernel refused the kit's own request or had trouble of its own: {reason}")
-            return f"refused: {reason}", len(runs), None
+            return Reply(f"refused: {reason}", descriptions, None)
         if said not in ("passed", "failed", "error", "unsupported") or (said, reason) == ("error", "teardown"):
             raise Unseen(f"the {kernel} kernel reached no verdict of the provider's: {said}, {reason}")
-        return said, len(runs), answer.get("reach")
+        return Reply(said, descriptions, answer.get("reach"))
 
-    def verdict(self, rule: str, obligation: dict, expected: str, other: str = "another-verdict", when: str = "") -> None:
+    def verdict(self, rule: str, obligation: dict, expected: str, other: str = "another-verdict", when: str = "") -> tuple[Reply, Reply] | None:
         """Take one obligation through both kernels and compare. Every obligation is judged, whatever the one before gave."""
         name = obligation["name"]
         try:
@@ -322,19 +332,22 @@ class Answers:
         except Unseen as err:
             self.report.missed.setdefault(rule, str(err))
             return
-        if first[:2] != second[:2]:
-            told = f"{name!r}{when}: the first kernel says {first[0]!r} after {first[1]} runs, and the second {second[0]!r} after {second[1]}"
+        if first.verdict != second.verdict or len(first.runs) != len(second.runs):
+            told = (f"{name!r}{when}: the first kernel says {first.verdict!r} after {len(first.runs)} runs, "
+                    f"and the second {second.verdict!r} after {len(second.runs)}")
             self.report.disagreements.append(told)
             self.report.missed.setdefault(rule, f"the kernels disagree on {told}")
             return
-        if first[0] in ("passed", "failed"):
-            self.looked(f"{name!r}{when}", first[2], second[2])
-        if first[0].startswith("refused"):
-            self.broke(rule, "refused", f"{name!r}{when}: both kernels refuse what it sent ({first[0]})")
-        elif first[0] != expected:
-            self.broke(rule, other, f"{name!r}{when}: its fixture expects {expected!r}, and it gives {first[0]!r}")
-        elif expected == "error" and first[1] == 0:
+        if first.verdict.startswith("refused"):
+            self.broke(rule, "refused", f"{name!r}{when}: both kernels refuse what it sent ({first.verdict})")
+            return
+        if first.verdict in ("passed", "failed"):
+            self.looked(f"{name!r}{when}", first.reach, second.reach)
+        if first.verdict != expected:
+            self.broke(rule, other, f"{name!r}{when}: its fixture expects {expected!r}, and it gives {first.verdict!r}")
+        elif expected == "error" and not first.runs:
             self.broke(rule, "no-run", f"{name!r}{when}: it ended in error without running the tool")
+        return first, second
 
     def looked(self, what: str, first, second) -> None:
         """How far one result looked, as each kernel shows it (decision 0080). It is the provider's own word, so the kit
@@ -343,9 +356,13 @@ class Answers:
             told = f"{what}: the first kernel shows the reach {json.dumps(first)}, and the second {json.dumps(second)}"
             self.report.disagreements.append(told)
             self.report.missed.setdefault("reach", f"the kernels disagree on {told}")
-        elif first is None:
-            self.report.missed.setdefault("reach", f"{what}: neither kernel shows how far a result looked")
-        elif first == "not-stated":
+        else:
+            self.observe_reach(what, first)
+
+    def observe_reach(self, what: str, reach) -> None:
+        if reach is None:
+            self.report.missed.setdefault("reach", f"{what}: the result shows no reach")
+        elif reach == "not-stated":
             self.broke("reach", "not-stated", f"{what}: its result does not say how far it looked")
         else:
             self.reaches += 1
@@ -358,7 +375,54 @@ class Answers:
         obligations = self.ask()
         for one in self.fixture["obligations"]:
             if wanted(one["verdict"]):
-                self.verdict(rule, self.named(obligations, one["name"], rule), one["verdict"])
+                obligation = self.named(obligations, one["name"], rule)
+                if replies := self.verdict(rule, obligation, one["verdict"]):
+                    self.originals[one["name"]] = (obligation, *replies)
+
+    def unlisted(self) -> None:
+        """Repeat the original checks, without enumerating again. Compare like with like, even for an unexpected verdict."""
+        self.report.evidence["undeclared_inputs"] = "The trials of unlisted fixture files did not finish."
+        tried = False
+        for one in self.fixture["obligations"]:
+            name = one["name"]
+            if name not in self.originals:
+                raise Unseen(f"no pair of original verdicts for {name!r} to compare with")
+            obligation, first, second = self.originals[name]
+            inputs = {item["path"] for item in obligation["inputs"]}
+            for file in self.fixture["files"]:
+                if file in inputs:
+                    continue
+                tried = True
+                for kernel, original in zip(KERNELS, (first, second)):
+                    what = f"{name!r} through the {kernel} kernel with {file!r} " + ("absent" if kernel == "first" else "changed")
+                    try:
+                        reply = self.try_file(kernel, obligation, file)
+                    except Unseen as err:
+                        raise Unseen(f"{what}: {err}") from err
+                    if reply.verdict in ("passed", "failed"):
+                        self.observe_reach(what, reply.reach)
+                    if reply.verdict != original.verdict:
+                        self.broke("unlisted", "another-verdict", f"{what}: {reply.verdict!r} instead of {original.verdict!r}")
+                    if reply.runs != original.runs:
+                        self.broke("unlisted", "another-run", f"{what}: it asks for different runs")
+        self.report.evidence["undeclared_inputs"] = (
+            "Tried each unlisted fixture file alone, absent and with different bytes. "
+            "This tests no other files, environment variables, network access or reads by the tool."
+            if tried else "Every fixture file is an input of every check. There was no unlisted file to try.")
+
+    def try_file(self, kernel: str, obligation: dict, file: str) -> Reply:
+        """Keep the original outside the private project until the kernel has finished, even if it gives no answer."""
+        if not host.plain_file(self.project, file, maximum=None):
+            raise Unseen(f"the fixture file {file!r} is no longer a plain file")
+        path = self.project / file
+        saved = path.replace(self.records / "saved")
+        try:
+            if kernel == "second":
+                with saved.open("rb") as before, path.open("xb") as changed:
+                    changed.write(b"\xff" if before.read(2) != b"\xff" else b"\xfe")
+            return self.through(kernel, obligation)
+        finally:
+            saved.replace(path)
 
     @staticmethod
     def named(obligations: dict[str, dict], name: str, rule: str) -> dict:

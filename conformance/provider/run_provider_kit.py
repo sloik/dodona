@@ -21,8 +21,8 @@ kernel's `session` command offers one version and sends one fixed request, so it
 Only a provider that passes all three parts passes the kit, and the result then says `"passes_the_kit": true`. An
 indexer, a builder or another provider that offers no `obligation.check` never does: part 3 judges verifiers only. The
 result also names the kit's commit, the protocol version, the platform, the provider with the digest of each file its
-command names, and for part 3 the kernels, the executor and who supplied it, the fixture and the tools. It says that
-files a provider reads and does not declare were not looked for. The fixture is its author's claim: whoever records a
+command names, and for part 3 the kernels, the executor and who supplied it, the fixture and the tools. It says how
+the kit tried unlisted fixture files (decision 0095). The fixture is its author's claim: whoever records a
 result says who wrote it.
 
 Every message the kit sends is first validated against protocol/messages.schema.json. One that does not fit is a
@@ -718,8 +718,7 @@ def result(provider: dict, report: Report) -> dict:
     return {"judged": report.judged(), "passes_the_kit": passes, "parts": parts,
             "undeclared_change": report.state(UNDECLARED) if UNDECLARED in report.asked else "not asked for",
             "provider": {**report.named, **provider}, "protocol": PROTOCOL, "platform": this_platform(), "kit": kit_revision(),
-            **report.evidence, "not_named": unnamed, "kernels_disagree": report.disagreements,
-            "undeclared_inputs": "not looked for",
+            "undeclared_inputs": "not looked for", **report.evidence, "not_named": unnamed, "kernels_disagree": report.disagreements,
             "rules": len(rules), "held": states.count("held"), "broken": [list(pair) for pair in report.broken],
             "not_run": [rule for rule in rules if report.state(rule) == "NOT RUN"], "kit_defects": len(report.defects)}
 
