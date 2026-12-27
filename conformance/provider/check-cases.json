@@ -691,6 +691,22 @@
       "why": "A tool's name is letters, digits, dot, underscore and hyphen only, so that ${tool:NAME} can never hide a path."
     },
     {
+      "mode": "tool-constraint-not-text",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "why": "A tool's constraint, where there is one, is text. A kernel holds it against the version that the site gives (decision 0092).",
+      "runs": 0
+    },
+    {
+      "mode": "tool-constraint-null",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "why": "A constraint of null is there, and it is no text.",
+      "runs": 0
+    },
+    {
       "mode": "stops-reading",
       "run": "exited",
       "outcome": "refused",

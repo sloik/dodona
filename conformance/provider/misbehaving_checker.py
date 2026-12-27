@@ -224,6 +224,8 @@ def main() -> None:
         tools = ["checker"]
     if MODE == "strength-null":
         capabilities[0]["strength"] = None
+    if MODE.startswith("tool-constraint-"):
+        tools = [{"name": "checker", "constraint": {"tool-constraint-not-text": 1, "tool-constraint-null": None}[MODE]}]
     if MODE == "tool-name-with-a-slash":
         tools = [{"name": "checker", "constraint": "=1"}, {"name": "a/b", "constraint": "*"}]
     manifest = {"protocol": "0.3" if MODE == "unoffered-protocol-version" else "0.2", "name": "misbehaving.checker", "version": "0",
