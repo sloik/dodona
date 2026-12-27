@@ -1480,7 +1480,7 @@ fn obligation_shaped(o: &Value) -> bool {
         && o.text("expect").is_some()
         && is_object(o.opt("config"))
         && o.opt("defect_of")
-            .is_none_or(|d| matches!(d, Value::String(_)))
+            .is_none_or(|d| matches!(d, Value::String(_)) && o.text("expect") == Some("violated"))
 }
 
 /// Files with their identities, sorted by path. Obligations that may read the
@@ -1652,6 +1652,17 @@ fn obligations(
             if !named.into_iter().all(given) {
                 return stop("unknown-file", o.get("name").str().to_owned());
             }
+        }
+        // Decision 0102: a planted defect is of a check that this answer gives, or says that it can't give.
+        let plain = items.iter().filter(|o| o.opt("defect_of").is_none());
+        let checks: BTreeSet<&str> = plain.chain(rejected).map(|o| o.get("name").str()).collect();
+        for o in items {
+            let of = match o.text("defect_of") {
+                Some(of) if !checks.contains(of) => of,
+                _ => continue,
+            };
+            let (name, by) = (o.get("name").str(), &binding.name);
+            return stop("unknown-obligation", format!("{name} is a planted defect of {of}, and binding {by} gives no such check"));
         }
         let provider = input.provider(&binding.provider).map_or("", |p| &p.code);
         // As a check is started with them, and without their versions, as a key holds them.

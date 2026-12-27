@@ -323,7 +323,8 @@ def code_digest(root: pathlib.Path, paths: list[str]) -> str:
 def obligation_shape(item) -> bool:
     return isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"] != "" and isinstance(item.get("kind"), str) \
         and strings(item.get("specified_by")) and strings(item.get("targets", [])) and isinstance(item.get("expect"), str) \
-        and isinstance(item.get("config"), dict) and isinstance(item.get("defect_of", ""), str)
+        and isinstance(item.get("config"), dict) and isinstance(item.get("defect_of", ""), str) \
+        and ("defect_of" not in item or item["expect"] == "violated")
 
 
 def definitions_of(root: pathlib.Path, site: dict, bindings: list[dict], claims: dict) -> list[dict] | None:
@@ -429,6 +430,11 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
         for item in items:
             if not set(item["specified_by"] + item["targets"]) <= set(item["inputs"]):
                 raise Stop("unknown-file", item["name"])
+        # Decision 0102: a planted defect is of a check that this answer gives, or says that it can't give.
+        checks = {item["name"] for item in items if "defect_of" not in item} | {r["name"] for r in rejected}
+        for item in items:
+            if "defect_of" in item and item["defect_of"] not in checks:
+                raise Stop("unknown-obligation", f"{item['name']} is a planted defect of {item['defect_of']}, and binding {binding['name']} gives no such check")
         tools, ruled_out = tools_given(binding["name"], sess.manifest, site["tools"], declared)
         not_given += ruled_out
         for item in items:

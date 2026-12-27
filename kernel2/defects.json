@@ -2719,6 +2719,54 @@
       "replace": "      if (listed.some((o) => o.binding === binding.name && o.name === item.name)) {\n        const first"
     },
     {
+      "name": "status step 5: a planted defect may name a check of another binding",
+      "witness": "run_status_cases: a planted defect that names a check of another binding",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "if (isPlanted(item) && !checks.has(item.defect_of)) {",
+      "replace": "if (isPlanted(item) && !checks.has(item.defect_of) && !found.has(item.defect_of)) {"
+    },
+    {
+      "name": "status step 5: a planted defect may name a check that nobody gives",
+      "witness": "run_status_cases: a planted defect that names a check nobody gives",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "if (isPlanted(item) && !checks.has(item.defect_of)) {",
+      "replace": "if (isPlanted(item) && item.defect_of === '') {"
+    },
+    {
+      "name": "status step 5: a planted defect may name a planted defect",
+      "witness": "run_status_cases: a planted defect that names another planted defect",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "[...items.filter((item) => !isPlanted(item)), ...rejected]",
+      "replace": "[...items, ...rejected]"
+    },
+    {
+      "name": "status step 5: a planted defect may not stand before its check",
+      "witness": "run_status_cases: a planted defect listed before its check",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "if (isPlanted(item) && !checks.has(item.defect_of)) {",
+      "replace": "if (isPlanted(item) && ![...items.slice(0, items.indexOf(item)), ...rejected].some((other) => other.name === item.defect_of)) {"
+    },
+    {
+      "name": "status step 5: a planted defect of a rejected check is refused",
+      "witness": "run_status_cases: a planted defect of a check that its provider rejects",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "[...items.filter((item) => !isPlanted(item)), ...rejected]",
+      "replace": "items.filter((item) => !isPlanted(item))"
+    },
+    {
+      "name": "status step 5: a planted defect may expect its check to hold",
+      "witness": "run_status_cases: a planted defect that expects its check to hold",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "(isString(item.defect_of) && item.expect === 'violated')",
+      "replace": "isString(item.defect_of)"
+    },
+    {
       "name": "status step 6: the provider's code digest is cut to 15 digits",
       "witness": "run_status_cases: a pattern with many stars that matches nothing is answered at once",
       "model_case": "(project status)",

@@ -2471,6 +2471,54 @@
       "replace": "            .extend(rejected.iter().take(0).map(|r| r.get(\"name\").str().to_owned()));\n"
     },
     {
+      "name": "status step 5: a planted defect may name a check of another binding",
+      "witness": "status-judge: a planted defect that names a check of another binding",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "                Some(of) if !checks.contains(of) => of,\n",
+      "replace": "                Some(of) if !checks.contains(of) && !out.found.iter().any(|(n, _)| n == of) => of,\n"
+    },
+    {
+      "name": "status step 5: a planted defect may name a check that nobody gives",
+      "witness": "status-judge: a planted defect that names a check nobody gives",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "                Some(of) if !checks.contains(of) => of,\n",
+      "replace": "                Some(of) if !checks.contains(of) && false => of,\n"
+    },
+    {
+      "name": "status step 5: a planted defect may name a planted defect",
+      "witness": "status-judge: a planted defect that names another planted defect",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "let plain = items.iter().filter(|o| o.opt(\"defect_of\").is_none());",
+      "replace": "let plain = items.iter().filter(|_| true);"
+    },
+    {
+      "name": "status step 5: a planted defect may not stand before its check",
+      "witness": "status-judge: a planted defect listed before its check",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "                Some(of) if !checks.contains(of) => of,\n",
+      "replace": "                Some(of) if !items.iter().take_while(|p| p.get(\"name\").str() != o.get(\"name\").str()).chain(rejected).any(|p| p.get(\"name\").str() == of) => of,\n"
+    },
+    {
+      "name": "status step 5: a planted defect of a rejected check is refused",
+      "witness": "status-judge: a planted defect of a check that its provider rejects",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "plain.chain(rejected).map(|o|",
+      "replace": "plain.chain(&rejected[..0]).map(|o|"
+    },
+    {
+      "name": "status step 5: a planted defect may expect its check to hold",
+      "witness": "status-judge: a planted defect that expects its check to hold",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": " && o.text(\"expect\") == Some(\"violated\"))",
+      "replace": ")"
+    },
+    {
       "name": "status step 6: the closure holds identities without their paths",
       "witness": "status-judge: a current unsupported reason is read from the project ledger",
       "model_case": null,

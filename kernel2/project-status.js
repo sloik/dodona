@@ -563,7 +563,7 @@ function byName(a, b) {
 function obligationHasShape(item) {
   return isObject(item) && isString(own(item, 'name')) && item.name !== '' && isString(own(item, 'kind'))
     && isStrings(own(item, 'specified_by')) && (!Object.hasOwn(item, 'targets') || isStrings(item.targets)) && isString(own(item, 'expect'))
-    && isObject(own(item, 'config')) && (!Object.hasOwn(item, 'defect_of') || isString(item.defect_of));
+    && isObject(own(item, 'config')) && (!Object.hasOwn(item, 'defect_of') || (isString(item.defect_of) && item.expect === 'violated'));
 }
 
 // The two lists an obligation may leave out, as if its provider had written them (decision
@@ -625,6 +625,14 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
     for (const item of items) {
       const inputs = new Set(item.inputs);
       if (![...item.specified_by, ...item.targets].every((rel) => inputs.has(rel))) throw new Stop('unknown-file', item.name);
+    }
+    // Decision 0102: a planted defect is of a check that this answer gives, or says that it can't give.
+    const isPlanted = (item) => Object.hasOwn(item, 'defect_of');
+    const checks = new Set([...items.filter((item) => !isPlanted(item)), ...rejected].map((item) => item.name));
+    for (const item of items) {
+      if (isPlanted(item) && !checks.has(item.defect_of)) {
+        throw new Stop('unknown-obligation', `${item.name} is a planted defect of ${item.defect_of}, and binding ${binding.name} gives no such check`);
+      }
     }
     const version = `${manifest.version}+${digests.get(binding.provider)}+${site.runner}`;
     const given = toolsGiven(site, binding, manifest, declared, ruledOut);
