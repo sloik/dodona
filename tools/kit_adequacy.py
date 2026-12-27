@@ -6,20 +6,29 @@ Stage-0 helper (decision 0023).
     python tools/kit_adequacy.py --unchanged-only --judged FILE
     python tools/kit_adequacy.py --reconcile MANIFEST DIRECTORY KERNEL COUNT [--commit COMMIT]
 
-Copies kernel/ to a temporary directory, checks that the unchanged copy passes
-the kit, then plants each defect listed in kernel/defects.json, one at a time,
-rebuilds and runs the kit again: the scenarios, the ledger cases, the core-key vectors, the check values made at test time, the reference harness, the strict reading of input, the provider session and the host checks (decision 0033). A planted defect counts as caught when the
-changed kernel builds and the kit rejects it. The unchanged kernel is run on every judge; a planted
-defect is judged until the first judge rejects it, the scenarios first and, for a defect in the
-host's own files, the host judges next. A rejection needs a complete report and a replay on the same named case. The
-scenarios count `scenarios`, the ledger counts `checks`, the core-key judge counts `vectors` and host-check and status count
+Copies kernel/ to a temporary directory and puts the unchanged copy to every judge of the kit: the scenarios, the
+ledger cases, the core-key vectors, the check values made at test time, the reference harness, the strict reading of
+input, the provider session and the host checks (decision 0033). Then it plants each defect listed in
+kernel/defects.json, one at a time, rebuilds, and judges the changed kernel by the cases that the defect names
+(issue 531). Their judge gets the same question three times. The defect counts as caught when each of these cases
+rejects the planted kernel, accepts the unchanged one and rejects the planted one again, each time with a complete
+report. Without the second answer a judge that rejects whatever it is asked for alone would catch every defect. The
+four judges in CHOOSES run only the named cases for this, the others all of theirs.
+
+When a named case accepts the kernel, or a defect names none, the kernel goes to one judge after the other until one
+rejects it, the scenarios first and, for a defect in the host's own files, the host judges next. Such a rejection
+counts when it comes again on the same named case. A defect whose named case accepted the kernel stays uncaught all the
+same, and its line says what does reject it.
+
+The scenarios count `scenarios`, the ledger counts `checks`, the core-key judge counts `vectors` and host-check and status count
 `judged` with skips tallied separately. The other judges count `cases`. The caught line names the cases that repeated.
 An auxiliary judge without a report can reject
 with exit 1 and no traceback or disk-full error; because it names no case, a repeat of it may be the same
 environment failure twice, so it is PROVISIONAL, never caught, and leaves the batch unfinished. A run that ends
 without this evidence is UNFINISHED (issue 41). A defect that names a case of a
 formal model must be rejected by a scenario that says it covers that case;
-otherwise the scenario's label is wrong. The manifest's `unit_defects` are a
+otherwise the scenario's label is wrong. If none of its named cases is such a
+scenario, every scenario that covers the case is asked as well. The manifest's `unit_defects` are a
 second class (issue 253): no kit case can judge them, so each names a unit
 test as its witness (`unit_witness`), that test alone is run on the planted
 copy, and its catches are counted separately (`unit_caught`), never inside
@@ -70,8 +79,10 @@ JUDGES = (("ledger", "run_ledger_cases.py", []), ("core-key", "run_key_vectors.p
           ("run-receipts", "run_run_cases.py", ["run"]),
           ("native-executor-recovery", "../conformance/project/probe_native_executor_resume.py", ["run"]))
 # Judges that end with the scenarios' footer, and the key under which each counts its checks (issue 41).
-REPORTING = {"ledger": "checks", "core-key": "vectors", "attest": "cases", "harness": "cases", "input": "cases",
+REPORTING = {"scenarios": "scenarios", "ledger": "checks", "core-key": "vectors", "attest": "cases", "harness": "cases", "input": "cases",
              "session": "cases", "host-check": "judged", "status": "judged", "run-receipts": "judged", "native-executor-recovery": "cases"}
+# Judges that can run only the cases they are given (`--only`, issue 531). They have most of the cases.
+CHOOSES = {"scenarios", "host-check", "status", "run-receipts"}
 # The status judge recomputes each report with another kernel's scenario command, so that the kernel judged does
 # not certify its own report: here the second kernel's.
 OTHER_KERNEL = ["node", str(pathlib.Path(__file__).resolve().parent.parent / "kernel2" / "dodona-kernel2.js")]
@@ -83,25 +94,98 @@ FIRST_JUDGE = {"src/host.rs": "host-check", "src/jsonread.rs": "host-check",
                "src/project_status/resumable_executor.rs": "native-executor-recovery"}
 
 
+def program(kernel_dir: pathlib.Path) -> pathlib.Path:
+    return kernel_dir / "target" / "release" / ("dodona-kernel.exe" if sys.platform == "win32" else "dodona-kernel")
+
+
+def built(kernel_dir: pathlib.Path) -> pathlib.Path | None:
+    """The kernel's program, built from this folder, or None if it does not build. The compiler keeps what a planted text does not
+    change, because building a kernel anew takes much longer than judging it by one case."""
+    build = subprocess.run(["cargo", "build", "--release", "--quiet", "--manifest-path", str(kernel_dir / "Cargo.toml"),
+                            "--target-dir", str(kernel_dir / "target")],
+                           capture_output=True, text=True, env={**os.environ, "CARGO_INCREMENTAL": "1"})
+    return program(kernel_dir) if build.returncode == 0 else None
+
+
+def set_aside(binary: pathlib.Path, folder: pathlib.Path) -> pathlib.Path:
+    """A copy of the unchanged kernel's program. Each build puts the next planted one in its place."""
+    folder.mkdir()
+    return pathlib.Path(shutil.copy2(binary, folder / binary.name))
+
+
+def asked_cases(defect: dict, covering: set[str]) -> dict[str, list[str]]:
+    """The cases that have to reject a planted kernel, by judge: those that the defect names and, if none of them is a scenario
+    that covers its modelled case, the ones in `covering`."""
+    names = named_witnesses(defect)
+    if not names & covering:
+        names |= covering
+    asked: dict[str, list[str]] = {}
+    for name in sorted(names):
+        label, _, case = name.partition("-judge: ")
+        asked.setdefault(label if case else "scenarios", []).append(case or name)
+    return asked
+
+
+def every_judge() -> list[tuple[str, str, list[str]]]:
+    return [("scenarios", "run_kit.py", ["scenario"]), *JUDGES]
+
+
+def rejected_by_name(binary: pathlib.Path, unchanged: pathlib.Path, asked: dict[str, list[str]]) -> tuple[list[str], str | None]:
+    """The asked cases that reject the planted kernel, accept the `unchanged` one and reject the planted one again. Their judge gets the
+    same question each time. The second value names a judge that showed nothing: it did not finish, it rejects the unchanged kernel,
+    or its rejection did not happen again on any of the cases (issue 41)."""
+    confirmed = []
+    for label, tool, extra in every_judge():
+        if label not in asked:
+            continue
+        judge = "scenario-judge" if label == "scenarios" else f"{label}-judge"
+        only = asked[label] if label in CHOOSES else None
+        planted, control, again = (judge_once(label, tool, extra, kernel, only=only) for kernel in (binary, unchanged, binary))
+        if "unfinished" in (planted[0], control[0], again[0]):
+            return confirmed, f"{judge} unfinished"
+        if control[0] == "rejected":
+            return confirmed, f"{judge} rejects the unchanged kernel"
+        first, second = ([case for case in asked[label] if case in rejecting] for _, rejecting in (planted, again))
+        cases = [case for case in first if case in second]
+        if not cases and first + second:
+            return confirmed, f"{judge} unsteady"
+        confirmed += [case if label == "scenarios" else f"{judge}: {case}" for case in cases]
+    return confirmed, None
+
+
+def judge_defect(kernel_dir: pathlib.Path, unchanged: pathlib.Path | None, defect: dict, covering: set[str]) -> tuple[bool, list[str], set[str]]:
+    """Judge a planted kernel: whether it passes, the cases that reject it on two runs, and the named ones that do not.
+    A defect that names its cases is judged by them alone. If one of them accepts the kernel, the defect is not caught whatever
+    else rejects it, and the whole kit is asked only to say what does (issue 531)."""
+    asked = asked_cases(defect, covering)
+    if not asked:
+        return *passes_kit(kernel_dir, defect["file"]), set()
+    binary = built(kernel_dir)
+    if binary is None:
+        return False, ["did not build"], set()
+    confirmed, trouble = rejected_by_name(binary, unchanged, asked)
+    if trouble:
+        return False, [trouble], set()
+    missing = named_witnesses(defect).difference(confirmed)
+    if confirmed and not missing:
+        return False, confirmed, missing
+    return *passes_kit(kernel_dir, defect["file"]), missing
+
+
 def passes_kit(kernel_dir: pathlib.Path, defect_file: str | None = None, judged: dict | None = None) -> tuple[bool, list[str]]:
     """Build the kernel and judge it. With `defect_file`, stop at the first judge that rejects it:
     a defect is caught once any judge rejects it, and running the rest would only cost time. The
     scenarios always run first, so a defect that names a model case is judged by its scenarios.
     In `judged`, when it is given, each judge that passed the kernel leaves its report."""
-    manifest = str(kernel_dir / "Cargo.toml")
-    target = kernel_dir / "target"
-    build = subprocess.run(["cargo", "build", "--release", "--quiet", "--manifest-path", manifest,
-                            "--target-dir", str(target)],
-                           capture_output=True, text=True)
-    if build.returncode != 0:
+    binary = built(kernel_dir)
+    if binary is None:
         return False, ["did not build"]
-    binary = target / "release" / ("dodona-kernel.exe" if sys.platform == "win32" else "dodona-kernel")
     verdict, failing = run_scenarios(binary, judged)
     if verdict == "unfinished":
         return False, ["scenario-judge unfinished"]
     ok = verdict == "passed"
     if not ok and defect_file is not None:
-        repeat, repeated = run_scenarios(binary)
+        repeat, repeated = run_scenarios(binary, only=failing)
         confirmed = [case for case in failing if case in repeated]
         if repeat != "rejected" or not confirmed:
             return False, ["scenario-judge unsteady"]
@@ -123,7 +207,7 @@ def passes_kit(kernel_dir: pathlib.Path, defect_file: str | None = None, judged:
                 continue
             # A rejection that does not happen again, on the same named check where the judge names
             # them, was not the defect's doing (issue 41).
-            repeat, repeated = judge_once(label, tool, extra, binary)
+            repeat, repeated = judge_once(label, tool, extra, binary, only=cases if label in CHOOSES else None)
             confirmed = [case for case in cases if case in repeated]
             if repeat != "rejected" or (label in REPORTING and not confirmed):
                 return False, [f"{label}-judge unsteady"]
@@ -136,8 +220,8 @@ def passes_kit(kernel_dir: pathlib.Path, defect_file: str | None = None, judged:
     return ok, failing
 
 
-def run_scenarios(binary: pathlib.Path, judged: dict | None = None) -> tuple[str, list[str]]:
-    return run_report([sys.executable, str(ROOT / "tools" / "run_kit.py"), "--", str(binary), "scenario"], "scenarios", "scenarios", judged)
+def run_scenarios(binary: pathlib.Path, judged: dict | None = None, only: list[str] | None = None) -> tuple[str, list[str]]:
+    return judge_once("scenarios", "run_kit.py", ["scenario"], binary, judged, only)
 
 
 def distinct_fields(pairs: list[tuple[str, object]]) -> dict:
@@ -147,22 +231,27 @@ def distinct_fields(pairs: list[tuple[str, object]]) -> dict:
     return fields
 
 
-def run_with_deadline(command: list[str]) -> subprocess.CompletedProcess:
-    """Capture in files so an inherited pipe cannot hold up timeout cleanup on Windows."""
-    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        result = subprocess.run(command, stdout=out, stderr=err, timeout=JUDGE_SECONDS)
+def run_with_deadline(command: list[str], only: list[str] | None = None) -> subprocess.CompletedProcess:
+    """Capture in files so an inherited pipe cannot hold up timeout cleanup on Windows. The names in `only` come from a file too."""
+    with tempfile.TemporaryFile() as asked, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        asked.write(json.dumps(only or []).encode("utf-8"))
+        asked.seek(0)
+        result = subprocess.run(command, stdin=asked if only else None, stdout=out, stderr=err, timeout=JUDGE_SECONDS)
         out.seek(0)
         err.seek(0)
         return subprocess.CompletedProcess(command, result.returncode, out.read().decode("utf-8"), err.read().decode("utf-8"))
 
 
-def run_report(command: list[str], count: str, label: str = "", judged: dict | None = None) -> tuple[str, list[str]]:
+def run_report(command: list[str], count: str, label: str = "", judged: dict | None = None,
+               only: list[str] | None = None) -> tuple[str, list[str]]:
     """Run a judge that ends with the scenarios' footer, its total under `count`: 'passed', 'rejected'
     with the cases it names, or 'unfinished' when the footer is missing, malformed or incomplete, says a
     kernel process did not finish, disagrees with the exit status, or anything was written to stderr.
-    In `judged`, when it is given, a judge that passed leaves its report and its other lines under `label`."""
+    In `judged`, when it is given, a judge that passed leaves its report and its other lines under `label`.
+    With `only` the judge runs just these cases, and 'accepted' says that none of them rejected the kernel. A report of
+    any other cases is 'unfinished' then, and so is a report of some cases when all were to run."""
     try:
-        result = run_with_deadline(command)
+        result = run_with_deadline(command, only)
         report = json.loads(result.stdout.splitlines()[-1], object_pairs_hook=distinct_fields)
     except (OSError, ValueError, IndexError, RecursionError, subprocess.TimeoutExpired):
         return "unfinished", []
@@ -170,6 +259,9 @@ def run_report(command: list[str], count: str, label: str = "", judged: dict | N
         return "unfinished", []
     unfinished = report.get("unfinished")
     if type(unfinished) is not int or unfinished != 0:
+        return "unfinished", []
+    ran = report.get("only")
+    if ("only" in report) is not bool(only) or only and (not isinstance(ran, list) or sorted(map(str, ran)) != sorted(only)):
         return "unfinished", []
     total, matched, rejected = report.get(count), report.get("matched"), report.get("rejected")
     if (type(total) is not int or type(matched) is not int or not 0 <= matched <= total or total < 1
@@ -180,26 +272,34 @@ def run_report(command: list[str], count: str, label: str = "", judged: dict | N
         cases, skipped = report.get("cases"), report.get("skipped")
         if type(cases) is not int or type(skipped) is not int or skipped < 0 or cases != total + skipped:
             return "unfinished", []
-    if result.returncode == 0 and not rejected and report.get("all_matched") is True:
+        total = cases
+    if only and total != len(only):
+        return "unfinished", []
+    if not only and result.returncode == 0 and not rejected and report.get("all_matched") is True:
         if judged is not None:
             judged[label] = {"cases": sorted(result.stdout.splitlines()[:-1]), "report": report}
         return "passed", []
     if result.returncode == 1 and rejected and report.get("all_matched") is False:
         return "rejected", rejected
+    if only and result.returncode == 2 and not rejected and report.get("all_matched") is False:
+        return "accepted", []
     return "unfinished", []
 
 
-def judge_once(label: str, tool: str, extra: list[str], binary: pathlib.Path, judged: dict | None = None) -> tuple[str, list[str]]:
-    """One run of a judge: its verdict, and the cases it named when it reports them."""
+def judge_once(label: str, tool: str, extra: list[str], binary: pathlib.Path, judged: dict | None = None,
+               only: list[str] | None = None) -> tuple[str, list[str]]:
+    """One run of a judge, or of just its cases in `only`: its verdict, and the cases it named when it reports them."""
     if label in REPORTING:
-        return run_report(judge_command(label, tool, extra, binary), REPORTING[label], label, judged)
+        return run_report(judge_command(label, tool, extra, binary, only), REPORTING[label], label, judged, only)
     return run_judge(label, tool, extra, binary), []
 
 
-def judge_command(label: str, tool: str, extra: list[str], binary: pathlib.Path) -> list[str]:
+def judge_command(label: str, tool: str, extra: list[str], binary: pathlib.Path, only: list[str] | None = None) -> list[str]:
     before = ["--kernel", *OTHER_KERNEL] if label in ("status", "run-receipts") else []
     if label == "run-receipts":
         before.insert(0, "--run-receipts")
+    if only:
+        before.insert(0, "--only")
     return [sys.executable, str(ROOT / "tools" / tool)] + before + ["--", str(binary)] + extra
 
 
@@ -471,6 +571,8 @@ def main(argv: list[str] | None = None, *, tmp=None, emit_summary=None) -> int:
         if args.unchanged_only:
             print(json.dumps({"judges": len(judged)}))
             return 0
+        by_name = any(asked_cases(defect, covers.get(defect.get("model_case"), set())) for defect in defects)
+        unchanged = set_aside(program(copy), pathlib.Path(directory) / "unchanged") if by_name else None
         caught = unfinished = 0
         unit_caught = unit_unfinished = 0
         records = []
@@ -489,10 +591,10 @@ def main(argv: list[str] | None = None, *, tmp=None, emit_summary=None) -> int:
                 print(f"STALE    {defect['name']}: the text to replace is not in {defect['file']} exactly once")
                 continue
             source.write_text(planted, encoding="utf-8")
-            ok, failing = passes_kit(copy, defect["file"])
-            source.write_text(original, encoding="utf-8")
             case = defect.get("model_case")
-            missing = named_witnesses(defect).difference(failing)
+            covering = covers.get(case, set())
+            ok, failing, missing = judge_defect(copy, unchanged, defect, covering)
+            source.write_text(original, encoding="utf-8")
             if ok:
                 print(f"MISSED   {defect['name']}: the kit accepts a kernel with this defect")
             elif failing == ["did not build"]:
@@ -500,14 +602,15 @@ def main(argv: list[str] | None = None, *, tmp=None, emit_summary=None) -> int:
             elif len(failing) == 1 and failing[0].endswith(" provisional"):
                 unfinished += 1
                 print(f"PROVISIONAL {defect['name']}: {failing[0]}, a repeated exit 1 naming no case, so nothing was shown")
-            elif len(failing) == 1 and failing[0].endswith((" unfinished", " unsteady")):
+            elif len(failing) == 1 and failing[0].endswith((" unfinished", " unsteady", " unchanged kernel")):
                 unfinished += 1
                 print(f"UNFINISHED {defect['name']}: {failing[0]}, so nothing was shown")
-            elif case and not covers.get(case, set()) & set(failing):
+            elif case and not covering & set(failing):
                 print(f"MISLABELLED {defect['name']}: no scenario that says it covers {case} rejects it; "
                       f"rejected only by {', '.join(failing[:4])}")
             elif missing:
-                print(f"MISLABELLED {defect['name']}: named witnesses did not reject on both runs: {', '.join(sorted(missing))}")
+                print(f"MISLABELLED {defect['name']}: named witnesses did not reject on both runs: {', '.join(sorted(missing))}; "
+                      f"rejected by {', '.join(failing[:4])}")
             else:
                 caught += 1
                 print(f"caught   {defect['name']}: rejected by {', '.join(failing)}")

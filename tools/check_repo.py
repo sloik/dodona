@@ -4824,6 +4824,110 @@ def gap_named_witnesses_are_judged() -> None:
             problems.append(f"{kernel}: the check of named witnesses accepts a judge the planter does not have")
 
 
+def unnamed_defects(kernel: str, defects: list[dict]) -> list[str]:
+    """A line for the planted defects that name no case, if there are any."""
+    names = [defect["name"] for defect in defects if not kit_adequacy.named_witnesses(defect)]
+    return [f"{kernel}/defects.json: {len(names)} planted defects name no case that rejects them, so each is put to the whole kit: {', '.join(names[:3])}"] if names else []
+
+
+def gap_every_planted_defect_names_its_case() -> None:
+    """A planted defect that names its case is judged by that case. One that names none goes through the whole kit twice, which takes minutes.
+    Of the 1,377 defects in the two manifests 462 named none (issue 531)."""
+    for kernel in ("kernel", "kernel2"):
+        problems.extend(unnamed_defects(kernel, json.loads((ROOT / kernel / "defects.json").read_text(encoding="utf-8"))["defects"]))
+    for fields, wanted in (({}, 1), ({"model_witnesses": {}}, 1), ({"witness": "plan/a"}, 0), ({"model_witnesses": {"model/mutant_x": "plan/a"}}, 0)):
+        if len(unnamed_defects("control", [{"name": "control", **fields}])) != wanted:
+            problems.append(f"the check that every planted defect names its case judges {fields} wrongly")
+
+
+# A run of some cases (issue 531), written like PACKAGE_PLANTS: a mistake in a judge or in the first kernel's runner. The first test is of
+# the judges, on their real cases.
+GIVEN_CASES, BAD_LIST = "test_a_judge_runs_the_cases_it_is_given_in_its_own_order_and_no_others", "test_a_list_that_a_judge_cannot_follow_leaves_it_unfinished"
+OTHER_CASES, REJECTED_AGAIN = "test_the_runner_takes_a_report_of_some_cases_only_for_the_ones_it_asked_for", "test_only_the_rejected_cases_are_run_again_where_the_judge_can"
+NAMED_ALONE = "test_a_defect_is_judged_by_the_cases_it_names_alone_with_the_same_question_three_times"
+NAMED_ACCEPTS = "test_a_defect_that_a_named_case_accepts_is_not_caught_and_the_kit_only_says_what_rejects_it"
+SHOWS_NOTHING, MODELLED = "test_a_named_case_that_rejects_once_and_not_again_shows_nothing", "test_a_defect_of_a_modelled_case_is_judged_by_a_scenario_that_covers_it"
+SOME_CASES_PLANTS = {
+    "tools/run_kit.py": {
+        "a run of some cases ends well": ("return 1 if rejected else 0 if only is None else 2", "return 1 if rejected else 0", GIVEN_CASES, "(0, False, "),
+        "a run of some cases says that all matched": ('"all_matched": only is None and matched', '"all_matched": matched', GIVEN_CASES, "(2, True, "),
+        "every scenario runs": ("        scenarios = {name: scenarios[name] for name in only}\n", "", GIVEN_CASES, "First list contains"),
+        "the report does not name its scenarios": ('report if only is None else report | {"only": only}', "report", GIVEN_CASES, "(1, False, None)"),
+        "the cases keep the order of the list": ("return [name for name in names if name in wanted]", "return asked", GIVEN_CASES, "Lists differ: [['MISMATCH', "),
+        "a list may name no case": ("or not asked or any(", "or any(", BAD_LIST, "(2, False, [], 0, True)"),
+        "a list may name a case twice": ("len(wanted) != len(asked) or not wanted", "not wanted", BAD_LIST, "(2, False, [], 0, True)"),
+        "a list may name an unknown case": ("len(wanted) != len(asked) or not wanted <= set(names)", "len(wanted) != len(asked)", BAD_LIST, "(2, False, [], 0, True)"),
+        "an unknown option is passed over": ("split > 1 + some", "False", "test_a_word_that_these_two_judges_do_not_know_starts_nothing", "UNFINISHED the scenarios to run could"),
+    },
+    "tools/run_check_cases.py": {
+        "a run of some cases ends well": ("return 1 if rejected else 0 if only is None else 2", "return 1 if rejected else 0", GIVEN_CASES, "(0, False, "),
+        "a run of some cases says that all matched": ('"all_matched": only is None and not rejected', '"all_matched": not rejected', GIVEN_CASES, "(2, True, "),
+        "every case runs": ("            cases = [case for case in cases if label_of(case) in only]\n", "", GIVEN_CASES, "First list contains"),
+        "the report does not name its cases": ('report if only is None else report | {"only": only}', "report", GIVEN_CASES, "(1, False, None)"),
+        "an unknown option is passed over": ("split > 1 + some", "False", "test_a_word_that_these_two_judges_do_not_know_starts_nothing", "UNFINISHED the cases could not be read"),
+    },
+    "tools/run_status_cases.py": {
+        "a run of some cases ends well": ("return 1 if rejected else 0 if only is None else 2", "return 1 if rejected else 0", GIVEN_CASES, "(0, False, "),
+        "a run of some cases says that all matched": ("all_matched = only is None and judged", "all_matched = judged", GIVEN_CASES, "(2, True, "),
+        "every case runs": ('            cases, names = [case for case in cases if case["name"] in only], only\n', "            pass\n", GIVEN_CASES, "First list contains"),
+        "the report does not name its cases": ('report if only is None else report | {"only": only}', "report", GIVEN_CASES, "(1, False, None)"),
+    },
+    "tools/run_run_cases.py": {
+        "every case runs": ('            cases, names = [case for case in cases if case["name"] in only], only\n', "            pass\n", GIVEN_CASES, "First list contains"),
+        "a run of some cases passes for all": ("matched, rejected, unfinished, only)", "matched, rejected, unfinished)", GIVEN_CASES, "(1, False, None)"),
+    },
+    "tools/kit_adequacy.py": {
+        "a report of other cases counts": (" or only and (not isinstance(ran, list) or sorted(map(str, ran)) != sorted(only)):", ":", OTHER_CASES, "a report of other cases counts"),
+        "a whole run may report some cases": ('if ("only" in report) is not bool(only) or only and (', "if only and (", OTHER_CASES, "a report of some cases counts for a whole run"),
+        "fewer cases may run than were asked for": ('    if only and total != len(only):\n        return "unfinished", []\n', "", OTHER_CASES, "fewer cases count than were asked for"),
+        "some cases may pass for all": ("if not only and result.returncode == 0 and", "if result.returncode == 0 and", OTHER_CASES, "some cases pass for all"),
+        "all cases run again": ("repeat, repeated = judge_once(label, tool, extra, binary, only=cases if label in CHOOSES else None)", "repeat, repeated = judge_once(label, tool, extra, binary)",
+            REJECTED_AGAIN, "run_status_cases.py is not asked for some cases"),
+        "all scenarios run again": ("run_scenarios(binary, only=failing)", "run_scenarios(binary)", REJECTED_AGAIN, "run_kit.py is not asked for some cases"),
+        "every judge is asked for a part": ("repeat, repeated = judge_once(label, tool, extra, binary, only=cases if label in CHOOSES else None)",
+            "repeat, repeated = judge_once(label, tool, extra, binary, only=cases)", REJECTED_AGAIN, "run_ledger_cases.py is asked for some cases"),
+        "the cases are not given": ("stdin=asked if only else None", "stdin=None", REJECTED_AGAIN, "run_kit.py is not given the rejected cases"),
+        "the unchanged kernel need not be accepted": ('        if control[0] == "rejected":\n', "        if False:\n",
+            "test_a_judge_that_rejects_whatever_it_is_asked_for_alone_catches_nothing", "a judge that rejects whatever it is asked for caught a defect"),
+        "the planted kernel is asked in place of the unchanged one": ("for kernel in (binary, unchanged, binary)", "for kernel in (binary, binary, binary)", NAMED_ALONE, "('ledger', True, None)"),
+        "the unchanged kernel is not set aside": ("    return pathlib.Path(shutil.copy2(binary, folder / binary.name))\n", "    return binary\n", NAMED_ALONE, "('ledger', True, None)"),
+        "one run of a planted kernel is enough": ("for _, rejecting in (planted, again))", "for _, rejecting in (planted, planted))", SHOWS_NOTHING, "(0, 1, 0) != (1, 0, 1)"),
+        "a judge that has to run whole is asked for a part": ("only = asked[label] if label in CHOOSES else None", "only = asked[label]", NAMED_ALONE, "('ledger', True, ['torn'])"),
+        "a planted kernel is built anew": (', env={**os.environ, "CARGO_INCREMENTAL": "1"})', ")", "test_a_planted_kernel_is_built_incrementally_in_the_environment_of_the_runner", "a planted kernel is built anew"),
+        "a named case may accept the defect": ("    missing = named_witnesses(defect).difference(confirmed)\n    if confirmed", "    missing = set()\n    if confirmed", NAMED_ACCEPTS, "(0, 1, True, ['caught "),
+        "what else rejects a defect stands in for its named case": ('return *passes_kit(kernel_dir, defect["file"]), missing\n', 'return *passes_kit(kernel_dir, defect["file"]), set()\n', NAMED_ACCEPTS, "(0, 1, True, ['caught "),
+        "a judge that does not finish is passed over": ('        if "unfinished" in (planted[0], control[0], again[0]):\n', "        if False:\n", SHOWS_NOTHING,
+            "run-receipts-judge unsteady, so nothing was shown'] != ['UNFINISHED first: run-receipts-judge unfinished"),
+        "a named case that rejects only once is passed over": ("        if not cases and first + second:\n", "        if False:\n", SHOWS_NOTHING, "(1, 0, 0) != (1, 0, 1)"),
+        "the scenarios of a modelled case are not asked for": ("    if not names & covering:\n        names |= covering\n", "", MODELLED, "no scenario that says it covers"),
+    },
+}
+
+
+def gap_a_run_of_some_cases_never_passes_for_all() -> None:
+    """A planted defect is judged by the cases it names, because running all the others took nearly all of the time (issue 531). A run of a
+    few cases says nothing about the rest. So no judge may let it pass, the runners take it only for the cases they asked for, and nothing
+    else in this repository may ask for one. A judge that rejects whatever it is asked for alone would catch every defect, so the unchanged
+    kernel gets the same question between the two runs of a planted one."""
+    judges = ("tools/run_kit.py", "tools/run_check_cases.py", "tools/run_status_cases.py", "tools/run_run_cases.py")
+    may = {*judges, "tools/kit_adequacy.py", "kernel2/plant.js", "tools/check_repo.py", "kernel2/test-plant.js"}
+
+    def asking(texts: dict) -> set[str]:
+        """The files that name one of these judges and its option."""
+        return {name for name, text in texts.items() if re.search(r"--only\b(?!-)", text) and any(pathlib.PurePosixPath(judge).name in text for judge in judges)}
+    texts = {name: (ROOT / name).read_text(encoding="utf-8") for name in tracked_files() or () if name.endswith((".py", ".js", ".yml")) and (ROOT / name).is_file()}
+    found = asking(texts)
+    problems.extend(f"{name}: names --only beside a judge of the kit. Such a run judges a part of the cases, and only a planted-defect runner may ask for it"
+                    for name in sorted(found - may))
+    if may - found:
+        problems.append(f"the check of who asks for a run of some cases no longer finds it in {', '.join(sorted(may - found))}")
+    checks = texts.get(".github/workflows/checks.yml", "")
+    if checks.count("tools/run_kit.py -- node ") != 1 or not asking({"checks.yml": checks.replace("tools/run_kit.py -- node ", "tools/run_kit.py --only -- node ")}):
+        problems.append("the check of who asks for a run of some cases does not notice a workflow that runs the scenarios with --only")
+    for file, plants in SOME_CASES_PLANTS.items():
+        unnoticed_plants(file, plants, [SomeCasesTests, KitAdequacyTests], lambda planted: patch.dict(globals(), {planted.__name__: planted}))
+
+
 def run_fields_taken_by_name(source: str) -> list[int]:
     """The lines that take `counts` away from an answer by its name: a comprehension's condition, a `pop` or a `del`."""
     def named(node) -> bool:
@@ -13246,6 +13350,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_the_trace_counts_what_the_ledger_closed,
               gap_the_first_run_page_is_followed_on_every_system,
               gap_named_witnesses_are_judged,
+              gap_every_planted_defect_names_its_case,
+    gap_a_run_of_some_cases_never_passes_for_all,
               gap_only_the_judge_names_a_runs_own_fields,
               gap_every_table_row_has_its_heads_cells,
               gap_a_record_says_when_it_is_built,
@@ -13446,8 +13552,14 @@ class KitSupervisorTests(unittest.TestCase):
             downloads = root / "downloads"
             receipt = downloads / "plant-rust-0/shard-0.log"
             receipt.parent.mkdir(parents=True)
+
+            def judge_once(label, tool, extra, binary, judged=None, only=None):
+                if only is None:
+                    return "passed", []
+                return ("rejected", only) if binary.read_text(encoding="utf-8") == "false" else ("accepted", [])
             with patch.object(kit_adequacy, "ROOT", root), contextlib.redirect_stdout(io.StringIO()), \
-                    patch.object(kit_adequacy, "passes_kit", side_effect=[(True, []), (False, [witness])]):
+                    patch.object(kit_adequacy, "built", side_effect=lambda folder: folder / "rule.rs"), patch.object(kit_adequacy, "program", side_effect=lambda folder: folder / "rule.rs"), \
+                    patch.object(kit_adequacy, "judge_once", side_effect=judge_once):
                 code = kit_adequacy.main(["--shard", "0", "1", "--witness-log", str(receipt)])
             self.assertEqual(code, 0)
             self.assertEqual(kit_adequacy.reconcile_shards(manifest, downloads, "rust", 1),
@@ -13616,6 +13728,115 @@ class PlantRecoveryTests(unittest.TestCase):
         self.assertFalse(path.exists())
 
 
+class SomeCasesTests(unittest.TestCase):
+    """With --only a judge runs the cases it is given and no others, and it never says that all is well (issue 531). The judges
+    run on their real cases, but nothing is started: `wrong` says which cases a judge finds wrong."""
+
+    WORDS = {"run_kit": ["--", "kernel"], "run_check_cases": ["--", "host"], "run_status_cases": ["--kernel", "peer", "--", "kernel", "status"],
+             "run_run_cases": ["--run-receipts", "--kernel", "peer", "--", "kernel", "run"]}
+
+    @staticmethod
+    def names(judge):
+        """All the cases that a judge runs on this system, in its order."""
+        def read(path):
+            return json.loads((ROOT / "conformance" / path).read_text(encoding="utf-8"))
+        if judge == "run_kit":
+            return [f"{path.parent.name}/{path.stem}" for path in sorted((ROOT / "conformance/kernel").glob("*/*.json"))]
+        if judge == "run_check_cases":
+            return [f"{case['mode']} ({case['run']}) [{run_check_cases.case_id(case)}]" for case in read("provider/check-cases.json")["cases"]
+                    if sys.platform not in case.get("not_on", [])]
+        cases = read("project/cases.json")["cases"] if judge == "run_status_cases" else run_run_cases.project_cases(read("project/run-cases.json"), receipts_only=True)
+        return [case["name"] for case in cases]
+
+    def judged(self, judge, wrong=(), stdin=None):
+        """The exit status, the report and the other lines of a judge, whose standard input holds `stdin` when it is to run only some of its cases."""
+        module = globals()[judge]
+        texts = [json.loads((ROOT / f"conformance/kernel/{name}.json").read_text(encoding="utf-8")) for name in wrong] if judge == "run_kit" else []
+
+        def verdict(case, *_, **__):
+            if judge == "run_kit":
+                return ["wrong"] if case in texts else []
+            if judge == "run_check_cases":
+                return ["wrong"] if f"{case['mode']} ({case['run']}) [{run_check_cases.case_id(case)}]" in wrong else [], []
+            return ["wrong"] if case["name"] in wrong else []
+
+        argv = [f"{judge}.py", *(["--only"] if stdin is not None else []), *self.WORDS[judge]]
+        with contextlib.redirect_stdout(io.StringIO()) as output, patch.object(module, "judge", side_effect=verdict), patch.object(sys, "argv", argv), \
+                patch.object(sys, "stdin", types.SimpleNamespace(buffer=io.BytesIO(stdin or b""))), \
+                patch.object(run_kit.subprocess, "run", side_effect=lambda command, **_: subprocess.CompletedProcess(command, 0, "{}", "")):
+            code = module.main()
+        *lines, last = output.getvalue().splitlines()
+        return code, json.loads(last), lines
+
+    def test_a_judge_runs_the_cases_it_is_given_in_its_own_order_and_no_others(self):
+        for judge in self.WORDS:
+            names = self.names(judge)
+            early, late = names[2], names[-1]
+            for wrong, code in (({late}, 1), ({early, late}, 1), (set(), 2)):
+                with self.subTest(judge=judge, wrong=len(wrong)):
+                    got, report, lines = self.judged(judge, wrong, json.dumps([late, early]).encode("utf-8"))
+                    self.assertEqual([line.split(maxsplit=1) for line in lines if not line.startswith(" ")],
+                                     [["MISMATCH", f"{name}: wrong" if judge != "run_kit" else name] if name in wrong else ["match", name] for name in (early, late)])
+                    self.assertEqual((got, report["all_matched"], report.get("only")), (code, False, [early, late]))
+                    self.assertEqual((report["rejected"], report["matched"], report["unfinished"]), ([name for name in (early, late) if name in wrong], 2 - len(wrong), 0))
+
+    def test_a_list_that_a_judge_cannot_follow_leaves_it_unfinished(self):
+        for judge in self.WORDS:
+            name = self.names(judge)[0]
+            for stdin in (b"", b"no list", b"[]", b"{}", b"\xff", *(json.dumps(asked).encode("utf-8") for asked in (name, [name, name], [name, "no such case"], [name, 1], {name: 1}))):
+                with self.subTest(judge=judge, stdin=stdin):
+                    code, report, lines = self.judged(judge, stdin=stdin)
+                    self.assertEqual((code, report["all_matched"], report["rejected"], report["unfinished"], "only" in report), (2, False, [], 1, False))
+                    self.assertEqual([line.split()[0] for line in lines], ["UNFINISHED"])
+
+    def test_a_whole_run_still_judges_every_case_and_says_nothing_of_a_part(self):
+        for judge in self.WORDS:
+            names = self.names(judge)
+            for wrong, code in ((set(), 0), ({names[2]}, 1)):
+                with self.subTest(judge=judge, wrong=len(wrong)):
+                    got, report, lines = self.judged(judge, wrong)
+                    self.assertEqual((got, report["all_matched"], "only" in report, report["rejected"]), (code, code == 0, False, sorted(wrong)))
+                    self.assertEqual(sum(line.startswith(("match ", "MISMATCH ")) for line in lines), len(names))
+
+    def test_a_word_that_these_two_judges_do_not_know_starts_nothing(self):
+        for judge in ("run_kit", "run_check_cases"):
+            for words in (["--again", "--", "kernel"], ["--only", "--only", "--", "kernel"], ["--only"], ["--only", "--"], ["kernel"], ["--"], []):
+                with self.subTest(judge=judge, words=words), patch.object(sys, "argv", [f"{judge}.py", *words]), \
+                        patch.object(sys, "stdin", types.SimpleNamespace(buffer=io.BytesIO())), contextlib.redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(globals()[judge].main(), 2)
+                    self.assertTrue(output.getvalue().startswith(globals()[judge].__doc__), output.getvalue()[:80])
+
+    def test_a_kernels_own_word_after_the_dashes_is_no_option(self):
+        with patch.dict(self.WORDS, {"run_kit": ["--", "kernel", "--only"], "run_check_cases": ["--", "host", "--only"]}):
+            for judge in ("run_kit", "run_check_cases"):
+                with self.subTest(judge=judge):
+                    code, report, _ = self.judged(judge)
+                    self.assertEqual((code, report["all_matched"], "only" in report), (0, True, False))
+
+    def test_the_runner_takes_a_report_of_some_cases_only_for_the_ones_it_asked_for(self):
+        for judge, count in zip(self.WORDS, ("scenarios", "judged", "judged", "judged"), strict=True):
+            names = self.names(judge)
+            early, late = names[2], names[-1]
+
+            def read(wrong, stdin, only, status=None, **fields):
+                code, report, lines = self.judged(judge, wrong, stdin)
+                printed = subprocess.CompletedProcess([], code if status is None else status, "\n".join([*lines, json.dumps(report | fields)]) + "\n", "")
+                with patch.object(kit_adequacy, "run_with_deadline", return_value=printed):
+                    return kit_adequacy.run_report([], count, only=only)
+            both = json.dumps([early, late]).encode("utf-8")
+            with self.subTest(judge=judge):
+                self.assertEqual(read({late}, both, [early, late]), ("rejected", [late]))
+                self.assertEqual(read({late}, None, None), ("rejected", [late]))
+                self.assertEqual(read(set(), both, [late, early]), ("accepted", []))
+                self.assertEqual(read({late}, both, [names[3], late]), ("unfinished", []), "a report of other cases counts")
+                self.assertEqual(read({late}, both, None), ("unfinished", []), "a report of some cases counts for a whole run")
+                self.assertEqual(read({late}, None, [late]), ("unfinished", []), "a whole run counts for some cases")
+                self.assertEqual(read(set(), both, [early, late], status=0), ("unfinished", []), "some cases end as a whole run does")
+                self.assertEqual(read(set(), both, [early, late], status=0, all_matched=True), ("unfinished", []), "some cases pass for all")
+                one = {"cases": 1, "judged": 1} if count == "judged" else {"scenarios": 1}
+                self.assertEqual(read({early, late}, both, [early, late], matched=0, rejected=[late], **one), ("unfinished", []), "fewer cases count than were asked for")
+
+
 class KitAdequacyTests(unittest.TestCase):
     """A planted defect is credited only for a repeatable rejection, never a broken judge."""
 
@@ -13635,11 +13856,31 @@ class KitAdequacyTests(unittest.TestCase):
                 raise result
             if options.get("capture_output"):  # initial build
                 return result
+            asked = json.load(options["stdin"]) if options.get("stdin") else None
+            self.calls.append((command, asked))
+            if "--only" in command and asked:
+                result = self.only_of(result, asked)
             options["stdout"].write(result.stdout.encode())
             options["stderr"].write(result.stderr.encode())
             return subprocess.CompletedProcess(command, result.returncode)
 
         return run
+
+    def only_of(self, result, asked):
+        """What a judge prints when it runs only the cases in `asked` (issue 531): its report counts and names these, never says that all
+        matched, and it ends with 1 if one of them was rejected and with 2 otherwise. An answer without a report stays as it is."""
+        *lines, last = result.stdout.splitlines() or [""]
+        try:
+            report = json.loads(last)
+        except ValueError:
+            return result
+        rejected, unfinished = report["rejected"], report["unfinished"]
+        totals = {"cases": len(asked), "judged": len(asked), "skipped": 0} if "judged" in report else {"scenarios": len(asked)}
+        report |= {**totals, "matched": len(asked) - len(rejected) - unfinished, "all_matched": False, "only": asked}
+        return self.result(1 if rejected and not unfinished else 2, "\n".join([*lines, json.dumps(report)]) + "\n", result.stderr)
+
+    def setUp(self):
+        self.calls = []
 
     def planted(self, *results):
         with patch.object(kit_adequacy.subprocess, "run", side_effect=self.judge_results(self.result(0), *results)):
@@ -13744,6 +13985,22 @@ class KitAdequacyTests(unittest.TestCase):
         first = self.rejected("plan/example")
         self.assertEqual(self.planted(first, first), (False, ["plan/example"]))
         self.assertEqual(self.planted(first, self.rejected("plan/other")), (False, ["scenario-judge unsteady"]))
+
+    def test_only_the_rejected_cases_are_run_again_where_the_judge_can(self):
+        host, status = self.host_check_report(1, ["b", "a"]), self.case_report(1, ["b", "a"], project=True)
+        for run, first in ((self.planted, self.rejected("b")), (self.at_host_check, host), (self.at_status, status), (self.at_run_receipts, status)):
+            run(first, first)
+            (whole, before), (again, asked) = self.calls[-2:]
+            tool = pathlib.Path(whole[1]).name
+            with self.subTest(judge=tool):
+                self.assertIsNone(before)
+                self.assertEqual(again, [*whole[:2], "--only", *whole[2:]], f"{tool} is not asked for some cases")
+                self.assertEqual(asked, json.loads(first.stdout.splitlines()[-1])["rejected"], f"{tool} is not given the rejected cases")
+        for run, first in ((self.after_scenarios, self.ledger(1, ["torn"])), (self.at_session, self.case_report(1, ["wrong-id"]))):
+            run(first, first)
+            tool = pathlib.Path(self.calls[-1][0][1]).name
+            with self.subTest(judge=tool):
+                self.assertEqual(self.calls[-1], (self.calls[-2][0], None), f"{tool} is asked for some cases")
 
     def test_scenario_environment_failure_has_no_rejection(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -13953,25 +14210,121 @@ class KitAdequacyTests(unittest.TestCase):
             with self.subTest(answer=answer.stdout):
                 self.assertEqual(self.at_harness(answer, answer), (False, ["harness-judge unfinished"]))
 
+    def named(self, rejects, covers=None, another=None, **fields):
+        """A run of the whole runner on one defect, or on two with the fields of `another`. `rejects(judge, planted, only)` gives the cases that
+        reject the kernel, or None for a judge that does not finish. Returns the exit status, the summary, the other lines, the receipt's catches
+        and every judge's run."""
+        calls, records = [], []
+
+        def judge_once(label, tool, extra, binary, judged=None, only=None):
+            planted = binary.read_text(encoding="utf-8") != "old"
+            calls.append((label, planted, only))
+            cases = rejects(label, planted, only)
+            if cases is None:
+                return "unfinished", []
+            cases = [case for case in cases if only is None or case in only]
+            return ("rejected" if cases else "passed" if only is None else "accepted"), cases
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "kernel").mkdir()
+            (root / "kernel/fixture.rs").write_text("old", encoding="utf-8")
+            defects = [{"name": name, "file": "fixture.rs", "find": "old", "replace": "planted", **more}
+                       for name, more in (("first", fields), ("second", another)) if more is not None]
+            (root / "kernel/defects.json").write_text(json.dumps({"defects": defects}), encoding="utf-8")
+            for name, cases in (covers or {}).items():
+                scenario = root / f"conformance/kernel/{name}.json"
+                scenario.parent.mkdir(parents=True, exist_ok=True)
+                scenario.write_text(json.dumps({"covers": cases}), encoding="utf-8")
+            with patch.object(kit_adequacy, "ROOT", root), patch.object(kit_adequacy, "judge_once", side_effect=judge_once), \
+                    patch.object(kit_adequacy, "built", side_effect=lambda folder: folder / "fixture.rs"), \
+                    patch.object(kit_adequacy, "program", side_effect=lambda folder: folder / "fixture.rs"), contextlib.redirect_stdout(io.StringIO()) as output:
+                status = kit_adequacy.main(["--shard", "0", "1", "--witness-log", str(root / "receipt")])
+            if (root / "receipt").exists():
+                records = [json.loads(line) for line in (root / "receipt").read_text(encoding="utf-8").splitlines()][:-1]
+        *lines, last = output.getvalue().splitlines() or [""]
+        return status, json.loads(last) if last.startswith("{") else None, lines if last.startswith("{") else [*lines, last], records, calls
+
     def test_a_named_witness_must_be_present_in_the_replayed_rejections(self):
-        witness = "status-judge: a duplicate intent"
-        for rejected, want in ((witness, 0), ("status-judge: another case", 1)):
-            with self.subTest(rejected=rejected), tempfile.TemporaryDirectory() as tmp:
-                root = pathlib.Path(tmp)
-                kernel = root / "kernel"
-                kernel.mkdir()
-                (kernel / "fixture.rs").write_text("old", encoding="utf-8")
-                defect = {"name": "duplicate", "file": "fixture.rs", "find": "old",
-                          "replace": "planted", "witness": witness}
-                (kernel / "defects.json").write_text(json.dumps({"defects": [defect]}), encoding="utf-8")
-                results = [(True, []), (False, [rejected])]
-                with patch.object(kit_adequacy, "ROOT", root), \
-                        patch.object(kit_adequacy, "passes_kit", side_effect=results), \
-                        contextlib.redirect_stdout(io.StringIO()) as output:
-                    status = kit_adequacy.main()
-                self.assertEqual(status, want)
-                summary = json.loads(output.getvalue().splitlines()[-1])
-                self.assertEqual((summary["caught"], summary["all_caught"]), (int(want == 0), want == 0))
+        for rejected, want in (("a duplicate intent", 0), ("another case", 1)):
+            with self.subTest(rejected=rejected):
+                status, summary, *_ = self.named(lambda judge, planted, _: [rejected] if planted and judge == "status" else [],
+                                                 witness="status-judge: a duplicate intent")
+                self.assertEqual((status, summary["caught"], summary["shard_caught"]), (want, int(want == 0), want == 0))
+
+    def test_a_defect_is_judged_by_the_cases_it_names_alone_with_the_same_question_three_times(self):
+        status, _, _, records, calls = self.named(lambda judge, planted, _: ["a", "b", "torn"] if planted else [],
+                                                  witness="status-judge: b", model_witnesses={"model/mutant_x": "ledger-judge: torn"})
+        whole = [(label, False, None) for label in ("scenarios", *(label for label, *_ in kit_adequacy.JUDGES))]
+        # The planted kernel, the unchanged one, and the planted one again. The ledger judge can only run all its cases.
+        named = [(label, planted, only) for label, only in (("ledger", None), ("status", ["b"])) for planted in (True, False, True)]
+        self.assertEqual((status, calls[len(whole):]), (0, named))
+        self.assertEqual(calls[:len(whole)], whole)
+        self.assertEqual(records, [{"defect": "first", "witnesses": ["ledger-judge: torn", "status-judge: b"]}])
+
+    def test_a_defect_that_a_named_case_accepts_is_not_caught_and_the_kit_only_says_what_rejects_it(self):
+        names = {"witness": "status-judge: b", "model_witnesses": {"model/mutant_x": "ledger-judge: torn"}}
+        for table, said in (({"status": ["b"], "scenarios": ["plan/a"]}, "MISLABELLED first: named witnesses did not reject on both runs: ledger-judge: torn; rejected by plan/a"),
+                            ({"ledger": ["torn", "other"]}, "MISLABELLED first: named witnesses did not reject on both runs: status-judge: b; rejected by ledger-judge: torn, ledger-judge: other"),
+                            ({}, "MISSED   first: the kit accepts a kernel with this defect")):
+            with self.subTest(table=table):
+                status, summary, lines, records, _ = self.named(lambda judge, planted, _: table.get(judge, []) if planted else [], **names)
+                self.assertEqual((status, summary["caught"], summary["shard_caught"], lines, records), (1, 0, False, [said], []))
+        status, summary, lines, *_ = self.named(lambda judge, planted, _: ["b"] if planted else [], witness="no-such-judge: b")
+        self.assertEqual((status, summary["caught"]), (1, 0), "a case of an unknown judge was taken for one that rejects")
+
+    def test_a_judge_that_rejects_whatever_it_is_asked_for_alone_catches_nothing(self):
+        for judge in ("host-check", "ledger"):
+            with self.subTest(judge=judge):
+                started = []
+
+                def rejects(label, planted, only):
+                    started.extend([True] * planted)
+                    return ["b"] if label == judge and (only or started) else []
+                status, summary, lines, records, _ = self.named(rejects, witness=f"{judge}-judge: b")
+                self.assertEqual((status, summary["caught"], summary["unfinished"], records), (1, 0, 1, []), "a judge that rejects whatever it is asked for caught a defect")
+                self.assertEqual(lines[0], f"UNFINISHED first: {judge}-judge rejects the unchanged kernel, so nothing was shown")
+
+    def test_a_machine_that_goes_wrong_on_the_way_catches_nothing_more(self):
+        for wrong, why in ((["b"], "rejects the unchanged kernel"), (None, "unfinished")):
+            with self.subTest(why=why):
+                status, summary, lines, _, _ = self.named(lambda _, planted, only: ["plan/a", "b"] if planted else wrong if "b" in (only or []) else [],
+                                                          witness="plan/a", another={"witness": "status-judge: b"})
+                self.assertEqual((status, summary["caught"], summary["unfinished"], summary["shard_caught"]), (1, 1, 1, False))
+                self.assertEqual(lines[:2], ["caught   first: rejected by plan/a", f"UNFINISHED second: status-judge {why}, so nothing was shown"])
+
+    def test_a_planted_kernel_is_built_incrementally_in_the_environment_of_the_runner(self):
+        with patch.dict(os.environ, {"DODONA_KEPT": "yes"}), patch.object(kit_adequacy.subprocess, "run", return_value=self.result(0)) as run:
+            kit_adequacy.built(pathlib.Path("somewhere/kernel"))
+        given = run.call_args.kwargs.get("env") or {}
+        self.assertEqual((given.get("CARGO_INCREMENTAL"), given.get("DODONA_KEPT")), ("1", "yes"), "a planted kernel is built anew")
+
+    def test_a_named_case_that_rejects_once_and_not_again_shows_nothing(self):
+        for second, why in (([], "unsteady"), (None, "unfinished")):
+            for label, name in (("run-receipts", "run-receipts-judge"), ("scenarios", "scenario-judge")):
+                with self.subTest(label=label, why=why):
+                    answers = iter([["plan/b"], second])
+                    status, summary, lines, *_ = self.named(lambda _, planted, only: next(answers, []) if planted else [],
+                                                            witness="plan/b" if label == "scenarios" else f"{name}: plan/b")
+                    self.assertEqual((status, summary["caught"], summary["unfinished"]), (1, 0, 1))
+                    self.assertEqual(lines, [f"UNFINISHED first: {name} {why}, so nothing was shown"])
+
+    def test_a_defect_of_a_modelled_case_is_judged_by_a_scenario_that_covers_it(self):
+        covers = {"plan/one": ["model/mutant_x"], "plan/two": ["model/mutant_x"], "plan/other": ["model/mutant_y"]}
+        for scenario, said in (("plan/two", "caught   first: rejected by plan/two, status-judge: b"),
+                               ("plan/other", "MISLABELLED first: no scenario that says it covers model/mutant_x rejects it; rejected only by status-judge: b")):
+            with self.subTest(scenario=scenario):
+                table = {"status": ["b"], "scenarios": [scenario]}
+                _, summary, lines, _, calls = self.named(lambda judge, planted, _: table.get(judge, []) if planted else [], covers, model_case="model/mutant_x", witness="status-judge: b")
+                self.assertEqual((summary["caught"], lines), (int(scenario == "plan/two"), [said]))
+                self.assertIn(("scenarios", True, ["plan/one", "plan/two"]), calls)
+        # Without a named case the scenarios that cover the modelled one are asked for, and the kit says what else rejects the kernel.
+        for scenario, code in (("plan/two", 0), ("plan/other", 1)):
+            status, summary, lines, *_ = self.named(lambda _, planted, only: [scenario] if planted else [], covers, model_case="model/mutant_x")
+            self.assertEqual((status, summary["caught"], scenario in lines[0]), (code, 1 - code, True))
+        # A named scenario that covers the case is enough; the others are not asked for.
+        *_, calls = self.named(lambda _, planted, only: ["plan/one"] if planted else [], covers, model_case="model/mutant_x", witness="plan/one")
+        self.assertEqual([only for _, planted, only in calls if planted], [["plan/one"], ["plan/one"]])
 
     def test_an_empty_file_does_not_make_an_empty_anchor_unique(self):
         self.assertIsNone(kit_adequacy.planted_text("", {"find": "", "replace": "insert"}))
@@ -14021,21 +14374,10 @@ class KitAdequacyTests(unittest.TestCase):
 
     def test_a_shared_plant_requires_every_declared_witness(self):
         for rejected, want in ((["evidence/a", "evidence/b"], 0), (["evidence/a"], 1)):
-            with self.subTest(rejected=rejected), tempfile.TemporaryDirectory() as tmp:
-                root = pathlib.Path(tmp)
-                kernel = root / "kernel"
-                kernel.mkdir()
-                (kernel / "fixture.rs").write_text("old", encoding="utf-8")
-                defect = {"name": "shared", "file": "fixture.rs", "find": "old", "replace": "planted",
-                          "witness": "evidence/a", "model_witnesses": {"model/mutant_secondary": "evidence/b"}}
-                (kernel / "defects.json").write_text(json.dumps({"defects": [defect]}), encoding="utf-8")
-                with patch.object(kit_adequacy, "ROOT", root), \
-                        patch.object(kit_adequacy, "passes_kit", side_effect=[(True, []), (False, rejected)]), \
-                        contextlib.redirect_stdout(io.StringIO()) as output:
-                    status = kit_adequacy.main()
-                self.assertEqual(status, want)
-                summary = json.loads(output.getvalue().splitlines()[-1])
-                self.assertEqual((summary["defects"], summary["caught"]), (1, int(want == 0)))
+            with self.subTest(rejected=rejected):
+                status, summary, *_ = self.named(lambda _, planted, only: rejected if planted else [],
+                                                 witness="evidence/a", model_witnesses={"model/mutant_secondary": "evidence/b"})
+                self.assertEqual((status, summary["defects"], summary["caught"]), (want, 1, int(want == 0)))
 
     def test_provisional_replay_leaves_the_batch_unfinished(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -19945,6 +20287,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(StagedLockTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KitSupervisorTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantRecoveryTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(SomeCasesTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KitAdequacyTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ModelCoverageExceptionsTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(LedgerJudgeTests))
