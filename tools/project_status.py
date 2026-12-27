@@ -398,7 +398,7 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
         for item in items:
             if item["name"] in found:
                 first = next(o["binding"] for o in listed if o["name"] == item["name"])
-                raise Stop("duplicate-obligation", f"{item['name']} is given by {first} and by {binding['name']}")
+                raise Stop("duplicate-obligation", f"{item['name']} is given " + (f"twice by {first}" if first == binding["name"] else f"by {first} and by {binding['name']}"))
             given = [{"path": p, "identity": identity[p]} for p in item["inputs"]]
             specified_by, targets = set(item["specified_by"]), set(item["targets"])
             uses = {t.get("name") for t in sess.manifest.get("tools", []) if isinstance(t, dict)}

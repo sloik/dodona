@@ -2362,8 +2362,8 @@
       "name": "status step 5: an obligation given twice is taken",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "                return stop(\n                    \"duplicate-obligation\",\n                    format!(\"{name} is given by {first} and by {}\", binding.name),\n                );\n",
-      "replace": "                let _ = first;\n                continue;\n",
+      "find": "                return stop(\"duplicate-obligation\", format!(\"{name} is given {by}\"));\n",
+      "replace": "                let _ = by;\n                continue;\n",
       "witness": "status-judge: an obligation twice"
     },
     {

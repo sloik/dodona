@@ -18413,6 +18413,10 @@ for line in sys.stdin.buffer:
         self.assertEqual(self.ruled(("trial.ruler", self.RULER), ("trial.other", other)),
                          ["check narrow.txt passed", "check other/narrow.txt passed", "check other/wide.txt failed", "check wide.txt failed", "ran 4 of 4 checks: 2 passed, 2 failed"])
 
+    def test_two_tools_that_give_one_name_are_refused_and_named(self):
+        told = self.ruled(("trial.ruler", self.RULER), ("trial.other", self.RULER.replace('"trial.ruler"', '"trial.other"')))
+        self.assertEqual(told, ["refused: the kernel refuses this project: duplicate-obligation: narrow.txt is given by b0 and by b1"])
+
     def test_the_site_names_each_provider_that_a_kernel_asks_for(self):
         import project_status
 

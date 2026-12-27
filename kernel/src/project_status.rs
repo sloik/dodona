@@ -1598,10 +1598,12 @@ fn obligations(
         for (o, inputs) in items.iter().zip(&read) {
             let name = o.get("name").str();
             if let Some((first, _)) = out.listed.iter().find(|(_, n)| n == name) {
-                return stop(
-                    "duplicate-obligation",
-                    format!("{name} is given by {first} and by {}", binding.name),
-                );
+                let by = if *first == binding.name {
+                    format!("twice by {first}")
+                } else {
+                    format!("by {first} and by {}", binding.name)
+                };
+                return stop("duplicate-obligation", format!("{name} is given {by}"));
             }
             let closure = if Files::ptr_eq(inputs, &every) {
                 every_closure.get_or_insert_with(|| closure_of(&every)).clone()

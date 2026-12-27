@@ -2707,8 +2707,8 @@
       "witness": "run_status_cases: an obligation name across two bindings",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (found.has(item.name)) throw new Stop('duplicate-obligation'",
-      "replace": "if (listed.some((o) => o.binding === binding.name && o.name === item.name)) throw new Stop('duplicate-obligation'"
+      "find": "      if (found.has(item.name)) {\n        const first",
+      "replace": "      if (listed.some((o) => o.binding === binding.name && o.name === item.name)) {\n        const first"
     },
     {
       "name": "status step 6: the provider's code digest is cut to 15 digits",

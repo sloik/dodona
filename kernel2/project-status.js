@@ -608,7 +608,10 @@ async function obligationsOf(root, site, digests, bindings, claims, kept = null,
     const closureOf = (paths) => identityOf(sortedSet(paths.map((rel) => identityOf({ path: rel, identity: identities.get(rel) }))));
     let everyClosure = null; // worked out once, for all the obligations that may read every file
     for (const item of items) {
-      if (found.has(item.name)) throw new Stop('duplicate-obligation', `${item.name} is given by ${listed.find((o) => o.name === item.name).binding} and by ${binding.name}`);
+      if (found.has(item.name)) {
+        const first = listed.find((o) => o.name === item.name).binding;
+        throw new Stop('duplicate-obligation', `${item.name} is given ${first === binding.name ? 'twice by ' : `by ${first} and by `}${binding.name}`);
+      }
       if (item.inputs === every && everyClosure === null) everyClosure = closureOf(every);
       found.set(item.name, {
         preimage: {
