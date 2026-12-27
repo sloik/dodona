@@ -66,12 +66,20 @@ From what the shards themselves recorded between 24 December 2026, 23:30 UTC and
 
 So each of these jobs first copies the listed files out of the commit under test, and starts every script in that copy. The script that makes the copy runs from a folder that holds only it and the module it needs, both taken from the same commit. One job stays in the checkout on purpose: it judges the unchanged kernels among all files, and the summaries compare the shards with it. For that job there is the third point of rule 2.
 
-No such file may get into `main` either, since other scripts do run in a checkout of it. Lint refuses a Python file with the name of one of Python's own modules. The repository check refuses more: also a compiled file, and one named like a library that a script imports, or like a module in another folder.
+No such file may get into `main` either, since other scripts do run in a checkout of it. The repository check refuses:
+
+- every link and every submodule, whatever its name, because Python takes a link to a folder for a package;
+- every compiled file, and any other kind that Python could load and no check here reads;
+- a file or folder beside a script with the name of one of Python's own modules, of a library that a script imports, or of a module that these look for and go on without;
+- a module that stands in two places, in two folders or as a file and a folder in one;
+- any module in the first folder, where a program without a file starts.
+
+This check runs in the checkout itself, so some of these files could take it over. Lint looks for those as well, with programs that no file of the checkout can take over: ruff for the names of Python's own modules, and git for links, submodules and compiled files.
 
 ## What this does not settle
 
 - **Squash merges, rebase merges and fast-forwards.** After the first two, the pull request's head isn't in `main`'s history. After the third, no commit of `main` merges it. Nothing is cited then, and the shards run as they do today. If the branch had taken `main` in before such a fast-forward, the commits that `main` pointed to until then stand beside its line. Its first parents no longer say what a run met, so from then on nothing at all is cited, as long as GitHub lists a push of one of those commits. This has not happened in this repository.
-- **Scripts that run in a checkout of `main`.** The collectors of the evidence, the trace and the repository check do. Rule 8 keeps files with a misleading name out of `main`. It can't do more: whoever gets a harmful change past the review doesn't need such a file, because these scripts are no listed files and can be changed themselves.
+- **Scripts that run in a checkout of `main`.** The collectors of the evidence, the trace and the repository check do. Rule 8 keeps out of `main` what would run in the place of a module. It can't do more: whoever gets a harmful change past the review doesn't need such a file, because these scripts are no listed files and can be changed themselves.
 - **A push that comes while `main` itself still plants.** After a squash merge, or a change to the workflow, `main` has to plant for itself. Whatever is merged before that run has ended finds nothing to cite and plants as well. So nothing should be merged in that time.
 - **A pull request that changes a judge, or the tool that plants the defects.** Its run can be cited. The run on `main` would use the same changed tool and say the same, so planting again would show nothing new. The review of the change has to judge it.
 - **Somebody who may change `main`'s own rules.** Nothing in this repository stops them.
@@ -92,7 +100,7 @@ The tests come first and are seen to fail.
 
 1. **`cite_run.py` and `shard_tree.py`:** the walk, the questions to git, the misses, and the folder that the scripts run from. Each rule above has a test, those about git in a real repository, and each is taken out once to see that a test objects.
 2. **`reconcile_trace.py` and `intent_trace_status.py`:** a cited run may be a push to `main` or a pull request's run, with both commits. Anything else is refused as before.
-3. **`tools/check_repo.py`:** only the lookup may read other runs and their pull requests, and it may write nothing. The trace's permissions are held to the same. A lookup that cites nothing has to leave its note, even when it runs out of time. The shard's first step, the lookup and the steps of both summaries are run among files that would take over the script if it ran in the checkout, and each is also run there, to see that this would be noticed. Another check refuses such files in the repository and holds the lint command to its options.
+3. **`tools/check_repo.py`:** only the lookup may read other runs and their pull requests, and it may write nothing. The trace's permissions are held to the same. A lookup that cites nothing has to leave its note, even when it runs out of time. The shard's first step, the lookup and the steps of both summaries are run among files that would take over the script if it ran in the checkout, and each is also run there, to see that this would be noticed. Another check refuses such files in the repository, holds both lint commands to their text, and tries the one that asks git on every kind it has to refuse.
 4. **The two checks that read the receipts:** each loses the one line that asked for another commit. A test tries both, and every defect planted in their evidence, on a run's own receipts and on cited ones. Until now nothing had tried them on a citation.
 5. **The [site guide](../.github/site/README.md) and [docs/gap-checks.md](../docs/gap-checks.md)** say what may be cited.
 
@@ -103,4 +111,5 @@ This change touches listed files under `.github/`, so by rule 2 it is planted ag
 - A cited run whose shards had other files than the commit that cites it.
 - A planted defect counted as caught through such a citation, which a fresh run of the citing commit doesn't catch.
 - A cited run of a pull request that changed the workflow or a listed script under `.github/`.
+- A path in `main` that Python takes for a module the importing script didn't mean, and that neither lint nor the repository check refuses.
 - A push that merges a pull request with a merge commit, over files that this pull request's last complete run had, and that plants them all again although nothing in the list above stood in the way.
