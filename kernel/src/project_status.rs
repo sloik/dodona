@@ -1796,18 +1796,21 @@ fn obligations(
         }
     }
     // From one planted defect to the next, the names must come to a check (decision 0102).
-    let named = |(name, judged)| Some((name, Value::text(judged, "defect_of")?));
-    let planted: BTreeMap<&String, &str> = out.found.iter().map(|(n, o)| (n, o)).filter_map(named).collect();
-    let mut settled: BTreeSet<String> = BTreeSet::new();
+    let planted: BTreeMap<&str, &str> = out
+        .found
+        .iter()
+        .filter_map(|(name, o)| Some((name.as_str(), o.text("defect_of")?)))
+        .collect();
+    let mut settled: BTreeSet<&str> = BTreeSet::new();
     for first in planted.keys() {
         let mut walk = BTreeSet::new();
-        let mut name = (*first).clone();
-        while let Some(next) = planted.get(&name).filter(|_| !settled.contains(&name)) {
-            if !walk.insert(name.clone()) {
+        let mut name = *first;
+        while let Some(next) = planted.get(name).filter(|_| !settled.contains(name)) {
+            if !walk.insert(name) {
                 let why = format!("following `defect_of` from {name} leads back to it, and never to a check");
                 return stop("unknown-obligation", why);
             }
-            name = (*next).to_owned();
+            name = next;
         }
         settled.append(&mut walk);
     }

@@ -2491,16 +2491,16 @@
       "witness": "status-judge: a planted defect that names itself",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "            if !walk.insert(name.clone()) {\n",
-      "replace": "            if walk.len() == 1 && walk.contains(&name) {\n                break;\n            }\n            if !walk.insert(name.clone()) {\n"
+      "find": "            if !walk.insert(name) {\n",
+      "replace": "            if walk.len() == 1 && walk.contains(name) {\n                break;\n            }\n            if !walk.insert(name) {\n"
     },
     {
       "name": "status step 5: planted defects may name each other in a circle",
       "witness": "status-judge: planted defects that name each other in a circle",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "            if !walk.insert(name.clone()) {\n",
-      "replace": "            if walk.len() > 1 && walk.contains(&name) {\n                break;\n            }\n            if !walk.insert(name.clone()) {\n"
+      "find": "            if !walk.insert(name) {\n",
+      "replace": "            if walk.len() > 1 && walk.contains(name) {\n                break;\n            }\n            if !walk.insert(name) {\n"
     },
     {
       "name": "status step 5: a planted defect of a planted defect is refused",
