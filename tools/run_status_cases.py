@@ -83,8 +83,8 @@ OUT_KEYS = set(REFERENCE_FIELDS) | {"report", "project_status"}
 AS_GIVEN = ("not_served", "not_checkable", "not_checkable_why", "not_matched", "not_given", "trusted_base", "ledger", "policy_not_applied", "project_doubts",
             "touch_collisions", "policy_comparison")
 EXPECTED_OF_A_REPORT = frozenset({"status", "project_status", "coverage", *AS_GIVEN})
-# The run judge shares the report fields. Only a status case can put a bound on the reply.
-EXPECTED_OF_STATUS = EXPECTED_OF_A_REPORT | {"answer_within_seconds"}
+# The run judge shares the report fields. Only a status case can put a bound on the reply, or say which files a binding claims.
+EXPECTED_OF_STATUS = EXPECTED_OF_A_REPORT | {"answer_within_seconds", "claimed"}
 EXPECTED_OF_A_REFUSAL = frozenset({"refused", "provider_messages"})
 PARTS = {"status": frozenset({"obligations", "intents", "project"})}  # the expectations that have named parts
 
@@ -477,6 +477,16 @@ def expected_differences(out: dict, report: dict, headline: str, expect: dict, *
     return problems
 
 
+def claimed_otherwise(expect: dict, asked: dict) -> list[str]:
+    """Where a provider was asked about other files than the case says. The command's requests are compared with the reference's,
+    so without this nobody would notice a pattern that both read wrongly."""
+    lists: dict = {}
+    for message in (message for sent in asked.values() for message in sent if message["type"] == "request" and "files" in (message["body"] or {})):
+        lists.setdefault(message["body"].get("binding"), []).append([file["path"] for file in message["body"]["files"]])
+    return [f"claimed by {name}: expected {want}, its provider was asked about {lists.get(name, 'nothing')}" for name, want in expect.get("claimed", {}).items()
+            if name not in lists or not all(same(paths, want) for paths in lists[name])]
+
+
 def answer_bound(case: dict) -> int | None:
     expect = case["expect"]
     if case["name"] != MANY_STARS:
@@ -553,7 +563,7 @@ def judge(case: dict, site: dict, command: list[str], kernel: list[str], generat
     reconcile_report(ref, own)
     status = own["project"]["status"]
     headline = "unknown" if ref["project_doubts"] and status in ("passed", "nothing-required") else status
-    wrong_premises = expected_differences(ref, own, headline, expect, timeout=limit)
+    wrong_premises = expected_differences(ref, own, headline, expect, timeout=limit) + claimed_otherwise(expect, ref_asked)
     if wrong_premises:
         raise Unfinished("the reference and independent scenario disagree with the fixture: " + "; ".join(wrong_premises))
     if "refused" in got:

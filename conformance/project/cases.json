@@ -5059,6 +5059,12 @@
      "obligations": {
       "o1": "unknown"
      }
+    },
+    "claimed": {
+     "checks": [
+      "m/a.txt",
+      "m/b.txt"
+     ]
     }
    }
   },
@@ -5195,6 +5201,9 @@
       "i1": "draft"
      },
      "project": "unknown"
+    },
+    "claimed": {
+     "checks": []
     }
    }
   },
@@ -18290,7 +18299,14 @@
    "owner_ledger": null,
    "name": "a file named with a range's upper end",
    "why": "intents/[0-9]*.md claims intents/9.md: a range includes its upper end; the provider is given exactly the files matched.",
-   "expect": {}
+   "expect": {
+    "claimed": {
+     "intents": [
+      "intents/1.md",
+      "intents/9.md"
+     ]
+    }
+   }
   },
   {
    "files": {
@@ -18421,7 +18437,17 @@
    "owner_ledger": null,
    "name": "an intent with no worker",
    "why": "An intent that names no worker is judged with no worker, never another party's id.",
-   "expect": {}
+   "expect": {
+    "status": {
+     "obligations": {
+      "o1": "unknown"
+     },
+     "intents": {
+      "i1": "draft"
+     }
+    },
+    "project_status": "unknown"
+   }
   },
   {
    "files": {
@@ -19100,7 +19126,15 @@
    "owner_ledger": null,
    "name": "a star matches within one segment only",
    "why": "m/* claims m/a.txt and m/b.txt but not m/sub/c.txt: the provider is given exactly the files the pattern matches.",
-   "expect": {}
+   "expect": {
+    "claimed": {
+     "checks": [
+      "m/a.txt",
+      "m/b.txt",
+      "m/notes.md"
+     ]
+    }
+   }
   },
   {
    "files": {
@@ -19270,6 +19304,19 @@
      "obligations": {
       "o1": "unknown"
      }
+    },
+    "claimed": {
+     "checks": [
+      "m/a.txt",
+      "m/x/b.txt",
+      "m/x/y/z/c.txt"
+     ],
+     "others": [
+      "m/notes.md",
+      "m/x/notes.md",
+      "mm/a.txt",
+      "n/m/a.txt"
+     ]
     }
    }
   },
@@ -19439,6 +19486,17 @@
      "obligations": {
       "o1": "unknown"
      }
+    },
+    "claimed": {
+     "checks": [
+      "a.txt",
+      "m/b.txt",
+      "m/x/y/c.txt"
+     ],
+     "others": [
+      "a.txt.md",
+      "m/notes.md"
+     ]
     }
    }
   },
@@ -19608,6 +19666,17 @@
      "obligations": {
       "o1": "unknown"
      }
+    },
+    "claimed": {
+     "checks": [
+      "m/a.txt",
+      "m/x/notes.md",
+      "m/x/y/.hidden"
+     ],
+     "others": [
+      "mm/a.txt",
+      "n/m/a.txt"
+     ]
     }
    }
   },
@@ -19769,6 +19838,14 @@
      "obligations": {
       "o1": "unknown"
      }
+    },
+    "claimed": {
+     "checks": [
+      "m"
+     ],
+     "others": [
+      "mm"
+     ]
     }
    }
   },
@@ -19942,6 +20019,19 @@
      "obligations": {
       "o1": "unknown"
      }
+    },
+    "claimed": {
+     "checks": [
+      "m/deep/a.txt",
+      "m/deep/deep/b.txt",
+      "m/x/deep/c.txt",
+      "m/x/y/deep/d.txt"
+     ],
+     "others": [
+      "m/deep/x/e.txt",
+      "m/x/f.txt",
+      "m/xdeep/g.txt"
+     ]
     }
    }
   },
@@ -20114,6 +20204,18 @@
      "obligations": {
       "o1": "unknown"
      }
+    },
+    "claimed": {
+     "checks": [
+      "m/t/b.txt",
+      "m/t/x/c.txt",
+      "t/a.txt",
+      "t/t/d.txt"
+     ],
+     "others": [
+      "m/e.txt",
+      "m/tt/f.txt"
+     ]
     }
    }
   },
@@ -20280,6 +20382,16 @@
      "obligations": {
       "o1": "unknown"
      }
+    },
+    "claimed": {
+     "checks": [
+      "m/a.txt",
+      "m/x/b1.txt"
+     ],
+     "others": [
+      "m/c.txt",
+      "m/x/cb.txt"
+     ]
     }
    }
   },
@@ -20422,6 +20534,12 @@
      "obligations": {
       "o1": "unknown"
      }
+    },
+    "claimed": {
+     "checks": [
+      "m/a.txt",
+      "m/x/ok.txt"
+     ]
     }
    },
    "links": {
@@ -20721,6 +20839,11 @@
      "obligations": {
       "o1": "unknown"
      }
+    },
+    "claimed": {
+     "checks": [
+      "m/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/b.txt"
+     ]
     }
    }
   },
@@ -40287,6 +40410,15 @@
      "obligations": {
       "o1": "unknown"
      }
+    },
+    "claimed": {
+     "checks": [
+      "m/a.txt",
+      "m/b.txt",
+      "m/sub/ok.txt",
+      "m/😀.txt",
+      "m/～.txt"
+     ]
     }
    }
   },

@@ -12948,6 +12948,30 @@ CASE_READERS = {  # what judges the cases of each file
 }
 
 
+CLOSED_LISTS = {"SETS_UP", "EXPECTED", "KNOWN", "EXPECTED_OF_A_REPORT", "EXPECTED_OF_STATUS", "EXPECTED_OF_A_REFUSAL", "PARTS"}
+
+
+def _texts_read(source: str) -> set[str]:
+    """Every text in a judge's code, but for its own lists of what it reads: a list is no reading."""
+    said = [item for item in ast.parse(source).body if not (isinstance(item, ast.Assign) and any(isinstance(name, ast.Name) and name.id in CLOSED_LISTS for name in item.targets))]
+    return {node.value for item in said for node in ast.walk(item) if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+
+
+def _telling(cases: list, values: dict) -> list:
+    """The few cases that show up to three different values of each kind: a comparison may matter only for some of them. `cases` holds each case with its
+    pairs of a kind and a value, and `values` what is shown of each kind, which this fills."""
+    chosen = []
+    while cases:
+        gains = [sum(len(values[kind]) < 3 and value not in values[kind] for kind, value in has) for _, has in cases]
+        if not max(gains):
+            break
+        case, has = cases[gains.index(max(gains))]
+        chosen.append(case)
+        for kind, value in has:
+            values[kind].add(value)
+    return chosen
+
+
 def _altered(value):
     """The value with one part of it changed, for each of its parts."""
     if isinstance(value, dict) and value:
@@ -12956,8 +12980,10 @@ def _altered(value):
     elif isinstance(value, list) and value:
         for at, part in enumerate(value):
             yield from ([*value[:at], other, *value[at + 1:]] for other in _altered(part))
-    elif isinstance(value, (bool, int, str)):
-        yield not value if isinstance(value, bool) else value + 1 if isinstance(value, int) else f"{value}, changed"
+    elif isinstance(value, bool):
+        yield from (not value, int(value))  # Python takes 1 for true, and no kernel may answer it
+    elif isinstance(value, (int, str)):
+        yield value + 1 if isinstance(value, int) else f"{value}, changed"
     else:
         yield {"nobody": "expects this"} if value == {} else ["nobody expects this"] if value == [] else "nobody expects this"
 
@@ -12981,15 +13007,124 @@ def _compared_with_the_reference(judge, case: dict, site: dict):
     judge.reconcile_report(ref, report)
     status = report["project"]["status"]
     headline = "unknown" if ref["project_doubts"] and status in ("passed", "nothing-required") else status
-    return lambda expect: judge.expected_differences(ref, report, headline, expect, timeout=limit)
+    return lambda expect: judge.expected_differences(ref, report, headline, expect, timeout=limit) + judge.claimed_otherwise(expect, asked)
+
+
+def _host_judge_problems() -> list[str]:
+    """What tools/run_check_cases.py doesn't compare. The reference host does a few cases, and then each expectation is changed, taken away or added."""
+    judge, cases = run_check_cases, json.loads((ROOT / "conformance/provider/check-cases.json").read_text(encoding="utf-8"))["cases"]
+    found = [f"check-cases.json: the case {case['mode']!r} holds {field}, and tools/run_check_cases.py does not compare that" for case in cases for field in judge.not_compared(case)]
+    said = judge.judge({**cases[0], "nobody": 1}, ["never-started"], pathlib.Path("never-made"))
+    if said != ([], ["the case holds what this judge does not compare: nobody"]):
+        found.append(f"tools/run_check_cases.py does not stop at a case with a field that it does not know: {said}")
+    values: dict = {field: set() for field in judge.EXPECTED}
+    quick = [case for case in cases if not {"deadline_ms", "many_inputs", "not_on"} & case.keys() and not judge.preflight(case)]  # the rest take longer, or start nothing
+    chosen = _telling([(case, {(field, json.dumps(case[field], sort_keys=True)) for field in judge.EXPECTED & case.keys()}) for case in quick], values)
+
+    def observed(case: dict, how=judge.observe) -> tuple:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as made:
+            return how(case, [sys.executable, str(ROOT / "tools/host.py"), "check"], pathlib.Path(made).resolve())
+
+    if observed({**chosen[0], "runs": chosen[0]["runs"] + 1}, judge.judge) == ([], []):
+        found.append("tools/run_check_cases.py compares an answer and says nothing about the difference")
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        for case, (wrong, unfinished, seen) in zip(chosen, pool.map(observed, chosen)):
+            label = f"{case['mode']} ({case['run']})"
+            if wrong or unfinished or seen is None or judge.differences(case, seen):
+                found.append(f"check-cases.json: the reference host does not do what the case {label} expects: {[*wrong, *unfinished, *(judge.differences(case, seen) if seen else [])][:1]}")
+                continue
+            changes = [{**case, field: other} for field in sorted(judge.EXPECTED & case.keys()) for other in _altered(case[field])]
+            changes += [{key: value for key, value in case.items() if key != field} for field in ("outcome", "verdict", "reason", "reach") if field in case and field != "outcome"]
+            changes += [{**case, "distinct_run_keys": case["runs"] + 1}, {**case, "asked_to_interpret": not any("got" in row and row["got"] == "run.result" for row in seen["transcript"])}]
+            changes += [{**case, field: other} for field, other in (("verdict", "passed"), ("reason", "nobody's"), ("reach", {"finished": True})) if field not in case]
+            found += [f"tools/run_check_cases.py does not notice another expectation in the case {label}: {json.dumps({key: change.get(key, 'left out') for key in judge.EXPECTED if change.get(key) != case.get(key)})}"
+                      for change in changes if not judge.differences(change, seen)]
+    if missing := sorted(field for field, seen in values.items() if not seen):
+        found.append(f"check-cases.json has no quick case that shows whether tools/run_check_cases.py compares {', '.join(missing)}")
+    return found
+
+
+def _ledger_in_here(command: list[str], verb: str, request: dict, timeout: int = 60) -> dict:
+    """What a kernel answers to `ledger-read` and `ledger-append` by protocol/ledger.md, from the reference reader and without a process."""
+    import canonical
+    import ledger
+    place = pathlib.Path(request["ledger"])
+    data = place.read_bytes() if place.exists() else b""
+    try:
+        read = ledger.read_bytes(data)
+    except ledger.Corrupt as err:
+        return {"refused": "corrupt", **({"at": err.at} if verb == "ledger-read" else {})}
+    entries: list[dict] = []
+    for item in read["entries"]:
+        entries.append({"previous": canonical.identity(entries[-1]) if entries else None, **item})
+    if verb == "ledger-read":
+        return {"entries": entries, "torn": read["torn"]}
+    entry = {"previous": canonical.identity(entries[-1]) if entries else None, "kind": request["kind"], "body": request["body"]}
+    place.write_bytes(data[:data.rfind(b"\n") + 1] + run_ledger_cases.line(entry))
+    return {"appended": canonical.identity(entry)}
+
+
+def _ledger_judge_problems() -> list[str]:
+    """What tools/run_ledger_cases.py doesn't compare: each expectation of its two files is changed, and the check that is there for it has to notice."""
+    judge, folder = run_ledger_cases, ROOT / "conformance/ledger"
+    files = {name: json.loads((folder / name).read_text(encoding="utf-8")) for name in judge.KNOWN}
+    found = [f"{name} holds {', '.join(unknown)}, and tools/run_ledger_cases.py does not compare that" for name, data in files.items() if (unknown := judge.not_compared(name, data))]
+    for name, data in files.items():
+        parts = [item for part in data.values() for item in (part if isinstance(part, list) else [part]) if isinstance(item, dict)]
+        for item in [data, *parts, *(part["then"] for part in parts if "then" in part)]:
+            item["nobody"] = 1
+            if len(judge.not_compared(name, data)) != 1:
+                found.append(f"tools/run_ledger_cases.py does not name a field of {name} that it does not know, beside {', '.join(sorted(item.keys() - {'nobody'}))}")
+            del item["nobody"]
+
+    def checks(changed: dict) -> list[str]:
+        with tempfile.TemporaryDirectory() as made:
+            (pathlib.Path(made) / "conformance/ledger").mkdir(parents=True)
+            for name, data in changed.items():
+                (pathlib.Path(made) / "conformance/ledger" / name).write_text(json.dumps(data), encoding="utf-8")
+            # The run ends at the first request that is none, which the kernel in here can't read. All that is looked at below comes before it.
+            with contextlib.redirect_stdout(io.StringIO()) as told, patch.object(sys, "argv", ["judge", "--", "kernel"]), patch.object(judge, "ROOT", pathlib.Path(made)), \
+                    patch.object(judge, "ask", side_effect=_ledger_in_here):
+                judge.main()
+        return told.getvalue().splitlines()
+
+    of_entries = {"identity": "appended entries have the expected identities", "entry": "reading it back gives the entries", "line": "the file is byte for byte the reference file"}
+    one = [("cases.json", ("entries", at, field), check) for at in range(len(files["cases.json"]["entries"])) for field, check in of_entries.items()]
+    one += [("cases.json", ("file",), of_entries["line"])]
+    for part, name in (("unlisted_kind", "of an unlisted kind"), ("deepest", "nested 64 levels deep")):
+        one += [("more-damage.json", (part, *where), f"an {what} {name} {done}") for where, what, done in ((("identity",), "entry", "is appended"), (("file",), "entry", "is appended"),
+                                                                                                           (("then", "file"), "append after an entry", "works"))]
+    tries = []
+    for name, where, check in one:
+        held = files[name]
+        for key in where:
+            held = held[key]
+        tries.append(({**files, name: run_status_cases.changed(files[name], where, next(_altered(held)))}, [check]))
+    for turn in range(3):  # every damaged file has a check of its own, so all of them can be changed at once
+        others = {name: {**data, "damage": [{**case, "expect": (made := list(_altered(case["expect"])))[turn % len(made)]} for case in data["damage"]]} for name, data in files.items()}
+        tries.append((others, [case["name"] for data in files.values() for case in data["damage"]]))
+    right = checks(files)
+    for name, data in files.items():
+        if any(line.startswith("match ") for line in checks({**files, name: {**data, "nobody": 1}})):
+            found.append(f"tools/run_ledger_cases.py does not stop at a field of {name} that it does not know")
+    for changed, names in tries:
+        said = checks(changed)
+        for name in names:
+            if f"match    {name}" not in right:
+                found.append(f"the reference does not do what conformance/ledger expects: {name}")
+            elif not any(line.startswith(f"MISMATCH {name}: ") for line in said):
+                found.append(f"tools/run_ledger_cases.py does not notice another expectation: {name}")
+    return sorted(set(found))
 
 
 def gap_every_expectation_of_a_case_is_compared() -> None:
     """A case can expect something that its judge never looks at. It then passes there, whatever a command does. Three run cases did, five host cases
-    had a field that nothing read, and a new status case passed before anything was built for it."""
+    had a field that nothing read, and a new status case passed before anything was built for it. The judges of a host and of a ledger passed over
+    every field that they didn't know, and three status cases expected nothing at all."""
+    problems.extend(_host_judge_problems())
+    problems.extend(_ledger_judge_problems())
     for name, readers in CASE_READERS.items():
-        read = {node.value for reader in readers for node in ast.walk(ast.parse((ROOT / reader).read_text(encoding="utf-8")))
-                if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+        read = set().union(*(_texts_read((ROOT / reader).read_text(encoding="utf-8")) for reader in readers))
         data = json.loads((ROOT / name).read_text(encoding="utf-8"))
         fields = {field for case in [*data["cases"], *(item["case"] for item in data.get("variants", []))] for field in case} - {"why"}
         problems.extend(f"{name}: no judge reads the field {field!r} of its cases" for field in sorted(fields - read))
@@ -13007,6 +13142,8 @@ def gap_every_expectation_of_a_case_is_compared() -> None:
         for case in cases:
             problems.extend(f"{judge.CASES.name}: the case {case['name']!r} expects {field}, and tools/{name}.py does not compare that"
                             for field in judge.not_compared(case["expect"]))
+            if not case["expect"]:
+                problems.append(f"{judge.CASES.name}: the case {case['name']!r} expects nothing, so nobody notices a mistake that the reference shares")
         strange = [{"nobody": 1}, {"refused": "bad-input", "nobody": 1}, *({part: {"nobody": 1}} for part in judge.PARTS if part != "deadline_phase")]
         if judge is run_run_cases:
             strange += [{"sample_results": 1}, {"refused": "deadline", "deadline_phase": {"nobody": 1}}]
@@ -13022,19 +13159,10 @@ def gap_every_expectation_of_a_case_is_compared() -> None:
         known = {("report", field) for field in judge.EXPECTED_OF_A_REPORT} | {("refusal", field) for field in judge.EXPECTED_OF_A_REFUSAL}
         if judge is run_run_cases:  # these are compared by the function that the status judge uses, and are shown there
             known -= {("report", field) for field in run_status_cases.EXPECTED_OF_A_REPORT}
-        # Up to three different values of each kind: a comparison may matter only for some of them.
         values: dict = {kind: set() for kind in (known | set().union(*map(kinds, cases))) - elsewhere}
         usable = [(case, {(kind, json.dumps(case["expect"][kind[1]], sort_keys=True)) for kind in kinds(case)}) for case in
                   sorted(cases, key=lambda case: len(json.dumps(case))) if not special & case.keys() and not elsewhere & kinds(case)]
-        chosen = []
-        while usable:
-            gains = [sum(len(values[kind]) < 3 and value not in values[kind] for kind, value in has) for _, has in usable]
-            if not max(gains):
-                break
-            case, has = usable[gains.index(max(gains))]
-            chosen.append(case)
-            for kind, value in has:
-                values[kind].add(value)
+        chosen = _telling(usable, values)
         if missing := sorted(field for (_, field), seen in values.items() if not seen):
             problems.append(f"{judge.CASES.name} has no case that shows whether tools/{name}.py compares {', '.join(missing)}")
         try:
@@ -13043,6 +13171,9 @@ def gap_every_expectation_of_a_case_is_compared() -> None:
         except (OSError, run_status_cases.Unfinished, run_status_cases.Skip) as err:
             problems.append(f"tools/{name}.py could not be tried: {type(err).__name__}: {err}")
             continue
+        booked = [differences({**case["expect"], "no_sample_dispatch": True}) for case, differences in zip(chosen, compared) if "sample_slots" in case["expect"]]
+        if judge is run_run_cases and not (booked and all(booked)):
+            problems.append("tools/run_run_cases.py does not notice a sample that was booked where the case expects none")
         for case, differences in zip(chosen, compared):
             if said := differences(case["expect"]):
                 problems.append(f"{judge.CASES.name}: the reference does not do what the case {case['name']!r} expects: {said[0][:300]}")
@@ -16297,6 +16428,17 @@ class StatusJudgeTests(unittest.TestCase):
         code, summary, lines = self.exercise(self.replies(), cases=[case])
         self.assertEqual((code, summary["rejected"], summary["unfinished"]), (2, [], 1))
         self.assertIn("disagree with the fixture", lines[0])
+
+    def test_a_case_that_names_the_claimed_files_is_held_to_them(self):
+        """The command and the reference may read a pattern wrongly in the same way, so what a case says is compared with what the reference asked."""
+        body = {"binding": "checks", "files": [{"path": "m/a.txt", "identity": "sha256:0"}]}
+        asked = {"t.check.record.jsonl": [{"type": "request", "capability": "obligation.enumerate", "body": body}]}
+        for claimed, expected in (({"checks": ["m/a.txt"]}, (0, 1, 0)), ({"checks": ["m/a.txt", "m/b.txt"]}, (2, 0, 1)), ({"checks": []}, (2, 0, 1)), ({"others": []}, (2, 0, 1))):
+            with self.subTest(claimed=claimed), patch.object(run_status_cases, "requests", return_value=asked):
+                code, summary, lines = self.exercise(self.replies(), cases=[dict(self.case, expect={"claimed": claimed})])
+                self.assertEqual((code, summary["matched"], summary["unfinished"]), expected)
+                if code:
+                    self.assertIn(f"claimed by {next(iter(claimed))}: expected", lines[0])
 
     def test_variants_count_failed_references_and_use_completed_reference_refusals(self):
         cases = [dict(self.case, name="lost reference"), dict(self.case, name="expected refusal")]
