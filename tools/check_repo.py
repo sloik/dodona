@@ -12778,14 +12778,15 @@ def _compared_with_the_reference(judge, case: dict, site: dict):
         return lambda expect: (judge.observations({**case, "expect": expect}, ref)
                                + run_status_cases.expected_differences(first, first["report"], first["project_status"], expect))
     named = "$" in json.dumps([case["ledgers"], case.get("owner_ledger")])
-    ref, asked = judge.reference_status(case, site, judge._preimages(case, site) if named else {})
+    limit = judge.answer_bound(case)
+    ref, asked = judge.reference_status(case, site, judge._preimages(case, site) if named else {}, timeout=limit)
     if "refused" in case["expect"]:
         return lambda expect: judge.refused_otherwise(expect, ref, asked)
     report = judge.scenario_report(scenario, ref["judged"])
     judge.reconcile_report(ref, report)
     status = report["project"]["status"]
     headline = "unknown" if ref["project_doubts"] and status in ("passed", "nothing-required") else status
-    return lambda expect: judge.expected_differences(ref, report, headline, expect)
+    return lambda expect: judge.expected_differences(ref, report, headline, expect, timeout=limit)
 
 
 def gap_every_expectation_of_a_case_is_compared() -> None:
@@ -15881,10 +15882,11 @@ class StatusJudgeTests(unittest.TestCase):
                     files={"m/" + "a" * 45: "a\n", "dodona.toml": 'match = ["m/' + "*a" * 13 + '*b"]'},
                     expect={"answer_within_seconds": 30, "status": {"project": "nothing-required"}})
 
-    def missed_reply(self, answers, *, elapsed=30, output=None, stderr=None, started=False, generated=False):
+    def missed_reply(self, answers, *, elapsed=30, seconds=30, output=None, stderr=None, started=False, generated=False):
         calls = []
         answers = iter(answers)
         case = self.time_case()
+        case["expect"]["answer_within_seconds"] = seconds
 
         def run(command, **kwargs):
             if command[-1] == "scenario":
@@ -15922,6 +15924,19 @@ class StatusJudgeTests(unittest.TestCase):
             with self.subTest(fault=fault):
                 (code, summary, _), _ = self.missed_reply(self.replies(), **fault)
                 self.assertEqual((code, summary["rejected"], summary["unfinished"]), (2, [], 1))
+
+    def test_the_reply_bound_belongs_only_to_a_status_case_expecting_a_report(self):
+        bound = "answer_within_seconds"
+        self.assertEqual(run_status_cases.not_compared(self.time_case()["expect"]), [])
+        self.assertEqual(run_run_cases.not_compared({bound: 30}), [bound])
+        for judge in (run_status_cases, run_run_cases):
+            self.assertEqual(judge.not_compared({"refused": "deadline", bound: 30}), [bound])
+        (code, summary, lines), calls = self.missed_reply(self.replies(), seconds=31, elapsed=31)
+        self.assertEqual((code, summary["rejected"], summary["unfinished"]), (1, [self.time_case()["name"]], 0))
+        self.assertIn("31 seconds", lines[0])
+        self.assertEqual([call[1] for call in calls], [31, 31, 31, run_status_cases.COMMAND_TIMEOUT])
+        (code, summary, _), calls = self.missed_reply(self.replies(), seconds=31, elapsed=30)
+        self.assertEqual((code, summary["rejected"], summary["unfinished"], len(calls)), (2, [], 1, 1))
 
     def test_a_missing_reply_needs_a_sound_control_reference_and_scenario(self):
         for index in range(3):

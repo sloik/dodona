@@ -82,6 +82,8 @@ OUT_KEYS = set(REFERENCE_FIELDS) | {"report", "project_status"}
 AS_GIVEN = ("not_served", "not_checkable", "not_checkable_why", "not_matched", "not_given", "ledger", "policy_not_applied", "project_doubts", "touch_collisions",
             "policy_comparison")
 EXPECTED_OF_A_REPORT = frozenset({"status", "project_status", "coverage", *AS_GIVEN})
+# The run judge shares the report fields. Only a status case can put a bound on the reply.
+EXPECTED_OF_STATUS = EXPECTED_OF_A_REPORT | {"answer_within_seconds"}
 EXPECTED_OF_A_REFUSAL = frozenset({"refused", "provider_messages"})
 PARTS = {"status": frozenset({"obligations", "intents", "project"})}  # the expectations that have named parts
 
@@ -433,7 +435,7 @@ def scenario_report(kernel: list[str], view: dict, *, timeout: float | None = No
     return report
 
 
-def not_compared(expect: dict, of_a_report=EXPECTED_OF_A_REPORT, of_a_refusal=EXPECTED_OF_A_REFUSAL, parts=PARTS) -> list[str]:
+def not_compared(expect: dict, of_a_report=EXPECTED_OF_STATUS, of_a_refusal=EXPECTED_OF_A_REFUSAL, parts=PARTS) -> list[str]:
     """What a case expects and its judge does not compare. The case would pass whatever a command does about it."""
     known = of_a_refusal if "refused" in expect else of_a_report
     return sorted(expect.keys() - known) + [f"{field}.{part}" for field in sorted(parts.keys() & expect.keys()) for part in sorted(expect[field].keys() - parts[field])]
@@ -450,8 +452,10 @@ def refused_otherwise(expect: dict, got: dict, asked: dict) -> list[str]:
     return []
 
 
-def expected_differences(out: dict, report: dict, headline: str, expect: dict) -> list[str]:
+def expected_differences(out: dict, report: dict, headline: str, expect: dict, *, timeout: int | None = None) -> list[str]:
     problems = []
+    if "answer_within_seconds" in expect and not same(expect["answer_within_seconds"], timeout):
+        problems.append(f"answer_within_seconds: expected {expect['answer_within_seconds']}, used {timeout}")
     status = expect.get("status", {})
     for group in ("obligations", "intents"):
         for name, want in status.get(group, {}).items():
@@ -548,7 +552,7 @@ def judge(case: dict, site: dict, command: list[str], kernel: list[str], generat
     reconcile_report(ref, own)
     status = own["project"]["status"]
     headline = "unknown" if ref["project_doubts"] and status in ("passed", "nothing-required") else status
-    wrong_premises = expected_differences(ref, own, headline, expect)
+    wrong_premises = expected_differences(ref, own, headline, expect, timeout=limit)
     if wrong_premises:
         raise Unfinished("the reference and independent scenario disagree with the fixture: " + "; ".join(wrong_premises))
     if "refused" in got:
