@@ -2844,6 +2844,33 @@ def gap_eslint_no_redeclare_stays_enabled() -> None:
 
 
 
+def check_eslint_planted_copies() -> None:
+    """Ask the configured processor for the copies it would give ESLint, without installing ESLint."""
+    script = r"""
+import assert from 'node:assert/strict';
+import config from './eslint.config.mjs';
+const { processor } = config.find(({ files }) => files?.includes('kernel2/defects.json'));
+for (const list of ['defects', 'unit_defects']) {
+  function copies(find) {
+    const defect = { name: 'probe', file: 'rule.js', find, replace: '$&' };
+    const manifest = { defects: [], unit_defects: [], [list]: [defect] };
+    return processor.preprocess(JSON.stringify(manifest), process.argv[1]);
+  }
+  assert.deepEqual(copies('once').filter(copy => copy.filename === 'rule.js').map(copy => copy.text), ['// aaa x x $&']);
+  for (const find of ['absent', 'x', 'aa', '']) {
+    assert.throws(() => copies(find), /probe.*exactly once/, list + ' accepted ' + JSON.stringify(find));
+  }
+}
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        (root / "rule.js").write_text("// aaa x x once", encoding="utf-8")
+        done = subprocess.run(["node", "--input-type=module", "-e", script, str(root / "defects.json")],
+                              cwd=ROOT, capture_output=True, timeout=30)
+    if done.returncode != 0:
+        problems.append(f"ESLint needs a single place for each planted defect: {done.stderr.decode(errors='replace')[:600]}")
+
+
 def gap_eslint_uses_locked_install() -> None:
     """The hosted JavaScript lint must install and use the locked ESLint tree."""
     try:
@@ -2863,6 +2890,7 @@ def gap_eslint_uses_locked_install() -> None:
     config = (ROOT / "eslint.config.mjs").read_text(encoding="utf-8")
     if any(config.count(part) != 1 for part in ("{ files: ['kernel2/defects.json'], processor: planted }", "rules: { 'no-undef': 'error', 'no-const-assign': 'error' }")):
         problems.append("ESLint must look at every planted copy of the second kernel for names that are gone")
+    check_eslint_planted_copies()
 
     tooling = ROOT / ".github/eslint"
     try:
