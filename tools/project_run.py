@@ -529,9 +529,8 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
                 finals[name] = {"refused": "check-not-offered"}  # the binding or its provider does not check
                 continue
             item = {k: v for k, v in ps.ENUMERATED[name]["item"].items() if k != "inputs"}
-            uses = {t.get("name") for t in sess.manifest.get("tools", []) if isinstance(t, dict)}  # the tools it says it uses
             gen = host.check_steps(sess, dict(item, binding=binding["name"]), ps.ENUMERATED[name]["inputs"],
-                                   [dict(t) for t in site["tools"] if t["name"] in uses], site["platform"], root, reader=reader)
+                                   [dict(t) for t in ps.ENUMERATED[name]["tools"]], site["platform"], root, reader=reader)
             advance(name, lambda gen=gen: next(gen), steps, waiting, finals, gen)
         # Step 12: batches until no check waits for a run.
         while waiting:

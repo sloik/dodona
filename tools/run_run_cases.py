@@ -47,7 +47,7 @@ EXECUTOR = ROOT / "conformance" / "project" / "fake_batch_executor.py"
 REFERENCE = [sys.executable, str(ROOT / "tools" / "project_run.py")]
 REFERENCE_STATUS = [sys.executable, str(ROOT / "tools" / "project_status.py")]
 TIMEOUT = 300
-COMPARED = ("judged", "coverage", "ledger", "not_served", "not_checkable", "not_checkable_why", "not_matched", "policy_not_applied",
+COMPARED = ("judged", "coverage", "ledger", "not_served", "not_checkable", "not_checkable_why", "not_matched", "not_given", "policy_not_applied",
             "project_doubts", "touch_collisions", "policy_comparison", "counts", "not_answered")
 RUN_KEYS = {"counts", "not_answered"}  # what a run's output has beside the status command's (status_part takes them out)
 LATER_RUNS = {"again": "the second run", "settled": "the run after the sample was complete", "edited_run": "the run after the edit"}

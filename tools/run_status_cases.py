@@ -68,11 +68,11 @@ def same(a, b) -> bool:
 
 
 REFERENCE_FIELDS = {"judged": dict, "coverage": dict, "ledger": dict, "not_served": list, "not_checkable": list,
-                    "not_checkable_why": list, "not_matched": list, "policy_not_applied": list, "policy_source": str, "project_doubts": list}
+                    "not_checkable_why": list, "not_matched": list, "not_given": list, "policy_not_applied": list, "policy_source": str, "project_doubts": list}
 COMPARED = (*REFERENCE_FIELDS, "touch_collisions", "policy_comparison")
 OUT_KEYS = set(REFERENCE_FIELDS) | {"report", "project_status"}
 # What a case may expect of a report and of a refusal. A field of AS_GIVEN is compared as it stands in the answer.
-AS_GIVEN = ("not_served", "not_checkable", "not_checkable_why", "not_matched", "ledger", "policy_not_applied", "project_doubts", "touch_collisions",
+AS_GIVEN = ("not_served", "not_checkable", "not_checkable_why", "not_matched", "not_given", "ledger", "policy_not_applied", "project_doubts", "touch_collisions",
             "policy_comparison")
 EXPECTED_OF_A_REPORT = frozenset({"status", "project_status", "coverage", *AS_GIVEN})
 EXPECTED_OF_A_REFUSAL = frozenset({"refused", "provider_messages"})

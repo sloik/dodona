@@ -34,7 +34,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import importlib.util
-import itertools
 import json
 import os
 import pathlib
@@ -60,12 +59,11 @@ import status  # noqa: E402
 import tooltree  # noqa: E402
 from provider_answers import Unseen, measured  # noqa: E402
 from run_provider_kit import observed_identity as identity, this_platform  # noqa: E402
+from versions import VERSION, satisfies  # noqa: E402
 
 SITE, VALIDATOR = pathlib.Path("out/site.json"), pathlib.Path("out/python")
 RUNS, PRINTED = "out/pinned-runs/", "captured.txt"  # where the executor keeps a folder for each run, and in it what the run printed
 KEY = re.compile(r"sha256:[0-9a-f]{64}")
-VERSION = r"[0-9]+(?:\.[0-9]+)*"  # of a tool, as a lock holds one and as a constraint names it (docs/configuration.md, Version constraints)
-CLAUSE = re.compile(f"(=|>=|<)({VERSION})")  # of a constraint
 ASKED_FOR = {"obligation.enumerate", "intent.index"}  # the capabilities a kernel's status asks a provider for
 SMALL = 1 << 20  # bytes; a program below this is almost always only the start of one
 WHY = {  # what the host's code for a refused provider means, where a provider that works elsewhere can run into it on Windows
@@ -123,23 +121,9 @@ def providers_here(project: pathlib.Path) -> dict[str, dict]:
         if name in here:
             raise Refused(f"two folders of providers/ hold a provider called {name}")
         tools = session.manifest.get("tools", [])
-        here[name] = {"command": command, "tools": {tool["name"]: tool.get("in_project") for tool in tools}, "asks": {tool["name"]: tool["constraint"] for tool in tools}}
+        here[name] = {"command": command, "tools": {tool["name"]: tool.get("in_project") for tool in tools},
+                      "asks": [(tool["name"], tool["constraint"]) for tool in tools if "constraint" in tool and "in_project" not in tool]}  # as a kernel does
     return here
-
-
-def satisfies(version: str, constraint: str) -> bool | None:
-    """Whether a constraint accepts this version, or None if one of the two is not what it should be, so that nothing can be compared."""
-    def numbers(text: str) -> list[tuple[int, str]]:  # each by its length and then its digits, so that one of any length is compared exactly
-        return [(len(digits), digits) for digits in (number.lstrip("0") for number in text.split("."))]
-
-    def order(other: str) -> int:
-        pairs = itertools.zip_longest(numbers(version), numbers(other), fillvalue=(0, ""))
-        return next(((here > there) - (here < there) for here, there in pairs if here != there), 0)
-
-    clauses = [CLAUSE.fullmatch(clause) for clause in constraint.split(",")]
-    if not all(clauses) or not re.fullmatch(VERSION, version):
-        return None
-    return all({"=": order(clause[2]) == 0, ">=": order(clause[2]) >= 0, "<": order(clause[2]) < 0}[clause[1]] for clause in clauses)
 
 
 def fault(items: list[dict], place: str) -> str | None:
@@ -223,7 +207,8 @@ def write_site(project: pathlib.Path, named: dict[str, str], stated: dict[str, s
         raise Refused(f"dodona.toml names {', '.join(lacking)}, and no folder in providers/ holds it. Copy it there from dodona's own providers/, "
                       "or put your own there as providers/FOLDER/provider.py")
     wanted: dict[str, str | None] = {}  # each tool, and where in the project it stands if it does
-    asks = [(name, tool, constraint) for name in needed for tool, constraint in here[name].pop("asks", {}).items()]
+    limits = [(tool, constraint, f"{name} says that it works with {constraint}") for name in needed for tool, constraint in here[name].pop("asks", [])]
+    limits += [(table.get("name"), table["constraint"], f"dodona.toml asks for {table['constraint']}") for table in config.get("tool", []) if isinstance(table.get("constraint"), str)]
     for name in needed:
         for tool, place in here[name].pop("tools").items():
             if wanted.setdefault(tool, place) != place:
@@ -237,17 +222,15 @@ def write_site(project: pathlib.Path, named: dict[str, str], stated: dict[str, s
         raise Refused("there is no node on the PATH, and the kernel used here needs one")
     found = {name: tool_here(name, named.get(name), stated.get(name)) if place is None else stands_here(project, name, place) for name, place in sorted(wanted.items())}
     tools = [tool for tool in found.values() if isinstance(tool, dict)]
-    unread = []
-    for name, tool, constraint in asks:
-        if wanted[tool] is not None:
-            continue  # what stands in the project has no version
-        version = found[tool]["version"]
-        fits = satisfies(version, constraint)
-        if fits is False:
-            raise Refused(f"{tool} is {version}, and {name} says that it works with {constraint}. Name another with --tool {tool}=PATH"
-                          + ("" if tool in stated else f", or its version with --tool-version {tool}=VERSION if that is not the right one"))
+    for name, constraint, said in limits:  # a kernel gives a check no tool that one of them rules out (decision 0092)
+        if not isinstance(tool := found.get(name), dict) or (fits := satisfies(tool["version"], constraint)):
+            continue  # no provider uses it, it is left out anyway, or it fits
         if fits is None:
-            unread.append(f"{name} asks for {tool} in the version {constraint}, which is no constraint, so nobody compared it with {version}")
+            raise Refused(f"{said}, and that is no constraint, so no check would get {name}. dodona's docs/configuration.md says how one is written")
+        if wanted[name] is not None:
+            raise Refused(f"{name} is what stands in the project at {wanted[name]}. That has the version 0 for a kernel, and {said}")
+        raise Refused(f"{name} is {tool['version']}, and {said}. Name another with --tool {name}=PATH"
+                      + ("" if name in stated else f", or its version with --tool-version {name}=VERSION if that is not the right one"))
     site = {"kernel": [node, str(ROOT / "kernel2" / "dodona-kernel2.js")],
             "executor": [sys.executable, str(ROOT / "conformance" / "provider" / "pinned_executor.py"), SITE.as_posix()],
             "tools": tools, "providers": {name: here[name] for name in needed}, "reference_line": line,
@@ -258,8 +241,6 @@ def write_site(project: pathlib.Path, named: dict[str, str], stated: dict[str, s
     for name, why_not in found.items():
         if isinstance(why_not, str):
             print(one_line(f"it leaves out {name}: {why_not}"))
-    for line in unread:
-        print(one_line(line))
 
 
 def site_here(project: pathlib.Path) -> dict:
@@ -445,6 +426,8 @@ def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[st
                   for each, criterion in sorted(answer["judged"]["intents"][name]["criteria"].items())
                   if criterion["gate"] != "deferred" and not criterion["checked_by"]]
         lines += [f"  criterion {clean(row['criterion'])} asks for {clean(row['pattern'])}, and no check has such a name" for row in answer["not_matched"] if row["intent"] == name]
+    lines += [f"no check of binding {clean(row['binding'])} gets the tool {clean(row['tool'])}. Its version is {clean(row['version'])}, and "
+              + ("dodona.toml asks for " if row["by"] == "project" else "the provider of that binding says that it works with ") + clean(row["constraint"]) for row in answer["not_given"]]
     asks = answer["judged"]["policy"].get("non_vacuity") is True
     rested_on = {check for intent in answer["judged"]["intents"].values() for criterion in intent["criteria"].values() for check in criterion["checked_by"]}
     vacuous = {"none-planted": "it does not count: no mistake is planted for it, and policy.toml asks for one",

@@ -79,7 +79,7 @@ OTHER_KERNEL = ["node", str(pathlib.Path(__file__).resolve().parent.parent / "ke
 # judge meant for that file: the check judge for the check, the session judge for the session.
 FIRST_JUDGE = {"src/host.rs": "host-check", "src/jsonread.rs": "host-check",
                "src/session.rs": "session", "src/proc.rs": "session", "src/wire.rs": "session",
-               "src/project_status.rs": "status",
+               "src/project_status.rs": "status", "src/versions.rs": "status",
                "src/project_status/resumable_executor.rs": "native-executor-recovery"}
 
 

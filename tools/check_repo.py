@@ -8509,6 +8509,11 @@ OWN_PROVIDER_PLANTS = {
                                                          "test_the_site_file_names_this_machine_and_nothing_that_is_not_used"),
     "it refuses a line's end and doesn't say so": ('    "framing": "A line', '    "other": "A line', "test_a_provider_whose_lines_the_protocol_refuses_is_told_why"),
     "it refuses a changed echo and doesn't say so": ('    "bad-manifest": "The', '    "other": "The', "test_a_provider_whose_lines_the_protocol_refuses_is_told_why"),
+    "it holds no tool against what its provider asks for": ('here[name].pop("asks", [])]', "[]]", "test_a_tool_outside_a_providers_constraint_is_refused"),
+    "it holds no tool against what the project asks for": ('for table in config.get("tool", []) if', "for table in [] if", "test_a_tool_outside_a_providers_constraint_is_refused"),
+    "it holds what stands in the project against its provider's constraint": (' if "constraint" in tool and "in_project" not in tool]}', ' if "constraint" in tool]}',
+                                                                              "test_a_tool_outside_a_providers_constraint_is_refused"),
+    "it takes a constraint that no kernel can read": ("        if fits is None:\n            raise Refused(", "        if fits is None:\n            print(", "test_a_tool_outside_a_providers_constraint_is_refused"),
 }
 if sys.platform != "win32":  # where a link needs a right that not every account has
     OWN_PROVIDER_PLANTS["it does not measure a folder whose version was stated"] = (
@@ -15689,7 +15694,7 @@ class StatusJudgeTests(unittest.TestCase):
     reference = {"judged": {"kind": "status", "name": "this-project", "self": {}, "policy": {"min_hard_gates": 1},
                             "obligations": {}, "intents": {}, "steps": [{}]},
                  "coverage": {"intents": {}, "thinnest": {}}, "ledger": {},
-                 "not_served": [], "not_checkable": [], "not_checkable_why": [], "not_matched": [],
+                 "not_served": [], "not_checkable": [], "not_checkable_why": [], "not_matched": [], "not_given": [],
                  "policy_not_applied": [], "policy_source": "policy",
                  "project_doubts": []}
     report = {"obligations": {}, "intents": {}, "project": {"status": "nothing-required"}, "rejected": 0}
@@ -16902,7 +16907,7 @@ class UseTests(unittest.TestCase):
                                               "separation": {"weakest": "self", "act": "match-check", "apart_or_better": 0, "of": 2},
                                               "exceptions": {"counted": 0, "below_floor": 0, "records": []}}}, "obligations": {"t": {"status": "passed"}}},
               "project_status": "passed", "project_doubts": [], "policy_not_applied": [], "not_checkable": [], "not_checkable_why": [], "not_matched": [],
-              "not_answered": [], "policy_source": "policy.toml", "policy_comparison": {"comparison": "same"}}
+              "not_given": [], "not_answered": [], "policy_source": "policy.toml", "policy_comparison": {"comparison": "same"}}
     COUNTS = dict.fromkeys(("obligations", "checked", "passed", "failed", "error", "unavailable", "unsupported", "refused", "reused", "known_unsupported"), 0)
     KERNEL = """import pathlib, sys
 pathlib.Path("asked.json").write_bytes(sys.stdin.buffer.read())
@@ -17203,11 +17208,11 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         report["obligations"] = {bad: {"status": "unknown", "reason": "never-run"}}
         answer |= {"project_status": "unknown", "policy_not_applied": [bad], "not_checkable": [bad], "counts": {**self.COUNTS, "obligations": 2, "checked": 2, "error": 1, "refused": 1},
                    "not_checkable_why": [{"binding": bad, "name": bad, "code": bad, "detail": bad}], "not_matched": [{"intent": bad, "criterion": bad, "pattern": bad}],
-                   "not_answered": [{"binding": bad, "name": bad, "ended": "error", "provider_reason": bad}, {"binding": bad, "name": bad, "ended": "refused", "reason": "too-many-runs"}]}
+                   "not_given": [{"binding": bad, "tool": bad, "version": bad, "constraint": bad, "by": "project"}], "not_answered": [{"binding": bad, "name": bad, "ended": "error", "provider_reason": bad}, {"binding": bad, "name": bad, "ended": "refused", "reason": "too-many-runs"}]}
         told = self.said("run", answer=answer)[1]
         self.assertEqual([line for line in told.splitlines() if "\x9b" in line or line.startswith("project")], ["project unknown"])
         self.assertTrue(all(char.isprintable() or char == "\n" for char in told))
-        self.assertEqual(told.count("x\\nproject passed"), 14)
+        self.assertEqual(told.count("x\\nproject passed"), 18)
         self.site(kernel=[sys.executable, "kernel.py"], executor=[], tools=[], providers={}, reference_line=bad)
         self.assertEqual(self.said("status", answer={**self.ANSWER, "policy_comparison": {}})[1].splitlines()[-1], "policy compared with nothing: refs/heads/x\\nproject passed\\x1b[2K\\x9b2K\\u2028 is not here")
         for words, answer in ((("status", "--json"), answer), (("ask", "status", "policy.toml"), {"detail": bad})):
@@ -17370,6 +17375,13 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertEqual([line for line in lines if line.startswith("intent ") or " asks for " in line],  # each with its own intent
                          ["intent 0001 fulfilled", "  criterion 1 asks for gone.js*, and no check has such a name",
                           "intent 0002 fulfilled", "  criterion 1 asks for late.js*, and no check has such a name"])
+        # Which tools the checks went without, and who ruled each one out (decision 0092).
+        self.assertEqual([line for line in lines if "gets the tool" in line], [])
+        ruled_out = [{"binding": "units", "tool": "node", "version": ">=17", "constraint": "<26", "by": "provider"}, {"binding": "units", "tool": "node", "version": ">=17", "constraint": "=24", "by": "project"}]
+        for verb, asked in (("run", answer | {"not_given": ruled_out}), ("status", run_run_cases.status_part(answer | {"not_given": ruled_out}))):
+            self.assertEqual([line for line in self.said(verb, answer=asked)[1].splitlines() if "gets the tool" in line],
+                             ["no check of binding units gets the tool node. Its version is >=17, and the provider of that binding says that it works with <26",
+                              "no check of binding units gets the tool node. Its version is >=17, and dodona.toml asks for =24"])
         for told in (["no check can be made of both.js in binding b. Its provider says: not-mine", "no check can be made of both.js in binding c",  # which provider, where there are two
                       "no check can be made of two.js. Its provider says: multiple-tests: it holds 2", "no check can be made of x"],
                      ["ran 3 of 3 checks: 2 error, 1 refused", "  a ended as error. Its provider says: tool-error", "  b ended as error", "  c ended as refused. The host says: too-many-runs"]):
@@ -17701,13 +17713,15 @@ for line in sys.stdin.buffer:
     def test_a_version_is_held_against_the_grammar_of_the_configuration_page(self):
         for version, constraint, fits in (("1.7.4", "=1.7.4", True), ("1.7.5", "=1.7.4", False), ("17.0.0", "=17", True), ("17", "=17.0.1", False), ("17", ">=17", True), ("16.9", ">=17", False),
                                           ("1.10", ">=1.9", True), ("1.9", "<1.10", True), ("2", "<2", False), ("1.2", ">=1.2,<2", True), ("2.0", ">=1.2,<2", False), ("1.1.9", ">=1.2,<2", False), ("0", ">=0", True), ("01.7", "=1.07", True),
-                                          ("9007199254740993", "=9007199254740992", False), ("1" + "0" * 5000, ">=" + "9" * 5000, True)):  # past what a reader of numbers keeps apart, or takes at all
+                                          ("9007199254740993", "=9007199254740992", False), ("1" + "0" * 5000, ">=" + "9" * 5000, True),  # past what a reader of numbers keeps apart, or takes at all
+                                           # A site may state a floor. It stands for that version and every later one.
+                                           (">=17", ">=17", True), (">=17.0.9", ">=17", True), (">=17", ">=17.0.1", False), (">=17", "=17", False), (">=17", "<18", False), (">=17", ">=16,<26", False)):
             with self.subTest(version=version, constraint=constraint):
                 self.assertIs(self.use.satisfies(version, constraint), fits)
         for constraint in ("", "*", ">1", "<=2", "==1", "^1.2", ">= 1", "=1,", "=1,,<2", "=1.x", "=1.", "1", "=\u0661", "=1\n"):
             with self.subTest(constraint=constraint):
                 self.assertIsNone(self.use.satisfies("1", constraint))
-        for version in ("", "v1.2", "1.2-rc1", "21.0.13+11", "1..2", "1.", ".1", " 1", "+1", "1_0", "\u0661", "1\n"):
+        for version in ("", "v1.2", "1.2-rc1", "21.0.13+11", "1..2", "1.", ".1", " 1", "+1", "1_0", "\u0661", "1\n", ">=", ">= 1", ">1", "=1", ">=>=1", ">=1,>=2"):
             with self.subTest(version=version):
                 self.assertIsNone(self.use.satisfies(version, ">=0"))
         page = (ROOT / "docs/configuration.md").read_text(encoding="utf-8")
@@ -17728,7 +17742,10 @@ for line in sys.stdin.buffer:
                                   '[{"name": "shelf", "constraint": ">=1", "in_project": "shelf"}]')
         self.assertNotEqual(asks, self.RULER)
 
-        def site(constraint: str, version: str = "1.4", python: str = ">=0") -> tuple[int, str]:
+        plain = config.read_text(encoding="utf-8")
+
+        def site(constraint: str, version: str = "1.4", python: str = ">=0", project: str = "") -> tuple[int, str]:
+            config.write_text(plain + project, encoding="utf-8", newline="\n")
             (runner.parent / "provider.py").write_text(f"ASKS = {{'python': {python!r}, 'ruler-runner': {constraint!r}}}\n{asks}", encoding="utf-8")
             (self.project / "out/site.json").unlink(missing_ok=True)
             return self.said("site", "--tool", f"python={sys.executable}", "--tool", "ruler-runner=providers/ruler/runner", "--tool-version", f"ruler-runner={version}")
@@ -17746,9 +17763,28 @@ for line in sys.stdin.buffer:
         ended, told = site(">=1.4,<2")
         self.assertEqual((ended, "ruler-runner is" in told), (0, False), told)
         self.assertEqual(set(self.use.site_here(self.project)["providers"]["trial.ruler"]), {"command"})  # the kernel takes no more than it knows
-        ended, told = site("*")
+        ended, told = site("*")  # a kernel would give the tool to no check
+        self.assertEqual((ended, told.splitlines()[-1]), (2, "refused: trial.ruler says that it works with *, and that is no constraint, so no check would get ruler-runner. "
+                                                             "dodona's docs/configuration.md says how one is written"))
+
+        # The project has a say too, about each tool that a provider uses.
+        def table(name: str, constraint: str) -> str:
+            return f'\n[[tool]]\nname = "{name}"\nconstraint = "{constraint}"\n'
+
+        ended, told = site(">=1", project=table("ruler-runner", ">=1") + table("ruler-runner", "<2") + table("shelf", ">=0") + table("another", ">=9"))
         self.assertEqual(ended, 0, told)
-        self.assertIn("trial.ruler asks for ruler-runner in the version *, which is no constraint, so nobody compared it with 1.4", told.splitlines())
+        for project, reason in ((table("ruler-runner", ">=1") + table("ruler-runner", "<1.4"), "ruler-runner is 1.4, and dodona.toml asks for <1.4. Name another with --tool ruler-runner=PATH"),
+                                (table("ruler-runner", "1.4"), "dodona.toml asks for 1.4, and that is no constraint, so no check would get ruler-runner. dodona's docs/configuration.md says how one is written"),
+                                (table("shelf", ">=1"), "shelf is what stands in the project at shelf. That has the version 0 for a kernel, and dodona.toml asks for >=1")):
+            with self.subTest(project=project):
+                ended, told = site(">=1", project=project)
+                self.assertEqual((ended, told.splitlines()[-1]), (2, f"refused: {reason}"))
+                self.assertFalse((self.project / "out/site.json").exists())
+        # Nor does a provider have to state one.
+        (runner.parent / "provider.py").write_text(self.RULER.replace(', "constraint": ">=1"', ""), encoding="utf-8")
+        config.write_text(plain, encoding="utf-8", newline="\n")
+        ended, told = self.said("site", "--tool", f"python={sys.executable}", "--tool", "ruler-runner=providers/ruler/runner", "--tool-version", "ruler-runner=1.4")
+        self.assertEqual(ended, 0, told)
 
     def test_a_provider_whose_lines_the_protocol_refuses_is_told_why(self):
         (self.project / "providers/ruler").mkdir(parents=True)

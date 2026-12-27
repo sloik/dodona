@@ -368,7 +368,8 @@ def manifest_has_its_shape(manifest) -> bool:
     if len(names) != len(set(names)):
         return False
     tools = manifest.get("tools")  # a manifest without a list of tools is not read as declaring none
-    return isinstance(tools, list) and all(isinstance(t, dict) and isinstance(t.get("name"), str) and TOOL_NAME_TEXT.fullmatch(t["name"]) for t in tools)
+    return isinstance(tools, list) and all(isinstance(t, dict) and isinstance(t.get("name"), str) and TOOL_NAME_TEXT.fullmatch(t["name"])
+                                           and isinstance(t.get("constraint", ""), str) for t in tools)
 
 
 def description_has_its_shape(run) -> bool:

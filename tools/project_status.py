@@ -23,9 +23,10 @@ import canonical  # noqa: E402
 import host  # noqa: E402
 import ledger  # noqa: E402
 from policy_input import FLOOR_DEFAULTS  # noqa: E402
+from versions import satisfies  # noqa: E402
 
 SERVED = ("definition.index", "obligation.enumerate", "intent.index")
-ENUMERATED: dict = {}  # step 5: each obligation's binding, as enumerated, and the files of F, for a run command
+ENUMERATED: dict = {}  # each obligation's binding, as enumerated, the files of F (step 5) and the tools it is given (step 6), for a run command
 TRANSCRIPT: list = []  # every message sent to and read from a provider, in order, for a run command that keeps one
 KEEP_OPEN: dict | None = None  # a run command sets this: step 5's sessions of bindings that check are kept open
 NOTHING = {"do": {"set_gate": {"intent": "", "criterion": "", "to": "hard"}}}
@@ -259,6 +260,8 @@ def read_project(raw: bytes) -> dict:
         names.append(binding["name"])
     if len(names) != len(set(names)):
         raise Stop("bad-project", "two bindings have one name")
+    if not all(isinstance(tool.get("name"), str) and isinstance(tool.get("constraint"), str) for tool in tables["tool"]):
+        raise Stop("bad-project", "a tool needs a name and a constraint, both text")
     return tables
 
 
@@ -362,9 +365,27 @@ def touch_report(definitions: list[dict], touches: dict) -> dict:
                            for name, ref in sorted(unresolved, key=lambda pair: tuple(map(sort_key, pair)))]}
 
 
-def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims: dict) -> tuple[dict, list, list]:
-    """What each provider lists, and what it could not make into a check, with its own words (decision 0082 rule 1)."""
-    found, listed, unchecked = {}, [], []
+def tools_given(binding: str, manifest: dict, tools: list[dict], declared: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The site's tools that a check of this binding is given, and what ruled out each other one that its provider names (decision 0092)."""
+    given, ruled_out = [], []
+    for tool in tools:
+        entries = [entry for entry in manifest["tools"] if entry["name"] == tool["name"]]
+        if not entries:
+            continue  # pinned for another provider, so it changes no key of this one
+        # A tool that stands in the project has no version of its own (decision 0088).
+        limits = [("provider", entry["constraint"]) for entry in entries if "constraint" in entry and "in_project" not in entry]
+        limits += [("project", entry["constraint"]) for entry in declared if entry["name"] == tool["name"]]
+        against = [{"binding": binding, "tool": tool["name"], "version": tool["version"], "constraint": constraint, "by": by}
+                   for by, constraint in limits if not satisfies(tool["version"], constraint)]
+        ruled_out += against
+        given += [] if against else [tool]
+    return given, ruled_out
+
+
+def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims: dict, declared: list[dict]) -> tuple[dict, list, list, list]:
+    """What each provider lists, what it could not make into a check, with its own words (decision 0082 rule 1), and which tools
+    its checks are not given (decision 0092)."""
+    found, listed, unchecked, not_given = {}, [], [], []
     for binding in sorted((b for b in bindings if "obligation.enumerate" in b["capabilities"]), key=lambda b: sort_key(b["name"])):
         files = claims[binding["name"]]
         identity = {f["path"]: f["identity"] for f in files}
@@ -394,31 +415,30 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
         for item in items:
             if not set(item["specified_by"] + item["targets"]) <= set(item["inputs"]):
                 raise Stop("unknown-file", item["name"])
+        tools, ruled_out = tools_given(binding["name"], sess.manifest, site["tools"], declared)
+        not_given += ruled_out
         for item in items:
             if item["name"] in found:
                 raise Stop("duplicate-obligation", item["name"])
             given = [{"path": p, "identity": identity[p]} for p in item["inputs"]]
             specified_by, targets = set(item["specified_by"]), set(item["targets"])
-            uses = {t.get("name") for t in sess.manifest.get("tools", []) if isinstance(t, dict)}
             version = f"{sess.manifest['version']}+{site['providers'][binding['provider']]['digest']}+{site['runner']}"
             found[item["name"]] = {"preimage": {
                 "obligation": canonical.identity({"binding": binding["name"], "name": item["name"]}), "kind": "check",
                 "inputs": {"specified_by": host.set_digest(f["identity"] for f in given if f["path"] in specified_by),
                            "targets": host.set_digest(f["identity"] for f in given if f["path"] in targets),
                            "closure": host.set_digest(canonical.identity({"path": f["path"], "identity": f["identity"]}) for f in given),
-                           # Only the tools the provider's manifest says it uses: pinning another tool for another provider
-                           # changes no key of this one.
-                           "tools": [{"name": t["name"], "digest": t["digest"]} for t in site["tools"] if t["name"] in uses],
+                           "tools": [{"name": t["name"], "digest": t["digest"]} for t in tools],
                            "config": canonical.identity(item["config"]), "expect": item["expect"]},
                 "provider": {"name": sess.manifest["name"], "version": version, "protocol": sess.manifest["protocol"]}},
                 # Decision 0055 rule 4: a planted defect names the obligation it guards.
                 **({"defect_of": item["defect_of"]} if "defect_of" in item else {})}
             listed.append({"binding": binding["name"], "name": item["name"]})
-            ENUMERATED[item["name"]] = {"binding": binding, "item": item, "inputs": given}
+            ENUMERATED[item["name"]] = {"binding": binding, "item": item, "inputs": given, "tools": tools}
         unchecked += [{"binding": binding["name"], "name": r["name"], **{key: r[key] for key in ("code", "detail") if isinstance(r.get(key), str)}}
                       for r in rejected]
     listed.sort(key=lambda o: (sort_key(o["binding"]), sort_key(o["name"])))
-    return found, listed, canonical_set(unchecked)
+    return found, listed, canonical_set(unchecked), canonical_set(not_given)
 
 
 # Step 7. Intents.
@@ -945,7 +965,7 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
                         raise Stop("overlapping-bindings", f"{f['path']} is claimed by {owners[f['path']]} and {b['name']} for {capability}")
                     owners[f["path"]] = b["name"]
     definitions = definitions_of(root, site, bindings, claims)
-    obligations, listed, unchecked = obligations_of(root, site, bindings, claims)
+    obligations, listed, unchecked, not_given = obligations_of(root, site, bindings, claims, project["tool"])
     intents, touches, unread_criteria, authored, scope_doubts, missing = intents_of(
         root, site, bindings, listed, claims, require_touches=definitions is not None,
         project_name=project_name_of(project))
@@ -961,7 +981,8 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
         judged["as_of"] = asked["as_of"]
     out = {"judged": judged, "coverage": coverage(intents, policy["min_hard_gates"]), "policy_source": asked["policy_source"],
            "ledger": ledger_note, "not_served": not_served, "not_checkable": canonical_sorted(item["name"] for item in unchecked),
-           "not_checkable_why": unchecked, "not_matched": missing, "policy_not_applied": asked["policy"]["not_applied"]}
+           "not_checkable_why": unchecked, "not_matched": missing, "not_given": not_given,
+           "policy_not_applied": asked["policy"]["not_applied"]}
     if comparison is not None:
         out["policy_comparison"] = comparison
     criteria = [criterion for intent in intents.values() for criterion in intent["criteria"].values()]

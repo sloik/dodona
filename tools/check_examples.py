@@ -805,7 +805,7 @@ def native_status_problems(validator) -> list[str]:
         "report": {"obligations": {}, "intents": {}, "project": {"status": "nothing-required"}, "rejected": 0},
         "coverage": {"intents": {}, "thinnest": {}},
         "policy_source": "fixture policy", "ledger": {"entries": 0, "torn": False},
-        "not_served": [], "not_checkable": [], "not_checkable_why": [], "not_matched": [], "policy_not_applied": [],
+        "not_served": [], "not_checkable": [], "not_checkable_why": [], "not_matched": [], "not_given": [], "policy_not_applied": [],
         "project_doubts": [], "project_status": "nothing-required",
     }
     problems = []
