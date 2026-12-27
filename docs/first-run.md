@@ -329,9 +329,13 @@ policy the same as on refs/heads/main
 | check `passed`, `failed` | What the test gave for exactly these files, this tool and this provider |
 | check `…::defect:…` | What the test gave with that mistake planted in a copy. `passed` means that the test noticed it |
 | check `unknown` | There is no such result. In brackets is why: nothing has run yet with exactly these files, tools and provider (`never-run`), or their last run gave no answer (`error`, `unavailable` or `unsupported`) |
+| check `conflict` | It has results that disagree, though they are for exactly the same files, tool and provider. It holds the project back as `failed` does |
 | intent `draft` | Nobody has agreed to it and its checks as they are now, or what they wrote doesn't count (step 5). Its criteria are judged all the same, and one that isn't shown is named |
+| intent `uncovered` | Agreed, but at least one criterion has no check at all. A soft one is enough for this. The lines below say which one, and what name it asks for |
+| intent `unguarded` | Agreed, but nothing in it has to hold: neither it nor an intent below it has a criterion with the gate `hard`, or `policy.toml` asks for more of them |
 | intent `open` | Agreed, and at least one criterion that must hold isn't shown |
-| intent `fulfilled` | Agreed, and every criterion that must hold is shown. A softer one that isn't is named after `not shown` |
+| intent `overdue`, `delivered` | Every criterion that must hold is shown, but one that is judged only after delivery (gate `deferred`) hasn't been observed yet. `overdue` means that its time is up |
+| intent `fulfilled` | Agreed, every criterion has a check, and every one that must hold is shown. A soft one whose check hasn't passed is named after `not shown` |
 | `evidence: sampled` | What the weakest criterion rests on. A test tries examples, so it samples. `none` is less, and a proof is more |
 | `separation: self` | How far from the builder the judging was, at its weakest, and in which act. One act is agreeing to the criteria (`confirm-baseline`). Each check that a criterion rests on adds one more: saying that it shows the criterion (`match-check`), a planted mistake's check included. Nobody has put those on record here, so they count as the builder's own word |
 | `0 of 3 acts apart or better` | How many of those acts a fresh session did that somebody other than the builder had briefed. Nothing can prove that yet, so today it is always 0 |
@@ -341,7 +345,7 @@ policy the same as on refs/heads/main
 | project `unknown` | Anything else. Each doubt, each missing result and each missing agreement is named |
 | `policy the same as on …` | Where the policy was read that yours was compared with: `refs/heads/` is your own copy, `refs/remotes/origin/` is `origin`'s as last fetched. If it says `compared with nothing`, a doubt says so too, and the project doesn't pass. The same goes for `not the same`, unless somebody approved the change in `owner.ledger`. The line then says so, and [you should look at the change yourself](#what-this-does-not-show) |
 
-Other words come up in other projects. [MODEL.md](../MODEL.md) has them all.
+If several of an intent's words fit, it gets the one that stands first in this table. Other words come up in other projects. [MODEL.md](../MODEL.md) has them all.
 
 `status` and `run` exit with 0 for `passed`, 1 for `failed` and 2 for everything else, so a script can go on only when it's `passed`.
 
