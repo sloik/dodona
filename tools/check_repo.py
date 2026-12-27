@@ -9111,6 +9111,7 @@ OWN_PROVIDER_PLANTS = {
     "it loses the version on the way": ("stated.get(name)", "None", "test_a_provider_with_a_runner_comes_to_its_verdicts"),
     "it passes over the version of a tool nobody uses": ("sorted({*named, *stated} - set(wanted))", "sorted(set(named) - set(wanted))",
                                                          "test_the_site_file_names_this_machine_and_nothing_that_is_not_used"),
+    "it forgets who indexes the definitions": ("set(project_status.SERVED)", '{"obligation.enumerate", "intent.index"}', "test_the_site_names_each_provider_that_a_kernel_asks_for"),
     "it names a folder that no run has": ("if FOLDER.fullmatch(path.parent.name):", "if True:", "test_what_did_not_pass_names_the_file_with_what_it_printed"),
     "it takes an earlier failure for the last one": ('"" if each is failures[0] else " at an earlier failure"', '""', "test_what_did_not_pass_names_the_file_with_what_it_printed"),
     "it refuses a line's end and doesn't say so": ('    "framing": "A line', '    "other": "A line', "test_a_provider_whose_lines_the_protocol_refuses_is_told_why"),
@@ -9279,8 +9280,9 @@ def gap_a_provider_with_a_runner_can_be_used() -> None:
     `tools/use.py site` took only a tool that names its version itself. So no provider laid out like that could be used on a
     project, nor any for a program without --version. The tests take such a provider to its verdicts and read the command
     the guide shows. They run it with the line ends and the encoding that text has on Windows, and the protocol refuses both:
-    an example that used `print`, and then one that read sys.stdin, failed there and nowhere else. Each planted copy of the
-    command must fail the test named beside it."""
+    an example that used `print`, and then one that read sys.stdin, failed there and nowhere else. Two more things kept a project
+    from its report (issue 536): a second tool over the same files, and a provider that only indexes definitions, which the site
+    file left out. Each planted copy of the command must fail the test named beside it."""
     import types
 
     source = (ROOT / "tools/use.py").read_text(encoding="utf-8")
@@ -18466,23 +18468,71 @@ for line in sys.stdin.buffer:
     sys.stdout.buffer.write(line + b"\\n"); sys.stdout.buffer.flush()
 """
 
-    def test_a_provider_with_a_runner_comes_to_its_verdicts(self):
-        runner = self.project / "providers/ruler/runner"
-        runner.mkdir(parents=True)
-        (runner.parent / "provider.py").write_text(self.TEXT_AS_ON_WINDOWS + self.RULER, encoding="utf-8")
-        shown = re.findall(r"`((?:for line in sys\.stdin|sys\.stdout\.buffer\.write)[^`]*)`", (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8"))
-        self.assertEqual(len(shown), 2)  # how the guide reads a message and how it sends one: the example does both in just that way
-        self.assertLessEqual(set(shown), {line.strip() for line in self.RULER.splitlines()})
-        (runner / "run.py").write_text("import sys\nprint('fits' if len(open(sys.argv[1]).read()) < 10 else 'too long')\n", encoding="utf-8")
-        for name, text in {"narrow.txt": "short\n", "wide.txt": "a line that is too long\n", "dodona.toml":
-                           '[project]\nname = "lines"\nconfig = "0.2"\neol = "lf"\nbom = "forbidden"\n\n[[binding]]\nname = "widths"\nprovider = "trial.ruler"\n'
-                           'capabilities = ["obligation.enumerate", "obligation.check"]\nmatch = ["*.txt"]\n'}.items():
+    # A provider that offers one capability and finds nothing to check and no goal.
+    ONE_CAPABILITY = """import json, sys
+
+for line in sys.stdin.buffer:
+    asked = json.loads(line)
+    if asked["type"] == "shutdown":
+        break
+    if asked["type"] == "hello":
+        told = {"type": "manifest", "echo": asked["echo"], "manifest": {"protocol": "0.2", "name": "trial.CAPABILITY", "version": "1", "trusted_base": [], "tools": [],
+                "capabilities": [{"capability": "CAPABILITY", "determinism": "deterministic"}]}}
+    else:
+        files = [{"name": file["path"], "identity": file["identity"], "depends_on": [], "granularity": "file", "files": [file["path"]]} for file in asked["body"]["files"]]
+        told = {"type": "result", "id": asked["id"], "capability": "CAPABILITY", "body": {"definition.index": {"definitions": files, "rejected": []},
+                "obligation.enumerate": {"obligations": [], "rejected": []}, "intent.index": {"intents": [], "amendments": [], "rejected": []}}["CAPABILITY"]}
+    sys.stdout.buffer.write(json.dumps(told).encode("utf-8") + b"\\n"); sys.stdout.buffer.flush()
+"""
+
+    def lines_project(self, *bindings: tuple[str, str, list[str]]) -> None:
+        """A project of two text files. Each binding is the name of a provider, its program, and what it's asked for; all of them claim both files."""
+        text = '[project]\nname = "lines"\nconfig = "0.2"\neol = "lf"\nbom = "forbidden"\n'
+        for number, (name, program, capabilities) in enumerate(bindings):
+            folder = self.project / f"providers/{number}"
+            folder.mkdir(parents=True)
+            (folder / "provider.py").write_text(program, encoding="utf-8")
+            text += f'\n[[binding]]\nname = "b{number}"\nprovider = "{name}"\ncapabilities = {json.dumps(capabilities)}\nmatch = ["*.txt"]\n'
+        for name, text in {"narrow.txt": "short\n", "wide.txt": "a line that is too long\n", "dodona.toml": text}.items():
             (self.project / name).write_text(text, encoding="utf-8", newline="\n")
-        named = ("site", "--tool", f"python={sys.executable}", "--tool", "ruler-runner=providers/ruler/runner")
+
+    def ruled(self, *providers: tuple[str, str]) -> list[str]:
+        """What a run says of the checks when each of these providers, all made like the ruler, checks both files."""
+        self.lines_project(*((name, self.TEXT_AS_ON_WINDOWS + program, ["obligation.enumerate", "obligation.check"]) for name, program in providers))
+        runner = self.project / "providers/0/runner"
+        runner.mkdir()
+        (runner / "run.py").write_text("import sys\nprint('fits' if len(open(sys.argv[1]).read()) < 10 else 'too long')\n", encoding="utf-8")
+        named = ("site", "--tool", f"python={sys.executable}", "--tool", "ruler-runner=providers/0/runner")
         self.assertIn("--tool-version ruler-runner=VERSION", self.said(*named)[1])
         self.assertEqual(self.said(*named, "--tool-version", "ruler-runner=1.0")[0], 0, self.aside)
         told = self.said("run")[1].splitlines()
-        self.assertEqual([line for line in told if line.startswith(("check ", "ran "))], ["check narrow.txt passed", "check wide.txt failed", "ran 2 of 2 checks: 1 passed, 1 failed"], told)
+        return [line for line in told if line.startswith(("check ", "ran ", "refused"))] or told
+
+    def test_a_provider_with_a_runner_comes_to_its_verdicts(self):
+        shown = re.findall(r"`((?:for line in sys\.stdin|sys\.stdout\.buffer\.write)[^`]*)`", (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8"))
+        self.assertEqual(len(shown), 2)  # how the guide reads a message and how it sends one: the example does both in just that way
+        self.assertLessEqual(set(shown), {line.strip() for line in self.RULER.splitlines()})
+        self.assertEqual(self.ruled(("trial.ruler", self.RULER)), ["check narrow.txt passed", "check wide.txt failed", "ran 2 of 2 checks: 1 passed, 1 failed"])
+
+    def test_two_tools_check_the_same_files(self):
+        # Decision 0101. The second tool is a ruler too. It gives its checks names of their own, as the guide asks.
+        other = self.RULER.replace('"trial.ruler"', '"trial.other"').replace('[{"name": file["path"], "kind"', '[{"name": "other/" + file["path"], "kind"')
+        self.assertEqual(self.ruled(("trial.ruler", self.RULER), ("trial.other", other)),
+                         ["check narrow.txt passed", "check other/narrow.txt passed", "check other/wide.txt failed", "check wide.txt failed", "ran 4 of 4 checks: 2 passed, 2 failed"])
+
+    def test_two_tools_that_give_one_name_are_refused_and_named(self):
+        told = self.ruled(("trial.ruler", self.RULER), ("trial.other", self.RULER.replace('"trial.ruler"', '"trial.other"')))
+        self.assertEqual(told, ["refused: the kernel refuses this project: duplicate-obligation: narrow.txt is given by b0 and by b1"])
+
+    def test_the_site_names_each_provider_that_a_kernel_asks_for(self):
+        import project_status
+
+        # Each provider offers one capability only. If the site file leaves one out, the kernel refuses the project, and writing the file again doesn't help.
+        self.lines_project(*((f"trial.{each}", self.ONE_CAPABILITY.replace("CAPABILITY", each), [each]) for each in project_status.SERVED))
+        ended, told = self.said("site")
+        self.assertEqual(ended, 0, told)
+        self.assertEqual(set(re.findall(r"trial\.[a-z.]+[a-z]", told)), {f"trial.{each}" for each in project_status.SERVED})
+        self.assertEqual(self.said("status")[1].splitlines()[0], "project unknown")
 
     def test_a_version_is_held_against_the_grammar_of_the_configuration_page(self):
         for version, constraint, fits in (("1.7.4", "=1.7.4", True), ("1.7.5", "=1.7.4", False), ("17.0.0", "=17", True), ("17", "=17.0.1", False), ("17", ">=17", True), ("16.9", ">=17", False),

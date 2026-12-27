@@ -32,6 +32,8 @@ That is the wrong way to fail. A file that is left out isn't part of any key, so
 
 **3. Everything else stays.** `*` and `[a-b]` don't cross a `/`. No pattern takes a link, or anything below a folder named `.git`. A file that two bindings take for the same capability is `overlapping-bindings`, also when `**` brought it in.
 
+[Amended by 0101](0101-two-bindings-may-check-the-same-file.md), once that record is accepted and built: any number of bindings may take a file for `obligation.enumerate`.
+
 ## What this does not settle
 
 - **Leaving files out.** `**/*.js` also takes what an installer put into the project's folder, such as other people's packages. A pattern that starts with a folder of its own, such as `src/**/*.js`, avoids that. Whether a binding can name what it doesn't want is a question for another record.
