@@ -129,3 +129,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0090](0090-a-name-inside-a-tool-may-be-long-hold-a-colon-and-differ-from-another-only-in-case.md) | A name inside a tool may be long, hold a colon, and differ from another only in case | proposed |
 | [0092](0092-a-tool-in-a-version-that-was-ruled-out-is-not-given-to-a-check.md) | A tool in a version that was ruled out is not given to a check | proposed |
 | [0093](0093-a-report-names-what-its-results-take-for-granted.md) | A report names what its results take for granted | proposed |
+| [0094](0094-a-result-keeps-how-its-runs-were-isolated-and-a-policy-can-ask-for-more.md) | A result keeps how its runs were isolated, and a policy can ask for more | proposed |
