@@ -39,7 +39,7 @@ It covers what the formal models cover and no more: obligation status, intent st
 | `project/run-cases.json`, `project/fake_batch_executor.py` | Small projects with scripted batch reports for judging what the run command executes and records |
 | `project/probe_run_restart.py` | Interruption at two executor acceptance boundaries, with a ledger snapshot taken at receipt |
 | `project/fixture_executor.py`, `project/probe_executor_resume.py` | A persistent protocol fixture and a probe that replaces its process and checks the surviving handles |
-| `project/probe_native_executor_resume.py` | Native restart, confirmed loss, replay of a dropped acknowledgment, and continuation across two executor runs |
+| `project/probe_native_executor_resume.py` | Native restart, confirmed loss, replay of a dropped acknowledgment, and continuation across two executor runs, with the whole receipt of each and the weaker word about isolation |
 | `project/mutation-receipt.test.js`, `project/mutation-receipt.test.defects.json` | One sampled Node check of the named catches and exact staged shard bytes |
 | `project/self-grant-evidence.json`, `project/self-grant-evidence.test.js`, `project/self-grant-evidence.test.defects.json` | The inventory and sampled Node check of the native self-grant cases and their mutation witnesses |
 | `project/model-witnesses.test.js`, `project/model-witnesses.test.defects.json` | One sampled Node check matching modeled defects to observed native catches in both kernels |
