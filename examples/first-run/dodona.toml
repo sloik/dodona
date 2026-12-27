@@ -10,7 +10,7 @@ bom = "forbidden"
 name = "tests"
 provider = "dodona.node-test"
 capabilities = ["obligation.enumerate", "obligation.check"]
-match = ["src/*.js", "tests/*.js"]
+match = ["src/*.js", "tests/*.js", "tests/*.defects.json"]
 
 [[binding]]
 name = "intents"

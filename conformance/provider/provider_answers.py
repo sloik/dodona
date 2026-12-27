@@ -27,6 +27,7 @@ from collections.abc import Callable
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 
@@ -34,6 +35,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import canonical  # noqa: E402
 import host  # noqa: E402
+import pathcheck  # noqa: E402
 import provider_fixture  # noqa: E402
 import provider_host  # noqa: E402
 import relay_executor  # noqa: E402
@@ -86,6 +88,11 @@ def site_has_its_shape(site) -> bool:
         return False
 
 
+def meet(one: str, other: str) -> bool:
+    """Whether two paths are one place or one lies in the other, also on a machine that does not tell upper case from lower."""
+    return all(mine == yours for mine, yours in zip(pathcheck.fold(one).split("/"), pathcheck.fold(other).split("/")))
+
+
 def absolute(command: list[str]) -> list[str]:
     """The command with each argument that names a file made absolute, as it is started in another folder."""
     return [os.path.abspath(word) if os.path.isfile(word) else word for word in command]
@@ -118,6 +125,7 @@ class Answers:
         self.fixture: dict = {}
         self.site: dict = {}
         self.tools: list[dict] = []
+        self.in_place: dict[str, str] = {}  # the tools of the fixture that stand in its project, and where
         self.checks = 0
         self.reaches = 0  # results that said how far they looked
 
@@ -169,9 +177,20 @@ class Answers:
         self.fixture = fixture
         beside = self.fixture_file.parent
         self.report.evidence["fixture"] += [{"file": name, "identity": self.identity((beside / name).read_bytes())} for name in provider_fixture.named_files(fixture)]
-        needed = {tool["name"] for tool in self.manifest.get("tools", [])}
-        if needed != set(fixture["tools"]):
-            raise Wrong("fixture", "tools", f"the manifest needs {sorted(needed)}, and the fixture names {sorted(fixture['tools'])}")
+        # A project may lack a tool that would stand in it, and so may a fixture (decision 0088).
+        stands = {tool["name"]: tool.get("in_project") for tool in self.manifest.get("tools", [])}
+        needed = {name for name, place in stands.items() if place is None}
+        if not needed <= set(fixture["tools"]) <= set(stands):
+            raise Wrong("fixture", "tools", f"the manifest needs {sorted(needed)} and may use {sorted(set(stands) - needed)}, and the fixture names {sorted(fixture['tools'])}")
+        for name, place in stands.items():
+            if place is not None and pathcheck.check(place.encode("utf-8", "surrogatepass")) is not None:
+                raise Wrong("fixture", "tools", f"the manifest has the tool {name} stand at {place!r}, which is no place in a project")
+        self.in_place = {name: stands[name] for name in fixture["tools"] if stands[name] is not None}
+        for name, place in self.in_place.items():
+            if taken := [file for file in fixture["files"] if meet(file, place)]:
+                raise Wrong("fixture", "tools", f"the project has {taken[0]!r} of its own where the tool {name} stands")
+            if others := [other for other, there in self.in_place.items() if other != name and meet(there, place)]:
+                raise Wrong("fixture", "tools", f"the tools {name} and {others[0]} stand in one another, and the kit has each of them apart")
         for name in fixture["files"]:
             self.write(name, (beside / fixture["project"] / name).read_bytes())
 
@@ -202,6 +221,11 @@ class Answers:
         self.tools = [{"name": name, "version": here[name]["version"], "digest": measured(pathlib.Path(here[name]["path"]), self.identity)}
                       for name in canonical.sort_set(self.fixture["tools"])]
         self.report.evidence["tools"] = self.tools
+        for name, place in self.in_place.items():  # where the provider looks for it. What runs is the site's
+            try:
+                shutil.copytree(here[name]["path"], self.project / place, symlinks=True)
+            except OSError as err:
+                raise Unseen(f"the tool {name} could not be put into the project: {type(err).__name__}") from err
 
     def enumerated(self) -> None:
         self.read_site()
@@ -230,6 +254,7 @@ class Answers:
         for one in body["obligations"]:
             if one["name"] in found:
                 raise Wrong("enumerated", "repeated", f"it enumerates {one['name']!r} twice")
+            host.fill_lists(one, [file["path"] for file in files])  # what it leaves out, as a kernel fills it in (decision 0086)
             if (not set(one["inputs"]) <= set(identities) or one["inputs"] != canonical.sort_set(one["inputs"])
                     or not set(one["specified_by"] + one["targets"]) <= set(one["inputs"])):
                 raise Wrong("enumerated", "inputs", f"{one['name']!r} lists inputs that are not sorted, were not given, or leave out a file it is about")

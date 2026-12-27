@@ -4,8 +4,9 @@
 
 It judges part 3 of the provider kit (decision 0072), as `planted_provider.py` judges parts 1 and 2, whose session it
 uses. It checks that no line of a text file is longer than ten characters, and plants one defect for `narrow.txt`. In
-the modes `right` and `declares-a-file-it-may-lack` it must be accepted. Every other mode is wrong in one place or asks for
-what the planted site cannot do, and `answer-cases.json` says what the kit must report of it.
+the modes `right`, `declares-a-file-it-may-lack`, `leaves-its-lists-out` and `can-use-a-tool-of-the-project` it must be
+accepted. Every other mode is wrong in one place or asks for what the planted site cannot do, and `answer-cases.json` says what
+the kit must report of it.
 """
 import pathlib
 import sys
@@ -13,6 +14,12 @@ import sys
 import planted_provider as base
 
 MODE = sys.argv[1] if len(sys.argv) > 1 else "right"
+IN_PROJECT = {  # the tools of these modes that stand in the project, and where
+    "can-use-a-tool-of-the-project": {"shelf": "shelf"},
+    "can-use-a-tool-deep-in-the-project": {"shelf": "shelf/deep"},
+    "looks-for-a-tool-outside-the-project": {"shelf": "../shelf"},
+    "can-use-one-tool-inside-another": {"shelf": "shelf", "book": "shelf/book"},
+}
 STAYED = pathlib.Path("stayed")  # what the mode `stays-changed` leaves behind, in the folder the kit made
 session_manifest = base.manifest
 
@@ -22,6 +29,7 @@ def manifest() -> dict:
     body.update(name="planted-verifier", tools=[{"name": "ruler", "constraint": ">=1"}])
     if MODE == "needs-a-tool-its-fixture-does-not-name":
         body["tools"].append({"name": "saw", "constraint": ">=1"})
+    body["tools"] += [{"name": name, "constraint": ">=0", "in_project": place} for name, place in IN_PROJECT.get(MODE, {}).items()]
     if MODE == "offers-no-check":
         body["capabilities"] = [{"capability": "decision.index"}]
     return body
@@ -49,6 +57,8 @@ def obligations(paths: list[str]) -> list[dict]:
         found[0] = {**found[0], "inputs": ["narrow.txt", "other.txt"]}
     if MODE == "checks-a-file-it-does-not-list":
         found[0] = {**found[0], "targets": ["wide.txt"]}
+    if MODE == "leaves-its-lists-out":
+        found = [{key: value for key, value in one.items() if key not in ("inputs", "targets")} for one in found]
     return found
 
 
@@ -100,17 +110,19 @@ def answer(request: dict, offered: list, started: dict) -> dict:
             return {"type": "error", "id": ident, "code": "internal"}
     elif body["op"] == "start":
         started[ident] = body["obligation"]
-        path = body["obligation"]["targets"][0]
+        path = body["obligation"]["specified_by"][0]
         if MODE == "gives-up-without-a-run" and pathlib.Path(path).read_text(encoding="utf-8").startswith("the tool gives up"):
             given = {"final": {"verdict": "error", "reason": "no-answer"}}
         elif not body["tools"]:
             given = {"final": {"verdict": "unsupported", "reason": "tool-not-given"}}
+        elif "shelf" in [tool["name"] for tool in body["tools"]] and not pathlib.Path("shelf", "wide.txt").is_file():
+            given = {"final": {"verdict": "unsupported", "reason": "shelf-not-there"}}
         else:
             args = (["--with-a-long-line"] if body["obligation"]["expect"] == "violated" else []) + [path]
             given = {"next": {"program": {"tool": "ruler", "path": "planted_ruler.py"},
                               "args": ["../" + args[0]] if MODE == "describes-a-run-no-host-accepts" else args,
                               "inputs": body["inputs"], "outputs": outputs(), "limits": {"wall_ms": 20000, "output_bytes": 1000},
-                              "platform": body["platform"], "tools": [{"name": t["name"], "digest": t["digest"]} for t in body["tools"]]}}
+                              "platform": body["platform"], "tools": [{"name": t["name"], "digest": t["digest"]} for t in body["tools"] if t["name"] != "shelf"]}}
     elif body["check"] in started:
         said = pathlib.Path(body["report"]["captured_output"]["path"]).read_text(encoding="utf-8")
         given = {"final": verdict(started[body["check"]], said)}

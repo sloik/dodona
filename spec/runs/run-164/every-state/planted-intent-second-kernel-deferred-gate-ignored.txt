@@ -1,0 +1,1 @@
+{"model": "intent", "states": 78894, "kernel": "kernel2", "defect": "deferred gate ignored", "differences": 404, "outcome": "caught", "caught": true}

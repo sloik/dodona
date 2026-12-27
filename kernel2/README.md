@@ -120,6 +120,8 @@ One module per area (`evidence.js`, `intent.js`, `plan.js`, `assurance.js`, `tre
 
 Project `status` applies all ledger entries in order and renders only the final report. The public `scenario` command still renders a report after each step. The first-report defect stops project status after the first step. The native status judge must reject it when two ledgers are read in order.
 
+An obligation that leaves out `inputs` may read every file its binding claimed ([decision 0086](../decisions/0086-an-answer-may-leave-its-file-lists-out-and-a-key-holds-one-digest-for-each-list.md)). All such obligations of one answer get the same array, and `project-status.js` works out the digest of that array once, not once for each check.
+
 The JavaScript planted-defect runner accepts `--shard INDEX COUNT`, with zero-based positions in the full manifest. Each shard runs the unchanged baseline and repeats every credited named rejection. Its summary marks the selected inventory only. The repository workflow requires all JavaScript shards to succeed. The runner tests compare the eight shards against a full serial fixture inventory by name. A planted omission at position 8 made this comparison fail.
 
 The lock-wait defect has a named held-lock witness. The judge keeps its lock in place through the requested wait and checks the refusal timing and the ledger bytes.

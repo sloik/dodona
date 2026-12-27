@@ -73,7 +73,7 @@ jobs:
       - name: Do what the page says and compare what is printed
         run: python3 tools/check_first_run.py
 
-  # The one name that main's ruleset can require on a pull request, whatever the jobs above are called. It doesn't ask
+  # The one name that main's ruleset requires on a pull request, whatever the jobs above are called. It doesn't ask
   # about macOS: that job never runs on a pull request, and on main it fails the run by itself.
   first-run-all:
     name: first run

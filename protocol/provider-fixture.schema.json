@@ -43,7 +43,7 @@
         "type": "string",
         "minLength": 1
       },
-      "description": "The name of each tool the provider needs, as its manifest names it. Whoever runs the kit says where each one is, and the kit measures its digest."
+      "description": "The name of each tool the provider needs, as its manifest names it. One that its manifest puts in the project (in_project) may be left out, as a project may lack it. If it is named, the kit puts it in its place in the project. Whoever runs the kit says where each one is, and the kit measures its digest."
     },
     "obligations": {
       "type": "array",

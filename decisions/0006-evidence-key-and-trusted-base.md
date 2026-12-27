@@ -11,6 +11,8 @@ supersedes: []
 
 # 0006. Evidence is reused by key, and the trusted base is listed
 
+[Amended by 0086](0086-an-answer-may-leave-its-file-lists-out-and-a-key-holds-one-digest-for-each-list.md), once that record is accepted and built: the core key holds one digest for each of its three lists of files, not the lists.
+
 ## Context
 
 Rerunning only what changed is safe only if the system knows everything a result depended on. A stale pass is worse than no result.

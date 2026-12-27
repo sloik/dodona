@@ -46,7 +46,7 @@ A binding attaches one provider, for a set of its capabilities, to the files it 
 
 Details:
 
-- **`match`** is needed for capabilities that read files: `intent.index`, `decision.index`, `definition.index` and `obligation.enumerate`, `obligation.check`, `artifact.build`, `conformance.check`. It is left out for `run.submit`, `tool.resolve` and `store.blob`. A pattern matches a relative path segment by segment, with as many segments as the path: in a segment, `*` is any run of characters other than `/`, and `[0-9]` is one character in that range. There is no `?`, no `**` and no escape (decision 0034). Only regular files are claimed, never a link.
+- **`match`** is needed for capabilities that read files: `intent.index`, `decision.index`, `definition.index` and `obligation.enumerate`, `obligation.check`, `artifact.build`, `conformance.check`. It is left out for `run.submit`, `tool.resolve` and `store.blob`. A pattern matches a relative path segment by segment. In a segment, `*` is any run of characters other than `/`, and `[0-9]` is one character in that range. The segment `**` stands for any number of folders, also none: `src/**/*.js` takes the `.js` files in `src` itself and in every folder below it ([decision 0087](../decisions/0087-two-stars-in-a-pattern-stand-for-any-number-of-folders.md)). Next to other characters, as in `src/**.js`, two stars are refused. There is no `?` and no escape (decision 0034). Only regular files are claimed, never a link. A pattern that starts with `**` also takes what an installer put into the project's folder, such as `node_modules/`, so start with a folder of your own.
 - **Two bindings may not claim the same file for the same capability.** That is an error at resolve time ([decision 0004](../decisions/0004-definition-identity-comes-from-the-language-provider.md)).
 - **A file no binding claims** gets file identity: the hash of its bytes, with dependencies as declared in configuration. How dependencies of such a file are declared in configuration is not decided.
 - **A binding that lists `obligation.check`, `artifact.build` or `conformance.check`** must also list `obligation.enumerate`, and the provider must offer both.
@@ -88,6 +88,8 @@ version    = number { "." number }
 | `>=1.2,<2` | From 1.2 up to, not including, 2 |
 
 There is no *or*, no wildcard and no spaces. Which version the resolver picks when several satisfy the constraint is not decided. Whatever it picks is written to the lock as an exact version and does not change until the project asks to resolve again.
+
+**Nothing compares a tool's version with a constraint today**, neither with this one nor with the one in a provider's manifest ([issue 485](https://github.com/sloik/dodona/issues/485)). A result made with a version outside of both still counts. It stays bound to the exact bytes of the tool that made it, so it is never taken for a result of another version. What a tool outside its constraint should lead to is not decided.
 
 ### Generate a draft lock from staged releases
 

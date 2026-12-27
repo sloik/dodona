@@ -843,7 +843,8 @@ def planted_site(tmp: pathlib.Path, case: dict) -> pathlib.Path:
     path.write_text(json.dumps({
         "kernels": {"first": reference, "second": reference if second == "first" else {"command": [*planted, "host", second], "path": site_file}},
         "executor": {"command": [*planted, "executor", case.get("executor", "runs")], "supplied_by": "the provider kit's own cases"},
-        "tools": case.get("tools", [{"name": "ruler", "version": "1", "path": str(PLANTS / "planted_ruler.py")}])}), encoding="utf-8")
+        "tools": [*case.get("tools", [{"name": "ruler", "version": "1", "path": str(PLANTS / "planted_ruler.py")}]),
+                  *({"name": name, "version": "0", "path": str(tmp / folder)} for name, folder in case.get("folders", {}).items())]}), encoding="utf-8")
     return path
 
 

@@ -1,5 +1,5 @@
 {
-  "about": "The core key of an evidence record: the identity of exactly this object under the canonical encoding (protocol/evidence-record.schema.json, core_key_preimage). `accept` gives objects with their key. `reject` gives objects a kernel must refuse to key, with the reason: the arrays specified_by, targets, closure, declared and mapping are sets and must arrive sorted with no repeats, and the platform is not part of the core key.",
+  "about": "The core key of an evidence record: the identity of exactly this object under the canonical encoding (protocol/evidence-record.schema.json, core_key_preimage). `accept` gives objects with their key. `reject` gives objects a kernel must refuse to key, with the reason: the arrays specified_by, targets, closure, declared and mapping are sets and must arrive sorted with no repeats, and the platform is not part of the core key. A key made today holds one digest for each of specified_by, targets and closure, the identity of the sorted list (decision 0086); an entry from before holds the lists.",
   "accept": [
     {
       "name": "a plain check",
@@ -136,6 +136,32 @@
         }
       },
       "core_key": "sha256:0f617d9555c2da2843086be389a727b69d7a8943fdd8835d739dffbe615d129e"
+    },
+    {
+      "name": "the same with one digest for each of its lists",
+      "preimage": {
+        "obligation": "sha256:a08cc2e7cd9d217f2888327463da92168c5c29cf62b590c3ecc0eb6f5e241aca",
+        "kind": "check",
+        "inputs": {
+          "specified_by": "sha256:3f833279966910d4bd3560e2f7409c40b4776769d324f6169b7a548dc58ed261",
+          "targets": "sha256:f139cb3639f38c78577a0df01229d701e21ce4d3abdb3949805ac5479fa7731b",
+          "closure": "sha256:dd1ec84ec4b1379a5517129474f003a550c366a4da96acde175f7e56248556a0",
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:fd98a4211195ab678be53a0b5f89c2daf41a4911a227ebd76ec0e0b38497c953",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      },
+      "core_key": "sha256:877e769c3e23b29b8a84b738c2f212b9c4be0e74c9094c062582f38a851a183b"
     },
     {
       "name": "a conformance check with a mapping",

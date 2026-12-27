@@ -26,7 +26,7 @@ dodona is a tool an AI agent can ask that question, so nobody has to take the ag
 
 - **Behavior.** Both kernels answer the same [251 scenarios](conformance/kernel/). The kit compares each step with its expected result.
 
-- **Encoding and identity.** The [131 encoding, path and key vectors](conformance/vectors/) cover canonical encoding, path checks and the keys used to identify evidence.
+- **Encoding and identity.** The [132 encoding, path and key vectors](conformance/vectors/) cover canonical encoding, path checks and the keys used to identify evidence.
 
 - **Ledger.** The [judge](tools/run_ledger_cases.py) runs 118 ledger checks, including damage at every byte and two kernels writing at once, and two more where a system can set them up. One needs a folder that cannot be written. The other needs an open lock file marked for deletion whose name is still taken, a state the judge sets up only on Windows. No system sets up both.
 
