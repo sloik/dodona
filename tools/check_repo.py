@@ -12829,6 +12829,49 @@ def gap_every_expectation_of_a_case_is_compared() -> None:
                         problems.append(f"tools/{name}.py does not notice that the case {case['name']!r} expects another {field}: {json.dumps(other)[:200]}")
 
 
+def gap_dodonas_own_checks_get_their_tools() -> None:
+    """No check gets a tool in a version that its provider or dodona.toml rules out (decision 0092). The site's pins, the providers' manifests and dodona.toml
+    are separate files. If one moved without the others, that would show only after a merge, as results that stopped counting."""
+    import host
+    import project_status
+    site = str(ROOT / ".github" / "site")
+    sys.path.insert(0, site)
+    try:
+        import model_request
+    finally:
+        sys.path.remove(site)
+    pinned = model_request.request({"policy": {}, "commit": "", "identity": ""}, run=False, self_status=True)["site"]["tools"]
+    wanted = tomllib.loads((ROOT / "dodona.toml").read_text(encoding="utf-8"))["tool"]
+    manifests = []
+    for program in sorted(ROOT.glob("providers/*/provider.py")):
+        session = host.Session([sys.executable, program.relative_to(ROOT).as_posix()], ROOT, [])
+        session.close()
+        manifests.append({"tools": [], **session.manifest})
+
+    def left_out(tools: list[dict], declared: list[dict]) -> dict[str, str]:
+        """Each tool that some provider's checks would go without, and why."""
+        there = {tool["name"] for tool in tools}
+        found = {entry["name"]: f"{manifest['name']} asks for it, and the site pins no such tool" for manifest in manifests for entry in manifest["tools"]
+                 if "in_project" not in entry and entry["name"] not in there}
+        for manifest in manifests:
+            for entry in project_status.tools_given(manifest["name"], manifest, tools, declared)[1]:
+                asks = "dodona.toml" if entry["by"] == "project" else manifest["name"]
+                found[entry["tool"]] = f"the site states the version {entry['version']}, and {asks} asks for {entry['constraint']}"
+        return found
+
+    now = left_out(pinned, wanted)
+    problems.extend(f"dodona's own checks would go without {name}: {why}" for name, why in sorted(now.items()))
+    names = {tool["name"] for tool in pinned}
+    if names != {"java", "node", "tla2tools"}:
+        problems.append(f"the check of dodona's own tools knows java, node and tla2tools, and the site pins {sorted(names)}")
+    for name, version in {"java": ">=16.0.2", "node": ">=21.9", "tla2tools": "1.7.5"}.items():
+        changed = [tool | {"version": version} if tool["name"] == name else tool for tool in pinned]
+        for what, tools, declared in ((f"pinned at {version}", changed, wanted), ("not pinned at all", [tool for tool in pinned if tool["name"] != name], wanted),
+                                      ("outside of what dodona.toml asks for", pinned, [*wanted, {"name": name, "constraint": "<1"}])):
+            if left_out(tools, declared).keys() != now.keys() | {name}:
+                problems.append(f"the check of dodona's own tools does not notice {name} {what}")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_readme_kit_counts_can_change_separately,
               gap_documents_give_a_decisions_present_status,
@@ -12987,7 +13030,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_every_table_row_has_its_heads_cells,
               gap_a_record_says_when_it_is_built,
               gap_the_short_report_says_why_a_project_is_not_passed, gap_a_changed_status_rule_is_listed, gap_the_first_run_page_explains_every_word_of_a_report,
-              gap_every_expectation_of_a_case_is_compared]
+              gap_every_expectation_of_a_case_is_compared, gap_dodonas_own_checks_get_their_tools]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
