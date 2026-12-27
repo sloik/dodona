@@ -10707,7 +10707,7 @@ def gap_model_seed_digest_is_bound_outside_its_artifact() -> None:
 
 def gap_pattern_matching_does_not_backtrack_without_bound() -> None:
     """A `match` pattern with many stars made the reference matcher try every split of every star, so a file name of
-    45 letters against thirteen stars and no match never finished (issue 208). The reference matcher must answer that
+    45 letters against thirteen `*a` pairs followed by `*b` never finished (issue 208). The reference matcher must answer that
     shape at once and agree with the plain recursive definition of the pattern language on small names."""
     import itertools
     import host
@@ -10729,9 +10729,9 @@ def gap_pattern_matching_does_not_backtrack_without_bound() -> None:
     try:
         done = subprocess.run([sys.executable, "-c", probe, str(ROOT / "tools"), stars], capture_output=True, text=True, timeout=30)
         if done.returncode != 0 or done.stdout.split() != ["False", "True"]:
-            problems.append(f"pattern matching: thirteen stars against 45 letters answered {done.stdout.split()} (exit {done.returncode}), not False and True")
+            problems.append(f"pattern matching: {stars!r} against 45 letters answered {done.stdout.split()} (exit {done.returncode}), not False and True")
     except subprocess.TimeoutExpired:
-        problems.append("pattern matching: thirteen stars against 45 letters did not answer within 30 seconds")
+        problems.append(f"pattern matching: {stars!r} against 45 letters did not answer within 30 seconds")
     tokens = ["*", "a", "b", "[a-b]", "[b-b]"]
     names = ["".join(item) for size in range(0, 6) for item in itertools.product("ab", repeat=size)]
     for size in range(0, 5):
@@ -10819,6 +10819,25 @@ def gap_a_project_of_two_hundred_files_fits_in_one_answer() -> None:
         host.fill_lists(obligation, paths)
     if len(json.dumps(obligations, separators=(",", ":")).encode()) <= host.MAX_LINE:
         problems.append("two hundred files control: with every list written out the answer still fits, so the project shows nothing")
+
+
+def gap_the_many_star_case_has_a_time_bound_and_two_slow_matchers() -> None:
+    """Issue 237: only a wrong answer was planted for an exponential wait. Keep the long negative case and both witnesses."""
+    name = "a pattern with many stars that matches nothing is answered at once"
+    cases = json.loads(run_status_cases.CASES.read_text(encoding="utf-8"))["cases"]
+    timed = [case for case in cases if "answer_within_seconds" in case["expect"]]
+    if len(timed) != 1 or timed[0]["name"] != name or timed[0]["expect"]["answer_within_seconds"] != 30:
+        problems.append("status judge: only the many-star case must require an answer in 30 seconds")
+    else:
+        files = timed[0]["files"]
+        pattern = 'match = ["m/' + "*a" * 13 + '*b"]'
+        if pattern not in files["dodona.toml"].splitlines() or "m/" + "a" * 45 not in files or "m/a" in files:
+            problems.append("status judge: the many-star pattern, the long name or the room for its short control is gone")
+    for folder, judge in (("kernel", "status-judge"), ("kernel2", "run_status_cases")):
+        defects = json.loads((ROOT / folder / "defects.json").read_text(encoding="utf-8"))["defects"]
+        if not any(item["name"] == "status step 4: a star tries every split of the name"
+                   and item.get("witness") == f"{judge}: {name}" for item in defects):
+            problems.append(f"{folder}: the matcher that tries every split needs the many-star witness")
 
 
 def gap_status_judge_ends_a_command_that_does_not_answer() -> None:
@@ -12636,6 +12655,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_two_stars_are_not_read_as_one,
               gap_a_project_of_two_hundred_files_fits_in_one_answer, gap_installed_packages_reach_a_test,
               gap_a_test_file_is_judged_as_a_whole,
+              gap_the_many_star_case_has_a_time_bound_and_two_slow_matchers,
               gap_status_judge_ends_a_command_that_does_not_answer,
               gap_status_judge_sees_a_provider_left_running,
               gap_tracked_files_are_all_seen,
@@ -15403,7 +15423,7 @@ class RefusedIntentTests(unittest.TestCase):
 
 
 class StatusJudgeTests(unittest.TestCase):
-    """A project status mismatch requires three completed processes and a sound reference premise."""
+    """A mismatch needs a sound reference and independent scenario. A missing reply also needs a successful control."""
 
     def test_a_fixture_folder_a_stopping_provider_still_holds_is_removed_when_it_lets_go(self):
         """A provider the judge has told to stop says so a moment before its process is gone, and on Windows a
@@ -15480,6 +15500,95 @@ class StatusJudgeTests(unittest.TestCase):
                     self.assertEqual(code, 2)
                     self.assertEqual((summary["matched"], summary["unfinished"], summary["rejected"]), (0, 1, []))
                     self.assertIn(role, lines[0])
+
+    def time_case(self):
+        return dict(self.case, name="a pattern with many stars that matches nothing is answered at once",
+                    files={"m/" + "a" * 45: "a\n", "dodona.toml": 'match = ["m/' + "*a" * 13 + '*b"]'},
+                    expect={"answer_within_seconds": 30, "status": {"project": "nothing-required"}})
+
+    def missed_reply(self, answers, *, elapsed=30, output=None, stderr=None, started=False, generated=False):
+        calls = []
+        answers = iter(answers)
+        case = self.time_case()
+
+        def run(command, **kwargs):
+            if command[-1] == "scenario":
+                calls.append(("scenario", kwargs["timeout"]))
+            else:
+                root = pathlib.Path(json.loads(kwargs["input"])["root"])
+                files = sorted(path.name for path in (root / "m").iterdir())
+                calls.append((command[0], kwargs["timeout"], files))
+            if len(calls) == 1:
+                if started:
+                    (root.parent / "aux" / "t.check.record.jsonl").touch()
+                clock.monotonic.return_value = elapsed
+                raise subprocess.TimeoutExpired(command, kwargs["timeout"], output=output, stderr=stderr)
+            reply = next(answers)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+
+        with patch.object(run_status_cases, "time") as clock:
+            clock.monotonic.return_value = 0
+            result = self.exercise(run, cases=[case], variants=[case] if generated else None)
+        return result, calls
+
+    def test_only_the_long_name_may_miss_its_reply_before_a_provider_starts(self):
+        case = self.time_case()
+        code, summary, _ = self.exercise(self.replies(), cases=[case])
+        self.assertEqual((code, summary["matched"]), (0, 1))
+        (code, summary, lines), calls = self.missed_reply(self.replies())
+        self.assertEqual((code, summary["rejected"], summary["unfinished"]), (1, [case["name"]], 0))
+        self.assertIn("30 seconds", lines[0])
+        self.assertEqual(calls, [("kernel", 30, ["a" * 45]), ("kernel", 30, ["a"]),
+                                 (run_status_cases.REFERENCE[0], 30, ["a" * 45]), ("scenario", run_status_cases.COMMAND_TIMEOUT)])
+        for fault in ({"started": True}, {"output": b"{"}, {"stderr": b"error"}, {"elapsed": 0},
+                      {"elapsed": run_status_cases.COMMAND_TIMEOUT}, {"generated": True}):
+            with self.subTest(fault=fault):
+                (code, summary, _), _ = self.missed_reply(self.replies(), **fault)
+                self.assertEqual((code, summary["rejected"], summary["unfinished"]), (2, [], 1))
+
+    def test_a_missing_reply_needs_a_sound_control_reference_and_scenario(self):
+        for index in range(3):
+            for fault in (FileNotFoundError(), subprocess.TimeoutExpired("peer", 30), self.answered({}, -15),
+                          self.answered({}, 1), self.answered({"refused": "bad-request", "detail": "wrong"}),
+                          self.answered(dict(self.right, project_status="failed"))):
+                answers = self.replies()
+                answers[index] = fault
+                with self.subTest(role=index, fault=fault):
+                    (code, summary, _), calls = self.missed_reply(answers)
+                    self.assertGreaterEqual(len(calls), index + 2)
+                    self.assertEqual((code, summary["rejected"], summary["unfinished"]), (2, [], 1))
+
+    def test_a_missing_reply_cannot_hide_a_different_trace_or_failed_cleanup(self):
+        record = {"t.check.record.jsonl": [{"type": "hello", "limits": {}}]}
+        with patch.object(run_status_cases, "requests", side_effect=[{}, record]):
+            (code, summary, lines), _ = self.missed_reply(self.replies())
+            self.assertEqual((code, summary["rejected"], summary["unfinished"]), (2, [], 1))
+            self.assertIn("requests sent to the providers differ", lines[0])
+
+        def cleanup(fixture):
+            fixture.cleanup()
+            raise OSError("the fixture could not be removed")
+
+        with patch.object(run_status_cases, "remove_fixture", side_effect=cleanup):
+            (code, summary, lines), calls = self.missed_reply(self.replies())
+            self.assertEqual(len(calls), 1)
+            self.assertEqual((code, summary["rejected"], summary["unfinished"]), (2, [], 1))
+            self.assertIn("the fixture could not be removed", lines[0])
+
+    def test_the_answer_bound_cannot_be_moved_to_another_case_or_past_the_safety_limit(self):
+        case = self.time_case()
+        invalid = [dict(case, name="another case"), dict(case, expect={}),
+                   dict(case, files={**case["files"], "m/a": "present"}),
+                   dict(case, files={**case["files"], "dodona.toml": 'match = ["m/*"]'}),
+                   dict(case, expect=dict(case["expect"], refused="bad-request"))]
+        invalid += [dict(case, expect=dict(case["expect"], answer_within_seconds=seconds))
+                    for seconds in (None, True, 0, -1, 0.1, "30", run_status_cases.COMMAND_TIMEOUT)]
+        for trial in invalid:
+            with self.subTest(trial=trial):
+                code, summary, _ = self.exercise(self.replies(), cases=[trial])
+                self.assertEqual((code, summary["rejected"], summary["unfinished"]), (2, [], 1))
 
     def test_refused_case_prints_both_request_lists_when_they_differ(self):
         refused = {"refused": "deadline", "detail": "d"}

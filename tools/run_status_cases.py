@@ -16,7 +16,8 @@ tools/project_status.py, are each run on their own copy. A case matches when:
 
 The curated refusals and statuses are never taken from a kernel. KERNEL recomputes the report
 from the reference's scenario, which must equal what the command says it judged.
-An incomplete process or broken reference premise leaves the case unfinished.
+An incomplete process or broken reference premise leaves the case unfinished. Only the many-star case
+judges the absence of a reply by its own bound, and only with a successful short-name control.
 A provider the case makes wait (`delay_ms`) answers a probe while it waits; one still answering after the command
 returned was left running, which is a mismatch (issue 200). Records that differ from the reference's are printed.
 With --schema-check, the command's actual answer also has to match the native status schema.
@@ -47,6 +48,8 @@ FIXTURE = ROOT / "conformance" / "project" / "fixture_provider.py"
 REFERENCE = [sys.executable, str(ROOT / "tools" / "project_status.py")]
 PROBE_WAIT = 2.0  # seconds a waiting provider is given to answer the probe, and an answering one to stop
 COMMAND_TIMEOUT = 120  # seconds each command gets, the command under judgement, the reference and the scenario alike; past it the case is unfinished
+MANY_STARS = "a pattern with many stars that matches nothing is answered at once"
+LONG_NAME = "m/" + "a" * 45
 
 
 class Skip(Exception):
@@ -55,6 +58,10 @@ class Skip(Exception):
 
 class Unfinished(Exception):
     """The judge lacks a completed answer or a usable reference premise."""
+
+
+class NoReply(Unfinished):
+    """The command was silent through the fixture's reply bound, before the general safety limit."""
 
 
 def text(value) -> str:
@@ -252,11 +259,15 @@ def requests(aux: pathlib.Path) -> dict:
 
 def answer(command: list[str], stdin: bytes, role: str, *, cwd: pathlib.Path | None = None,
            env: dict | None = None, timeout: float | None = None) -> dict:
+    started = time.monotonic()
     try:
         done = subprocess.run(command, input=stdin, capture_output=True, timeout=COMMAND_TIMEOUT if timeout is None else timeout, cwd=cwd, env=env)
     except OSError as err:
         raise Unfinished(f"{role} could not start: {err}") from err
     except subprocess.TimeoutExpired as err:
+        if (role == "status command" and timeout is not None and err.timeout == timeout
+                and timeout <= time.monotonic() - started < COMMAND_TIMEOUT and not err.output and not err.stderr):
+            raise NoReply(f"{role} gave no reply within {timeout} seconds") from err
         raise Unfinished(f"{role} timed out") from err
     if done.returncode != 0:
         detail = done.stderr.decode("utf-8", "replace")[-300:]
@@ -320,7 +331,7 @@ def remove_fixture(fixture, wait: float = REMOVAL_WAIT, pause: float = 0.1) -> N
 
 
 def run(command: list[str], case: dict, site: dict, preimages: dict, role: str,
-        survivors: list | None = None) -> tuple[dict, dict]:
+        survivors: list | None = None, *, timeout: float | None = None) -> tuple[dict, dict]:
     """The command's answer to the case and what it asked each provider; with `survivors`, the providers it left
     running are added to that list."""
     fixture = tempfile.TemporaryDirectory()
@@ -335,8 +346,13 @@ def run(command: list[str], case: dict, site: dict, preimages: dict, role: str,
                 cwd = root
             env = dict(os.environ, PWD=str(root)) if cwd else None  # so a command that reads $PWD finds the project too
             try:
-                got = answer(command, stdin, role, cwd=cwd, env=env)
+                got = answer(command, stdin, role, cwd=cwd, env=env, timeout=timeout)
                 asked = requests(aux)
+            except NoReply as err:
+                # Matching comes before the first provider. A wait for a provider proves nothing about matching.
+                if any(aux.glob("*.record.jsonl")):
+                    raise Unfinished(f"{role} timed out after starting a provider") from err
+                raise
             finally:
                 running = left_running(case, aux)
             if survivors is not None:
@@ -359,9 +375,9 @@ def refusal(answer: dict) -> bool:
     return set(answer) == {"refused", "detail"} and isinstance(answer["refused"], str) and isinstance(answer["detail"], str)
 
 
-def reference_status(case: dict, site: dict, preimages: dict) -> tuple[dict, dict]:
+def reference_status(case: dict, site: dict, preimages: dict, *, timeout: float | None = None) -> tuple[dict, dict]:
     survivors = []
-    ref, asked = run(REFERENCE, case, site, preimages, "reference status", survivors)
+    ref, asked = run(REFERENCE, case, site, preimages, "reference status", survivors, timeout=timeout)
     if survivors:
         raise Unfinished(f"the reference left a provider running: {', '.join(survivors)}")
     if "refused" in ref:
@@ -434,14 +450,43 @@ def expected_differences(out: dict, report: dict, headline: str, expect: dict) -
     return problems
 
 
+def answer_bound(case: dict) -> int | None:
+    expect = case["expect"]
+    if case["name"] != MANY_STARS:
+        if "answer_within_seconds" in expect:
+            raise Unfinished("only the many-star case judges a missing reply")
+        return None
+    limit = expect.get("answer_within_seconds")
+    if type(limit) is not int or not 0 < limit < COMMAND_TIMEOUT:
+        raise Unfinished("the many-star case needs a reply bound below the safety limit")
+    files = case["files"]
+    pattern = 'match = ["m/' + "*a" * 13 + '*b"]'
+    if ("refused" in expect or "status" not in expect or LONG_NAME not in files or "m/a" in files
+            or pattern not in files.get("dodona.toml", "").splitlines()):
+        raise Unfinished("the many-star case needs its pattern, a long name, room for a short control and an expected report")
+    return limit
+
+
 def judge(case: dict, site: dict, command: list[str], kernel: list[str], generated: bool = False,
           schema_validator=None) -> list[str]:
     # The current preimages, for ledgers that hold results under the current key: from the reference.
     needs_preimages = "$" in json.dumps(case["ledgers"]) + json.dumps(case.get("owner_ledger"))
     preimages = _preimages(case, site) if needs_preimages else {}
     survivors = []
-    got, asked = run(command, case, site, preimages, "status command", survivors)
-    ref, ref_asked = reference_status(case, site, preimages)
+    limit = None if generated else answer_bound(case)
+    missed = None
+    try:
+        got, asked = run(command, case, site, preimages, "status command", survivors, timeout=limit)
+    except NoReply as err:
+        if limit is None:
+            raise
+        # Neither name matches. The same command on the short name must give the entire answer and
+        # provider trace for the original long name, which the reference and scenario still judge below.
+        files = dict(case["files"])
+        files["m/a"] = files.pop(LONG_NAME)
+        missed = str(err)
+        got, asked = run(command, dict(case, files=files), site, preimages, "short-name control", survivors, timeout=limit)
+    ref, ref_asked = reference_status(case, site, preimages, timeout=limit)
     expect = ({"refused": ref["refused"]} if "refused" in ref else {}) if generated else case["expect"]
     if "refused" in expect:
         if ref.get("refused") != expect["refused"]:
@@ -491,6 +536,8 @@ def judge(case: dict, site: dict, command: list[str], kernel: list[str], generat
     if wrong_premises:
         raise Unfinished("the reference and independent scenario disagree with the fixture: " + "; ".join(wrong_premises))
     if "refused" in got:
+        if missed:
+            raise Unfinished("the short-name control refused the project")
         return problems + [f"refused {got['refused']} ({got.get('detail')}), expected a report"]
     keys = output_keys(ref)
     if set(got) != keys:
@@ -505,6 +552,10 @@ def judge(case: dict, site: dict, command: list[str], kernel: list[str], generat
         problems.append("the report is not what the scenario command gives for what was judged")
     if got.get("project_status") != headline:
         problems.append("project_status is not the report's status as its doubts allow")
+    if missed:
+        if problems:
+            raise Unfinished("the short-name control failed: " + "; ".join(problems))
+        return [missed + " on the long name, but answered the short-name control correctly"]
     return problems
 
 

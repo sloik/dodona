@@ -3438,6 +3438,14 @@
       "replace": "|| entries(\"\", &ARTIFACT)"
     },
     {
+      "name": "status step 4: a star tries every split of the name",
+      "witness": "status-judge: a pattern with many stars that matches nothing is answered at once",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            run_on(&mut reach);\n            rest = &rest[1..];\n            continue;",
+      "replace": "            return reach.iter().enumerate().any(|(start, &matched)| {\n                matched && (start..=name.len()).any(|i| segment_matches(&rest[1..], &name[i..]))\n            });"
+    },
+    {
       "name": "status step 4: a literal after the last star is not required",
       "model_case": null,
       "witness": "status-judge: a pattern with many stars that matches nothing is answered at once",

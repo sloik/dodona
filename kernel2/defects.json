@@ -2233,6 +2233,14 @@
       "replace": "return files.filter((rel) => patterns.some((pattern) => pathMatches(pattern, rel))).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))).map("
     },
     {
+      "name": "status step 4: a star tries every split of the name",
+      "witness": "run_status_cases: a pattern with many stars that matches nothing is answered at once",
+      "model_case": null,
+      "file": "project-status.js",
+      "find": "    if (chars[i] === '*') tokens.push({ star: true });",
+      "replace": "    if (chars[i] === '*') {\n      const letters = [...name];\n      const start = tokens.length;\n      if (!segmentMatches(chars.slice(0, i).join(''), letters.slice(0, start).join(''))) return false;\n      const rest = chars.slice(i + 1).join('');\n      for (let j = start; j <= letters.length; j += 1) {\n        if (segmentMatches(rest, letters.slice(j).join(''))) return true;\n      }\n      return false;\n    }"
+    },
+    {
       "name": "status step 4: a range in a pattern leaves out its last character",
       "model_case": "(project status)",
       "file": "project-status.js",

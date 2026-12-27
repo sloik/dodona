@@ -119,6 +119,8 @@ python3 tools/kit_adequacy.py
 
 A defect with a `witness` names the exact judge and case that must reject the planted kernel on both runs. The repository checker also requires every planted defect to match source text. The validation witnesses cover run description shape, attachment shape and type, and refusal of invalid project status input. The output-list witness requires a completed mismatch when the list-shape guard is removed. Later directory checks enumerate output entries without assuming the value is a list.
 
+The many-star status case must reject both a wrong match and a matcher that tries every split at a star. The [status judge](../conformance/README.md#how-a-projects-status-is-judged) requires a successful short-name control before it can count the missing reply on the long name (issue 237).
+
 When the policy omits the hard-gate floor, the [intent case](../conformance/kernel/intent/a_policy_without_a_floor_has_a_floor_of_one.json) must reject a zero default in the shared calculation. The [tree case](../conformance/kernel/tree/a_policy_without_a_floor_has_a_floor_of_one.json) must also reject a tree that discards the default when it passes the floor to its own status calculation. Both cases leave a confirmed soft-only root unguarded even after its check passes.
 
 The collision scenarios resolve shared definitions from a supplied complete index and hold work until collisions have been published. [Collision scenarios](../conformance/README.md#collisions-scenarios).
