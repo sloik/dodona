@@ -35,7 +35,7 @@ The planted defects of the two kernels have shown what else can go wrong with a 
 
 **3. A control that no longer fits is a failure.** If its text is gone or stands there twice, `tools/check_repo.py` says so, and somebody has to write a new one. An ordinary edit of a check doesn't touch its control.
 
-**4. No gap check comes without a control.** `tools/check_repo.py` compares the list with the checks it runs, and there is no way to leave one out: each of the 247 checks of today has one. The metrics count them by the name of the check, so none can go away unseen.
+**4. No gap check comes without a control.** `tools/check_repo.py` compares the list with the checks it runs, and there is no way to leave one out: every check of today has one. The metrics count them by the name of the check, so none can go away unseen.
 
 ## What this does not settle
 
