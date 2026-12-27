@@ -41,6 +41,7 @@
     "tools/run_status_cases.py",
     "tools/run_vectors.py",
     "tools/status.py",
-    "tools/tooltree.py"
+    "tools/tooltree.py",
+    "tools/versions.py"
   ]
 }

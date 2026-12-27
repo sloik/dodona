@@ -66,11 +66,11 @@ A tool wanted by the project, or required by another tool. A tool is a directory
 | `constraint` | string | Which versions are acceptable. See the grammar below | None. Required |
 | `requires` | array of strings | Names of other tools this one needs, such as a language runtime. Each must have its own `[[tool]]` | Empty |
 
-The lock records the whole closure: the tool, what it requires, what those require. How `requires` here relates to the `requires` a toolchain provider returns from `tool.resolve`, and which wins if they differ, is not decided. How a tool named in a provider's manifest relates to a `[[tool]]` of the same name is not decided either.
+The lock records the whole closure: the tool, what it requires, what those require. How `requires` here relates to the `requires` a toolchain provider returns from `tool.resolve`, and which wins if they differ, is not decided. A provider's manifest states a constraint for each tool it uses as well. Where both name a tool, both hold ([below](#version-constraints)).
 
 ### Version constraints
 
-A **version** is one or more non-negative whole numbers separated by dots, such as `17`, `1.7.4` or `17.0.9`. Compare two versions number by number from the left, treating a missing number as 0. So `17` equals `17.0.0`, and `1.10` is later than `1.9`. Versions with letters in them (such as release candidates) are not decided.
+A **version** is one or more non-negative whole numbers separated by dots, such as `17`, `1.7.4` or `17.0.9`. Compare two versions number by number from the left, treating a missing number as 0. So `17` equals `17.0.0`, and `1.10` is later than `1.9`. Zeros in front of a number don't count, and a number may have any length. Versions with letters in them (such as release candidates) are not decided.
 
 A **constraint** is one or more clauses separated by commas. A version satisfies it when it satisfies every clause (comma means *and*). A clause is an operator immediately followed by a version:
 
@@ -89,7 +89,13 @@ version    = number { "." number }
 
 There is no *or*, no wildcard and no spaces. Which version the resolver picks when several satisfy the constraint is not decided. Whatever it picks is written to the lock as an exact version and does not change until the project asks to resolve again.
 
-**No kernel compares a tool's version with a constraint today**, neither with this one nor with the one in a provider's manifest ([issue 485](https://github.com/sloik/dodona/issues/485)). `tools/use.py site` compares it with the one in the manifest, and refuses a tool outside it. With a site file written in another way, a result made with a version outside of both still counts. It stays bound to the exact bytes of the tool that made it, so it is never taken for a result of another version. What a kernel should make of a tool outside its constraint is not decided.
+**No check gets a tool in a version that was ruled out** ([decision 0092](../decisions/0092-a-tool-in-a-version-that-was-ruled-out-is-not-given-to-a-check.md)). A kernel holds the version that the site states against the constraint beside the tool in the provider's manifest, and against that of every `[[tool]]` with its name. If one of them doesn't accept it, the checks of that provider go without the tool. A pass that was made with it doesn't count, and counts again once the site states a version that fits. The report's field `not_given` names the tool and each constraint that ruled it out.
+
+- **What can't be compared is ruled out too:** a version with letters in it, and a constraint outside this grammar, such as `*`. State the version in numbers, `24.23.0` and not `v24.23.0`.
+- **A site may state a floor,** such as `>=17`, where a tool is updated without notice. It stands for 17 and every later version, so `>=17` accepts it, and `>=17,<26` doesn't.
+- **A tool that stands in the project** ([decision 0088](../decisions/0088-installed-packages-are-a-tool-that-stands-in-the-projects-own-folder.md)) has no version, and the site states `0`. Only the project's own constraint is held against that.
+
+The version is the site's word: no kernel asks the tool. `tools/use.py site` asks it, and refuses a tool that would be ruled out.
 
 ### Generate a draft lock from staged releases
 
@@ -158,6 +164,7 @@ A changed rule can move a project's status although nothing in the project chang
 
 | What changed | What it can move | How to keep it as it was |
 |---|---|---|
+| No check gets a tool in a version that its provider or a `[[tool]]` rules out, or in one that can't be compared. The version wasn't read ([decision 0092](../decisions/0092-a-tool-in-a-version-that-was-ruled-out-is-not-given-to-a-check.md)) | A pass that was made with such a tool stops counting, and a check that needs it has no answer, so a project that was `passed` is `unknown`. The report names the tool in `not_given`. A project file in which a `[[tool]]` lacks a name or a constraint is refused, and so is a provider whose constraint is no text | It can't be kept. State the version in numbers in the site file, use another version or change the constraint. The old pass counts again then, without a new run |
 | The key of a result holds one digest for each list of a check's files. It held the files themselves ([decision 0086](../decisions/0086-an-answer-may-leave-its-file-lists-out-and-a-key-holds-one-digest-for-each-list.md)) | Every result on record stops counting once, so a project that was `passed` is `unknown` | It can't be kept. Run the checks again |
 | An approval of a changed policy names the change, which is the new policy and the one it replaces, and a later act of kind `change-policy` can end it. It named only the new policy, and nothing ended it ([decision 0084](../decisions/0084-an-approval-of-a-policy-names-the-one-it-replaces-and-a-later-word-ends-it.md)) | A project whose policy differs from its reference was `passed` and is `unknown` when its approval names only the policy, or when a later act agrees to another change or refuses this one | It can't be kept. Approve the change again. The report gives the identity to name as `change_identity` |
 | A pattern that matches no check is a doubt if its criterion has a check from another one. The report didn't mention it ([decision 0082](../decisions/0082-a-report-says-why-something-was-refused-missed-or-left-without-an-answer.md)) | A project with such a criterion was `passed` and is `unknown` | It can't be kept. Add the check, or correct the pattern or take it out, which changes the intent, so its owner confirms it again |

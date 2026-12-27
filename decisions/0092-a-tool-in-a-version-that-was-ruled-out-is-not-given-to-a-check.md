@@ -67,7 +67,7 @@ Nothing about the version is written into a ledger. Each `status` and each `run`
 - For a tool whose version fits, no key changes, and every recorded result stays.
 - A site that states a version with letters loses the results of the checks that use this tool until it states one in numbers. The report names it.
 - The kit judges the grammar pair by pair through `not_given`, and both directions of point 2 with one recorded pass.
-- `tools/use.py site` goes on refusing such a tool, because the best moment to say so is before the first run.
+- `tools/use.py site` goes on refusing such a tool, now also for the project's constraint, because the best moment to say so is before the first run. It refuses a constraint that can't be read as well. Before, it only said so.
 
 ## What would show this wrong
 

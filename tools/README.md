@@ -49,6 +49,7 @@ Stage-0 helpers ([decision 0023](../decisions/0023-stage-0-checks-run-in-ci-with
 | [status.py](status.py) | Reports this project's status. Supply `--as-of` as a UTC second to judge deferred deadlines. With `--from-native-report`, lists each effective criterion without current evidence |
 | [tooltree.py](tooltree.py) | Reference for the [digest of a tool tree](../protocol/tool-tree-digest.md) |
 | [use.py](use.py) | For a project of your own: writes down where this machine has its tools, asks a kernel for a status or a run, and tells the answer in a few lines. [A first run](../docs/first-run.md) uses it |
+| [versions.py](versions.py) | Says whether a [constraint](../docs/configuration.md#version-constraints) accepts the version of a tool, for the reference status command and for `use.py` |
 
 ## Qualifying an isolated harness
 
