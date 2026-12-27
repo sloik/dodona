@@ -18,10 +18,27 @@ function isReach(value) {
     && Object.values(value.stated).every((stated) => isString(stated) || Number.isSafeInteger(stated));
 }
 
+// What a result or a provider takes for granted (decision 0093, rule 2): texts, none of them empty.
+function isGranted(value) {
+  return Array.isArray(value) && value.every((text) => isString(text) && text !== '');
+}
+
+// What an executor says about how far it kept a run apart (decision 0094), the weakest word first.
+// A missing or unknown word promises nothing.
+const ISOLATION = ['none', 'best-effort', 'enforced'];
+const isolationRank = (word) => Math.max(0, ISOLATION.indexOf(word));
+const weakestIsolation = (words) => ISOLATION[Math.min(...words.map(isolationRank))];
+const strongestIsolation = (words) => ISOLATION[Math.max(...words.map(isolationRank))];
+
 module.exports = {
   isString,
   isReason,
   isReach,
+  isGranted,
+  isolationRank,
+  weakestIsolation,
+  strongestIsolation,
+  ISOLATION,
   GATES: ['hard', 'soft', 'deferred'],
   CHECKS: ['unknown', 'passed', 'failed', 'conflict'],
   VERDICTS: ['passed', 'failed'],

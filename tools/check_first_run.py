@@ -10,7 +10,8 @@ strictly, so that no command on it is left out without a word:
 - ```console: a line that starts with `$ ` is a command, and the lines under it are what it prints, all of it. Where none
   are shown, it must print nothing. It must exit with 0. A report is the exception: its first line is `project STATUS`,
   and it must exit with 0 for `passed`, 1 for `failed` and 2 for the rest. A run's folder is named after its exact files and
-  tools, so it has another name on every machine: the page shows r1-…, and the file named in it must be there.
+  tools, so it has another name on every machine: the page shows r1-…, and the file named in it must be there. The version of
+  Node differs too, so the page shows `the tools node …` where `use.py site` prints it.
 - ```diff: the change is made as `git apply` makes it.
 - ```js NAME, ```json NAME and ```markdown NAME: the new file NAME is written.
 - ```text and ```toml are shown and not followed, so no line of theirs may start with `$ `.
@@ -44,6 +45,7 @@ NEW_FILE = re.compile(r"(?:js|json|markdown) ((?:[\w-][\w.-]*/)*[\w-][\w.-]*)") 
 NEEDS_A_SHELL = re.compile(r"[|&;<>$`*?~\\]")
 SECONDS = 600  # the longest one command may take
 RUN_FOLDER = re.compile(r"\b(r[1-9][0-9]*-)[0-9a-f]{16}(?=/)")
+NODE_HERE = re.compile(r"(?<=, the tools node )[0-9]+(?:\.[0-9]+)+(?=,| and )")
 SETTINGS = {"GIT_AUTHOR_NAME": "a reader", "GIT_AUTHOR_EMAIL": "reader@example.org", "GIT_COMMITTER_NAME": "a reader", "GIT_COMMITTER_EMAIL": "reader@example.org",
             "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "commit.gpgsign", "GIT_CONFIG_VALUE_0": "false",
             "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_ROOT_USER_ACTION": "ignore"}  # a newer pip would be announced below a command that shows nothing
@@ -122,6 +124,11 @@ def done_here(words: list[str], folder: pathlib.Path) -> pathlib.Path | None:
     return folder
 
 
+def settled(said: str) -> str:
+    """What was printed, with `…` for what differs from machine to machine: the page shows it like that."""
+    return NODE_HERE.sub("…", RUN_FOLDER.sub(r"\1…", said))
+
+
 def follow(text: str, folder: pathlib.Path, say=print) -> int:
     """Do all a page says, starting in `folder`. Gives the number of commands done, or raises Differs at the first thing that is not so."""
     count = 0
@@ -152,7 +159,7 @@ def follow(text: str, folder: pathlib.Path, say=print) -> int:
                     said, ended = started(words, folder)
                     if lost := [name for name in re.findall(r"out/pinned-runs/\S+", said) if not (folder / name).is_file()]:
                         raise Differs(f"line {at}: `{command}` names {lost[0]}, and there is no such file")
-                    printed = RUN_FOLDER.sub(r"\1…", said).splitlines()
+                    printed = settled(said).splitlines()
                 folder, count = now or folder, count + 1
                 report = re.fullmatch(r"project (\S+)", shown[0]) if shown else None
                 wanted = {"passed": 0, "failed": 1}.get(report[1], 2) if report else 0

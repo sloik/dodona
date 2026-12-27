@@ -5,6 +5,8 @@
 Each process shares the supplied store. The mode controls acceptance without
 a reply, unavailability, or a terminal transition on poll. The fixture
 exercises protocol and persistence without starting any submitted program.
+Its reports say `best-effort` of the store's first run and `enforced` of every
+later one, so a reader has two words to weigh.
 """
 from __future__ import annotations
 
@@ -42,14 +44,13 @@ def submit(store: sqlite3.Connection, body: dict) -> dict:
 
 def poll(store: sqlite3.Connection, body: dict, mode: str) -> dict:
     handle = body["handle"]
+    earliest = store.execute("SELECT handle FROM jobs ORDER BY rowid LIMIT 1").fetchone() == (handle,)
     transition = {"lose": "lost", "finish": "finished"}.get(mode)
     if body["op"] == "cancel":
         transition = "cancelled"
     with store:
-        if mode == "finish-first":
-            earliest = store.execute("SELECT handle FROM jobs ORDER BY rowid LIMIT 1").fetchone()
-            if earliest == (handle,):
-                transition = "finished"
+        if mode == "finish-first" and earliest:
+            transition = "finished"
         if transition is not None:
             store.execute("UPDATE jobs SET state = ? WHERE handle = ? AND state = 'running'", (transition, handle))
         row = store.execute("SELECT run, state FROM jobs WHERE handle = ?", (handle,)).fetchone()
@@ -67,7 +68,7 @@ def poll(store: sqlite3.Connection, body: dict, mode: str) -> dict:
     run = json.loads(raw)
     report = {
         "handle": handle, "end": "cancelled" if state == "cancelled" else "exited",
-        "platform": run["platform"], "tools_ran": run["tools"], "isolation": "none",
+        "platform": run["platform"], "tools_ran": run["tools"], "isolation": "best-effort" if earliest else "enforced",
         "captured_output": {"path": "capture.txt", "identity": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
         "outputs": [],
     }

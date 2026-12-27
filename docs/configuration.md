@@ -7,7 +7,22 @@ Configuration states **intent**: which provider handles which files, which tools
 - the **lock**, which pins exact versions and digests and is generated ([lock.schema.json](../protocol/lock.schema.json), [decision 0008](../decisions/0008-reproducibility-levels.md));
 - the **policy**, which says what must pass ([policy.schema.json](../protocol/policy.schema.json), [decision 0014](../decisions/0014-policy-is-separate-from-configuration.md)).
 
-The file is TOML, in the root of the project. It holds no absolute paths and no shell fragments, and no platform-specific value outside a labelled per-platform section ([architecture section 6](../ARCHITECTURE.md#6-reproducibility), [decision 0009](../decisions/0009-platform-order-and-portability-rules.md)). What a per-platform section looks like, beyond `[[platform]]` below, is not decided. What the kernel does with a key it does not know (ignore it or refuse) is not decided.
+The file lies in the root of the project. It holds no absolute paths and no shell fragments, and no platform-specific value outside a labelled per-platform section ([architecture section 6](../ARCHITECTURE.md#6-reproducibility), [decision 0009](../decisions/0009-platform-order-and-portability-rules.md)). What a per-platform section looks like, beyond `[[platform]]` below, is not decided. What the kernel does with a key it does not know (ignore it or refuse) is not decided.
+
+## How the file is written
+
+It is written in a small part of TOML. If anything else stands in it, no check gets an answer: a kernel stops with `bad-project`, and `tools/use.py site` names the line. Step 2 of [the contract](../conformance/README.md#how-a-projects-status-is-judged) has the exact rules.
+
+- **Text:** UTF-8 without a byte-order mark. No line holds a carriage return, a tab or another control character, not even a comment. So on Windows too the file needs the line ends of Linux and macOS, as `* text=auto eol=lf` in `.gitattributes` gives them.
+- **Lines:** each is empty, a comment, a header, or a key with its value. The headers are `[project]`, `[policy]`, `[[binding]]`, `[[platform]]` and `[[tool]]`.
+- **Values:** a text in double quotes, or a list of such texts that ends on the line it starts on. No text holds `"` or `\`, so paths are written with `/`.
+
+| A kernel reads | It refuses, although TOML allows it |
+|---|---|
+| `name = "unit"` | `name="unit"`, `name = 'unit'`, `"name" = "unit"`, and spaces in front of the line |
+| `config = "0.2"` | `config = 0.2`, `config = true` |
+| `match = ["src/*.js", "tests/*.js"] # the code` | `match = [` with the texts on the next lines, `match = ["src/*.js",]` |
+| `[[binding]]` | `[[ binding ]]`, `[[binding]] # tests`, `[binding]`, `[binding.unit]` |
 
 ## `[project]`
 
@@ -66,11 +81,11 @@ A tool wanted by the project, or required by another tool. A tool is a directory
 | `constraint` | string | Which versions are acceptable. See the grammar below | None. Required |
 | `requires` | array of strings | Names of other tools this one needs, such as a language runtime. Each must have its own `[[tool]]` | Empty |
 
-The lock records the whole closure: the tool, what it requires, what those require. How `requires` here relates to the `requires` a toolchain provider returns from `tool.resolve`, and which wins if they differ, is not decided. How a tool named in a provider's manifest relates to a `[[tool]]` of the same name is not decided either.
+The lock records the whole closure: the tool, what it requires, what those require. How `requires` here relates to the `requires` a toolchain provider returns from `tool.resolve`, and which wins if they differ, is not decided. A provider's manifest states a constraint for each tool it uses as well. Where both name a tool, both hold ([below](#version-constraints)).
 
 ### Version constraints
 
-A **version** is one or more non-negative whole numbers separated by dots, such as `17`, `1.7.4` or `17.0.9`. Compare two versions number by number from the left, treating a missing number as 0. So `17` equals `17.0.0`, and `1.10` is later than `1.9`. Versions with letters in them (such as release candidates) are not decided.
+A **version** is one or more non-negative whole numbers separated by dots, such as `17`, `1.7.4` or `17.0.9`. Compare two versions number by number from the left, treating a missing number as 0. So `17` equals `17.0.0`, and `1.10` is later than `1.9`. Zeros in front of a number don't count, and a number may have any length. Versions with letters in them (such as release candidates) are not decided.
 
 A **constraint** is one or more clauses separated by commas. A version satisfies it when it satisfies every clause (comma means *and*). A clause is an operator immediately followed by a version:
 
@@ -89,7 +104,13 @@ version    = number { "." number }
 
 There is no *or*, no wildcard and no spaces. Which version the resolver picks when several satisfy the constraint is not decided. Whatever it picks is written to the lock as an exact version and does not change until the project asks to resolve again.
 
-**No kernel compares a tool's version with a constraint today**, neither with this one nor with the one in a provider's manifest ([issue 485](https://github.com/sloik/dodona/issues/485)). `tools/use.py site` compares it with the one in the manifest, and refuses a tool outside it. With a site file written in another way, a result made with a version outside of both still counts. It stays bound to the exact bytes of the tool that made it, so it is never taken for a result of another version. What a kernel should make of a tool outside its constraint is not decided.
+**No check of a project gets a tool in a version that was ruled out** ([decision 0092](../decisions/0092-a-tool-in-a-version-that-was-ruled-out-is-not-given-to-a-check.md)). In `status` and `run`, a kernel holds the version that the site states against the constraint beside the tool in the provider's manifest, and against that of every `[[tool]]` with its name. If one of them doesn't accept it, the checks of that provider go without the tool. A pass that was made with it doesn't count, and counts again once the site states a version that fits. The report's field `not_given` names the tool and each constraint that ruled it out.
+
+- **What can't be compared is ruled out too:** a version with letters in it, and a constraint outside this grammar, such as `*`. State the version in numbers, `24.23.0` and not `v24.23.0`. No version in numbers stands for a release candidate: `24.0.0-rc.1` comes before 24.0.0, so `24.0.0` would be another version.
+- **A site may state a floor,** such as `>=17`, where a tool is updated without notice. It stands for 17 and every later version, so `>=17` accepts it, and `>=17,<26` doesn't.
+- **A tool that stands in the project** ([decision 0088](../decisions/0088-installed-packages-are-a-tool-that-stands-in-the-projects-own-folder.md)) has no version, and the site states `0`. Only the project's own constraint is held against that.
+
+The version is the site's word: no kernel asks the tool. `tools/use.py site` asks it, prints what it says, and refuses a tool that would be ruled out. It takes an answer only if that is numbers and dots alone, but for letters in front, such as `v24.23.0`. For any other you state the version.
 
 ### Generate a draft lock from staged releases
 
@@ -158,6 +179,9 @@ A changed rule can move a project's status although nothing in the project chang
 
 | What changed | What it can move | How to keep it as it was |
 |---|---|---|
+| A policy's `minimum.isolation` is applied, and a result keeps how its runs were isolated. No rule read that field ([decision 0094](../decisions/0094-a-result-keeps-how-its-runs-were-isolated-and-a-policy-can-ask-for-more.md)) | A project whose policy sets it was always `unknown`. It can be `passed` now, but only on results whose runs had that much isolation. Results from before don't say, so they count as `none`, and each `run` checks them again until one has enough | Take the field out of the policy. Without it, or with `none`, nothing is held back |
+| A provider's manifest has to list what the provider takes for granted, in `trusted_base`. No host noticed when the list was missing, or held an entry that is no text or an empty one ([decision 0093](../decisions/0093-a-report-names-what-its-results-take-for-granted.md)) | A project with such a provider gets no report: `status` and `run` answer `bad-manifest`. A result whose own list holds such an entry is refused with `bad-final`, so its check has no answer | It can't be kept. Add the list to the manifest. It may be empty. That changes the provider, so its checks run again |
+| No check gets a tool in a version that its provider or a `[[tool]]` rules out, or in one that can't be compared. The version wasn't read ([decision 0092](../decisions/0092-a-tool-in-a-version-that-was-ruled-out-is-not-given-to-a-check.md)) | A pass that was made with such a tool stops counting, and a check that needs it has no answer, so a project that was `passed` is `unknown`. The report names the tool in `not_given`. A project file in which a `[[tool]]` lacks a name or a constraint is refused, and so is a provider whose constraint is no text | It can't be kept. State the version in numbers in the site file, use another version or change the constraint. The old pass counts again then, without a new run |
 | The key of a result holds one digest for each list of a check's files. It held the files themselves ([decision 0086](../decisions/0086-an-answer-may-leave-its-file-lists-out-and-a-key-holds-one-digest-for-each-list.md)) | Every result on record stops counting once, so a project that was `passed` is `unknown` | It can't be kept. Run the checks again |
 | An approval of a changed policy names the change, which is the new policy and the one it replaces, and a later act of kind `change-policy` can end it. It named only the new policy, and nothing ended it ([decision 0084](../decisions/0084-an-approval-of-a-policy-names-the-one-it-replaces-and-a-later-word-ends-it.md)) | A project whose policy differs from its reference was `passed` and is `unknown` when its approval names only the policy, or when a later act agrees to another change or refuses this one | It can't be kept. Approve the change again. The report gives the identity to name as `change_identity` |
 | A pattern that matches no check is a doubt if its criterion has a check from another one. The report didn't mention it ([decision 0082](../decisions/0082-a-report-says-why-something-was-refused-missed-or-left-without-an-answer.md)) | A project with such a criterion was `passed` and is `unknown` | It can't be kept. Add the check, or correct the pattern or take it out, which changes the intent, so its owner confirms it again |
@@ -166,7 +190,7 @@ A changed rule can move a project's status although nothing in the project chang
 | A deferred criterion that nothing checks is covered only by a schedule that an observation can meet. Any one of its fields was enough before ([decision 0075](../decisions/0075-a-schedule-covers-a-deferred-criterion-nothing-checks.md)) | An intent with a deferred criterion that links no check, and states only a condition, only a limit, an empty condition or a limit longer than policy allows, was `delivered` and is `uncovered` | It can't be kept. State both a condition and a limit that policy allows, or link a check. Either changes the intent, so its owner confirms it again |
 | An approval of a changed policy has to reach the floor of the reference policy, and counts only when the status request hands that policy over as `reference_policy`. Before, the changed policy's own floor was read ([decision 0074](../decisions/0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md)) | A project whose policy differs from its reference was `passed` and is `unknown` when the approval reached only the new policy's floor, or when the site doesn't send `reference_policy` | It can't be kept. Have the site send `reference_policy`, and approve the change at the reference's floor or put the new policy on the reference line |
 
-Two more decisions changed these rules and move nothing that was on record. [Decision 0080](../decisions/0080-a-check-that-ended-without-an-answer-leaves-a-record-that-says-why.md) added entries and fields that no older ledger has. [Decision 0087](../decisions/0087-two-stars-in-a-pattern-stand-for-any-number-of-folders.md) gave a meaning to `**`, which was refused.
+Three more decisions changed these rules and move nothing that was on record. [Decision 0080](../decisions/0080-a-check-that-ended-without-an-answer-leaves-a-record-that-says-why.md) added entries and fields that no older ledger has. [Decision 0087](../decisions/0087-two-stars-in-a-pattern-stand-for-any-number-of-folders.md) gave a meaning to `**`, which was refused. [Decision 0088](../decisions/0088-installed-packages-are-a-tool-that-stands-in-the-projects-own-folder.md) lets a manifest say that a tool stands in the project, which none could say before.
 
 A new version of a provider isn't listed. Its own files are part of every key, so its checks always have to run again.
 

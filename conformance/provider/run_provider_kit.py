@@ -21,8 +21,8 @@ kernel's `session` command offers one version and sends one fixed request, so it
 Only a provider that passes all three parts passes the kit, and the result then says `"passes_the_kit": true`. An
 indexer, a builder or another provider that offers no `obligation.check` never does: part 3 judges verifiers only. The
 result also names the kit's commit, the protocol version, the platform, the provider with the digest of each file its
-command names, and for part 3 the kernels, the executor and who supplied it, the fixture and the tools. It says that
-files a provider reads and does not declare were not looked for. The fixture is its author's claim: whoever records a
+command names, and for part 3 the kernels, the executor and who supplied it, the fixture and the tools. It says how
+the kit tried unlisted fixture files (decision 0095). The fixture is its author's claim: whoever records a
 result says who wrote it.
 
 Every message the kit sends is first validated against protocol/messages.schema.json. One that does not fit is a
@@ -56,6 +56,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import concurrent.futures
 import contextlib
 from functools import cache
 import hashlib
@@ -82,6 +83,7 @@ import run_provider_cases as observing  # noqa: E402  the session's one request,
 
 PLANTS = ROOT / "conformance" / "provider"
 WINDOWS = sys.platform == "win32"
+AT_ONCE = max(1, min(3, (os.cpu_count() or 1) - 1))  # cases of part 3 at a time: one processor stays free, since some rules have a time limit
 PROTOCOL, NOBODYS = "0.2", "9999.0"  # the version the kernels offer, and one no provider speaks
 MAX_LINE = 1 << 20  # what a kernel announces unless told otherwise
 LEAST_LINE = 1024  # the smallest limit the schema lets a hello announce
@@ -718,8 +720,7 @@ def result(provider: dict, report: Report) -> dict:
     return {"judged": report.judged(), "passes_the_kit": passes, "parts": parts,
             "undeclared_change": report.state(UNDECLARED) if UNDECLARED in report.asked else "not asked for",
             "provider": {**report.named, **provider}, "protocol": PROTOCOL, "platform": this_platform(), "kit": kit_revision(),
-            **report.evidence, "not_named": unnamed, "kernels_disagree": report.disagreements,
-            "undeclared_inputs": "not looked for",
+            "undeclared_inputs": "not looked for", **report.evidence, "not_named": unnamed, "kernels_disagree": report.disagreements,
             "rules": len(rules), "held": states.count("held"), "broken": [list(pair) for pair in report.broken],
             "not_run": [rule for rule in rules if report.state(rule) == "NOT RUN"], "kit_defects": len(report.defects)}
 
@@ -839,12 +840,13 @@ def planted_site(tmp: pathlib.Path, case: dict) -> pathlib.Path:
     host_file, site_file = str(ROOT / "tools" / "host.py"), str(PLANTS / "planted_site.py")
     reference, planted = {"command": [sys.executable, host_file], "path": host_file}, [sys.executable, site_file]
     second = case.get("second", "agrees")
+    tools = [*case.get("tools", [{"name": "ruler", "version": "1", "path": str(PLANTS / "planted_ruler.py")}]),
+             *({"name": name, "version": "0", "path": str(tmp / folder)} for name, folder in case.get("folders", {}).items())]
     path = tmp / "site.json"
     path.write_text(json.dumps({
         "kernels": {"first": reference, "second": reference if second == "first" else {"command": [*planted, "host", second], "path": site_file}},
         "executor": {"command": [*planted, "executor", case.get("executor", "runs")], "supplied_by": "the provider kit's own cases"},
-        "tools": [*case.get("tools", [{"name": "ruler", "version": "1", "path": str(PLANTS / "planted_ruler.py")}]),
-                  *({"name": name, "version": "0", "path": str(tmp / folder)} for name, folder in case.get("folders", {}).items())]}), encoding="utf-8")
+        "tools": [tool | {"version": case.get("versions", {}).get(tool["name"], tool["version"])} for tool in tools]}), encoding="utf-8")
     return path
 
 
@@ -861,35 +863,44 @@ def planted_change(spec: dict, case: dict, tmp: pathlib.Path) -> pathlib.Path | 
     return path
 
 
+def answer_case(spec: dict, fixtures: dict, case: dict) -> tuple[str, str]:
+    """Judge part 3 with one planted case, in a folder of its own: how it did not come out as expected, and why it did not finish."""
+    whole = case.get("whole", False)
+    command = [sys.executable, str(PLANTS / "planted_verifier.py"), case["mode"]]
+    try:
+        with tempfile.TemporaryDirectory(prefix="dodona-provider-answer-case-", ignore_cleanup_errors=True) as folder:
+            tmp = pathlib.Path(folder).resolve()
+            fixture = provider_fixture.lay_out(fixtures, case.get("edit", {}), tmp)
+            report = judge(command, spec["deadline_ms"], spec["deadline_ms"], fixture, planted_site(tmp, case), tuple(PARTS) if whole else (FIXTURE,),
+                           planted_change(spec["undeclared"], case, tmp))
+    except OSError as err:
+        return "", f"{type(err).__name__}: {err}"
+    if report.defects:
+        return "", f"the kit found itself at fault: {report.defects}"
+    said = result(provider_files(command), report)
+    found = {"breaks": sorted(said["broken"]), "not_run": said["not_run"], "exit": report.exit_status(), "disagree": bool(said["kernels_disagree"]),
+             "passes_the_kit": said["passes_the_kit"], "says": {key: said.get(key) for key in case.get("says", {})}}
+    wanted = {"breaks": sorted(case["breaks"]), "not_run": case.get("not_run", []), "exit": case["exit"], "disagree": case.get("disagree", False),
+              "passes_the_kit": whole, "says": case.get("says", {})}
+    lacking = [key for key in ("kernels", "executor", "fixture", "tools") if whole and not said.get(key)]
+    if lacking or whole and said["judged"] != "session, wire and answers judged" + ("; undeclared change judged" if "undeclared" in case else ""):
+        return f"the result of a provider that passes says {said['judged']!r} and does not name {lacking}", ""
+    if found != wanted or case.get("because", "") not in report.missed.get(next(iter(wanted["not_run"]), ""), ""):
+        return f"found {found}, expected {wanted} {report.broken} {report.missed}", ""
+    return "", ""
+
+
 def answer_cases(spec: dict, fixtures: dict) -> tuple[dict[str, str], dict[str, str]]:
     """Judge part 3 with every planted case: by name, those that did not come out as expected, and those that did not finish.
     The control is judged on all three parts, since only a provider that passes them all passes the kit."""
     wrong, unfinished = {}, {}
-    for case in spec["cases"]:
-        name, whole = case.get("name", case["mode"]), case.get("whole", False)
-        command = [sys.executable, str(PLANTS / "planted_verifier.py"), case["mode"]]
-        try:
-            with tempfile.TemporaryDirectory(prefix="dodona-provider-answer-case-", ignore_cleanup_errors=True) as folder:
-                tmp = pathlib.Path(folder).resolve()
-                fixture = provider_fixture.lay_out(fixtures, case.get("edit", {}), tmp)
-                report = judge(command, spec["deadline_ms"], spec["deadline_ms"], fixture, planted_site(tmp, case), tuple(PARTS) if whole else (FIXTURE,),
-                               planted_change(spec["undeclared"], case, tmp))
-        except OSError as err:
-            unfinished[name] = f"{type(err).__name__}: {err}"
-            continue
-        if report.defects:
-            unfinished[name] = f"the kit found itself at fault: {report.defects}"
-            continue
-        said = result(provider_files(command), report)
-        found = {"breaks": sorted(said["broken"]), "not_run": said["not_run"], "exit": report.exit_status(), "disagree": bool(said["kernels_disagree"]),
-                 "passes_the_kit": said["passes_the_kit"], "says": {key: said.get(key) for key in case.get("says", {})}}
-        wanted = {"breaks": sorted(case["breaks"]), "not_run": case.get("not_run", []), "exit": case["exit"], "disagree": case.get("disagree", False),
-                  "passes_the_kit": whole, "says": case.get("says", {})}
-        if found != wanted or case.get("because", "") not in report.missed.get(next(iter(wanted["not_run"]), ""), ""):
-            wrong[name] = f"found {found}, expected {wanted} {report.broken} {report.missed}"
-        lacking = [key for key in ("kernels", "executor", "fixture", "tools") if whole and not said.get(key)]
-        if lacking or whole and said["judged"] != "session, wire and answers judged" + ("; undeclared change judged" if "undeclared" in case else ""):
-            wrong[name] = f"the result of a provider that passes says {said['judged']!r} and does not name {lacking}"
+    with concurrent.futures.ThreadPoolExecutor(AT_ONCE) as pool:
+        for case, (mismatch, unseen) in zip(spec["cases"], pool.map(lambda one: answer_case(spec, fixtures, one), spec["cases"])):
+            name = case.get("name", case["mode"])
+            if unseen:
+                unfinished[name] = unseen
+            elif mismatch:
+                wrong[name] = mismatch
     return wrong, unfinished
 
 

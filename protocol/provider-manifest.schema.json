@@ -107,7 +107,9 @@
             "type": "string"
           },
           "constraint": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^(=|>=|<)[0-9]+(\\.[0-9]+)*(,(=|>=|<)[0-9]+(\\.[0-9]+)*)*$",
+            "description": "The versions the provider can use, for example \">=1.2,<2\" (docs/configuration.md, Version constraints). Whatever breaks this grammar accepts no version, so no check would get the tool (decision 0092)."
           },
           "in_project": {
             "$ref": "common.schema.json#/$defs/relpath",
@@ -118,11 +120,8 @@
       "description": "Tools the provider needs, and those it uses where a project has them (in_project). Resolved and pinned by a tool.resolve provider together with everything they require; the provider never finds tools itself."
     },
     "trusted_base": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "description": "Standing assumptions a result from this provider rests on, beyond the kernel's own list; it is not combined with a final's own trusted_base list, and neither list is recorded in the evidence today."
+      "$ref": "common.schema.json#/$defs/trusted_base",
+      "description": "What every result from this provider takes for granted, beyond the kernel's own list. A report gives it once, under the binding that names the provider (decision 0093). It is not combined with a final's own trusted_base list, which a report gives with its check."
     }
   }
 }

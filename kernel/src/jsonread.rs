@@ -1,10 +1,11 @@
 //! Reading one JSON text from a provider or an executor, at any depth, without
 //! recursion, so that a line nested a million deep is read whole and costs no stack.
 //!
-//! Read strictly (a check), the canonical encoding's refusals hold at every depth,
-//! in the order they occur in the text: `duplicate-key`, `not-an-integer` (a
-//! fraction, an exponent, or an integer beyond 2^53 - 1) and `invalid-string` (half
-//! of a UTF-16 pair). Read loosely (a session), any valid JSON is accepted: a
+//! Read strictly (a check), the canonical encoding's refusals hold at every depth.
+//! A text that is not JSON is `not-json`, whatever else is wrong with it. Otherwise
+//! the first fault in reading order counts (rule 10 there): `duplicate-key`,
+//! `not-an-integer` (a fraction, an exponent, or an integer beyond 2^53 - 1) or
+//! `invalid-string` (half of a UTF-16 pair). Read loosely (a session), any valid JSON is accepted: a
 //! number that is not such an integer reads as null, a repeated key keeps its last
 //! value, and half a pair becomes U+FFFD. Either way the depth is measured, and
 //! nothing deeper than `KEPT` is kept: a container below that reads as null.
@@ -48,6 +49,7 @@ pub fn members(text: &str, strict: bool) -> Result<ParsedMembers, &'static str> 
         s: text,
         pos: 0,
         strict,
+        fault: None,
     };
     let mut stack: Vec<Frame> = Vec::new();
     let mut deepest = 0;
@@ -107,7 +109,10 @@ pub fn members(text: &str, strict: bool) -> Result<ParsedMembers, &'static str> 
                     if p.pos != p.s.len() {
                         return Err("not-json");
                     }
-                    return Ok((value, deepest, under));
+                    return match p.fault {
+                        Some(reason) => Err(reason),
+                        None => Ok((value, deepest, under)),
+                    };
                 }
                 Some(f) => f,
             };
@@ -172,8 +177,14 @@ struct Parser<'a> {
     s: &'a str,
     pos: usize,
     strict: bool,
+    /// The first fault of a text that is JSON so far, when it is read strictly.
+    /// Reading goes on after it, because the text can still turn out not to be JSON.
+    fault: Option<&'static str>,
 }
 impl Parser<'_> {
+    fn note(&mut self, reason: &'static str) {
+        self.fault.get_or_insert(reason);
+    }
     fn peek(&self) -> Option<u8> {
         self.s.as_bytes().get(self.pos).copied()
     }
@@ -196,15 +207,15 @@ impl Parser<'_> {
         self.pos += word.len();
         Ok(v)
     }
-    /// An object's key and the colon after it. A key seen before in the same
-    /// object is refused when reading strictly.
+    /// An object's key and the colon after it. When reading strictly, a key seen
+    /// before in the same object is a fault where it is written again, before its value.
     fn key(&mut self, keys: &mut HashSet<String>) -> Result<String, &'static str> {
         if self.peek() != Some(b'"') {
             return Err("not-json");
         }
         let key = self.string()?;
         if !keys.insert(key.clone()) && self.strict {
-            return Err("duplicate-key");
+            self.note("duplicate-key");
         }
         self.ws();
         if !self.take(b':') {
@@ -220,12 +231,11 @@ impl Parser<'_> {
         self.pos += 4;
         u32::from_str_radix(digits, 16).map_err(|_| "not-json")
     }
-    fn half_pair(&self) -> Result<char, &'static str> {
+    fn half_pair(&mut self) -> char {
         if self.strict {
-            Err("invalid-string")
-        } else {
-            Ok('\u{fffd}')
+            self.note("invalid-string");
         }
+        '\u{fffd}'
     }
     fn string(&mut self) -> Result<String, &'static str> {
         self.pos += 1;
@@ -269,10 +279,10 @@ impl Parser<'_> {
                                         0x10000 + ((n - 0xd800) << 10) + (low - 0xdc00),
                                     )
                                     .ok_or("invalid-string")?,
-                                    None => self.half_pair()?,
+                                    None => self.half_pair(),
                                 }
                             } else if (0xdc00..=0xdfff).contains(&n) {
-                                self.half_pair()?
+                                self.half_pair()
                             } else {
                                 char::from_u32(n).ok_or("invalid-string")?
                             }
@@ -326,7 +336,10 @@ impl Parser<'_> {
             .filter(|n| integer && n.unsigned_abs() <= 9007199254740991);
         match n {
             Some(n) => Ok(Value::Number(n)),
-            None if self.strict => Err("not-an-integer"),
+            None if self.strict => {
+                self.note("not-an-integer");
+                Ok(Value::Null)
+            }
             None => Ok(Value::Null),
         }
     }
@@ -387,6 +400,13 @@ mod tests {
         assert_eq!(strict(r#"["\ud800"]"#), Err("invalid-string"));
         assert_eq!(strict(r#""\udc00""#), Err("invalid-string"));
         assert_eq!(strict(r#""\ud800\u0041""#), Err("invalid-string"));
+        // Not JSON, whatever was wrong before; otherwise the first fault (issue 530).
+        assert_eq!(strict(r#"{"a":1,"a":2"#), Err("not-json"));
+        assert_eq!(strict(r#"["\ud800", x]"#), Err("not-json"));
+        assert_eq!(strict("[1.5] x"), Err("not-json"));
+        assert_eq!(strict(r#"{"a":1,"a":1.5}"#), Err("duplicate-key"));
+        assert_eq!(strict(r#"[1.5,"\ud800"]"#), Err("not-an-integer"));
+        assert_eq!(strict(r#"["\ud800",1.5]"#), Err("invalid-string"));
     }
     #[test]
     fn loose_reading() {

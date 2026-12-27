@@ -50,11 +50,19 @@ EXECUTOR = ROOT / "conformance" / "project" / "fake_batch_executor.py"
 REFERENCE = [sys.executable, str(ROOT / "tools" / "project_run.py")]
 REFERENCE_STATUS = [sys.executable, str(ROOT / "tools" / "project_status.py")]
 TIMEOUT = 300
-COMPARED = ("judged", "coverage", "ledger", "not_served", "not_checkable", "not_checkable_why", "not_matched", "policy_not_applied",
-            "project_doubts", "touch_collisions", "policy_comparison", "counts", "not_answered")
+COMPARED = ("judged", "coverage", "ledger", "not_served", "not_checkable", "not_checkable_why", "not_matched", "not_given", "trusted_base",
+            "policy_not_applied", "project_doubts", "touch_collisions", "policy_comparison", "counts", "not_answered")
 RUN_KEYS = {"counts", "not_answered"}  # what a run's output has beside the status command's (status_part takes them out)
 LATER_RUNS = {"again": "the second run", "settled": "the run after the sample was complete", "edited_run": "the run after the edit"}
 WITHOUT_VERDICT = ("error", "unavailable", "unsupported", "refused")
+# What a case may expect of a run that reports, beside what a status case may, and of one that is refused.
+EXPECTED_OF_A_REPORT = rsc.EXPECTED_OF_A_REPORT | {
+    "alternate_executor_batches", "automatic_retry_inputs", "batches", "counts", "no_sample_dispatch", "not_answered", "recorded", "recorded_first",
+    "restart_unsupported", "retry", "retry_checked", "retry_project_status", "run_receipts", "sample_results", "sample_slots", "undecided", "undecided_again",
+    "undecided_before", "written_kinds"}
+EXPECTED_OF_A_REFUSAL = frozenset({"refused", "batches", "corrupt_ledger_bytes", "deadline_phase", "written_kinds"})
+PARTS = {**rsc.PARTS, "retry": frozenset({"inputs", "recorded"}), "restart_unsupported": frozenset({"obligation", "input", "content"}),
+         "deadline_phase": frozenset({"starts", "result", "batch_runs"})}
 COUNT_KEYS = ("obligations", "reused", "known_unsupported", "checked", "passed", "failed", "error", "unavailable", "unsupported", "refused", "not_checkable")
 
 
@@ -406,6 +414,8 @@ def run_receipt_problems(got: dict, counts: dict) -> list[str]:
             receipt = {"number": number, "key": keys[0], "report": canonical.identity(report)}
             if "captured_output" in report:
                 receipt["output"] = report["captured_output"]["identity"]
+            if type(report.get("exit_status")) is int:
+                receipt["exit_status"] = report["exit_status"]
             observed[name].append(receipt)
     if {name: len(runs) for name, runs in observed.items()} != counts:
         return [f"expected these forwarded run counts: {counts}"]
@@ -564,6 +574,10 @@ def undecided_problems(case: dict, got: dict, counts: dict, answers) -> list[str
         if not same(got.get(field, []), expect.get(field, [])):
             problems.append(f"entries for undecided checks of the {run} run: expected {expect.get(field, [])}, got {got.get(field, [])}")
     known = {name: (reason, by) for name, _outcome, reason, by in expect.get("undecided_before", []) + expect.get("undecided", [])}
+    for name, outcome, reason, by in expect.get("undecided_before", []):  # seen only in a check that ends without an answer again, for the same reason
+        told = {"name": name, "ended": outcome, "reason" if by == "host" else "provider_reason": reason}
+        if not any(isinstance(item, dict) and told.items() <= item.items() for item in (answers if isinstance(answers, list) else [])):
+            problems.append(f"no check ended as the earlier entry says, {told}")
     for item in answers if isinstance(answers, list) and not case.get("files_change_during_run") else []:
         reason, by = known.get(item.get("name"), (None, None))
         if "reason" in item and item["reason"] != "check-not-offered" and (item["reason"], "host") != (reason, by):
@@ -596,6 +610,28 @@ def later_run_problems(got: dict, reference: dict) -> list[str]:
         differ = [field for field in COMPARED if not same(mine.get(field), its.get(field))]
         if differ or mine.get("refused") != its.get("refused"):
             problems.append(f"{name} differs from the reference's, in {differ or ['refused']}")
+    return problems
+
+
+def not_compared(expect: dict) -> list[str]:
+    """What a case expects and this judge does not compare. The results of a sample are compared only where its slots are."""
+    alone = {"sample_results"} if "sample_slots" not in expect else set()
+    return rsc.not_compared(expect, EXPECTED_OF_A_REPORT - alone, EXPECTED_OF_A_REFUSAL, PARTS)
+
+
+def refused_otherwise(expect: dict, result: dict) -> list[str]:
+    """What a run that has to be refused did other than the fixture says."""
+    first, problems = result["first"], []
+    if not rsc.refusal(first) or first["refused"] != expect["refused"]:
+        problems.append(f"expected exactly refused {expect['refused']}, got {json.dumps(first)[:200]}")
+    if "deadline_phase" in expect and not reached_deadline_phase(result, expect["deadline_phase"]):
+        problems.append("the run did not reach the delayed result with the expected batch and unchanged project")
+    if "batches" in expect and len(result["sent"]) != expect["batches"]:
+        problems.append(f"expected {expect['batches']} batches sent to the executor before the refusal, got {len(result['sent'])}")
+    if "written_kinds" in expect and not same(result["written_kinds"], expect["written_kinds"]):
+        problems.append(f"ledger kinds after the refusal: expected {expect['written_kinds']}, got {result['written_kinds']}")
+    if "corrupt_ledger_bytes" in expect and (result["ledger_bytes"] != expect["corrupt_ledger_bytes"].encode("utf-8") or result["written_kinds"] is not None):
+        problems.append("the run did not retain the fixture's exact corrupt ledger")
     return problems
 
 
@@ -712,6 +748,8 @@ def reached_deadline_phase(result: dict, expected: dict) -> bool:
 
 def judge(case: dict, site: dict, command: list[str], status: list[str], kernel: list[str],
           record_schemas: dict | None = None, *, output_reader: pathlib.Path | None = None) -> list[str]:
+    if unknown := not_compared(case["expect"]):
+        raise Unfinished(f"the case expects what this judge does not compare: {', '.join(unknown)}")
     got = run_case(command, status, case, site, "run command",
                    capture_evidence=record_schemas is not None, output_reader=output_reader)
     ref = run_case(REFERENCE + ["--kernel"] + kernel, REFERENCE_STATUS + ["--kernel"] + kernel, case, site, "reference run",
@@ -735,24 +773,9 @@ def judge(case: dict, site: dict, command: list[str], status: list[str], kernel:
         if not all(record_schemas["undecided"].is_valid(body) for body in got["appended_undecided"]):
             problems.append("an entry for an undecided check does not match protocol/project-evidence.schema.json")
     if "refused" in expect:
-        if not rsc.refusal(ref["first"]) or ref["first"]["refused"] != expect["refused"] or ref["locks_left"]:
-            raise Unfinished(f"the reference did not give the fixture's refusal {expect['refused']} and release its locks")
-        if not rsc.refusal(first) or first["refused"] != expect["refused"]:
-            problems.append(f"expected exactly refused {expect['refused']}, got {json.dumps(first)[:200]}")
-        phase = expect.get("deadline_phase")
-        if phase is not None:
-            if not reached_deadline_phase(ref, phase):
-                raise Unfinished("the reference did not reach the delayed result with the expected batch and unchanged project")
-            if not reached_deadline_phase(got, phase):
-                problems.append("the run did not reach the delayed result with the expected batch and unchanged project")
-        if "batches" in expect and len(ref["sent"]) != expect["batches"]:
-            raise Unfinished("the number of batches sent before refusal differs from the fixture")
-        if "corrupt_ledger_bytes" in expect:
-            damaged = expect["corrupt_ledger_bytes"].encode("utf-8")
-            if ref["ledger_bytes"] != damaged or ref["written_kinds"] is not None:
-                raise Unfinished("the fixture did not leave its exact corrupt ledger")
-            if got["ledger_bytes"] != damaged or got["written_kinds"] is not None:
-                problems.append("the run did not retain the fixture's exact corrupt ledger")
+        if wrong_reference := refused_otherwise(expect, ref) + (["it left a lock behind"] if ref["locks_left"] else []):
+            raise Unfinished(f"the reference was not refused as the fixture says: {'; '.join(wrong_reference)}")
+        problems += refused_otherwise(expect, got)
         if not same(got["sent"], ref["sent"]):
             problems.append("the batches sent before the refusal differ from the reference's")
         # A refusal changes nothing, but for what the text keeps from before it (verdicts recorded before a transcript
@@ -791,11 +814,16 @@ def judge(case: dict, site: dict, command: list[str], status: list[str], kernel:
 
 
 def variant(original: dict, item: dict) -> dict:
-    """A case that differs from another in what `case` gives, and in how its provider answers the checks in `checks`."""
+    """A case that differs from another in what `case` gives, in how its provider answers the checks in `checks`, and in the fields
+    of that provider's manifest in `manifest`."""
+    if unknown := sorted(item.keys() - {"from", "case", "checks", "manifest"}):
+        raise ValueError(f"the variant {item['case']['name']!r} holds what nothing reads: {', '.join(unknown)}")
     case = {**original, **item["case"]}
-    if "checks" in item:
+    if item.keys() & {"checks", "manifest"}:
         case["providers"] = copy.deepcopy(original["providers"])
-        case["providers"]["t.check"]["answers"]["checks"] = item["checks"]
+        answers = case["providers"]["t.check"]["answers"]
+        answers["checks"] = item.get("checks", answers["checks"])
+        answers["manifest"] |= item.get("manifest", {})
     return case
 
 

@@ -13,7 +13,7 @@ const { isObject } = require('./wire');
 const { compareUnits } = require('./canonical');
 const { identityOf } = require('./identity');
 const rules = require('./host-rules');
-const { isReason } = require('./vocabulary');
+const { isReason, isolationRank, weakestIsolation } = require('./vocabulary');
 const {
   answerProblem, shapeProblem, runKey, isRegularFile, fileIdentity, namedFiles, reportEnding, openOutputReader, readReport, firstLineReader,
 } = require('./check');
@@ -198,8 +198,9 @@ function preflight(asked) {
 // Step 10, the plan, from what the status command's steps 2 to 10 judged: the status
 // rules' own report says which obligation has a current result. Each obligation the
 // providers listed is either reused (passed, failed or conflict) or to be checked
-// (unknown without a current unsupported reason), taken sorted by binding and then name. A name both listed and rejected is
-// checked as listed; a rejected name not listed is never checked, and only counted.
+// (unknown without a current unsupported reason, or passed below the policy's isolation minimum: decision 0094, rule 6),
+// taken sorted by binding and then name. A name both listed and rejected is checked as listed; a rejected name not
+// listed is never checked, and only counted.
 function plannedSamples(report) {
   const planned = new Map();
   for (const id of Object.keys(report.intents ?? {}).sort(compareUnits)) {
@@ -225,6 +226,7 @@ function planOf(snapshot) {
   const reused = [];
   let knownUnsupported = 0;
   const samples = plannedSamples(snapshot.report);
+  const minimum = isolationRank(own(snapshot.judged.policy, 'min_isolation'));
   for (const { binding, name } of listed) {
     const entry = own(snapshot.report.obligations, name);
     const status = own(entry, 'status');
@@ -234,7 +236,8 @@ function planOf(snapshot) {
     if (!CURRENT.includes(status) && status !== 'unknown') {
       throw new Error(`the status report gives no status of its own for the listed obligation ${JSON.stringify(name)}`);
     }
-    if (samples.has(name) && own(entry, 'reason') !== 'unsupported') check.push({ binding, name });
+    const below = status === 'passed' && isolationRank(own(entry, 'isolation')) < minimum;
+    if (below || (samples.has(name) && own(entry, 'reason') !== 'unsupported')) check.push({ binding, name });
     else if (CURRENT.includes(status)) reused.push({ binding, name, status });
     else if (own(entry, 'reason') === 'unsupported') knownUnsupported += 1;
     else check.push({ binding, name });
@@ -391,9 +394,10 @@ async function exchange(check, body) {
   if ('final' in reply) {
     const problem = rules.finalProblem(reply.final, check.rules);
     if (problem !== null) return { outcome: 'refused', reason: problem };
-    const { verdict, strength, reason, reach } = reply.final;
+    const { verdict, strength, reason, reach, trusted_base: granted } = reply.final;
     const result = { outcome: 'final', verdict, strength };
     if (reach !== undefined) result.reach = reach;
+    if (granted !== undefined) result.granted = granted;
     if (verdict === 'unsupported' && isReason(reason)) result.reason = reason;
     if (verdict !== 'passed' && verdict !== 'failed' && isString(reason)) result.said = reason;
     return result;
@@ -553,7 +557,7 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = nul
   for (const [index, planned] of plan.check.entries()) {
     const started = await startCheck(sessions, planned, root, retry);
     if (started === null) continue;
-    open.push({ index, planned, ...started, end: null, receipts: [] });
+    open.push({ index, planned, ...started, end: null, receipts: [], words: [] });
   }
   const endOf = (record) => {
     const { step } = record;
@@ -563,7 +567,10 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = nul
       if (step.said !== undefined) record.end.said = step.said;
       if (step.verdict === 'passed' || step.verdict === 'failed') {
         record.end.runs = record.receipts;
+        // Decision 0094, rule 3: a check is kept apart only as far as the weakest of its runs.
+        record.end.isolation = weakestIsolation(record.words);
         if (step.reach !== undefined) record.end.reach = step.reach;
+        if (step.granted !== undefined) record.end.granted = step.granted;
       }
     } else if (step.outcome === 'refused') record.end = { outcome: 'refused', reason: step.reason };
   };
@@ -590,7 +597,9 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = nul
       record.step = await exchange(record.check, { op: 'run.result', check: record.check.start_id, run: number, report });
       const receipt = { number, key, report: identityOf(report) };
       if (Object.hasOwn(report, 'captured_output')) receipt.output = report.captured_output.identity;
+      if (Number.isSafeInteger(report.exit_status)) receipt.exit_status = report.exit_status;
       record.receipts.push(receipt);
+      record.words.push(report.isolation);
       endOf(record);
     }
   }
@@ -677,11 +686,14 @@ function recordVerdicts(asked, sessions, snapshot, ends, { waitMs = LEDGER_WAIT_
           strength: end.strength,
           level: LEVEL_OF_RANK[end.strength.rank],
           ...(end.reach === undefined ? {} : { reach: end.reach }),
+          ...(end.granted === undefined ? {} : { trusted_base: end.granted }),
+          isolation: end.isolation,
           runs: end.runs,
         },
       });
       const assignment = assignments?.get(end.name);
-      if (assignment && end.runs.length > 0) {
+      // Decision 0094, rule 7: what a sample is taken for includes the minimum, so a result below it is none of its results.
+      if (assignment && end.runs.length > 0 && isolationRank(end.isolation) >= isolationRank(own(snapshot.judged.policy, 'min_isolation'))) {
         const receipt = identityOf({ assignment, runs: end.runs });
         entries.push({ kind: 'sample-result', body: { assignment, writer: site.writer, receipt, verdict: end.outcome } });
       }

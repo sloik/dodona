@@ -84,7 +84,7 @@
         },
         "isolation": {
           "$ref": "common.schema.json#/$defs/isolation",
-          "description": "Least isolation level of the runs. Scale: enforced, best-effort, none, strongest first. Default none, which asks nothing."
+          "description": "Least isolation level of the runs. Scale: enforced, best-effort, none, strongest first. A pass below it counts for no criterion, the pass of a planted defect's check below it shows nothing, and run checks both again; a failure counts whatever its level (decision 0094). Default none, which asks nothing."
         }
       }
     },

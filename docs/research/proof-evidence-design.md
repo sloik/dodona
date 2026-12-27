@@ -4,6 +4,8 @@ Design for [#369](https://github.com/sloik/dodona/issues/369), 2026-12-22. It pr
 
 The question is what an agent should read when a check says "proved": which statement, about which bytes, on what assumptions, and what still has no evidence. The [proof scope review](../reviews/2026-12-19-proof-scope.md) lists the failures this has to show.
 
+Since then, [decision 0093](../../decisions/0093-a-report-names-what-its-results-take-for-granted.md) has built one part: a report shows what its results and its providers take for granted. The rest of this page is as it was written.
+
 ## What both kernels report today
 
 Measured on 2026-12-22 at `9ad61e83` with one confirmed intent, one hard criterion and one record that states the level `proven`. Both kernels answered every row alike.

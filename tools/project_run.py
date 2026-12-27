@@ -109,10 +109,11 @@ def ledger_destination_problem(root: pathlib.Path, rel: str, owner: str | None) 
 
 
 
-def counts_for(entries: list[dict], name: str, preimage: dict, writer: str, platform: str) -> bool:
-    """Whether a record counts for the obligation now, as the status rules say: an evidence record that is a record,
-    is not rejected, names the obligation, was written by this writer on this platform under the current key."""
+def counting(entries: list[dict], name: str, preimage: dict, writer: str, platform: str) -> list[dict]:
+    """The records that count for the obligation now, as the status rules say: evidence that is a record, is not
+    rejected, names the obligation, was written by this writer on this platform under the current key."""
     key = canonical.identity(preimage)
+    found = []
     for e in entries:
         body = e.get("body")
         if e.get("kind") != "evidence" or not isinstance(body, dict):
@@ -128,8 +129,14 @@ def counts_for(entries: list[dict], name: str, preimage: dict, writer: str, plat
         except Exception:  # noqa: BLE001 - a preimage the encoding refuses is rejected too
             continue
         if body["obligation"] == name and body["writer"] == writer and body["platform"] == platform and body["core_key"] == key:
-            return True
-    return False
+            found.append(body)
+    return found
+
+
+def settled(results: list[dict], minimum) -> bool:
+    """Whether these results leave nothing to check. Decision 0094, rule 6: passes that are all below the policy's
+    isolation minimum do; a failure never does."""
+    return any(body["verdict"] == "failed" or ps.isolation_rank(body.get("isolation")) >= ps.isolation_rank(minimum) for body in results)
 
 
 def stable_reason(reason) -> bool:
@@ -491,15 +498,16 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
     names = sorted(judged["obligations"], key=lambda n: (ps.sort_key(ps.ENUMERATED[n]["binding"]["name"]), ps.sort_key(n)))
     has_samples = any("varying" in criterion for intent in judged["intents"].values() for criterion in intent["criteria"].values())
     samples = planned_samples(scenario_report(kernel, judged)) if kernel and has_samples else {}
+    minimum = judged["policy"].get("min_isolation")
     # Step 10: a result that counts goes before a scheduling note, so only a check without one is left out for its note.
     plan = []
     reused = known_unsupported = 0
     for name in names:
         preimage = judged["obligations"][name]["preimage"]
-        current = counts_for(entries, name, preimage, writer, platform)
-        if not current and unsupported_for(entries, name, preimage, writer, platform):
+        results = counting(entries, name, preimage, writer, platform)
+        if not results and unsupported_for(entries, name, preimage, writer, platform):
             known_unsupported += 1
-        elif current and name not in samples:
+        elif settled(results, minimum) and name not in samples:
             reused += 1
         else:
             plan.append(name)
@@ -508,7 +516,7 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
     counts.update({v: 0 for v in VERDICTS})
     assignments = book_samples(asked, root, plan, samples, writer)
     finals = {}
-    receipts = {}
+    receipts, words = {}, {}
     pending = plan
     for round_index in range(asked.get("check_retries", 0) + 1):
         if not pending:
@@ -521,7 +529,7 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
                 continue
             started.append(name)
             finals.pop(name, None)
-            receipts[name] = []
+            receipts[name], words[name] = [], []
             binding = ps.ENUMERATED[name]["binding"]
             sess = ps.KEEP_OPEN.get(binding["name"])
             offered = {c.get("capability") for c in sess.manifest.get("capabilities", []) if isinstance(c, dict)} if sess else set()
@@ -529,9 +537,9 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
                 finals[name] = {"refused": "check-not-offered"}  # the binding or its provider does not check
                 continue
             item = {k: v for k, v in ps.ENUMERATED[name]["item"].items() if k != "inputs"}
-            uses = {t.get("name") for t in sess.manifest.get("tools", []) if isinstance(t, dict)}  # the tools it says it uses
             gen = host.check_steps(sess, dict(item, binding=binding["name"]), ps.ENUMERATED[name]["inputs"],
-                                   [dict(t) for t in site["tools"] if t["name"] in uses], site["platform"], root, reader=reader)
+                                   [{field: tool[field] for field in ("name", "version", "digest")} for tool in ps.ENUMERATED[name]["tools"]],
+                                   site["platform"], root, reader=reader)
             advance(name, lambda gen=gen: next(gen), steps, waiting, finals, gen)
         # Step 12: batches until no check waits for a run.
         while waiting:
@@ -562,7 +570,10 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
                         receipt = {"number": r["number"], "key": r["run_key"], "report": canonical.identity(report)}
                         if "captured_output" in report:
                             receipt["output"] = report["captured_output"]["identity"]
+                        if type(report.get("exit_status")) is int:
+                            receipt["exit_status"] = report["exit_status"]
                         receipts[name].append(receipt)
+                        words[name].append(report.get("isolation"))
         pending = [
             name for name in started
             if finals[name].get("final", {}).get("verdict") in ("error", "unavailable")
@@ -590,8 +601,8 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
             continue
         counts[ended] += 1
         if not evidence:
-            words = {"reason": reason} if not by_provider else {"provider_reason": reason} if isinstance(reason, str) else {}
-            silent.append(dict(entry, ended=ended, **words))
+            why = {"reason": reason} if not by_provider else {"provider_reason": reason} if isinstance(reason, str) else {}
+            silent.append(dict(entry, ended=ended, **why))
         if not changed and (evidence or unsupported or undecided):
             preimage = judged["obligations"][name]["preimage"]
             identity = {"obligation": name, "preimage": preimage, "core_key": canonical.identity(preimage),
@@ -605,10 +616,13 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
                                                  by="provider" if stated else "host")))
             else:
                 strength = final["strength"]
-                far = {"reach": final["reach"]} if "reach" in final else {}
-                records.append(("evidence", dict(identity, verdict=ended, strength=strength, **far,
+                said = {field: final[field] for field in ("reach", "trusted_base") if field in final}
+                # Decision 0094, rule 3: a check is kept apart only as far as the weakest of its runs.
+                isolation = min(map(ps.isolation_rank, words[name]), default=0)
+                records.append(("evidence", dict(identity, verdict=ended, strength=strength, **said, isolation=ps.ISOLATION[isolation],
                                                 level=host.LEVEL_OF_RANK.get(strength.get("rank"), "asserted"), runs=receipts[name])))
-                if name in assignments and receipts[name]:
+                # Rule 7: what a sample is taken for includes the minimum, so a result below it is none of its results.
+                if name in assignments and receipts[name] and isolation >= ps.isolation_rank(minimum):
                     assignment = assignments[name]
                     receipt = canonical.identity({"assignment": assignment, "runs": receipts[name]})
                     records.append(("sample-result", {"assignment": assignment, "writer": writer, "receipt": receipt, "verdict": ended}))

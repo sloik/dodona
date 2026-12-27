@@ -691,6 +691,54 @@
       "why": "A tool's name is letters, digits, dot, underscore and hyphen only, so that ${tool:NAME} can never hide a path."
     },
     {
+      "mode": "tool-constraint-not-text",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "why": "A tool's constraint, where there is one, is text. A kernel holds it against the version that the site gives (decision 0092).",
+      "runs": 0
+    },
+    {
+      "mode": "tool-constraint-null",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "why": "A constraint of null is there, and it is no text.",
+      "runs": 0
+    },
+    {
+      "mode": "tool-in-the-project",
+      "run": "exited",
+      "outcome": "verdict",
+      "verdict": "passed",
+      "why": "A control for the three cases after it: a manifest may say in which folder of the project a tool stands (decision 0088).",
+      "runs": 1
+    },
+    {
+      "mode": "tool-in-project-not-text",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "why": "The folder in which a tool stands, where a manifest names one, is text. A kernel doesn't compare the constraint beside it (decision 0092).",
+      "runs": 0
+    },
+    {
+      "mode": "tool-in-project-null",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "why": "A folder of null is there, and it is no text.",
+      "runs": 0
+    },
+    {
+      "mode": "tool-in-project-empty",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "why": "An empty text names no folder.",
+      "runs": 0
+    },
+    {
       "mode": "stops-reading",
       "run": "exited",
       "outcome": "refused",
@@ -1056,12 +1104,76 @@
       "why": "An answer nested deeper than 64 is refused, after it has been read whole."
     },
     {
+      "mode": "deep-line-complete",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "too-deep",
+      "runs": 0,
+      "why": "An answer with 100,000 nested arrays has no fault except its depth."
+    },
+    {
+      "mode": "deep-line-cut-short",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "malformed",
+      "runs": 0,
+      "why": "A line that ends before all its arrays close is malformed even at 100,000 levels."
+    },
+    {
+      "mode": "deep-line-after-a-fraction",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "not-an-integer",
+      "runs": 0,
+      "why": "A fraction before 100,000 nested arrays counts before their depth."
+    },
+    {
+      "mode": "deep-line-before-a-repeated-key",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "duplicate-key",
+      "runs": 0,
+      "why": "Even a key repeated after 100,000 nested arrays counts before their depth."
+    },
+    {
       "mode": "nan-in-an-answer",
       "run": "exited",
       "outcome": "refused",
       "reason": "malformed",
       "runs": 0,
       "why": "NaN is not JSON: an answer holding it is not a message."
+    },
+    {
+      "mode": "broken-off-after-a-repeated-key",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "malformed",
+      "runs": 0,
+      "why": "A line that is not JSON is malformed, whatever else is wrong with it."
+    },
+    {
+      "mode": "half-a-pair-in-a-broken-line",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "malformed",
+      "runs": 0,
+      "why": "A line that is not JSON is malformed, whatever else is wrong with it."
+    },
+    {
+      "mode": "repeated-key-before-a-fraction",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "duplicate-key",
+      "runs": 0,
+      "why": "The first fault in reading order counts, and a repeated key stands before the value that follows it."
+    },
+    {
+      "mode": "fraction-before-half-a-pair",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "not-an-integer",
+      "runs": 0,
+      "why": "The first fault in reading order counts."
     },
     {
       "mode": "well-behaved",
@@ -1358,6 +1470,110 @@
     },
     {
       "mode": "two-faults-reach-and-attachment",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "The rules for a final in order: its shape is looked at before any attachment's path."
+    },
+    {
+      "mode": "manifest-without-a-trusted-base",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "runs": 0,
+      "why": "Decision 0093, rule 2: every manifest has a trusted_base. A missing list isn't an empty one."
+    },
+    {
+      "mode": "trusted-base-not-a-list",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "runs": 0,
+      "why": "Decision 0093, rule 2: a trusted_base is a list of texts, none of them empty."
+    },
+    {
+      "mode": "trusted-base-null",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "runs": 0,
+      "why": "Decision 0093, rule 2: a trusted_base is a list of texts, none of them empty. Null is there, and it is no list."
+    },
+    {
+      "mode": "trusted-base-with-a-number",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "runs": 0,
+      "why": "Decision 0093, rule 2: a trusted_base is a list of texts, none of them empty."
+    },
+    {
+      "mode": "trusted-base-with-an-empty-text",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "runs": 0,
+      "why": "Decision 0093, rule 2: a trusted_base is a list of texts, none of them empty."
+    },
+    {
+      "mode": "states-what-it-takes-for-granted",
+      "run": "exited",
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "A control: a pass may say what it takes for granted."
+    },
+    {
+      "mode": "takes-nothing-for-granted",
+      "run": "exited",
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "A control: an empty list says that there is nothing."
+    },
+    {
+      "mode": "assumptions-not-a-list",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Decision 0093, rule 2: a trusted_base is a list of texts, none of them empty."
+    },
+    {
+      "mode": "assumptions-null",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Decision 0093, rule 2: a trusted_base is a list of texts, none of them empty. Null is not the same as leaving it out."
+    },
+    {
+      "mode": "assumptions-with-a-number",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Decision 0093, rule 2: a trusted_base is a list of texts, none of them empty."
+    },
+    {
+      "mode": "assumptions-with-an-empty-text",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Decision 0093, rule 2: a trusted_base is a list of texts, none of them empty."
+    },
+    {
+      "mode": "malformed-assumptions-on-an-error",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "The shape of a trusted_base is judged for every verdict."
+    },
+    {
+      "mode": "two-faults-assumptions-and-attachment",
       "run": "exited",
       "outcome": "refused",
       "reason": "bad-final",

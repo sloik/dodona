@@ -36,6 +36,13 @@
    "says": "tools/host.py: send_job cannot fill a site command's"
   },
   {
+   "check": "gap_a_model_check_gets_only_the_variables_its_driver_names",
+   "file": ".github/site/batch_driver.py",
+   "find": "cwd=case[\"cwd\"], env=environment,",
+   "replace": "cwd=case[\"cwd\"],",
+   "says": ".github/site/batch_driver.py hands on variables that it does not name: DODONA_STRAY, JAVA_TOOL_OPTIONS"
+  },
+  {
    "check": "gap_a_named_defect_runs_under_its_checks_constants",
    "file": "providers/tlc/provider.py",
    "find": "defect_of",
@@ -55,6 +62,13 @@
    "find": "                if entry.is_dir(follow_symlinks=False):\n",
    "replace": "                if False:\n",
    "says": ": 100 source files with a test each gave"
+  },
+  {
+   "check": "gap_a_provider_is_judged_without_its_tools",
+   "file": "providers/node-test/provider.py",
+   "find": "if \"node\" not in [tool[\"name\"] for tool in body[\"tools\"]]:",
+   "replace": "if \"node\" not in [tool[\"name\"] for tool in body[\"tools\"]] and False:",
+   "says": "providers/node-test/provider.py: without node it doesn't say that a tool is missing"
   },
   {
    "check": "gap_a_provider_names_the_line_ends_it_writes",
@@ -83,6 +97,13 @@
    "find": "In `checks`, a name takes ",
    "replace": "In `checks`, write a name. It takes ",
    "says": "does not say which characters a name takes"
+  },
+  {
+   "check": "gap_a_refused_text_has_one_reason",
+   "file": "conformance/vectors/canonical.json",
+   "find": "\"text\": \"{\\\"n\\\":1.5}\",\n      \"reason\": \"not-an-integer\"",
+   "replace": "\"text\": \"{\\\"n\\\":1.5}\",\n      \"reason\": \"not-json\"",
+   "says": "canonical.json: a fraction: the reference answers {'refused': 'not-an-integer'}"
   },
   {
    "check": "gap_a_run_note_names_the_versions_it_recorded",
@@ -146,6 +167,13 @@
    "find": "\"passed\"",
    "replace": "\"failed\"",
    "says": "intent/a_policy_without_a_floor_has_a_floor_of_one must omit the floor and stay unguarded"
+  },
+  {
+   "check": "gap_an_executor_keeps_the_word_it_gives",
+   "file": "conformance/provider/pinned_executor.py",
+   "find": "else \"best-effort\"",
+   "replace": "else \"none\"",
+   "says": "conformance/provider/pinned_executor.py does not keep the word it gives"
   },
   {
    "check": "gap_an_intent_reads_one_way_only",
@@ -413,6 +441,13 @@
    "says": "a check in flight in it is `refused`, with no verdict"
   },
   {
+   "check": "gap_dodonas_own_checks_get_their_tools",
+   "file": "providers/node-test/provider.py",
+   "find": "\"name\": \"node\", \"constraint\": \">=22\"",
+   "replace": "\"name\": \"node\", \"constraint\": \"<1\"",
+   "says": "dodona's own checks would go without node: the site states the version"
+  },
+  {
    "check": "gap_dodonas_own_status_is_not_overstated",
    "file": "README.md",
    "find": "project's own status is `unknown`",
@@ -467,6 +502,13 @@
    "find": "| `owner-e0bc133f5f393be6` | 0003 | not recorded |",
    "replace": "| `owner-e0bc133f5f393be6` | 0003 | 0 |",
    "says": "owner-e0bc133f5f393be6 needs one row that says `not recorded`"
+  },
+  {
+   "check": "gap_every_expectation_of_a_case_is_compared",
+   "file": "conformance/project/cases.json",
+   "find": "\"why\": \"A boolean is not a minimum run count.\",\n   \"expect\": {",
+   "replace": "\"why\": \"A boolean is not a minimum run count.\",\n   \"expect\": {\n    \"unexamined\": true,",
+   "says": "the case 'a noninteger sampling policy floor is refused' expects unexamined, and tools/run_status_cases.py does not compare that"
   },
   {
    "check": "gap_every_gap_check_has_a_control",
@@ -1154,6 +1196,13 @@
    "says": "provider guide evidence must"
   },
   {
+   "check": "gap_provider_kit_notices_unlisted_files",
+   "file": "conformance/provider/answer-cases.json",
+   "find": "\"another-run\"",
+   "replace": "\"another-verdict\"",
+   "says": "provider answers: missing the case of chooses-a-limit-from-an-unlisted-file with just [['unlisted', 'another-run']]"
+  },
+  {
    "check": "gap_provider_kit_shows_every_rule",
    "file": "conformance/provider/kit-cases.json",
    "find": "\"wrong-echo\"",
@@ -1205,9 +1254,9 @@
   {
    "check": "gap_readme_kit_counts_can_change_separately",
    "file": "README.md",
-   "find": "2 encoding, path and key vectors",
-   "replace": "2 encoding, path and key vectorq",
-   "says": "encoding, path and key vectors"
+   "find": "encoding, path and key vectors",
+   "replace": "encoding and key vectors",
+   "says": "README.md: give the count of encoding, path and key vectors once"
   },
   {
    "check": "gap_reason_codes_are_registered",
@@ -1264,6 +1313,13 @@
    "find": "a lost writer acknowledgment preserves the accepted handle",
    "replace": "a lost writer acknowledgment preserves the accepted handlq",
    "says": "a lost writer acknowledgment preserves the accepted handle"
+  },
+  {
+   "check": "gap_reference_provider_readers_finish_at_shutdown",
+   "file": "tools/host.py",
+   "find": "                pipe.close()",
+   "replace": "                pass",
+   "says": "the reference host left stdout open after the well-behaved provider ended"
   },
   {
    "check": "gap_reference_provider_writer_finishes_at_shutdown",
@@ -1540,9 +1596,9 @@
   {
    "check": "gap_status_judge_ends_a_command_that_does_not_answer",
    "file": "tools/run_status_cases.py",
-   "find": "timed out",
-   "replace": "timed ouq",
-   "says": "that never answers was left unfinished for another reason:"
+   "find": "{role} timed out\"",
+   "replace": "{role} was interrupted\"",
+   "says": "a status command that never answers was left unfinished for another reason: status command was interrupted"
   },
   {
    "check": "gap_status_judge_sees_a_provider_left_running",
@@ -1587,6 +1643,13 @@
    "says": "status.schema.json: an obligation's kind is not the evidence record's own list"
   },
   {
+   "check": "gap_the_configuration_page_says_how_the_file_is_written",
+   "file": "docs/configuration.md",
+   "find": "| `name = \"unit\"` |",
+   "replace": "| `name=\"unit\"` |",
+   "says": "it says that a kernel reads `name=\"unit\"`, and that is wrong"
+  },
+  {
    "check": "gap_the_contract_names_every_request_field",
    "file": "tools/project_run.py",
    "find": "    listed = asked.get(\"ledgers\") if isinstance(asked.get(\"ledgers\"), list) else []\n",
@@ -1608,18 +1671,25 @@
    "says": "must start Python once, in a step that can fail, and follow the committed page"
   },
   {
+   "check": "gap_the_many_star_case_has_a_time_bound_and_two_slow_matchers",
+   "file": "conformance/project/cases.json",
+   "find": "\"answer_within_seconds\": 30",
+   "replace": "\"answer_within_seconds\": 31",
+   "says": "only the many-star case must require an answer in 30 seconds"
+  },
+  {
    "check": "gap_the_model_claims_no_kit_for_undeclared_inputs",
    "file": "docs/writing-a-provider.md",
-   "find": "to find undeclared inputs remains future work",
-   "replace": "to find undeclared inputs remains future worq",
-   "says": "docs/writing-a-provider.md no longer says that a kit \"to find undeclared inputs remains future work\", so what MODEL.md says of one was not judged: keep the sentence, or retire this check with the kit that makes it untrue"
+   "find": "It does not vary environment variables or network access.",
+   "replace": "It varies environment variables and network access.",
+   "says": "docs/writing-a-provider.md must say what the kit tries and what it leaves alone"
   },
   {
    "check": "gap_the_readme_counts_the_ledger_checks",
    "file": "README.md",
-   "find": "and two more where a system can set them up",
-   "replace": "and three more where a system can set them up",
-   "says": "README.md"
+   "find": "and three more where a system can set them up",
+   "replace": "and two more where a system can set them up",
+   "says": "README.md says two more ledger checks run on some systems, and the judge can skip 3"
   },
   {
    "check": "gap_the_roadmap_calls_nothing_built_missing",
@@ -1634,6 +1704,13 @@
    "find": "the policy requires no intent",
    "replace": "no intent is required",
    "says": "the short report says ['no intent is required']"
+  },
+  {
+   "check": "gap_the_test_executor_recognises_its_directory",
+   "file": "conformance/provider/fake_executor.py",
+   "find": "in_root = os.path.samefile(os.curdir, os.environ[\"DODONA_EXECUTOR_ROOT\"])",
+   "replace": "in_root = os.path.realpath(os.getcwd()) == os.path.realpath(os.environ[\"DODONA_EXECUTOR_ROOT\"])",
+   "says": "given another name for the same folder, exited with 3 instead of 0"
   },
   {
    "check": "gap_the_trace_counts_what_the_ledger_closed",

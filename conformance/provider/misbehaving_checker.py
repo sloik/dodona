@@ -172,11 +172,12 @@ def run(body: dict) -> dict:
     return described
 
 
-# What a final says about how far it looked (decision 0080), by mode: the fields in which it differs from a plain pass.
+# What a final says about how far it looked (decision 0080) and what it takes for granted (decision 0093), by mode: the fields
+# in which it differs from a plain pass.
 FAR = {"finished": True, "stated": {"cases": 100, "seed": "a1"}}
 SHORT = dict(FAR, finished=False)
 STOPPED = {"verdict": "error", "reason": "too-many-states"}
-REACH = {
+SAID = {
     "states-its-reach": {"reach": FAR},
     "states-no-more-than-an-end": {"reach": {"finished": True, "stated": {}}},
     "unfinished-pass": {"reach": SHORT},
@@ -194,7 +195,20 @@ REACH = {
     "reach-states-a-boolean": {"reach": dict(FAR, stated={"complete": True})},
     "malformed-reach-on-an-error": dict(STOPPED, reach=None),
     "two-faults-reach-and-attachment": {"reach": None, "attachments": [{"path": "../outside.txt", "identity": "sha256:" + "f" * 64}]},
+    "states-what-it-takes-for-granted": {"trusted_base": ["the clock is right"]},
+    "takes-nothing-for-granted": {"trusted_base": []},
+    "assumptions-not-a-list": {"trusted_base": "the clock is right"},
+    "assumptions-null": {"trusted_base": None},
+    "assumptions-with-a-number": {"trusted_base": ["the clock is right", 1]},
+    "assumptions-with-an-empty-text": {"trusted_base": ["the clock is right", ""]},
+    "malformed-assumptions-on-an-error": dict(STOPPED, trusted_base=None),
+    "two-faults-assumptions-and-attachment": {"trusted_base": None, "attachments": [{"path": "../outside.txt", "identity": "sha256:" + "f" * 64}]},
 }
+# What a manifest's tool says of its place in the project, by mode. Only the first is allowed (decision 0092, rule 4).
+IN_PROJECT = {"tool-in-the-project": "installed", "tool-in-project-null": None, "tool-in-project-not-text": 7, "tool-in-project-empty": ""}
+# A trusted_base that no manifest may have (decision 0093, rule 2), by mode.
+MANIFEST_BASE = {"trusted-base-not-a-list": "the clock is right", "trusted-base-null": None, "trusted-base-with-a-number": ["the clock is right", 1],
+                 "trusted-base-with-an-empty-text": ["the clock is right", ""]}
 
 
 def main() -> None:
@@ -224,12 +238,18 @@ def main() -> None:
         tools = ["checker"]
     if MODE == "strength-null":
         capabilities[0]["strength"] = None
+    if MODE.startswith("tool-constraint-"):
+        tools = [{"name": "checker", "constraint": {"tool-constraint-not-text": 1, "tool-constraint-null": None}[MODE]}]
+    if MODE in IN_PROJECT:
+        tools = [{"name": "checker", "constraint": "=1", "in_project": IN_PROJECT[MODE]}]
     if MODE == "tool-name-with-a-slash":
         tools = [{"name": "checker", "constraint": "=1"}, {"name": "a/b", "constraint": "*"}]
     manifest = {"protocol": "0.3" if MODE == "unoffered-protocol-version" else "0.2", "name": "misbehaving.checker", "version": "0",
-                "capabilities": capabilities, "tools": tools, "trusted_base": []}
+                "capabilities": capabilities, "tools": tools, "trusted_base": MANIFEST_BASE.get(MODE, [])}
     if MODE == "manifest-without-tools":
         del manifest["tools"]
+    if MODE == "manifest-without-a-trusted-base":
+        del manifest["trusted_base"]
     send({"type": "manifest", "echo": hello["echo"] + (" changed" if MODE == "wrong-echo" else ""), "manifest": manifest})
     if MODE == "stops-reading":
         wait(600)  # up to 60 s, as before
@@ -262,8 +282,8 @@ def main() -> None:
                 answer = {"final": {"verdict": "failed", "strength": {"class": "test", "rank": RANK}}}
         else:
             answer = passed
-            if MODE in REACH:
-                answer = {"final": dict(passed["final"], **REACH[MODE])}
+            if MODE in SAID:
+                answer = {"final": dict(passed["final"], **SAID[MODE])}
             if MODE == "stronger-than-declared":
                 answer = {"final": {"verdict": "passed", "strength": {"class": "test", "rank": "exhaustive"}}}
             if MODE == "failed-stronger-than-declared":
@@ -359,8 +379,21 @@ def main() -> None:
                "lone-surrogate": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"x": "\\ud800"}}',
                "result-without-a-body": '{"type": "result", "id": "%s", "capability": "obligation.check"}',
                "too-deep": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"next": null, "x": ' + '[' * 70 + ']' * 70 + '}}',
+               "broken-off-after-a-repeated-key": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"x": 1, "x": 2}',
+               "half-a-pair-in-a-broken-line": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"x": "\\ud800", y}}',
+               "repeated-key-before-a-fraction": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"x": 1, "x": 1.5}}',
+               "fraction-before-half-a-pair": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"x": 1.5, "y": "\\ud800"}}',
                "nan-in-an-answer": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"x": NaN}}',
                "deep-and-duplicate": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": ' + '{"x": ' * 65 + '1' + '}' * 65 + ', "body": {}}'}
+        if MODE.startswith("deep-line-") and body.get("op") == "start":
+            start = '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {'
+            deep = "[" * 100_000 + "1" + "]" * 100_000
+            raw.update({
+                "deep-line-complete": start + '"x":' + deep + '}}',
+                "deep-line-cut-short": start + '"x":' + deep[:-1],
+                "deep-line-after-a-fraction": start + '"f":1.5,"x":' + deep + '}}',
+                "deep-line-before-a-repeated-key": start + '"x":' + deep + ',"x":1}}',
+            })
         if MODE in raw and body.get("op") == "start":
             sys.stdout.buffer.write((raw[MODE] % request["id"]).encode("utf-8") + b"\n")
             sys.stdout.buffer.flush()

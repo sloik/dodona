@@ -37,6 +37,18 @@ test('strict reader refuses what JSON.parse would let through', () => {
   assert.equal(strictJson.read('[1,]').refused, 'not-json');
   assert.equal(strictJson.read('').refused, 'not-json');
   assert.equal(strictJson.read('[1.5, x]').refused, 'not-json'); // syntax beats the number
+  // Not JSON, whatever was wrong before; otherwise the first fault in reading order (issue 530).
+  for (const [text, reason] of [['{"a":1,"a":2', 'not-json'], ['["\\ud83d', 'not-json'], ['{"a":1,"a":1.5}', 'duplicate-key'],
+    ['{"a":1,"a":{"b":["\\ud83d"]}}', 'duplicate-key'], ['{"a":1.5,"a":1}', 'not-an-integer'], ['["\\ud83d",1.5]', 'invalid-string']]) {
+    assert.equal(strictJson.read(text).refused, reason, text);
+  }
+});
+
+test('core key: a preimage is an object, and a set holds texts only (issue 530)', () => {
+  for (const text of ['[]', '0', 'null', '"x"']) assert.deepEqual(identity.coreKey(text), { refused: 'not-an-object' }, text);
+  for (const set of ['[null]', '[1]', '["a",1]', '[["a"],["b"]]']) {
+    assert.deepEqual(identity.coreKey(`{"inputs":{"targets":${set}}}`), { refused: 'unsorted-set' }, set);
+  }
 });
 
 test('canonical form sorts keys by UTF-16 code units', () => {
@@ -387,7 +399,7 @@ test('status validates each ledger record once per report', () => {
   assert.equal(single.rejected, 1);
   assert.equal(many.rejected, 1);
   assert.deepEqual(many.obligations, {
-    a: { status: 'passed', reach: 'not-stated', non_vacuous: 'none-planted' },
+    a: { status: 'passed', reach: 'not-stated', trusted_base: { items: [], stated: false }, isolation: 'none', non_vacuous: 'none-planted' },
     b: { status: 'unknown', reason: 'never-run', non_vacuous: 'none-planted' },
     c: { status: 'unknown', reason: 'never-run', non_vacuous: 'none-planted' },
   });
@@ -554,7 +566,7 @@ test('status: an obligation named __proto__ is kept as its own name in the repor
   assert.equal(read.refused, undefined);
   const last = runScenario(plain(read.value)).results.at(-1);
   assert.ok(Object.hasOwn(last.obligations, name));
-  assert.equal(JSON.stringify(last.obligations), '{"__proto__":{"status":"passed","reach":"not-stated","non_vacuous":"none-planted"}}');
+  assert.equal(JSON.stringify(last.obligations), '{"__proto__":{"status":"passed","reach":"not-stated","trusted_base":{"items":[],"stated":false},"isolation":"none","non_vacuous":"none-planted"}}');
   assert.deepEqual(last.intents.i.score, { met: 1, of: 1 });
   assert.equal(last.intents.i.shown.level, 'asserted');
 });
@@ -727,7 +739,7 @@ let start;
 rl.on('line', (text) => {
   const m = JSON.parse(text);
   if (m.type === 'hello') {
-    send({ type: 'manifest', echo: m.echo, manifest: { protocol: '0.2', capabilities: [{ capability: 'obligation.check', strength: { class: 'test', rank: 'bounded' } }], tools: [{ name: 'checker' }] } }, mode === 'cr' ? '\\r\\n' : '\\n');
+    send({ type: 'manifest', echo: m.echo, manifest: { protocol: '0.2', capabilities: [{ capability: 'obligation.check', strength: { class: 'test', rank: 'bounded' } }], tools: [{ name: 'checker' }], trusted_base: [] } }, mode === 'cr' ? '\\r\\n' : '\\n');
   } else if (m.type === 'request' && m.capability === 'decision.index') {
     send({ type: 'result', id: m.id, capability: m.capability, body: { decisions: [] } });
   } else if (m.type === 'request' && m.body.op === 'start') {
@@ -834,7 +846,7 @@ test('the host\'s own input and a checking manifest have their shapes', () => {
     { tools: [{ name: 'c' }] }, { platform: [] }, { deadline_ms: 0 }, { deadline_ms: 1.5 }]) {
     assert.equal(hostRules.inputProblem({ ...good, ...broken }), 'bad-input', JSON.stringify(broken));
   }
-  const manifest = { protocol: '0.2', capabilities: [{ capability: 'obligation.check', strength: { class: 'test', rank: 'bounded' } }], tools: [{ name: 'checker' }] };
+  const manifest = { protocol: '0.2', capabilities: [{ capability: 'obligation.check', strength: { class: 'test', rank: 'bounded' } }], tools: [{ name: 'checker' }], trusted_base: ['t'] };
   assert.equal(hostRules.manifestProblem(manifest), null);
   assert.equal(hostRules.manifestProblem({ ...manifest, capabilities: [{ capability: 'obligation.check' }] }), null);
   // A manifest naming a version hello did not offer is refused (issue 335),
@@ -845,7 +857,8 @@ test('the host\'s own input and a checking manifest have their shapes', () => {
   for (const broken of [{ protocol: '0.3' }, { protocol: undefined }, { capabilities: {} }, { capabilities: ['obligation.check'] }, { capabilities: [{ capability: 'x' }, { capability: 'x' }] },
     { capabilities: [{ capability: 'obligation.check', strength: { class: 'test', rank: 'certain' } }] },
     { capabilities: [{ capability: 'obligation.check', strength: { rank: 'bounded' } }] },
-    { tools: ['checker'] }, { tools: [{ name: 'a/b' }] }, { tools: undefined }]) {
+    { tools: ['checker'] }, { tools: [{ name: 'a/b' }] }, { tools: undefined },
+    { trusted_base: undefined }, { trusted_base: null }, { trusted_base: 't' }, { trusted_base: ['t', 1] }, { trusted_base: [''] }]) {
     assert.equal(hostRules.manifestProblem({ ...manifest, ...broken }), 'bad-manifest', JSON.stringify(broken));
   }
 });
@@ -1333,7 +1346,7 @@ rl.on('line', (text) => {
   const m = JSON.parse(text);
   if (m.type === 'hello') {
     process.stdout.write(JSON.stringify({ type: 'manifest', echo: m.echo, manifest: { protocol: '0.2', name: 'e', version: '1',
-      capabilities: [{ capability: 'run.submit' }], tools: [], 'x-run-submit-store': process.argv[1] } }) + '\\n');
+      capabilities: [{ capability: 'run.submit' }], tools: [], trusted_base: [], 'x-run-submit-store': process.argv[1] } }) + '\\n');
   } else if (m.type === 'shutdown') process.exit(0);
 });`;
 
@@ -1840,4 +1853,12 @@ test('ledger-append: depth is counted over the whole request, its outermost obje
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }
+});
+
+test('versions: one of millions of numbers is compared like any other', () => {
+  const { accepts } = require('./versions');
+  const long = `1${'.0'.repeat(5000000)}`;
+  assert.equal(accepts('>=1', long), true, 'as the version');
+  assert.equal(accepts(`=${long}`, '1.0'), true, 'as the constraint');
+  assert.equal(accepts('>=1', `${long}.x`), false, 'with a letter at its end');
 });

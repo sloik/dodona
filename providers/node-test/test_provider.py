@@ -29,6 +29,8 @@ sys.path.insert(0, str(HERE.parent.parent / "tools"))
 import canonical  # noqa: E402
 import host  # noqa: E402  the host's rules for what an obligation leaves out and what a run's arguments may hold
 
+NODE = {"name": "node", "version": "24.23.0", "digest": "sha256:" + "1" * 64}  # as a host names the tool to a check; the tests run the one on the PATH
+
 SAMPLE = r"""const test = require('node:test');
 const assert = require('node:assert');
 test('passes', () => {});
@@ -194,7 +196,7 @@ class Verdicts(unittest.TestCase):
         test_path.write_text("const test = require('node:test');\nconst assert = require('node:assert');\n" + test,
                              encoding="utf-8")
         obligation = {"name": "sample.test.js" + (f"::{name}" if name else ""), "config": {"file": "sample.test.js", **({"test": name} if name else {})}}
-        run = provider.describe_run({"obligation": obligation, "inputs": [], "platform": {}, "tools": []})["next"]
+        run = provider.describe_run({"obligation": obligation, "inputs": [], "platform": {}, "tools": [NODE]})["next"]
         done = subprocess.run(["node", *run["args"]], cwd=self.root, capture_output=True, timeout=30)
         printed = self.root / "printed.txt"
         printed.write_bytes(done.stdout + done.stderr)
@@ -204,8 +206,16 @@ class Verdicts(unittest.TestCase):
     def test_invocation_names_only_the_input_file_after_the_option_terminator(self):
         for named in ({"test": "one / two ($)"}, {}):
             obligation = {"config": {"file": "nested/-sample.test.js", **named}}
-            run = provider.describe_run({"obligation": obligation, "inputs": [], "platform": {}, "tools": []})["next"]
+            run = provider.describe_run({"obligation": obligation, "inputs": [], "platform": {}, "tools": [NODE]})["next"]
             self.assertEqual(run["args"], ["--test", "--test-reporter=tap", "--", "nested/-sample.test.js"])
+
+    def test_without_node_there_is_no_run(self):
+        """A site may lack Node, or state a version that was ruled out. A run that names it would be refused, and nobody would read why."""
+        file = {"path": "a.test.js", "identity": "sha256:" + "0" * 64}
+        for given in ([], [{"name": provider.PACKAGES, "version": "0", "digest": file["identity"]}]):
+            with self.subTest(given=given):
+                body = {"op": "start", "obligation": {"config": {"file": "a.test.js"}}, "inputs": [file], "platform": {"os": "linux"}, "tools": given}
+                self.assertEqual(provider.describe_run(body), {"final": {"verdict": "unsupported", "reason": "tool-not-given"}})
 
     def test_a_passing_test_passes(self):
         self.assertEqual(self.verdict("has (parens). / $", "test('has (parens). / $', () => {});")["verdict"], "passed")
@@ -501,7 +511,7 @@ class DefectRuns(unittest.TestCase):
             here = pathlib.Path.cwd()
             try:
                 os.chdir(tmp)
-                run = provider.describe_run({"obligation": obligation, "inputs": inputs, "platform": {}, "tools": []})["next"]
+                run = provider.describe_run({"obligation": obligation, "inputs": inputs, "platform": {}, "tools": [NODE]})["next"]
             finally:
                 os.chdir(here)
         self.assertEqual(run["args"], ["--eval", provider.DEFECT_RUNNER, "--", "k/a.test.js", "k/a.test.defects.json", "1",

@@ -261,11 +261,8 @@
       "$ref": "common.schema.json#/$defs/isolation"
     },
     "trusted_base": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "description": "Assumptions specific to this result, such as axioms a proof used."
+      "$ref": "common.schema.json#/$defs/trusted_base",
+      "description": "What this result takes for granted beyond what its provider always does, such as axioms a proof used."
     },
     "summary": {
       "type": "object",

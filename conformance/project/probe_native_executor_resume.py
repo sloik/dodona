@@ -198,12 +198,16 @@ def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str,
                         if entry["body"]["phase"] == "accepted"}
             expected_receipts = [
                 {"number": number, "key": run_keys[handle], "report": canonical.identity(item["report"]),
-                 "output": item["report"]["captured_output"]["identity"]}
+                 "output": item["report"]["captured_output"]["identity"], "exit_status": item["report"]["exit_status"]}
                 for number, (handle, item) in enumerate(zip(handles, resumed, strict=True), start=1)
             ]
             receipts = evidence[0].get("runs", [])
             require(canonical.encode(receipts) == canonical.encode(expected_receipts),
                     f"expected evidence receipts {expected_receipts}, observed {receipts}")
+            require([item["report"]["isolation"] for item in resumed] == ["best-effort", "enforced"],
+                    "the fixture did not give the two runs different words about isolation")
+            require(evidence[0].get("isolation") == "best-effort",
+                    f"the evidence says {evidence[0].get('isolation')!r} of its isolation, not the weaker of its two runs' words")
             settled_bytes = (root / ledger).read_bytes()
             _, reused = run("finish", "reused", [], count=1)
             require(reused == finished and (root / ledger).read_bytes() == settled_bytes,

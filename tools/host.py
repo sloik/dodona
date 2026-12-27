@@ -175,8 +175,13 @@ class Session:
         self.transcript, self.deadline_s, self.next_id = transcript, deadline_s, 0
         self.writer: threading.Thread | None = None
         log = {"bytes": 0, "kept": b"", "truncated": False}
-        threading.Thread(target=provider_host.read_lines, args=(self.tree.proc.stdout, MAX_LINE, self.lines), daemon=True).start()
-        threading.Thread(target=provider_host.drain, args=(self.tree.proc.stderr, 65536, log), daemon=True).start()
+        proc = self.tree.proc
+        self.readers = (
+            (threading.Thread(target=provider_host.read_lines, args=(proc.stdout, MAX_LINE, self.lines), daemon=True), proc.stdout),
+            (threading.Thread(target=provider_host.drain, args=(proc.stderr, 65536, log), daemon=True), proc.stderr),
+        )
+        for reader, _ in self.readers:
+            reader.start()
         echo = "héllo ☃ \u0001\u001f end"
         try:
             self.send({"type": "hello", "protocol": ["0.2"], "limits": {"max_line_bytes": MAX_LINE, "deadline_ms": self.deadline_ms}, "echo": echo})
@@ -268,6 +273,10 @@ class Session:
         except (Refused, subprocess.TimeoutExpired):
             pass
         self.tree.end()
+        for reader, pipe in self.readers:
+            reader.join(timeout=1)
+            if not reader.is_alive():  # close can block on a buffered stream still being read
+                pipe.close()
         if self.writer is not None:
             self.writer.join(timeout=1)
             if self.writer.is_alive():
@@ -330,26 +339,40 @@ def not_json(text):
     raise ValueError("malformed")  # NaN and Infinity are not JSON, whatever Python's reader allows
 
 
+# What a check calls each reason of the canonical encoding (conformance/README.md, "Reading in a check").
+WIRE_REASONS = {"not-json": "malformed", "duplicate-key": "duplicate-key", "not-an-integer": "not-an-integer",
+                "integer-out-of-range": "not-an-integer", "invalid-string": "encoding"}
+
+
 def strict_load(raw: bytes, limit: int | None = 64):
     """Read one JSON text as the canonical encoding writes it, or raise Refused with the reason. Nesting deeper
-    than `limit` is `too-deep`; with no limit, only what the reader cannot hold is."""
+    than `limit` is `too-deep`; with no limit, only what the reader cannot hold is. Which fault of several gives the
+    reason is rule 10 of the encoding, and it is looked for only in a text that is refused."""
     try:
-        value = json.loads(raw.decode("utf-8"), object_pairs_hook=no_repeats, parse_float=no_fractions, parse_int=safe_integer,
-                           parse_constant=not_json)
+        text = raw.decode("utf-8")
     except UnicodeDecodeError:
         raise Refused("encoding") from None
-    except RecursionError:
-        raise Refused("too-deep") from None  # nested beyond what the reader can hold, so far beyond 64
-    except ValueError as err:
-        raise Refused(str(err) if str(err) in ("duplicate-key", "not-an-integer") else "malformed") from None
-    if half_pair(value):
-        raise Refused("encoding")
-    if limit is not None and depth(value) > limit:
-        raise Refused("too-deep")
-    return value
+    try:
+        value = json.loads(text, object_pairs_hook=no_repeats, parse_float=no_fractions, parse_int=safe_integer, parse_constant=not_json)
+    except (ValueError, RecursionError) as err:
+        fallback = "too-deep" if isinstance(err, RecursionError) else "malformed"
+    else:
+        if not half_pair(value):
+            if limit is not None and depth(value) > limit:
+                raise Refused("too-deep")
+            return value
+        fallback = "encoding"
+    # The decoder can stop early, even before an error that takes precedence over depth.
+    reason = canonical.fault(text)
+    raise Refused(WIRE_REASONS[reason] if reason else fallback)
 
 
 TOOL_NAME_TEXT = re.compile(r"[A-Za-z0-9._-]+")
+
+
+def takes_for_granted(value) -> bool:
+    """Whether this is a list of what a provider takes for granted (decision 0093, rule 2): texts, none of them empty."""
+    return isinstance(value, list) and all(isinstance(text, str) and text != "" for text in value)
 
 
 def manifest_has_its_shape(manifest) -> bool:
@@ -365,10 +388,12 @@ def manifest_has_its_shape(manifest) -> bool:
         if item["capability"] == "obligation.check" and "strength" in item:  # given as null is given
             if not isinstance(strength, dict) or not isinstance(strength.get("class"), str) or strength.get("rank") not in RANKS:
                 return False
-    if len(names) != len(set(names)):
+    if len(names) != len(set(names)) or not takes_for_granted(manifest.get("trusted_base")):
         return False
     tools = manifest.get("tools")  # a manifest without a list of tools is not read as declaring none
-    return isinstance(tools, list) and all(isinstance(t, dict) and isinstance(t.get("name"), str) and TOOL_NAME_TEXT.fullmatch(t["name"]) for t in tools)
+    return isinstance(tools, list) and all(isinstance(t, dict) and isinstance(t.get("name"), str) and TOOL_NAME_TEXT.fullmatch(t["name"])
+                                           and isinstance(t.get("constraint", ""), str)
+                                           and ("in_project" not in t or isinstance(t["in_project"], str) and t["in_project"] != "") for t in tools)
 
 
 def description_has_its_shape(run) -> bool:
@@ -663,7 +688,7 @@ def check_final(final: dict, manifest: dict, capability: str, runs_done: int, ro
     attachments = final.get("attachments", [])
     if not isinstance(attachments, list) or not all(isinstance(a, dict) and isinstance(a.get("path"), str) and isinstance(a.get("identity"), str) for a in attachments):
         raise Refused("bad-final")
-    if "reach" in final and not reach_has_its_shape(final["reach"]):
+    if "reach" in final and not reach_has_its_shape(final["reach"]) or "trusted_base" in final and not takes_for_granted(final["trusted_base"]):
         raise Refused("bad-final")
     # Each rule is checked over every attachment before the next rule.
     for item in attachments:
@@ -1281,6 +1306,7 @@ def conclude(args) -> int:
                 key = kernel(args.kernel, "key", made_with)["core_key"]
                 body = {"obligation": name, "preimage": made_with, "core_key": key, "platform": platform_name(), "verdict": verdict,
                         "writer": args.writer, "level": LEVEL_OF_RANK.get(final["strength"]["rank"], "asserted"), "strength": final["strength"], "summary": final.get("summary", {}),
+                        **{field: final[field] for field in ("reach", "trusted_base") if field in final},
                         "executor": runs["executor"], "unpinned_tools": unpinned,
                         # What the job found, outside the key: a tool pinned by a floor keeps its results across builds.
                         "tools_measured": {n: {"digest": measured.get(pinned[n]["file"]), "version": runs.get("versions", {}).get(pinned[n]["file"])}

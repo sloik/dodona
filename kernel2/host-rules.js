@@ -7,7 +7,7 @@
 const { checkPath } = require('./paths');
 const { caselessKey } = require('./unicode');
 const { identityOf } = require('./identity');
-const { isReach } = require('./vocabulary');
+const { isReach, isGranted } = require('./vocabulary');
 
 // The one protocol version every host's `hello` offers (conformance/README.md,
 // "Session" and "Host checks"): a manifest must name it, or it is refused.
@@ -90,7 +90,10 @@ function manifestProblem(manifest) {
   const check = manifest.capabilities.find((entry) => entry.capability === 'obligation.check');
   if (check !== undefined && 'strength' in check
     && !(isObject(check.strength) && isString(check.strength.class) && RANKS.includes(check.strength.rank))) return 'bad-manifest';
-  if (!Array.isArray(manifest.tools) || !manifest.tools.every((tool) => isObject(tool) && isString(tool.name) && TOOL_NAME.test(tool.name))) return 'bad-manifest';
+  if (!Array.isArray(manifest.tools) || !manifest.tools.every((tool) => isObject(tool) && isString(tool.name) && TOOL_NAME.test(tool.name)
+    && (!('constraint' in tool) || isString(tool.constraint))
+    && (!('in_project' in tool) || (isString(tool.in_project) && tool.in_project !== '')))) return 'bad-manifest';
+  if (!isGranted(manifest.trusted_base)) return 'bad-manifest';
   return null;
 }
 
@@ -226,6 +229,7 @@ function rank(strength) {
 function finalProblem(final, check) {
   if (!isObject(final)) return 'bad-final';
   if ('attachments' in final && !isListOf(final.attachments, ['path', 'identity'])) return 'bad-final';
+  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';
   if ('reach' in final && !isReach(final.reach)) return 'bad-final';
   const attachments = list(final.attachments).map(objectOr);
   if (!attachments.every((attachment) => passesPathCheck(attachment.path))) return 'bad-path';

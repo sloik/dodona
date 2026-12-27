@@ -24,7 +24,7 @@
       "type": "object",
       "required": [
         "judged", "report", "coverage", "policy_source", "ledger", "not_served",
-        "not_checkable", "not_checkable_why", "not_matched", "policy_not_applied", "project_doubts", "project_status"
+        "not_checkable", "not_checkable_why", "not_matched", "not_given", "trusted_base", "policy_not_applied", "project_doubts", "project_status"
       ],
       "additionalProperties": false,
       "properties": {
@@ -109,6 +109,38 @@
               "intent": { "type": "string", "minLength": 1 },
               "criterion": { "type": "string", "minLength": 1 },
               "pattern": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "not_given": {
+          "type": "array",
+          "description": "Every tool of the site that a binding's checks were not given, because a constraint does not accept the version the site states (decision 0092): the provider's own, from its manifest, or the project's, from its [[tool]].",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "required": ["binding", "tool", "version", "constraint", "by"],
+            "additionalProperties": false,
+            "properties": {
+              "binding": { "type": "string" },
+              "tool": { "type": "string", "minLength": 1 },
+              "version": { "type": "string" },
+              "constraint": { "type": "string" },
+              "by": { "enum": ["provider", "project"] }
+            }
+          }
+        },
+        "trusted_base": {
+          "type": "array",
+          "description": "What each provider that was asked takes for granted in all its results, from its manifest (decision 0093), with the binding that names it. What one result takes for granted beyond that stands with its check, in the report.",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "required": ["binding", "provider", "items"],
+            "additionalProperties": false,
+            "properties": {
+              "binding": { "type": "string" },
+              "provider": { "type": "string" },
+              "items": { "$ref": "common.schema.json#/$defs/trusted_base", "uniqueItems": true }
             }
           }
         },
@@ -263,13 +295,27 @@
           "description": "How far the result looked, word for word as its provider stated it.",
           "oneOf": [{ "const": "not-stated" }, { "$ref": "common.schema.json#/$defs/reach" }]
         },
+        "trusted_base": {
+          "type": "object",
+          "description": "What the results that count take for granted beyond what their providers always do (decision 0093): every text of theirs, and whether each of them has a list.",
+          "required": ["items", "stated"],
+          "additionalProperties": false,
+          "properties": {
+            "items": { "$ref": "common.schema.json#/$defs/trusted_base", "uniqueItems": true },
+            "stated": { "type": "boolean" }
+          }
+        },
+        "isolation": {
+          "$ref": "common.schema.json#/$defs/isolation",
+          "description": "How far the runs were kept apart, by their executors' own word (decision 0094): the strongest among the results that count, each of which has the weakest word of its runs."
+        },
         "non_vacuous": { "enum": ["shown", "not-shown", "none-planted"] }
       },
       "allOf": [
         {
           "if": { "properties": { "status": { "const": "unknown" } } },
-          "then": { "required": ["reason"] },
-          "else": { "not": { "required": ["reason"] } }
+          "then": { "required": ["reason"], "not": { "anyOf": [{ "required": ["trusted_base"] }, { "required": ["isolation"] }] } },
+          "else": { "required": ["trusted_base", "isolation"], "not": { "required": ["reason"] } }
         },
         {
           "if": { "required": ["reason"], "properties": { "reason": { "const": "unsupported" } } },
