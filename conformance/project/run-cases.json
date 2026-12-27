@@ -26387,7 +26387,11 @@
       "reference_identity": "sha256:614c0b4c064803f695e961dd986a9df5ab0b17a8b6df2a911a9723d1d0accec7",
       "comparison": "differs",
       "change_identity": "sha256:a37f2abe99782461dadbbf98beb021daf61f316ab6deb96dfb864f280f6b9564"
-     }
+     },
+     "written_kinds": [
+      "evidence",
+      "evidence"
+     ]
     }
    }
   },
@@ -26490,7 +26494,11 @@
       "reference_identity": "sha256:614c0b4c064803f695e961dd986a9df5ab0b17a8b6df2a911a9723d1d0accec7",
       "comparison": "differs",
       "change_identity": "sha256:a37f2abe99782461dadbbf98beb021daf61f316ab6deb96dfb864f280f6b9564"
-     }
+     },
+     "written_kinds": [
+      "evidence",
+      "evidence"
+     ]
     }
    }
   },
