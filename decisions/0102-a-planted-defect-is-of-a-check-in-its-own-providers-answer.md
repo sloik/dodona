@@ -25,7 +25,7 @@ amends:
 
 A policy can ask that a check counts only once it was shown able to fail ([decision 0055](0055-every-policy-field-a-project-states-is-read-by-a-rule-that-can-fail.md), rule 4). A provider shows that with a planted defect: one more obligation, which expects `violated` and names the check in `defect_of`. If the check notices the defect, the planted defect is `passed`, and the check counts as `shown`.
 
-The protocol has always said that this name belongs to the same binding, and that it stands there exactly when `violated` is expected. No kernel looked. So a check could count as shown able to fail though it never was, and a project could be `passed` because of it ([issue 537](https://github.com/sloik/dodona/issues/537)):
+The protocol has always said that this name belongs to the same binding, and that it stands there exactly when `violated` is expected. The provider kit refuses an answer that breaks this. But a project doesn't know whether its provider went through the kit, and no kernel looked. So a check could count as shown able to fail though it never was, and a project could be `passed` because of it ([issue 537](https://github.com/sloik/dodona/issues/537)):
 
 - **The planted defect of another binding.** The kernels look the name up in the whole project. If the linter's provider names a check of the tests, the linter's planted defect shows the test.
 - **A planted defect that expects `holds`.** Then it is `passed` when nobody notices the defect.
