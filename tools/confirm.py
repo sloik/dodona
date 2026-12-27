@@ -1393,7 +1393,7 @@ def record_observation_at_terminal(args) -> int:
         if (not isinstance(person, dict) or set(person) != {"id", "session"}
                 or not all(isinstance(part, str) and part.strip() for part in person.values())):
             raise DeliveryRefused(f"the observation must identify the {field} and their session")
-        if person["session"] in known.NO_SESSION:
+        if person["session"] in known.NO_SESSION or (field == "actor" and not known.is_name(person["session"])):
             raise DeliveryRefused(f"{person['session']!r} names no session: leave out an observation whose {field} is not known")
     if "transcript" in declaration:
         transcript = declaration["transcript"]

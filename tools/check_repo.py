@@ -13366,7 +13366,10 @@ def whose_work_problems(entries: list[dict], page: str) -> list[str]:
         elif (names := sessions.listed(worker)) is None:
             found.append(f"{ticket} says {worker!r} where the sessions stand that did the work, and that is no list of sessions")
         else:
-            if own := sorted(set(act["actor"]["session"].removeprefix("reviewers:").split("+")) & set(names)):
+            judges = act["actor"]["session"].removeprefix("reviewers:").split("+")
+            if not all(map(sessions.is_name, judges)):
+                found.append(f"{ticket} is by {act['actor']['session']!r}, which is neither a session nor a list of them")
+            if own := sorted(set(judges) & set(names)):
                 found.append(f"{ticket} is by {own[0]}, which did some of the work it judges")
             if len(shown) != 1 or not re.fullmatch(r"\d+", shown[0], re.ASCII):
                 found.append(f"{ticket} needs one row with the number of commits whose maker is not known, and has {shown}")
@@ -13403,6 +13406,8 @@ def gap_every_entry_says_whose_work_it_judges() -> None:
             ("a word in the list of sessions", "no list of sessions", [act("owner-1", "workers:a+unknown"), *matches], [one, two]),
             ("a list without a session", "no list of sessions", [act("owner-1", "workers:"), *matches], [one, two]),
             ("a session named twice", "no list of sessions", [act("owner-1", "workers:a+a"), *matches], [one, two]),
+            ("a name that begins like a list", "no list of sessions", [act("owner-1", "workers:a+reviewers:b"), *matches], [one, two]),
+            ("a judge that is no session", "neither a session nor", [act("owner-1", actor="reviewers:c+d "), *matches], [one, two]),
             ("a reviewer among the workers", "is by c", [act("owner-1", "workers:a+c"), *matches], [one, two]),
             ("a checks reviewer alone among the workers", "is by b", [act("owner-1", actor="b", kind="match-check")], [one]),
             ("an entry without a row", "owner-1 needs one row", sound, [two]),
@@ -19207,7 +19212,8 @@ class ObservationReportTests(unittest.TestCase):
     def test_work_that_no_rule_names_is_still_that_of_listed_sessions(self):
         self.assertEqual(self.observe("6", None, "0001", worked="workers:s-1+s-2")[:3], (0, 1, 1))
         for worked, why in (("s-1", "must list the sessions"), ("workers:", "must list the sessions"), ("workers:s-1+s-1", "must list the sessions"),
-                            ("workers:s-1+unknown", "must list the sessions"), ("workers:s-1+s", "s did some of the work")):
+                            ("workers:s-1+unknown", "must list the sessions"), ("workers:s-1+reviewers:s", "must list the sessions"),
+                            ("workers:s-1+s", "s did some of the work")):
             with self.subTest(worked=worked):
                 ended, appended, asked, _ = self.observe("6", None, "0001", worked=worked)
                 self.assertIn(why, str(ended))
@@ -19224,6 +19230,14 @@ class ObservationReportTests(unittest.TestCase):
         ended, appended, asked, _ = self.observe("3", self.LINKS, observer="session-builder")
         self.assertIn("session-builder changed this repository", str(ended))
         self.assertEqual((appended, asked), (0, 0))
+
+    def test_an_observer_is_one_session(self):
+        for observer in ("reviewers:s", "workers:s", "s ", "s+s-3", "unknown"):
+            for criterion, reports, intent in (("3", self.LINKS, "0003"), ("6", None, "0001")):
+                with self.subTest(observer=observer, criterion=criterion):
+                    ended, appended, asked, _ = self.observe(criterion, reports, intent, observer=observer)
+                    self.assertIn("names no session", str(ended))
+                    self.assertEqual((appended, asked), (0, 0))
 
     def test_the_command_line_takes_reports_with_an_observation(self):
         import confirm
@@ -19624,7 +19638,7 @@ class KnownSessionsTests(unittest.TestCase):
 
         starts = sessions.starts_of(self.CONFIGURATION)
         for message in ("Session: ", "Session: not-recorded", "Session: unknown", " Session: s", "Session: two words", "session: s", "Their Session: s",
-                        "Harness-Session: https://other.example/code/session_a", "Harness-Session: session_a", "Session:s"):
+                        "Harness-Session: https://other.example/code/session_a", "Harness-Session: session_a", "Session:s", "Session: reviewers:s", "Session: workers:s"):
             with self.subTest(message=message):
                 self.assertEqual(sessions.named_in(f"A change\n\n{message}\n", starts), [])
         self.assertEqual(sessions.named_in("A\n\nSession: b\nHarness-Session: https://h.example/code/a \nSession: b\n", starts), ["b", "a"])
