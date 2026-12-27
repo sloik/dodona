@@ -13420,6 +13420,38 @@ def gap_every_entry_says_whose_work_it_judges() -> None:
             problems.append(f"the check of whose work each entry judges answers {noticed} to {what}")
 
 
+def gap_the_update_bot_names_itself_in_its_commits() -> None:
+    """Decision 0079 refuses a commit that changes a file and names no session. Renovate's commits named none, and nobody can add a line to
+    them without rewriting them. So that required check would have stopped every update it proposes."""
+    import sessions
+
+    starts = sessions.starts_of((ROOT / sessions.CONFIGURATION).read_text(encoding="utf-8"))
+
+    def bodies(value) -> list:
+        """What the configuration, or a rule in it for some packages, puts under the title of a commit."""
+        inside = value.values() if isinstance(value, dict) else value if isinstance(value, list) else []
+        return ([value["commitBody"]] if isinstance(value, dict) and "commitBody" in value else []) + [body for each in inside for body in bodies(each)]
+
+    def wrong(settings: dict) -> str | None:
+        if "commitBody" not in settings:
+            return "says nothing that goes into every commit (`commitBody`)"
+        for body in bodies(settings):
+            if len(sessions.named_in(f"Update a dependency\n\n{body}", starts)) != 1:
+                return f"puts {body!r} into a commit, and that names no session"
+        return None
+
+    own = json.loads((ROOT / "renovate.json").read_text(encoding="utf-8"))
+    if problem := wrong(own):
+        problems.append(f"renovate.json {problem}: decision 0079 asks each commit for its session")
+    good = {"commitBody": "Session: a-bot"}
+    if problem := wrong({**good, "packageRules": [{"commitBody": "Why.\n\nSession: a-bot"}]}):
+        problems.append(f"the check of the update bot's commits refuses a sound configuration: it {problem}")
+    for what, settings in {"no line": {}, "a line only for some packages": {"packageRules": [good]}, "a word where a name belongs": {"commitBody": "Session: unknown"},
+                           "a label that nobody reads": {"commitBody": "Made by: a-bot"}, "no name for some packages": {**good, "packageRules": [{"commitBody": ""}]}}.items():
+        if wrong(settings) is None:
+            problems.append(f"the check of the update bot's commits accepts {what}")
+
+
 def gap_a_tool_that_a_workflow_takes_alone_runs_alone() -> None:
     """The metrics job takes tools/check_docs.py out of `main` and starts it where nothing else of this repository is. An import of
     another tool passes every check of the change that adds it, and stops that required job for every change after it."""
@@ -13615,7 +13647,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_a_changed_status_rule_is_listed,
               gap_the_first_run_page_explains_every_word_of_a_report,
               gap_every_gap_check_has_a_control,
-              gap_every_entry_says_whose_work_it_judges,
+              gap_every_entry_says_whose_work_it_judges, gap_the_update_bot_names_itself_in_its_commits,
               gap_a_tool_that_a_workflow_takes_alone_runs_alone]
 
 

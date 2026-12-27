@@ -8,6 +8,7 @@ governs:
   - tools/sessions.py
   - records/sessions.toml
   - records/README.md
+  - renovate.json
 supersedes: []
 amends:
   - "0024"
@@ -34,7 +35,7 @@ dodona is still being built. A rule that would put this project back to `draft` 
 
 **2. Where the worker is a party, its session is every session known to have done the work the act judges.** For a confirmation that is the work on the intent: its file, at every commit up to the baseline confirmed. For a match-check act it is that and the work on the check: the files its obligation names. For an observation of a deferred criterion, as [0066](0066-in-a-project-its-agents-own-the-trial-session-records-a-deferred-gates-observation.md) proposes it, it is the work on what the criterion judges: the tool names those files beside the rule that says whose reports the observation rests on. The sessions are written as `workers:` and the names joined by `+`, in order, as the reviewers' sessions already are.
 
-**3. The tool collects them, and the agent that starts the reviewers adds what it knows.** The tool reads the names that the commits give. A commit that names no session is shown by its identity, and the tool asks who made it. The answer is a session, or `unknown`. Which line of a commit names its session is configuration, because each agent's harness writes its own. A harness that has no name for its sessions can use any one plain name for the length of a sitting.
+**3. The tool collects them, and the agent that starts the reviewers adds what it knows.** The tool reads the names that the commits give. A commit that names no session is shown by its identity, and the tool asks who made it. The answer is a session, or `unknown`. Which line of a commit names its session is configuration, because each agent's harness writes its own. A harness that has no name for its sessions can use any one plain name for the length of a sitting. A program that commits by itself, such as an update bot, gives its own name.
 
 **4. A reviewer who is among the workers is refused.** So is one who made any other commit that the tool can see, on whatever branch and also after the state that is judged. The tool stops before a kernel is asked. That is what 0053 already demands of a reviewer, and today nothing compares the two. With rule 6 it also follows that a session which judged doesn't commit the entry: its commit would rule it out of every later one. An agent that works on the project commits it, as the brief for a confirming reviewer already says.
 
@@ -81,3 +82,4 @@ Each check below came first and was seen to fail. All of it reaches `main` in on
 4. **`tools/check_repo.py`** holds the owner's ledger and the table in [`records/README.md`](../records/README.md) together: a list of names in every act, or nothing; one row for each entry; the old text only in the entries made before this; and no reviewer among the workers.
 5. **`records/README.md`** and the briefs for reviewers say what the worker's session means and what it doesn't show. The briefs ask each reviewer for the name its harness knows it by.
 6. **Projects that use dodona** write the field themselves. [The guide](../docs/first-run.md) says what to put there and that an empty one earns nothing.
+7. **[`renovate.json`](../renovate.json)** puts `Session: renovate` into each commit of the update bot. Without that line, the check in 3 would refuse every update it proposes, and nobody could add it without rewriting the bot's commit.
