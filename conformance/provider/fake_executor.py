@@ -46,7 +46,11 @@ END = os.environ.get("DODONA_EXECUTOR_END", "exited")
 asked = json.loads(sys.stdin.buffer.read().decode("utf-8"))
 with open(os.environ["DODONA_EXECUTOR_RECORD"], "a", encoding="utf-8") as log:
     log.write(json.dumps({"number": asked.get("number"), "run_key": asked.get("run_key"), "run": asked.get("run")}) + "\n")
-if os.path.realpath(os.getcwd()) != os.path.realpath(os.environ["DODONA_EXECUTOR_ROOT"]):
+try:
+    in_root = os.path.samefile(os.curdir, os.environ["DODONA_EXECUTOR_ROOT"])
+except OSError:
+    in_root = False
+if not in_root:
     sys.exit(3)
 if END == "fails":
     sys.exit(1)

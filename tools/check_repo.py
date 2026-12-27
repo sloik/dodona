@@ -10430,6 +10430,33 @@ def gap_reference_provider_writer_finishes_at_shutdown() -> None:
             writer.join(1)
 
 
+def gap_the_test_executor_recognises_its_directory() -> None:
+    """The host ran the test executor in the right folder, but the folder's name and the one it was given differed in case."""
+    import runpy
+    fixture = ROOT / "conformance" / "provider" / "fake_executor.py"
+    with tempfile.TemporaryDirectory() as folder:
+        alias = os.path.join(folder, "another-name")
+        stat = os.stat
+
+        def aliased(path, *args, **kwargs):
+            # Give the current folder a second name even on systems that distinguish upper and lower case.
+            return stat(os.curdir if str(path) == alias else path, *args, **kwargs)
+
+        cases = ((os.getcwd(), "the current folder", 0), (alias, "another name for the same folder", 0),
+                 (folder, "a different folder", 3), (os.path.join(folder, "missing"), "a missing folder", 3))
+        for root, name, wanted in cases:
+            # In silent mode the executor exits just after checking where the host started it.
+            given = {"DODONA_EXECUTOR_ROOT": root, "DODONA_EXECUTOR_RECORD": os.path.join(folder, "runs"), "DODONA_EXECUTOR_END": "silent"}
+            with patch.dict(os.environ, given), patch.object(os, "stat", aliased), patch.object(sys, "stdin", types.SimpleNamespace(buffer=io.BytesIO(b"{}"))):
+                try:
+                    runpy.run_path(str(fixture), run_name="__main__")
+                    code = 0
+                except SystemExit as err:
+                    code = err.code
+            if code != wanted:
+                problems.append(f"conformance/provider/fake_executor.py: given {name}, exited with {code} instead of {wanted}")
+
+
 def gap_reference_provider_readers_finish_at_shutdown() -> None:
     """Keep the session alive so that garbage collection cannot hide an open pipe (issue 526)."""
     import host
@@ -14004,6 +14031,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_markdown_varying_checks_are_exercised, gap_markdown_scoped_checks_are_exercised, gap_markdown_unmatched_checks_are_named, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
               gap_js_project_status_renders_only_final_report,
               gap_reference_provider_writer_finishes_at_shutdown,
+              gap_the_test_executor_recognises_its_directory,
               gap_reference_provider_readers_finish_at_shutdown,
               gap_status_statements_match_the_tree,
               gap_push_checks_are_not_cancelled,
