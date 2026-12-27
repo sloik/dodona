@@ -1,7 +1,7 @@
 ---
 id: "0074"
 title: A change of policy is approved under the policy it changes
-status: proposed
+status: accepted
 date: 2026-12-23
 governs:
   - conformance/README.md
@@ -80,3 +80,7 @@ Everything below comes with the change that builds this record. Until that has m
 4. **[MODEL.md](../MODEL.md) §5 and [protocol/README.md](../protocol/README.md)** say which policy's floor counts.
 
 This project's own status does not change: its floor is `apart` in both places, and nothing can attest `apart` yet.
+
+## Acceptance
+
+Accepted as written at `15fea4388208790753436663af581432c78ceae8` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/0080-build` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "**An act that approves a change of policy is judged by the judged policy, the one that holds the change.**" The key was sealed on #165 before the reviewer started (comment 8102592701, SHA-256 `8683746299aff002842ee214dbc9dfb31e24d98d121d461837aecc474b4b6cdb`) and revealed with the full review after it.

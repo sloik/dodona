@@ -37,6 +37,7 @@ from mutation_status import (answer, artifact_bytes, checkout_file, identity as 
                              prefix_sidecars, record_sampled_project, require_caught, write)
 from policy_input import NotValid
 from reconcile_trace import check_producers_record
+from trace_counts import counts_exactly
 import canonical
 import host
 import run_status_cases
@@ -216,9 +217,8 @@ def require_provider_guide(reference: dict, status: dict, source: bytes, validat
     files = {**files, GUIDE_SOURCE: source_id, GUIDE_VALIDATION: raw_identity(validation)}
     intent = status["report"]["intents"]["0003"]
     judged = status["judged"]["intents"]["0003"]["criteria"]
-    if (intent["score"] != {"met": 2, "of": 3}
-            or intent["criterion_levels"] != {"1": "sampled", "2": "sampled", "3": "none"}):
-        raise ValueError("the combined trace did not count the provider guide's two hard criteria")
+    if not counts_exactly(intent, "0003"):
+        raise ValueError("the combined trace did not count the provider guide's two hard criteria, and its deferred one as its gate allows")
     for criterion, name in GUIDE_CHECKS.items():
         expected = reference["judged"]["obligations"].get(name, {})
         actual = status["judged"]["obligations"].get(name, {})
@@ -245,8 +245,7 @@ def require_platform_vectors(reference: dict, status: dict, source: bytes, commi
     files = {**files, VECTOR_SOURCE: raw_identity(source)}
     intent = status["report"]["intents"]["0004"]
     judged = status["judged"]["intents"]["0004"]["criteria"]
-    if (intent["score"] != {"met": 3, "of": 3} or intent["gates"] != vector_status.GATES
-            or intent["criterion_levels"] != {"1": "sampled", "2": "sampled", "3": "sampled"}):
+    if intent["gates"] != vector_status.GATES or not counts_exactly(intent, "0004"):
         raise ValueError("the combined trace did not count the three hard platform vector criteria")
     for criterion, name in VECTOR_CHECKS.items():
         expected = reference["judged"]["obligations"].get(name, {}).get("preimage")
@@ -281,8 +280,7 @@ def require_mutation_evidence(reference: dict, status: dict, source: bytes, comm
     files = {**files, MUTATION_SOURCE: raw_identity(source)}
     intent = status["report"]["intents"]["0005"]
     judged = status["judged"]["intents"]["0005"]["criteria"]
-    if (intent["score"] != {"met": 3, "of": 3}
-            or intent["criterion_levels"] != {"1": "sampled", "2": "sampled", "3": "sampled"}):
+    if not counts_exactly(intent, "0005"):
         raise ValueError("the combined trace did not count all three mutation criteria at sampled assurance")
     for criterion, name in MUTATION_CHECKS.items():
         expected = reference["judged"]["obligations"].get(name, {}).get("preimage")
@@ -369,8 +367,7 @@ def require_counted(root: Path, report: dict, *, defects: dict[str, list[str]]) 
     require_trace_model_criterion(root, report)
     result = report["report"]["intents"][INTENT]
     judged = report["judged"]["intents"][INTENT]["criteria"]
-    expected = {"1": "bounded", "2": "sampled", "3": "sampled"}
-    if (result["score"] != {"met": 3, "of": 3} or result["criterion_levels"] != expected
+    if (not counts_exactly(result, INTENT)
             or any(sorted(judged[criterion]["checked_by"]) != linked(name, defects) for criterion, name in CHECKS.items())):
         raise ValueError("intent 0006 did not count all three criteria at their expected assurance")
     require_caught(report, CHECKS, defects)
