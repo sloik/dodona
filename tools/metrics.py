@@ -1255,7 +1255,7 @@ def self_test(mutants: bool, first_failure: bool = False) -> int:
         def renamed(entry, first=()):
             if isinstance(entry, str):
                 return entry + "-renamed"
-            for field in (*first, "name", "path", "hex", "mode"):
+            for field in (*first, "name", "path", "hex", "mode", "check"):
                 if isinstance(entry.get(field), str):
                     return dict(entry, **{field: entry[field] + ("00" if field == "hex" else "-renamed")})
             raise SystemExit(f"self-test: cannot rename {entry!r}")
