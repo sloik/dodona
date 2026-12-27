@@ -52,6 +52,7 @@ SHARD_JOBS = {shard.format(index + 1): (kernel, index) for kernel, (shard, _, _)
 SUMMARIES = tuple(summary for _, summary, _ in KERNELS.values())
 KEPT_DAYS = 90  # how long the host keeps artifacts: a miss older than that cannot be found
 LISTED = 1000  # the host lists no more runs than this for one question, however many there are
+JOBS = 30  # jobs asked for at a time: a hundred take the host about as long as it allows itself, and then it gives no answer
 BASE_CHANGES = ("base_ref_changed", "automatic_base_change_succeeded", "base_ref_force_pushed")  # after one of these, a run met what main does not hold
 SHA = re.compile(r"[0-9a-f]{40}")
 FACTS = ("id", "path", "event", "head_branch", "head_sha", "status", "conclusion", "run_attempt")
@@ -167,7 +168,8 @@ def require_no_miss(inputs: str, commit: str, host, *, before: str | None = None
 
     A shard that failed without saying what it ran or found may be a miss, so it is refused as well. With `before`, only
     shards that ended before that moment count: a later miss stops the next citation, not one already made."""
-    ours, taken = host.files(commit), host.taken(commit)
+    # A pull request may also have ended by a push of its very head, so main's own commits count too, but for the first of all.
+    ours, taken = host.files(commit), {here: here for here in host.first_parents(commit)[:-1]} | host.taken(commit)
     runs = [run for event in ("push", "workflow_dispatch") for run in host.runs(event) if on_main(run, event) and host.files(run["head_sha"]) == ours]
     runs += [run for run in host.runs("pull_request")
              if run["head_sha"] in taken and (run["conclusion"] != "success" or run["run_attempt"] > 1)  # what ended well at once has no failed shard
@@ -266,7 +268,8 @@ def recheck(folder: pathlib.Path, commit: str, citing: int, host, root: pathlib.
     if on_main(run, "push"):
         shown = said["cited"]["commit"] == run["head_sha"]
     else:
-        shown = any(each["id"] == run["id"] and is_ours(run, "pull_request") and doubt(here, run, commit, host) is None for here, each in pulled)
+        # The host gives an attempt its own time. What it ran was fixed when the run began, and `pulled` holds that.
+        shown = any(each["id"] == run["id"] and is_ours(run, "pull_request") and doubt(here, each, commit, host) is None for here, each in pulled)
     if not shown or not planted_itself(run, host.jobs(run["id"], run["run_attempt"])):
         raise NotCited("the cited run is not a successful one that planted its own defects on main, or over files that git shows")
     looked = [job for job in host.jobs(citing) if job["name"] == LOOKUP and job["conclusion"] == "success"]
@@ -289,9 +292,13 @@ class History:
         return git(self.root, "rev-list", "--first-parent", commit).decode("ascii").split()
 
     def files(self, commit: str, under: str = "") -> str | None:
-        """What identifies the listed files of a commit or a tree, or of one folder in it. None for one from before there was a list."""
+        """What identifies the listed files of a commit or a tree, or of one folder in it. None for one from before there was a list. Where the
+        list can't be read, as after a conflict in it, no shard ran, so its files are nobody else's."""
         if (commit, under) not in self._files:
-            self._files[commit, under] = shard_tree.objects(self.root, commit, under)
+            try:
+                self._files[commit, under] = shard_tree.objects(self.root, commit, under)
+            except (Refused, ValueError):
+                self._files[commit, under] = f"{commit} has no list that can be read"
         return self._files[commit, under]
 
     def taken(self, commit: str) -> dict[str, str]:
@@ -337,9 +344,10 @@ class History:
 
     def _merged(self, base: str, head: str) -> str:
         done = subprocess.run(["git", "merge-tree", "--write-tree", "--no-messages", base, head], cwd=self.root, capture_output=True, check=False)
-        if done.returncode not in (0, 1):  # 1 says that there is a conflict
+        tree = done.stdout.decode("ascii", "replace").partition("\n")[0]
+        if done.returncode not in (0, 1) or not SHA.fullmatch(tree):  # 1 says that there is a conflict, and also that a commit isn't there
             raise NotCited(f"git cannot merge {head} with {base}")
-        return done.stdout.decode("ascii", "replace").split()[0]
+        return tree
 
 
 class GitHub(History):
@@ -352,16 +360,18 @@ class GitHub(History):
         self._opened: dict[str, list[dict]] = {}
 
     def _all(self, path: str, key: str) -> list[dict]:
-        found: list[dict] = []
+        found, totals = [], set()
         for page in range(1, 100):
-            said = json.loads(github_api(f"{path}{'&' if '?' in path else '?'}per_page=100&page={page}"))
+            said = json.loads(github_api(f"{path}{'&' if '?' in path else '?'}per_page={JOBS if key == 'jobs' else 100}&page={page}"))
             if key == "workflow_runs" and said["total_count"] > LISTED:
                 raise TooMany(f"the host lists {LISTED} runs at most, and there are {said['total_count']}")
             found += said[key]
+            totals.add(said["total_count"])
             if len(found) >= said["total_count"] or not said[key]:
                 break
-        if len(found) != said["total_count"] or len({each["id"] for each in found}) != len(found):
-            raise NotCited(f"the host's list of {key} is incomplete")
+        # Whatever is taken away while this reads moves the next item onto a page already read. The total tells.
+        if totals != {len(found)} or len({each["id"] for each in found}) != len(found):
+            raise NotCited(f"the host's list of {key} is incomplete, or changed while it was read")
         return found
 
     def _pages(self, path: str) -> list[dict]:

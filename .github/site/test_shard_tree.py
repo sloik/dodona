@@ -92,7 +92,7 @@ class ShardTreeTests(unittest.TestCase):
 
     def test_a_list_that_says_more_or_other_than_the_commit_holds_is_refused(self):
         for listed in ({**LISTED, "files": [*LISTED["files"], "tools/gone.py"]}, {**LISTED, "directories": ["kernel", "gone"]},
-                       {**LISTED, "files": [*LISTED["files"], "kernel/main.rs"]}, {"directories": ["kernel"]}, {**LISTED, "more": []}):
+                       {**LISTED, "files": [*LISTED["files"], "kernel/main.rs"]}, {"directories": ["kernel"]}, {**LISTED, "more": []}, ["directories", "files"], 5):
             with self.subTest(listed=listed):
                 self.commit(listed)
                 with self.assertRaises(shard_tree.Refused):

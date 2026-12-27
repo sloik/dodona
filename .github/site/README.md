@@ -178,6 +178,8 @@ The combined trace stages the exact inputs of the mutation evidence checks under
 
 A shard runs in a tree that holds only the files [shard-inputs.json](shard-inputs.json) lists, as they are in the commit under test. The checkout and its `.git` are removed before the runner starts ([decision 0067](../../decisions/0067-a-planted-defect-run-may-cite-a-completed-run-over-the-same-inputs.md)). So a file nobody listed is not there, and it can't change a result unnoticed. If a judge starts to need another file, its shard fails, and the file belongs in the list.
 
+The script that builds this tree runs from a folder of its own. The folder holds only the script and the one module it needs, both taken from the commit. Python looks for a module beside the script before it looks into its own library. So if the script ran in the checkout, a file beside it that nobody listed, with the name `argparse.py` for example, would run in the shard as well, and no digest would show it ([decision 0089](../../decisions/0089-a-pull-requests-planted-defect-run-may-be-cited-when-git-shows-its-files.md)).
+
 - **What the digest covers.** `shard_tree.py build` writes the commit, the digest of the files as written, the runner's image, the versions of Rust, Node and Python, and `inputs`, one digest of the files and all of those. Each shard's log gives it on its second line, `inputs sha256:...`, after `source <commit>`, and the mutation receipt repeats it. When the shards of one kernel did not all run the same inputs, for example on two runner images, they still count, and the receipt's `inputs` is `null`.
 - **A file that is missing without an error.** A judge that skips a case because a file is absent still passes, with fewer cases. So each shard keeps what every judge reported for the unchanged kernel. The job `Unchanged kernels in the full checkout` runs the same judges once with every file present. The two summaries compare them, and any difference fails them.
 - **That this can fail.** The same job builds the tree without one judge tool, without `tools/canonical.py` and without one scenario, in turn. Each run must fail or report something else.
@@ -199,9 +201,9 @@ GitHub names only the head of a pull request's run, not the merge that ran. Such
 
 - The head, merged with each commit of `main` it can have met, always gives exactly the listed files of the commit that cites.
 - None of those commits of `main` differs in a listed file under `.github/`. So a pull request can't vouch for itself with a changed workflow or script.
-- No pull request from that branch ever went anywhere but into `main`.
+- Every pull request that had been opened from that branch when the run began goes into `main`, and its base was never changed or rewritten.
 
-After a squash merge, the head isn't in `main`'s history, so nothing of that pull request is cited.
+After a squash or a rebase merge, the head isn't in `main`'s history. After a fast-forward, no commit of `main` merges it. In all three cases nothing of that pull request is cited.
 
 `cite_run.py` cites the run only if all of this holds:
 
@@ -213,11 +215,20 @@ In every other case the shards run, and the job says why in its summary. If the 
 
 **What a citing run leaves.** It keeps the cited receipts and logs as its own artifact, `cited-planted-defects`, with `citation.json`: this commit, its digest and toolchain, and the cited run's number, attempt, commit and head. The commit is what the receipts name: for a pull request that is the merge that ran, and the head is what GitHub names. Nothing in the receipts or logs is rewritten, so they still name the commit that ran. The two planted-defect summaries pass over the skipped shards only when the lookup succeeded in the same run and `cite_run.py check` accepts the artifact again. The collectors of the mutation and self-grant evidence read that artifact in place of the run's own shards, and refuse a run that has both.
 
-**When all jobs of a run are run again.** GitHub keeps what the earlier attempts left. So a lookup that cites nothing puts a note, `no-citation.json`, in the place of an earlier citation. And if an earlier attempt planted the defects itself, the lookup cites nothing, even if only a failed shard's findings are left. Otherwise the run would have both, and end red with nothing wrong. A lookup that never gets a machine leaves an old citation where it is. Running all jobs once more replaces it.
+**When all jobs of a run are run again.** GitHub keeps what the earlier attempts left. So a lookup that cites nothing puts a note, `no-citation.json`, in the place of an earlier citation. And if an earlier attempt planted the defects itself, the lookup cites nothing, even if only a failed shard's findings are left. Otherwise the run would have both, and end red with nothing wrong. A lookup that runs out of time leaves the note as well. One that never gets a machine leaves an old citation where it is, and running all jobs once more replaces it.
 
 **In the trace.** The reconciler asks GitHub again for the cited run and for a miss that was on record when the citing run looked, and asks git again about a pull request's run. It then binds the cited run beside the two producers, under `cited`. A trace whose shards were cited from any other run is refused.
 
-**Known limits.** A miss older than 90 days cannot be found, because GitHub no longer keeps it. A miss that finishes after the lookup does not undo that citation, but stops the next one. To see a digest's result fresh, start the workflow by hand.
+**When GitHub doesn't answer.** It gives up on a question that takes it about ten seconds, and an answer can break off. Then the lookup and the trace ask twice more. What GitHub refuses isn't asked again, and a list that changes while it is read isn't used.
+
+**Known limits.**
+
+- A miss older than 90 days cannot be found, because GitHub no longer keeps it. Whoever can delete a run deletes its miss as well.
+- A miss that finishes after the lookup does not undo that citation, but stops the next one.
+- A miss isn't looked for if its pull request was squashed or rebased, or went into another branch than `main` when it ran.
+- The lookup and its tests need git 2.38 or newer, for `git merge-tree --write-tree`.
+
+To see a digest's result fresh, start the workflow by hand.
 
 ## Planted defects of the Node checks
 

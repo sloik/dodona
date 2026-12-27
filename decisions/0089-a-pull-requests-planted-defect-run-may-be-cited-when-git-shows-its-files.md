@@ -9,8 +9,11 @@ governs:
   - .github/site/intent_trace_status.py
   - .github/site/mutation_status.py
   - .github/site/reconcile_trace.py
+  - .github/site/shard_tree.py
   - .github/workflows/checks.yml
   - .github/workflows/trace-reconciliation.yml
+  - conformance/project/mutation-receipt.test.js
+  - conformance/project/self-grant-evidence.test.js
   - docs/gap-checks.md
   - tools/check_repo.py
 supersedes: []
@@ -57,13 +60,17 @@ From what the shards themselves recorded between 24 December 2026, 23:30 UTC and
 
 **7. A run counts its own shards or cited ones, in every attempt.** All jobs of a run can be run again, and what the earlier attempts left is still there. If one of them planted the defects itself, the lookup cites nothing, even if all that is left is what a failed shard had found. If one of them cited and this one doesn't, a note takes the place of the old citation. Until now such a run could end red with nothing wrong ([issue 481](https://github.com/sloik/dodona/issues/481)).
 
+**8. In a shard, nothing runs but listed files, from the first step on.** Python looks for a module beside the script before it looks into its own library. So a file that nobody had listed, with the name `argparse.py` for example, could run in a shard before the checkout was removed, and no digest showed it. While only pushes to `main` were cited, such a file stood in `main` for everyone to see. A pull request can add it in one head and take it out again in the next, and the run of the first would then vouch for the merge. So the script that builds the tree runs from a folder that holds only it and the module it needs, both taken from the commit under test.
+
 ## What this does not settle
 
-- **Squash merges.** The head of a squashed pull request isn't in `main`'s history. Nothing is cited then, and the shards run as they do today.
+- **Squash merges, rebase merges and fast-forwards.** After the first two, the pull request's head isn't in `main`'s history. After the third, no commit of `main` merges it. Nothing is cited then, and the shards run as they do today.
 - **A push that comes while `main` itself still plants.** After a squash merge, or a change to the workflow, `main` has to plant for itself. Whatever is merged before that run has ended finds nothing to cite and plants as well. So nothing should be merged in that time.
 - **A pull request that changes a judge, or the tool that plants the defects.** Its run can be cited. The run on `main` would use the same changed tool and say the same, so planting again would show nothing new. The review of the change has to judge it.
 - **Somebody who may change `main`'s own rules.** Nothing in this repository stops them.
-- **A miss at a commit that isn't in `main`'s history,** because its pull request isn't merged, or because the branch was rewritten before the merge. It isn't looked for, just as a run there can't be cited.
+- **A miss at a commit that isn't in `main`'s history,** because its pull request isn't merged, was squashed or rebased, or because the branch was rewritten before the merge. It isn't looked for, just as a run there can't be cited.
+- **A miss in a pull request that went into another branch than `main` when it ran.** Its run met a commit of that branch, and the lookup tries only merges with `main`. To find such a miss, it would have to ask GitHub for the base of every failed run, which is hundreds of questions each time. None of the 349 pull requests until 27 December 2026 goes into another branch.
+- **Deleted runs.** Whoever can delete a run deletes its miss as well.
 - **Old misses, and misses that finish after the lookup.** Both limits of 0067 stay.
 
 ## Alternatives considered
@@ -76,10 +83,11 @@ From what the shards themselves recorded between 24 December 2026, 23:30 UTC and
 
 The tests come first and are seen to fail.
 
-1. **`cite_run.py`:** the walk, the question to git, and the misses. Each rule above has a test in a real git repository, and each is taken out once to see that a test objects.
+1. **`cite_run.py` and `shard_tree.py`:** the walk, the question to git, the misses, and the folder that the shard's script runs from. Each rule above has a test, those about git in a real repository, and each is taken out once to see that a test objects.
 2. **`reconcile_trace.py` and `intent_trace_status.py`:** a cited run may be a push to `main` or a pull request's run, with both commits. Anything else is refused as before.
-3. **`tools/check_repo.py`:** only the lookup may read other runs and their pull requests, and it may write nothing. The trace's permissions are held to the same. A lookup that cites nothing has to leave its note.
-4. **The [site guide](../.github/site/README.md) and [docs/gap-checks.md](../docs/gap-checks.md)** say what may be cited.
+3. **`tools/check_repo.py`:** only the lookup may read other runs and their pull requests, and it may write nothing. The trace's permissions are held to the same. A lookup that cites nothing has to leave its note, even when it runs out of time. The shard's first step is run among files that would take over the script if it ran in the checkout.
+4. **The two checks that read the shards' receipts for intents 0005 and 0006:** they accept a cited run of the same commit, which happens when a pull request's head runs twice. A test tries both on cited receipts, which nothing had done before the first real citation.
+5. **The [site guide](../.github/site/README.md) and [docs/gap-checks.md](../docs/gap-checks.md)** say what may be cited.
 
 This change touches listed files under `.github/`, so by rule 2 it is planted again on `main` when it is merged. The merges after it are the first that can save anything.
 

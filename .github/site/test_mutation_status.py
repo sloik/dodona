@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import subprocess
 import tempfile
 import tomllib
 import unittest
@@ -14,7 +15,11 @@ from unittest.mock import patch
 from mutation_status import (MODEL_TEST, OBLIGATIONS, PROJECT, PROVIDER_TEST, RECEIPT_TEST, extract_report, host,
                              reconcile_shards, stage_provider_logs, stage_receipt, write)
 import mutation_status
+import self_grant_status
+import shard_tree
+from kit_adequacy import select_shard, select_unit_shard
 from provider_receipts import ENGINES, PLATFORMS, SUITES, catalogue
+from test_cite_run import closing
 
 COMMIT = "1" * 40
 
@@ -167,6 +172,59 @@ class StatusEvidenceTests(unittest.TestCase):
         status["judged"]["intents"]["0005"]["criteria"]["2"]["checked_by"] = linked(OBLIGATIONS["1"], defects)
         with self.assertRaisesRegex(ValueError, "exact conformance check"):
             extract_report(run, status, status, defects=defects)
+
+
+class CitedEvidenceTests(unittest.TestCase):
+    """The two evidence tests that read the shards' receipts, on what a run keeps: its own, or those of a run that it cites. Without this,
+    the first run on main to cite another one would be the first to try them on a citation."""
+
+    INPUTS = "sha256:" + "3" * 64
+
+    def stage(self, root: pathlib.Path, ran: str) -> None:
+        """Both evidence folders for made-up logs over the real manifests, in which every shard ran `ran` and caught all its defects."""
+        planned = json.loads((mutation_status.ROOT / self_grant_status.CATALOGUE).read_text(encoding="utf-8"))
+        for kernel, folder in (("rust", "kernel"), ("javascript", "kernel2")):
+            path = mutation_status.ROOT / folder / "defects.json"
+            manifest, logs = json.loads(path.read_text(encoding="utf-8")), root / "kept" / kernel
+
+            def witnesses(defect: dict, wanted: dict = planned["plants"][kernel]) -> list[str]:
+                named = (defect.get("witness"), *(defect.get("model_witnesses") or {}).values(), wanted.get(defect["name"]))
+                return sorted({name for name in named if name}) or ["a case"]
+            for index in range(mutation_status.SHARDS):
+                caught = [{"defect": each["name"], "witnesses": witnesses(each)} for each in select_shard(manifest["defects"], index, mutation_status.SHARDS)]
+                caught += [{"defect": each["name"], "witnesses": [f"unit: {each['unit_witness']}"]} for each in select_unit_shard(manifest["unit_defects"], index, mutation_status.SHARDS)]
+                lines = "".join(json.dumps(line) + "\n" for line in (*caught, closing(kernel, manifest, index)))
+                write(logs / f"logs/plant-{kernel}-{index}/shard-{index}.log", shard_tree.log({"commit": ran, "inputs": self.INPUTS}, lines).encode("utf-8"))
+            receipt = reconcile_shards(path, logs / "logs", kernel, mutation_status.SHARDS, commit=ran)
+            write(logs / "receipt/mutation-receipt.json", json.dumps(receipt).encode("utf-8"))
+            stage_receipt(path.read_bytes(), logs, root / "evidence" / kernel, kernel, ran, mutation_status.SHARDS)
+        self.read = (self_grant_status.CATALOGUE, self_grant_status.CASES, *planned["kit"])
+        self.matched = {kernel: [*planned["kit"], planned["project"]] for kernel in ("rust", "javascript")}
+        for name in (*self.read, RECEIPT_TEST, self_grant_status.TEST):
+            write(root / name, (mutation_status.ROOT / name).read_bytes())
+
+    def fails(self, root: pathlib.Path, commit: str, citation: dict | None) -> int:
+        """How many of the two refuse the evidence of `commit` with this citation."""
+        write(root / mutation_status.SOURCE, json.dumps({"commit": commit, "shards": mutation_status.SHARDS, "citation": citation}).encode("utf-8"))
+        source = json.dumps({"commit": commit, "citation": citation, "inputs": {name: mutation_status.identity((root / name).read_bytes()) for name in self.read}}).encode("utf-8")
+        write(root / self_grant_status.SOURCE, source)
+        write(root / self_grant_status.OBSERVATION, json.dumps({"source": mutation_status.identity(source), "matched": self.matched}).encode("utf-8"))
+        return sum(subprocess.run(["node", "--test", str(root / name)], cwd=root, capture_output=True, check=False).returncode != 0 for name in (RECEIPT_TEST, self_grant_status.TEST))
+
+    def test_the_evidence_is_a_runs_own_or_cited_from_another_run_even_of_the_same_commit(self):
+        here, there = COMMIT, "2" * 40
+        cited = {"inputs": self.INPUTS, "run_id": 7, "run_attempt": 1, "commit": there, "head": "4" * 40}
+        with tempfile.TemporaryDirectory() as work:
+            own, earlier = pathlib.Path(work).resolve() / "own", pathlib.Path(work).resolve() / "earlier"
+            self.stage(own, here)
+            self.stage(earlier, there)
+            for what, root, citation, fail in (("its own shards", own, None, 0), ("a run of an earlier commit", earlier, cited, 0),
+                                               ("another run of the same commit", own, cited | {"commit": here}, 0),
+                                               ("the shards of another commit without a citation", earlier, None, 2),
+                                               ("a citation of another commit than the shards ran", earlier, cited | {"commit": "5" * 40}, 2),
+                                               ("a citation over other inputs", earlier, cited | {"inputs": "sha256:" + "6" * 64}, 2)):
+                with self.subTest(what=what):
+                    self.assertEqual(self.fails(root, here, citation), fail)
 
 
 def linked(check: str, defects: dict) -> list[str]:

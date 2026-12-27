@@ -44,6 +44,7 @@ import re
 import stat
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -319,11 +320,20 @@ def fetch_trace(sha: str, out: Path, *, list_artifacts, get_run, download, is_an
 
 
 def github_api(path: str) -> bytes:
-    try:
-        return subprocess.check_output(
-            ["gh", "api", "--hostname", "github.com", f"repos/{REPOSITORY}/{path}"], timeout=300)
-    except (OSError, subprocess.SubprocessError) as error:
-        raise ReconciliationError(f"GitHub could not be asked for {path}: {error}") from error
+    """The host's answer. It gives up on a question that takes it about ten seconds, and it can break off. Then it is asked twice more. What it
+    refuses, it would refuse again."""
+    for pause in (2, 10, None):
+        try:
+            done = subprocess.run(["gh", "api", "--hostname", "github.com", f"repos/{REPOSITORY}/{path}"], capture_output=True, timeout=300, check=False)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise ReconciliationError(f"GitHub could not be asked for {path}: {error}") from error
+        if done.returncode == 0:
+            return done.stdout
+        said = done.stderr.decode("utf-8", "replace").strip()[-300:]
+        if pause is None or re.search(r"\bHTTP 4\d\d\b", said):
+            break
+        time.sleep(pause)
+    raise ReconciliationError(f"GitHub could not be asked for {path}: {said}")
 
 
 def git_is_ancestor(commit: str, of: str) -> bool:
