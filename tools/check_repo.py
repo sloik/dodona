@@ -11410,7 +11410,7 @@ def provider_fixture_problems(cases: list[dict], rules: dict, guide: str, readme
     shown = [json.loads(text) for text in re.findall(r"^```text\n(\{\n.*?^\})\n```$", guide, re.M | re.S)]
     if [example for example in shown if "format" in example] != [complete]:
         found.append("the guide's example of a fixture is not the complete one the kit's cases start from")
-    if [run_provider_kit.provider_answers.site_has_its_shape(example) for example in shown if "kernels" in example] != [True]:
+    if [run_provider_kit.provider_answers.site_misfit(example) for example in shown if "kernels" in example] != [None]:
         found.append("the guide's example of a site file is not one the kit reads")
     for name, text in (("docs/writing-a-provider.md", guide), ("conformance/README.md", readme)):
         if "`fixture complete; no provider was run`" not in text:
@@ -12530,6 +12530,33 @@ def gap_a_record_says_when_it_is_built() -> None:
         problems.append(f"the check of records that say nothing is built found {found} among the planted ones")
 
 
+def unexplained_words(page: str, schema: dict) -> list[str]:
+    """The words a report can give a project, an intent or a check that the page's table doesn't explain, and a check's reasons."""
+    rows = re.findall(r"(?m)^\| (project|intent|check) ([^|]*) \| (.*) \|$", page.partition("\n## What the words mean\n")[2].partition("\n## ")[0])
+    said = {(who, word) for who, words, _ in rows for word in re.findall(r"`([\w-]+)`", words)}
+    said |= {("reason", word) for who, words, meaning in rows if (who, words) == ("check", "`unknown`") for word in re.findall(r"`([\w-]+)`", meaning)}
+    given = schema["$defs"]
+    may = {"project": given["project_verdict"], "reason": given["obligation"]["properties"]["reason"],
+           **{who: given[kind]["properties"]["status"] for who, kind in (("intent", "intent"), ("check", "obligation"))}}
+    return [f"{who} {word}" for who, words in may.items() for word in words["enum"] if (who, word) not in said]
+
+
+def gap_the_first_run_page_explains_every_word_of_a_report() -> None:
+    """The page's table left out four words an intent can have, and its row for `fulfilled` was wrong about one of them. A report
+    said `uncovered`, and its reader had expected `fulfilled`."""
+    page = (ROOT / "docs/first-run.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol/project-status.schema.json").read_text(encoding="utf-8"))
+    problems.extend(f"docs/first-run.md: its table of words does not explain {word}" for word in unexplained_words(page, schema))
+    table = page.partition("\n## What the words mean\n")
+    without = ["project passed", "intent uncovered", "intent overdue", "check conflict", "reason never-run"]
+    for lost in without:
+        who, word = lost.split()
+        row = {"reason": "check"}.get(who, who)
+        fewer = "\n".join(line.replace(f"`{word}`", word) if line.startswith(f"| {row} ") else line for line in table[2].split("\n"))
+        if unexplained_words(table[0] + table[1] + fewer, schema) != [lost]:
+            problems.append(f"the check of the first-run page's words does not notice that {lost} is gone")
+
+
 def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
     """The short report gave the final status and left it to the reader to find what holds the project back. A small model
     named nothing in 5 of 10 tries and allowed the delivery in one (issue 270)."""
@@ -12776,7 +12803,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_only_the_judge_names_a_runs_own_fields,
               gap_every_table_row_has_its_heads_cells,
               gap_a_record_says_when_it_is_built,
-              gap_the_short_report_says_why_a_project_is_not_passed, gap_a_changed_status_rule_is_listed]
+              gap_the_short_report_says_why_a_project_is_not_passed, gap_a_changed_status_rule_is_listed, gap_the_first_run_page_explains_every_word_of_a_report]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
@@ -17575,6 +17602,39 @@ for line in sys.stdin.buffer:
         self.assertEqual([name for name, (_, version) in taken.items() if version], ["ruler-runner"])
 
 
+class SiteFileTests(unittest.TestCase):
+    """The provider kit's site file is written by hand. Told only that it had the wrong shape, an author read the kit's source
+    to learn that it wants two kernels."""
+
+    def test_the_first_thing_wrong_in_a_site_file_is_named(self):
+        misfit = run_provider_kit.provider_answers.site_misfit
+        one, two = ({"command": [name, "check"], "path": name} for name in ("one", "two"))
+        ruler = {"name": "ruler", "version": "1", "path": "ruler"}
+        right = {"kernels": {"first": one, "second": two}, "executor": {"command": ["run"], "supplied_by": "me"}, "tools": [ruler]}
+        self.assertEqual([misfit(right), misfit(right | {"tools": []})], [None, None])
+        for told, wrong in {
+            "the file is no object with kernels, executor, tools": [right],
+            "the file has no executor": {key: right[key] for key in ("kernels", "tools")},
+            "the file has 'platform', which the kit does not know": right | {"platform": "x"},
+            "kernels is no object with first, second. The kit asks two kernels, called first and second": right | {"kernels": [one, two]},
+            "kernels has no second. The kit asks two kernels, called first and second": right | {"kernels": {"first": one}},
+            "kernels has 'third', which the kit does not know. The kit asks two kernels, called first and second": right | {"kernels": right["kernels"] | {"third": one}},
+            "the second kernel has no path": right | {"kernels": {"first": one, "second": {"command": ["two"]}}},
+            "the first kernel is no object with command, path": right | {"kernels": {"first": "one", "second": two}},
+            "executor has no supplied_by": right | {"executor": {"command": ["run"]}},
+            "the command of the second kernel is no list of words": right | {"kernels": {"first": one, "second": two | {"command": "two check"}}},
+            "the command of executor is no list of words": right | {"executor": {"command": [], "supplied_by": "me"}},
+            "tools is no list": right | {"tools": {"ruler": ruler}},
+            "tool 2 has no version": right | {"tools": [ruler, {"name": "level", "path": "level"}]},
+            "the path of the first kernel is no text, or says nothing": right | {"kernels": {"first": one | {"path": ""}, "second": two}},
+            "supplied_by is no text, or says nothing": right | {"executor": {"command": ["run"], "supplied_by": " "}},
+            "the version of tool 1 is no text, or says nothing": right | {"tools": [ruler | {"version": 1}]},
+            "the tool ruler is there twice": right | {"tools": [ruler, ruler | {"version": "2"}]},
+        }.items():
+            with self.subTest(told=told):
+                self.assertEqual(misfit(wrong), told)
+
+
 class PinnedExecutorTests(unittest.TestCase):
     """The provider kit's executor for any pinned tool (issue 475), at its own interface: a batch in, reports out."""
 
@@ -19553,6 +19613,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(MatchActTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(AttemptListTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceConfirmationTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(SiteFileTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PinnedExecutorTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ObservationReportTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TrialObservationTests))
