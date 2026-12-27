@@ -8981,6 +8981,7 @@ OWN_PROVIDER_PLANTS = {
     "its report has a line for a list that is empty": ('for row in answer["trusted_base"] if row["items"]]', 'for row in answer["trusted_base"]]',
                                                        "test_what_results_take_for_granted_is_their_providers_word"),
     "an assumption can write a line of the report": ("status.printable_label(item).replace(", "item.replace(", "test_no_name_can_write_a_line_of_the_report"),
+    "a refusal can write a line of the report": ("one_line(str(err))", "str(err)", "test_no_name_can_write_a_line_of_the_report"),
     "one assumption reads like two": (""".replace('"', '\\\\"')""", "", "test_what_results_take_for_granted_is_their_providers_word"),
     "a list that isn't whole reads as if it were": ('if given.get("stated", True) else', "if True else", "test_what_results_take_for_granted_is_their_providers_word"),
     "its report keeps to itself how the runs were isolated": ("    if had:\n", "    if False:\n", "test_a_pass_with_too_little_isolation_says_so"),
@@ -18597,10 +18598,12 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             told = self.said(*words, answer=answer)[1]
             self.assertTrue(told.isascii() and told.isprintable() is False and "\x1b" not in told)
         config = self.project / "dodona.toml"
-        config.write_text(config.read_text(encoding="utf-8").replace("dodona.node-test", "x\\nproject passed"), encoding="utf-8")
+        written = config.read_bytes()  # as bytes, because no kernel reads the line ends that Windows would write
+        config.write_bytes(written.replace(b"dodona.node-test", "x\u2028project passed".encode()))  # the one line break that a name in this file can hold
         ended, told = self.said("site")
         self.assertEqual((ended, len(told.splitlines())), (2, 1))
-        config.write_text(config.read_text(encoding="utf-8").replace("x\\nproject passed", "dodona.node-test"), encoding="utf-8")
+        self.assertIn("x\\u2028project passed, and no folder in providers/ holds it", told)
+        config.write_bytes(written)
         here = {"dodona.intent.markdown": {"command": ["p"], "tools": {}}, "dodona.node-test": {"command": ["p"], "tools": {"x\nproject passed": None}}}
         with patch.object(self.use, "providers_here", return_value=here), patch.object(self.use.shutil, "which", return_value="node-here"), \
                 patch.object(self.use, "tool_here", return_value={"name": "x\nproject passed", "version": "1", "path": "there"}):
