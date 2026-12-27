@@ -247,6 +247,13 @@ function statedReach(records) {
   return vocabulary.isReach(reach) ? reach : 'not-stated';
 }
 
+// What the results that count take for granted (decision 0093, rule 3): every text in their own
+// lists, and whether each of them has a list. One of another shape says nothing.
+function grantedBy(records) {
+  const lists = records.map((body) => body.trusted_base).filter(vocabulary.isGranted);
+  return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };
+}
+
 // The level an obligation shows: the strongest of its counting records if it passed, otherwise none.
 function obligationLevel(status, records) {
   return status === 'passed' ? strongestOf(records.map(statedLevel)) : 'none';
@@ -640,6 +647,7 @@ function report(state, ledger) {
       if (last?.kind === 'unsupported') Object.assign(judged, { reason: 'unsupported', unsupported_reason: last.body.reason });
       else if (last !== undefined) Object.assign(judged, { reason: last.body.outcome, undecided: { reason: last.body.reason, by: last.body.by } });
     } else if (judged.status !== 'conflict') judged.reach = statedReach(records);
+    if (judged.status !== 'unknown') judged.trusted_base = grantedBy(records);
     put(obligations, name, judged);
     put(levels, name, obligationLevel(judged.status, records));
   }

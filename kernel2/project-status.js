@@ -5,8 +5,8 @@
 //
 // In:  one JSON object on standard input (the contract gives its fields).
 // Out: {"judged", "report", "coverage", "policy_source", "ledger", "not_served",
-//       "not_checkable", "not_checkable_why", "not_matched", "not_given", "policy_not_applied",
-//       "project_doubts", "project_status"},
+//       "not_checkable", "not_checkable_why", "not_matched", "not_given", "trusted_base",
+//       "policy_not_applied", "project_doubts", "project_status"},
 //      or {"refused": REASON, "detail": TEXT}. Either way the command exits 0.
 //
 // The steps run in the contract's order; the first rule broken gives the reason and
@@ -527,7 +527,9 @@ function recordOn(wire, record) {
   };
 }
 
-async function ask(root, site, binding, capability, body, keep = null, record = null) {
+// What the provider's manifest takes for granted in all its results is added to `granted`
+// (decision 0093, rule 5).
+async function ask(root, site, binding, capability, body, granted, keep = null, record = null) {
   const child = processes.start(site.providers[binding.provider].command, root);
   if (child.pid === undefined) {
     await child.exited;
@@ -545,6 +547,7 @@ async function ask(root, site, binding, capability, body, keep = null, record = 
   }
   // Reached only with an answer: a reason the session broke with is thrown above, and stands.
   if (!processes.confirmed(ended)) throw teardownStop(`binding ${binding.name}`, ended);
+  granted.push({ binding: binding.name, provider: binding.provider, items: sortedSet(answer.manifest.trusted_base) });
   return answer;
 }
 
@@ -590,7 +593,7 @@ function toolsGiven(site, binding, manifest, declared, ruledOut) {
 // `kept`, given only by the run command, is a list each session of a binding that lists
 // obligation.check is added to as soon as its answer is read, so that whoever holds the
 // list can end it on any later refusal as well as at the end of the run.
-async function obligationsOf(root, site, digests, { bindings, tools: declared }, claims, kept = null, record = null) {
+async function obligationsOf(root, site, digests, { bindings, tools: declared }, claims, granted, kept = null, record = null) {
   const found = new Map();
   const listed = [];
   const refused = [];
@@ -604,7 +607,7 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
       session = held;
       kept.push(held);
     } : null;
-    const { manifest, body } = await ask(root, site, binding, 'obligation.enumerate', request, keep, record);
+    const { manifest, body } = await ask(root, site, binding, 'obligation.enumerate', request, granted, keep, record);
     const items = own(body, 'obligations');
     const rejected = Object.hasOwn(body, 'rejected') ? body.rejected : [];
     if (!Array.isArray(items) || !Array.isArray(rejected) || !rejected.every((entry) => isString(own(entry, 'name')))
@@ -736,14 +739,14 @@ function definitionHasShape(item) {
     && isStrings(own(item, 'depends_on')) && isStrings(own(item, 'files')) && item.files.length > 0;
 }
 
-async function definitionsOf(root, site, bindings, claims, record) {
+async function definitionsOf(root, site, bindings, claims, granted, record) {
   const selected = bindings.filter((binding) => binding.capabilities.includes('definition.index')).sort(byName);
   if (selected.length === 0) return null;
   const indexed = [];
   for (const binding of selected) {
     const name = binding.name;
     const files = claims.get(name);
-    const { body } = await ask(root, site, binding, 'definition.index', { binding: name, files }, null, record);
+    const { body } = await ask(root, site, binding, 'definition.index', { binding: name, files }, granted, null, record);
     const definitions = own(body, 'definitions');
     const rejected = own(body, 'rejected');
     if (!Array.isArray(definitions) || !definitions.every(definitionHasShape) || !Array.isArray(rejected)
@@ -794,11 +797,11 @@ function refusedFile(entry) {
   return said.length > 0 ? `${entry.path} (${said.join(': ')})` : entry.path;
 }
 
-async function intentsOf(root, site, bindings, listed, claims, record, requireTouches, projectName = null) {
+async function intentsOf(root, site, bindings, listed, claims, granted, record, requireTouches, projectName = null) {
   const answers = [];
   const authored = [];
   for (const binding of bindings.filter((b) => b.capabilities.includes('intent.index')).sort(byName)) {
-    const { body } = await ask(root, site, binding, 'intent.index', { binding: binding.name, files: claims.get(binding.name), obligations: listed }, null, record);
+    const { body } = await ask(root, site, binding, 'intent.index', { binding: binding.name, files: claims.get(binding.name), obligations: listed }, granted, null, record);
     const items = own(body, 'intents');
     const rejected = Object.hasOwn(body, 'rejected') ? body.rejected : [];
     const amendments = Object.hasOwn(body, 'amendments') ? body.amendments : [];
@@ -1099,11 +1102,12 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
       }
     }
   }
-  const definitions = await definitionsOf(root, site, bindings, claims, record);
+  const granted = [];
+  const definitions = await definitionsOf(root, site, bindings, claims, granted, record);
   // Steps 5 to 7.
-  const obligations = await obligationsOf(root, site, digests, project, claims, kept, record);
+  const obligations = await obligationsOf(root, site, digests, project, claims, granted, kept, record);
   const { intents, parent, touches, unread, authored, unknownScope, unresolvedScope, unmatched, missing } = await intentsOf(
-    root, site, bindings, obligations.listed, claims, record, definitions !== null, projectName,
+    root, site, bindings, obligations.listed, claims, granted, record, definitions !== null, projectName,
   );
   // Step 8.
   const read = entriesOf(root, asked.owner_ledger, asked.ledgers);
@@ -1136,7 +1140,7 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
   const report = ownReport(judged);
   const touchCollisions = definitions === null ? null : touchReport(definitions, touches);
   return {
-    judged, report, policy, obligations, intents, parent, unread, unknownScope, unresolvedScope, unmatched, missing, read, notServed, touchCollisions,
+    judged, report, policy, obligations, granted, intents, parent, unread, unknownScope, unresolvedScope, unmatched, missing, read, notServed, touchCollisions,
   };
 }
 
@@ -1209,7 +1213,7 @@ function levelOf(record, policy) {
 
 // The output, from a snapshot: doubts, coverage (step 11) and the status as stated.
 function reportOf(asked, {
-  judged, report, policy, obligations, intents, parent, unread, unknownScope, unresolvedScope, unmatched, missing, read, notServed, touchCollisions,
+  judged, report, policy, obligations, granted, intents, parent, unread, unknownScope, unresolvedScope, unmatched, missing, read, notServed, touchCollisions,
 }) {
   const doubts = [];
   if (asked.policy.not_applied.length > 0) doubts.push(DOUBTS.policy);
@@ -1241,6 +1245,7 @@ function reportOf(asked, {
     not_checkable_why: obligations.why,
     not_matched: missing,
     not_given: obligations.notGiven,
+    trusted_base: canonicalSet(granted),
     policy_not_applied: asked.policy.not_applied,
     project_doubts: doubts,
     project_status: doubts.length > 0 && (status === 'passed' || status === 'nothing-required') ? 'unknown' : status,

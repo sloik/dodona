@@ -391,9 +391,10 @@ async function exchange(check, body) {
   if ('final' in reply) {
     const problem = rules.finalProblem(reply.final, check.rules);
     if (problem !== null) return { outcome: 'refused', reason: problem };
-    const { verdict, strength, reason, reach } = reply.final;
+    const { verdict, strength, reason, reach, trusted_base: granted } = reply.final;
     const result = { outcome: 'final', verdict, strength };
     if (reach !== undefined) result.reach = reach;
+    if (granted !== undefined) result.granted = granted;
     if (verdict === 'unsupported' && isReason(reason)) result.reason = reason;
     if (verdict !== 'passed' && verdict !== 'failed' && isString(reason)) result.said = reason;
     return result;
@@ -564,6 +565,7 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = nul
       if (step.verdict === 'passed' || step.verdict === 'failed') {
         record.end.runs = record.receipts;
         if (step.reach !== undefined) record.end.reach = step.reach;
+        if (step.granted !== undefined) record.end.granted = step.granted;
       }
     } else if (step.outcome === 'refused') record.end = { outcome: 'refused', reason: step.reason };
   };
@@ -677,6 +679,7 @@ function recordVerdicts(asked, sessions, snapshot, ends, { waitMs = LEDGER_WAIT_
           strength: end.strength,
           level: LEVEL_OF_RANK[end.strength.rank],
           ...(end.reach === undefined ? {} : { reach: end.reach }),
+          ...(end.granted === undefined ? {} : { trusted_base: end.granted }),
           runs: end.runs,
         },
       });

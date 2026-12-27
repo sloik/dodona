@@ -459,7 +459,7 @@ test('plan through the status command\'s own steps and status rules', async () =
       + '[[binding]]\nname = "alpha"\nprovider = "t.check"\ncapabilities = ["obligation.enumerate", "obligation.check"]\nmatch = ["n/*.txt"]\n');
     fs.writeFileSync(path.join(root, 'code', 'provider.js'), PROVIDER);
     fs.writeFileSync(path.join(root, 'code', 'answers.json'), JSON.stringify({
-      manifest: { protocol: '0.2', name: 't.check', version: '1.0.0', capabilities: [{ capability: 'obligation.enumerate' }, { capability: 'obligation.check' }], tools: [] },
+      manifest: { protocol: '0.2', name: 't.check', version: '1.0.0', capabilities: [{ capability: 'obligation.enumerate' }, { capability: 'obligation.check' }], tools: [], trusted_base: [] },
       answers: {
         zeta: { obligations: [obligation('a1', 'm/a.txt'), obligation('z2', 'm/a.txt')], rejected: [{ name: 'z2' }, { name: 'ghost' }] },
         alpha: { obligations: [obligation('z1', 'n/b.txt'), obligation('c1', 'n/b.txt'), obligation('b1', 'n/b.txt')] },
@@ -542,6 +542,7 @@ const MANIFEST = {
   protocol: '0.2', name: 't.check', version: '1.0.0',
   capabilities: [{ capability: 'obligation.enumerate' }, { capability: 'obligation.check', strength: { class: 'c', rank: 'bounded' } }],
   tools: [{ name: 'checker' }],
+  trusted_base: ['the machine'],
 };
 
 // A project of `bindings` ([name, capabilities, folder]) answered from `answers`, each
@@ -1920,7 +1921,8 @@ test('the run command checks, records and reports as status does, with counts', 
     asked.transcript = 'transcript.json';
     const out = command('run', Buffer.from(JSON.stringify(asked)), root);
     assert.deepEqual(Object.keys(out), ['judged', 'report', 'coverage', 'policy_source', 'ledger', 'not_served', 'not_checkable',
-      'not_checkable_why', 'not_matched', 'not_given', 'policy_not_applied', 'project_doubts', 'project_status', 'counts', 'not_answered']);
+      'not_checkable_why', 'not_matched', 'not_given', 'trusted_base', 'policy_not_applied', 'project_doubts', 'project_status', 'counts', 'not_answered']);
+    assert.deepEqual(out.trusted_base, [{ binding: 'zeta', provider: 't.check', items: ['the machine'] }]);
     assert.deepEqual(out.counts, { obligations: 2, reused: 0, checked: 2, ...COUNT_ZERO, passed: 1, failed: 1, not_checkable: 1 });
     const { counts, not_answered: silent, ...reported } = out;
     countsAddUp(counts);

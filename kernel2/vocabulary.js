@@ -18,10 +18,16 @@ function isReach(value) {
     && Object.values(value.stated).every((stated) => isString(stated) || Number.isSafeInteger(stated));
 }
 
+// What a result or a provider takes for granted (decision 0093, rule 2): texts, none of them empty.
+function isGranted(value) {
+  return Array.isArray(value) && value.every((text) => isString(text) && text !== '');
+}
+
 module.exports = {
   isString,
   isReason,
   isReach,
+  isGranted,
   GATES: ['hard', 'soft', 'deferred'],
   CHECKS: ['unknown', 'passed', 'failed', 'conflict'],
   VERDICTS: ['passed', 'failed'],
