@@ -41,11 +41,11 @@ class Unreadable(Exception):
 
 
 class Control(NamedTuple):
-    """One change that a check has to refuse. Without `find` the file is new."""
+    """One change that a check has to refuse. Without `find` the file is new, and without `replace` too it goes."""
     check: str
     file: str
     find: str | None
-    replace: str
+    replace: str | None
     says: str
 
 
@@ -53,11 +53,11 @@ def read(root: pathlib.Path) -> tuple[dict[str, Control], dict[str, str]]:
     """The control of each check that has one, and the reason of each that has none."""
     try:
         said = read_answer((root / LIST).read_text(encoding="utf-8"))
-        controls = [Control(**{"find": None} | entry) for entry in said.pop("controls")]
+        controls = [Control(**{"find": None, "replace": None} | entry) for entry in said.pop("controls")]
         reasons = [(entry.pop("check"), entry.pop("reason"), entry) for entry in said.pop("without")]
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
         raise Unreadable(f"{LIST} cannot be read: {type(err).__name__}: {err}") from None
-    words = [word for one in controls for word in (one.check, one.file, one.find or "", one.replace, one.says)] + [word for name, reason, _ in reasons for word in (name, reason)]
+    words = [word for one in controls for word in (one.check, one.file, one.find or "", one.replace or "", one.says)] + [word for name, reason, _ in reasons for word in (name, reason)]
     if said or any(more for _, _, more in reasons) or not all(isinstance(word, str) for word in words):
         raise Unreadable(f"{LIST} holds something that is no control and no reason")
     names = [one.check for one in controls] + [name for name, _, _ in reasons]
@@ -71,12 +71,16 @@ def misfit(root: pathlib.Path, one: Control) -> str | None:
     place = root / one.file
     if not one.says.strip():
         return "it does not say what the check has to report"
-    if one.find is None:
+    if one.find is None and one.replace is not None:
         return f"{one.file} is there already" if place.exists() else None
-    if one.find == one.replace or not one.find:
+    if one.find == one.replace is not None or one.find == "":
         return "it changes nothing"
     if not place.is_file():
         return f"there is no file {one.file}"
+    if one.find is None:
+        return None
+    if one.replace is None:
+        return "it does not say what takes the place of its text"
     times = place.read_bytes().count(one.find.encode())
     return None if times == 1 else f"its text stands {times} times in {one.file}, and it has to stand there once"
 
@@ -136,7 +140,9 @@ def fault(place: pathlib.Path, one: Control) -> str | None:
         return f"it does not pass in a copy that nothing was changed in: {died or before[0]}"
     target = place / one.file
     try:
-        if one.find is None:
+        if one.replace is None:
+            git(place, "rm", "-q", "--", one.file)
+        elif one.find is None:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(one.replace.encode())
             git(place, "add", "--intent-to-add", "--force", "--", one.file)  # a file that git does not know is no part of the repository

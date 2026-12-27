@@ -1380,7 +1380,7 @@ PULL_REQUEST_TYPES = ["opened", "synchronize", "reopened", "ready_for_review"]
 DRAFT_WORKFLOWS = {
     "checks": (("checks", "windows_kernel", "windows_project", "cite", "unchanged-kernels", "planted-defects-rust-shards", "planted-defects-js-shards"),
                ("require-macos", "require-linux", "windows-check", "planted-defects-rust", "planted-defects-js")),
-    "lint": (("python-and-workflows", "javascript", "rust"), ("lint-all",)),
+    "lint": (("python-and-workflows", "javascript", "gap-checks", "rust"), ("lint-all",)),
     "metrics-self-test": (("self-test",), ()),
     "first-run": (("first-run", "first-run-macos"), ("first-run-all",)),
 }
@@ -3350,7 +3350,7 @@ def gap_abandoned_runs_are_rerun_once() -> None:
             ("a changed gate step", {**workflows, "lint.yml": lint.replace(
                 "- name: Require successful completion of every lint job", "- name: Require every lint job", 1)}),
             ("a summary that needs one job fewer", {**workflows, "lint.yml": lint.replace(
-                "needs: [scope, python-and-workflows, javascript, rust]", "needs: [scope, python-and-workflows, rust]", 1)}),
+                "needs: [scope, python-and-workflows, javascript, gap-checks, rust]", "needs: [scope, python-and-workflows, gap-checks, rust]", 1)}),
             ("an unswept macOS workflow", {**workflows, "extra.yml": "on: pull_request\npermissions: {}\njobs:\n"
                                            "  a: {runs-on: macos-26, steps: [{run: echo}]}\n"})):
         if not table_problems(texts, judge.WORKFLOWS, judge.SUMMARIES):
@@ -18897,7 +18897,7 @@ GAP_CHECKS = [gap_word, gap_names]
             check_gap_controls.git(self.root, *words)
 
     def keep(self, controls: list, without: dict | None = None) -> None:
-        entries = [{key: value for key, value in one._asdict().items() if not (key == "find" and value is None)} for one in controls]
+        entries = [{key: value for key, value in one._asdict().items() if value is not None} for one in controls]
         text = json.dumps({"controls": entries, "without": [{"check": name, "reason": reason} for name, reason in (without or {}).items()]})
         (self.root / check_gap_controls.LIST).write_text(text, encoding="utf-8")
 
@@ -18935,6 +18935,18 @@ GAP_CHECKS = [gap_word, gap_names]
         for one in (self.WORD, self.NEW, self.WORD):
             self.assertIsNone(check_gap_controls.fault(place, one))
             self.assertEqual(check_gap_controls.git(place, "status", "--porcelain", "--ignored"), "")
+
+    def test_a_file_can_go_too(self):
+        self.check_is("GAP_CHECKS = [", 'def gap_there() -> None:\n    if not (ROOT / "notes.md").is_file():\n        problems.append("notes.md is gone")\n\n\nGAP_CHECKS = [gap_there, ')
+        gone = check_gap_controls.Control("gap_there", "notes.md", None, None, "notes.md is gone")
+        self.keep([self.WORD, self.NEW, gone])
+        self.assertEqual(self.faults(), {})
+        place = check_gap_controls.copy(self.root, self.top / "copy")
+        for one in (gone, self.WORD, gone):
+            self.assertIsNone(check_gap_controls.fault(place, one))
+            self.assertEqual(check_gap_controls.git(place, "status", "--porcelain", "--ignored"), "")
+        self.assertIn("there is no file more.md", check_gap_controls.misfit(self.root, gone._replace(file="more.md")) or "it fits")
+        self.assertIn("does not say what takes the place of its text", check_gap_controls.misfit(self.root, self.WORD._replace(replace=None)) or "it fits")
 
     def test_the_copy_holds_what_is_not_committed_yet(self):
         (self.root / "notes.md").write_text("one goof word\n", encoding="utf-8")

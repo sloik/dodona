@@ -54,7 +54,7 @@ SUMMARIES = {
     "lint.yml": {
         "lint": {
             "gate": "Require successful completion of every lint job",
-            "needs": ["Classify changes (lint)", "lint (JavaScript)", "lint (Python and workflows)", "lint (Rust,"],
+            "needs": ["Classify changes (lint)", "lint (JavaScript)", "lint (Python and workflows)", "lint (Rust,", "lint (gap checks can fail)"],
         },
     },
     "metrics-self-test.yml": {},
