@@ -660,6 +660,7 @@ pub fn final_verdict(
     let shaped = matches!(f, Value::Object(_))
         && f.opt("attachments")
             .is_none_or(|a| objects_with(Some(a), &["path", "identity"]))
+        && f.opt("trusted_base").is_none_or(crate::status::takes_for_granted)
         && f.opt("reach").is_none_or(crate::status::is_reach);
     if !shaped {
         return Err("bad-final");
@@ -748,6 +749,9 @@ pub fn manifest(m: &Value) -> Option<(Vec<String>, Ceiling)> {
     }
     let constraint = |t: &Value| t.opt("constraint").is_none_or(|c| matches!(c, Value::String(_)));
     if !manifest.get("tools").array().iter().all(constraint) {
+        return None;
+    }
+    if !manifest.opt("trusted_base").is_some_and(crate::status::takes_for_granted) {
         return None;
     }
     let declared = field_of(manifest.opt("tools"), "name");
@@ -1572,17 +1576,18 @@ mod tests {
     fn manifests() {
         let m = v(
             r#"{"manifest":{"capabilities":[{"capability":"obligation.check",
-                     "strength":{"class":"test","rank":"bounded"}}],"tools":[{"name":"checker"}]}}"#,
+                     "strength":{"class":"test","rank":"bounded"}}],"tools":[{"name":"checker"}],"trusted_base":["t"]}}"#,
         );
         let (declared, ceiling) = manifest(&m).unwrap();
         assert_eq!(declared, ["checker"]);
         assert_eq!(ceiling, Some(("test".into(), "bounded".into())));
         assert!(manifest(&v(r#"{"manifest":{}}"#)).is_none());
         assert!(manifest(&v(r#"{"manifest":{"capabilities":{}}}"#)).is_none());
-        let bad = |caps: &str, tools: &str| {
-            let text = format!(r#"{{"manifest":{{"capabilities":{caps},"tools":{tools}}}}}"#);
+        let bad_with = |caps: &str, tools: &str, more: &str| {
+            let text = format!(r#"{{"manifest":{{"capabilities":{caps},"tools":{tools}{more}}}}}"#);
             manifest(&v(&text)).is_none()
         };
+        let bad = |caps: &str, tools: &str| bad_with(caps, tools, r#","trusted_base":[]"#);
         let check = r#"{"capability":"obligation.check"}"#;
         assert!(!bad(&format!("[{check}]"), r#"[{"name":"a.b_c-1"}]"#));
         assert!(bad(&format!("[{check},{check}]"), "[]"));
@@ -1597,6 +1602,11 @@ mod tests {
         assert!(bad(&format!("[{check}]"), r#"[{"name":""}]"#));
         assert!(bad(&format!("[{check}]"), "{}"));
         assert!(bad(&format!("[{check}]"), "null"));
+        // Decision 0093 rule 2: a list of texts, none of them empty, and never left out.
+        assert!(bad_with(&format!("[{check}]"), "[]", ""));
+        for granted in ["null", r#""t""#, r#"["t",1]"#, r#"[""]"#] {
+            assert!(bad_with(&format!("[{check}]"), "[]", &format!(r#","trusted_base":{granted}"#)));
+        }
     }
     #[test]
     fn input_of_the_wrong_shape_is_not_handled() {
@@ -1676,7 +1686,7 @@ mod tests {
     fn script(answers: &[&str]) -> Vec<u8> {
         let echo = json::encode(&json::string(wire::ECHO));
         let mut text = format!(
-            r#"{{"type":"manifest","echo":{echo},"manifest":{{"protocol":"0.2","capabilities":[{{"capability":"obligation.check","strength":{{"class":"test","rank":"bounded"}}}}],"tools":[{{"name":"checker"}}]}}}}"#
+            r#"{{"type":"manifest","echo":{echo},"manifest":{{"protocol":"0.2","capabilities":[{{"capability":"obligation.check","strength":{{"class":"test","rank":"bounded"}}}}],"tools":[{{"name":"checker"}}],"trusted_base":[]}}}}"#
         );
         text.push('\n');
         for (i, body) in answers.iter().enumerate() {

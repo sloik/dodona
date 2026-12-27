@@ -239,6 +239,13 @@ pub(crate) fn is_reach(value: &Value) -> bool {
             if stated.iter().all(|(_, v)| matches!(v, Value::Number(_) | Value::String(_))))
 }
 
+/// What a result or a provider takes for granted (decision 0093, rule 2): a list of texts,
+/// none of them empty.
+pub(crate) fn takes_for_granted(value: &Value) -> bool {
+    matches!(value, Value::Array(texts)
+        if texts.iter().all(|text| matches!(text, Value::String(t) if !t.is_empty())))
+}
+
 /// Whether an entry has the shape of one that explains a missing verdict: `unsupported`
 /// (decision 0042) has six fields, `undecided` (decision 0080) eight.
 fn explains(kind: &str, body: &Value) -> bool {
@@ -280,6 +287,23 @@ fn stated_reach(counting: &[&Value]) -> Value {
     let shown = counting.iter().max_by_key(|b| stated_level(b));
     let reach = shown.and_then(|b| b.opt("reach")).filter(|reach| is_reach(reach));
     reach.cloned().unwrap_or_else(|| json::string("not-stated"))
+}
+/// What the results that count take for granted (decision 0093, rule 3): every text in their
+/// own lists, sorted, each once, and whether each of them has a list. One of another shape
+/// says nothing.
+fn granted(counting: &[&Value]) -> Value {
+    let lists: Vec<&Value> = counting
+        .iter()
+        .filter_map(|b| b.opt("trusted_base"))
+        .filter(|list| takes_for_granted(list))
+        .collect();
+    let mut items: Vec<Value> = lists.iter().flat_map(|list| list.array()).cloned().collect();
+    items.sort_by(|x, y| json::key_order(x.str(), y.str()));
+    items.dedup_by(|x, y| x.str() == y.str());
+    json::object(vec![
+        ("items", Value::Array(items)),
+        ("stated", Value::Bool(lists.len() == counting.len())),
+    ])
 }
 /// A string inside an object inside the record, such as `actor.id`.
 fn sub<'a>(r: &'a Value, field: &str, name: &str) -> Option<&'a str> {
@@ -868,6 +892,9 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                 }
             } else if status != "conflict" {
                 f.push(("reach", stated_reach(&counting)));
+            }
+            if status != "unknown" {
+                f.push(("trusted_base", granted(&counting)));
             }
             obligations_out.push((name.clone(), json::object(f)));
         }

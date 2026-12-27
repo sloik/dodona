@@ -1105,14 +1105,22 @@ impl Drop for Session {
     }
 }
 impl Session {
-    /// Start the binding's provider in `root`, say hello, and read its manifest.
-    fn open(input: &Input, binding: &Binding) -> Step<Session> {
+    /// Start the binding's provider in `root`, say hello, and read its manifest. What
+    /// that takes for granted in all its results is added to `granted` (decision 0093 rule 5).
+    fn open(input: &Input, binding: &Binding, granted: &mut Vec<Value>) -> Step<Session> {
         // Step 3 has made sure the site has this provider.
         let command = match input.provider(&binding.provider) {
             Some(p) => &p.command,
             None => return stop("no-provider", binding.provider.clone()),
         };
-        Self::open_command(input, command, &binding.provider, Some(&binding.provider))
+        let s = Self::open_command(input, command, &binding.provider, Some(&binding.provider))?;
+        let items = sort_set(strings(s.manifest.opt("trusted_base")).unwrap_or_default());
+        granted.push(json::object(vec![
+            ("binding", json::string(&binding.name)),
+            ("provider", json::string(&binding.provider)),
+            ("items", texts(&items)),
+        ]));
+        Ok(s)
     }
 
     fn open_command(input: &Input, command: &[String], subject: &str, expected_name: Option<&str>) -> Step<Self> {
@@ -1294,8 +1302,9 @@ fn consult(
     binding: &Binding,
     capability: &str,
     body: Value,
+    granted: &mut Vec<Value>,
 ) -> Step<(Value, Value)> {
-    let s = Session::open(input, binding)?;
+    let s = Session::open(input, binding, granted)?;
     asked_once(s, &binding.provider, capability, body)
 }
 
@@ -1328,8 +1337,9 @@ fn consult_and_keep(
     binding: &Binding,
     capability: &str,
     body: Value,
+    granted: &mut Vec<Value>,
 ) -> Step<(Value, Session)> {
-    let mut s = Session::open(input, binding)?;
+    let mut s = Session::open(input, binding, granted)?;
     match s.ask(capability, body) {
         Ok(body) => Ok((body, s)),
         Err(reason) => {
@@ -1554,6 +1564,7 @@ fn obligations(
     project: &Project,
     claims: &[(String, Vec<(String, String)>)],
     keep: bool,
+    granted: &mut Vec<Value>,
 ) -> Step<Obligations> {
     let mut out = Obligations {
         found: Vec::new(),
@@ -1576,10 +1587,10 @@ fn obligations(
         ]);
         // A session kept here is closed when it is dropped, on every refusal below.
         let (answer, manifest, session) = if keep && binding.serves("obligation.check") {
-            let (answer, s) = consult_and_keep(input, binding, "obligation.enumerate", body)?;
+            let (answer, s) = consult_and_keep(input, binding, "obligation.enumerate", body, granted)?;
             (answer, s.manifest.clone(), Some(s))
         } else {
-            let (answer, manifest) = consult(input, binding, "obligation.enumerate", body)?;
+            let (answer, manifest) = consult(input, binding, "obligation.enumerate", body, granted)?;
             (answer, manifest, None)
         };
         let bad = |why: &str| stop("bad-answer", format!("binding {}: {why}", binding.name));
@@ -1855,6 +1866,7 @@ fn definitions(
     input: &Input,
     bindings: &[Binding],
     claims: &[(String, Vec<(String, String)>)],
+    granted: &mut Vec<Value>,
 ) -> Step<Option<Vec<IndexedDefinition>>> {
     let selected = listing(bindings, "definition.index");
     if selected.is_empty() {
@@ -1871,7 +1883,7 @@ fn definitions(
             ("binding", json::string(name)),
             ("files", file_refs(files)),
         ]);
-        let (answer, _) = consult(input, binding, "definition.index", request)?;
+        let (answer, _) = consult(input, binding, "definition.index", request, granted)?;
         let definitions =
             list(answer.opt("definitions")).filter(|items| items.iter().all(definition_shaped));
         let rejected = list(answer.opt("rejected"))
@@ -2059,6 +2071,7 @@ fn intents(
     listed: &[(String, String)],
     require_touches: bool,
     project_name: Option<&str>,
+    granted: &mut Vec<Value>,
 ) -> Step<Intents> {
     let mut answers: Vec<Value> = Vec::new();
     let mut authored = Vec::new();
@@ -2083,7 +2096,7 @@ fn intents(
             ("files", file_refs(files)),
             ("obligations", obligations.clone()),
         ]);
-        let (answer, _) = consult(input, binding, "intent.index", body)?;
+        let (answer, _) = consult(input, binding, "intent.index", body, granted)?;
         let rejected = match answer.opt("rejected") {
             None => Some(&[][..]),
             Some(r) => {
@@ -2594,6 +2607,8 @@ fn children_of(i: &Value) -> Vec<String> {
 struct Snapshot {
     not_served: Vec<(String, String)>,
     obligations: Obligations,
+    /// What each provider that was asked takes for granted in all its results (decision 0093).
+    granted: Vec<Value>,
     intents: Intents,
     touch_collisions: Option<Value>,
     read: Ledgers,
@@ -2667,11 +2682,20 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
             }
         }
     }
-    let definitions = definitions(input, bindings, &claims)?;
+    let mut granted = Vec::new();
+    let definitions = definitions(input, bindings, &claims, &mut granted)?;
     // Steps 5 and 6.
-    let mut obligations = obligations(input, &project, &claims, keep)?;
+    let mut obligations = obligations(input, &project, &claims, keep, &mut granted)?;
     // Step 7.
-    let intents = intents(input, bindings, &claims, &obligations.listed, definitions.is_some(), project.name.as_deref())?;
+    let intents = intents(
+        input,
+        bindings,
+        &claims,
+        &obligations.listed,
+        definitions.is_some(),
+        project.name.as_deref(),
+        &mut granted,
+    )?;
     let touch_collisions = definitions.as_ref().map(|index| touch_report(index, &intents.touches));
     // Step 8.
     let read = ledgers(input)?;
@@ -2718,6 +2742,7 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
     Ok(Snapshot {
         not_served,
         obligations,
+        granted,
         intents,
         touch_collisions,
         read,
@@ -2872,6 +2897,7 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
     let Snapshot {
         not_served,
         obligations,
+        granted,
         intents,
         touch_collisions,
         read,
@@ -2956,6 +2982,7 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
         ("not_checkable_why", canonical_set(&obligations.refused)),
         ("not_matched", canonical_set(&intents.missing)),
         ("not_given", canonical_set(&obligations.not_given)),
+        ("trusted_base", canonical_set(&granted)),
         ("policy_not_applied", texts(&input.not_applied)),
         (
             "project_doubts",
@@ -3515,6 +3542,12 @@ mod run_input {
         pub(super) runs: usize,
     }
 
+    /// What a final may state beside its verdict that its evidence keeps word for word: how
+    /// far it looked and what it takes for granted (decisions 0080 and 0093).
+    const STATED: [&str; 2] = ["reach", "trusted_base"];
+    /// Those of them that a final states, each with its name.
+    type Stated = Vec<(&'static str, Value)>;
+
     /// What one answer to a check gives.
     #[derive(Debug)]
     pub(super) enum Answer {
@@ -3528,10 +3561,10 @@ mod run_input {
         /// `strength` as the provider gave it (null when it gave none). For
         /// `passed` and `failed`, `host::final_verdict` has bounded it by the
         /// manifest's class and rank; step 13 records it with the verdict.
-        /// `reach` is the final's own, as given (decision 0080). `said` is the
+        /// `stated` is what it states of [`STATED`], as given. `said` is the
         /// final's `reason` as the provider wrote it, where it gives no verdict
         /// (decision 0082 rule 3).
-        Verdict { verdict: String, strength: Value, reach: Option<Value>, reason: Option<String>, said: Option<String> },
+        Verdict { verdict: String, strength: Value, stated: Stated, reason: Option<String>, said: Option<String> },
         /// The check ends with no verdict, and is counted as `refused`.
         Refused(&'static str),
     }
@@ -3544,11 +3577,11 @@ mod run_input {
                     Answer::Run { number: b, run_key: l, run: s },
                 ) => a == b && k == l && json::encode(r) == json::encode(s),
                 (
-                    Answer::Verdict { verdict: a, strength: s, reach: p, reason: x, said: v },
-                    Answer::Verdict { verdict: b, strength: t, reach: q, reason: y, said: w },
+                    Answer::Verdict { verdict: a, strength: s, stated: p, reason: x, said: v },
+                    Answer::Verdict { verdict: b, strength: t, stated: q, reason: y, said: w },
                 ) => {
-                    let same = |c: &Option<Value>, d: &Option<Value>| c.as_ref().map(json::encode) == d.as_ref().map(json::encode);
-                    a == b && x == y && v == w && json::encode(s) == json::encode(t) && same(p, q)
+                    let text = |stated: &Stated| json::encode(&json::object(stated.clone()));
+                    a == b && x == y && v == w && json::encode(s) == json::encode(t) && text(p) == text(q)
                 }
                 (Answer::Refused(a), Answer::Refused(b)) => a == b,
                 _ => false,
@@ -3603,7 +3636,7 @@ mod run_input {
                         said: f.text("reason").filter(|_| verdict != "passed" && verdict != "failed").map(str::to_owned),
                         verdict,
                         strength: f.opt("strength").cloned().unwrap_or(Value::Null),
-                        reach: f.opt("reach").cloned(),
+                        stated: STATED.iter().filter_map(|k| Some((*k, f.opt(k)?.clone()))).collect(),
                     },
                     Err(reason) => Answer::Refused(reason),
                 })
@@ -3743,11 +3776,11 @@ mod run_input {
     #[derive(Debug)]
     pub(super) enum Ended {
         /// A verdict, from the provider's `final` or from the executor, with
-        /// the final's strength as the rules accepted it (null otherwise), the
-        /// reach it states and its own words for giving no verdict (`said`).
+        /// the final's strength as the rules accepted it (null otherwise), what
+        /// it states of [`STATED`] and its own words for giving no verdict (`said`).
         /// `reason` is why there is none: the host's own (`by_host`), or that of
         /// a provider that does not support the check (decision 0042).
-        Verdict { verdict: String, strength: Value, reach: Option<Value>, reason: Option<String>, said: Option<String> },
+        Verdict { verdict: String, strength: Value, stated: Stated, reason: Option<String>, said: Option<String> },
         /// No verdict: counted as `refused`.
         Refused(&'static str),
     }
@@ -3755,7 +3788,7 @@ mod run_input {
         /// An ending no final gave, with the host's reason if it has one.
         fn by_host(verdict: &str, reason: Option<&str>) -> Ended {
             let reason = reason.map(str::to_owned);
-            Ended::Verdict { verdict: verdict.to_owned(), strength: Value::Null, reach: None, reason, said: None }
+            Ended::Verdict { verdict: verdict.to_owned(), strength: Value::Null, stated: vec![], reason, said: None }
         }
     }
 
@@ -3786,7 +3819,7 @@ mod run_input {
     fn settle(answer: Answer, plan: usize, lane: usize, check: Check, ended: &mut Endings) -> Option<Open> {
         let how = match answer {
             Answer::Run { number, run_key, run } => return Some(Open { plan, lane, check, number, run_key, run }),
-            Answer::Verdict { verdict, strength, reach, reason, said } => Ended::Verdict { verdict, strength, reach, reason, said },
+            Answer::Verdict { verdict, strength, stated, reason, said } => Ended::Verdict { verdict, strength, stated, reason, said },
             Answer::Refused(reason) => Ended::Refused(reason),
         };
         ended[plan] = Some((how, check.runs));
@@ -4218,7 +4251,7 @@ mod run_input {
         let mut bodies = Vec::new();
         for f in finished.iter_mut() {
             let (kind, extra) = match &f.ended {
-                Ended::Verdict { verdict, strength, reach, .. } if verdict == "passed" || verdict == "failed" => {
+                Ended::Verdict { verdict, strength, stated, .. } if verdict == "passed" || verdict == "failed" => {
                     let Some(level) = level_of(strength) else {
                         f.ended = Ended::by_host("error", None);
                         continue;
@@ -4228,7 +4261,7 @@ mod run_input {
                         ("strength", strength.clone()),
                         ("level", json::string(level)),
                     ];
-                    fields.extend(reach.clone().map(|reach| ("reach", reach)));
+                    fields.extend(stated.iter().cloned());
                     fields.push(("runs", Value::Array(f.receipts.clone())));
                     ("evidence", fields)
                 }
@@ -4755,13 +4788,13 @@ mod run_input {
             Finished { binding: "t".to_owned(), name: name.to_owned(), runs: 1, receipts: vec![receipt], ended: e }
         }
         fn verdict(v: &str, strength: Value) -> Ended {
-            Ended::Verdict { verdict: v.to_owned(), strength, reach: None, reason: None, said: None }
+            Ended::Verdict { verdict: v.to_owned(), strength, stated: vec![], reason: None, said: None }
         }
         /// What a provider's own final leaves that gives no verdict.
         fn said(v: &str, words: Option<&str>) -> Ended {
             let words = words.map(str::to_owned);
             let reason = words.clone().filter(|w| v == "unsupported" && crate::status::is_reason(w));
-            Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reach: None, reason, said: words }
+            Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, stated: vec![], reason, said: words }
         }
         /// Decisions 0080 and 0082 rule 3. The kit judges the same through whole runs; here each ending stands alone.
         #[test]
@@ -5722,7 +5755,7 @@ mod run_input {
             let strength = v(r#"{"class":"model","rank":"bounded"}"#);
             assert_eq!(
                 answer(&mut ch, &mut check, Path::new(".")),
-                Ok(Answer::Verdict { verdict: "passed".into(), strength, reach: None, reason: None, said: None })
+                Ok(Answer::Verdict { verdict: "passed".into(), strength, stated: vec![], reason: None, said: None })
             );
         }
 
@@ -5758,12 +5791,13 @@ mod run_input {
             let error = r#"{"final":{"verdict":"error"}}"#;
             assert_eq!(
                 after_one_run(error),
-                Ok(Answer::Verdict { verdict: "error".into(), strength: Value::Null, reach: None, reason: None, said: None })
+                Ok(Answer::Verdict { verdict: "error".into(), strength: Value::Null, stated: vec![], reason: None, said: None })
             );
-            // How far the search looked is kept word for word.
-            let looked = r#"{"final":{"verdict":"failed","strength":{"class":"model","rank":"sampled"},"reach":{"finished":false,"stated":{"n":3}}}}"#;
-            match after_one_run(looked) {
-                Ok(Answer::Verdict { reach: Some(reach), .. }) => assert_eq!(json::encode(&reach), r#"{"finished":false,"stated":{"n":3}}"#),
+            // How far the search looked and what the result takes for granted are kept word for word.
+            let given = r#""reach":{"finished":false,"stated":{"n":3}},"trusted_base":["b","a","b"]"#;
+            let looked = format!(r#"{{"final":{{"verdict":"failed","strength":{{"class":"model","rank":"sampled"}},{given}}}}}"#);
+            match after_one_run(&looked) {
+                Ok(Answer::Verdict { stated, .. }) => assert_eq!(json::encode(&json::object(stated)), format!("{{{given}}}")),
                 other => panic!("{other:?}"),
             }
         }
@@ -6385,7 +6419,7 @@ mod run_input {
         fn executor_manifest() -> String {
             let echo = json::encode(&json::string(crate::wire::ECHO));
             format!(
-                r#"{{"type":"manifest","echo":{echo},"manifest":{{"name":"x","version":"1","protocol":"0.2","capabilities":[{{"capability":"run.submit"}}],"tools":[],"x-run-submit-store":"store-1"}}}}"#
+                r#"{{"type":"manifest","echo":{echo},"manifest":{{"name":"x","version":"1","protocol":"0.2","capabilities":[{{"capability":"run.submit"}}],"tools":[],"trusted_base":[],"x-run-submit-store":"store-1"}}}}"#
             ) + "\n"
         }
 
@@ -6516,6 +6550,7 @@ mod run_input {
                     kept: vec![],
                     checks: vec![],
                 },
+                granted: vec![],
                 intents: Intents {
                     judged: vec![],
                     touches: BTreeMap::new(),
