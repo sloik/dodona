@@ -311,6 +311,13 @@ function judgeUnitDefect(copy, defect, counts, spawn, records) {
   return `caught by unit test (${defect.unit_witness})`;
 }
 
+// Compare the first and last starts. Splitting would count 'aa' in 'aaa' only once.
+function plantedText(original, { find, replace }) {
+  const at = original.indexOf(find);
+  if (!find || at < 0 || at !== original.lastIndexOf(find)) return null;
+  return original.slice(0, at) + replace + original.slice(at + find.length);
+}
+
 // Runs the batch and returns the exit status. Every argument is for tests; the defaults are the real run.
 function main({
   spawn = spawnSync,
@@ -397,14 +404,14 @@ function main({
       for (const defect of defects) {
         const file = path.join(copy, defect.file);
         const original = fs.readFileSync(file, 'utf8');
-        const parts = original.split(defect.find);
+        const planted = plantedText(original, defect);
         let verdict;
-        if (parts.length !== 2) {
+        if (planted === null) {
           verdict = 'STALE';
           counts.stale += 1;
         } else {
           try {
-            fs.writeFileSync(file, parts.join(defect.replace));
+            fs.writeFileSync(file, planted);
             verdict = judgeDefect(copy, defect, counts, spawn, shard?.witnessLog ? records : null);
           } finally {
             // The next defect, and the removal, must find the file as it was.
@@ -416,14 +423,14 @@ function main({
       for (const defect of unitDefects) {
         const file = path.join(copy, defect.file);
         const original = fs.readFileSync(file, 'utf8');
-        const parts = original.split(defect.find);
+        const planted = plantedText(original, defect);
         let verdict;
-        if (parts.length !== 2) {
+        if (planted === null) {
           verdict = 'STALE';
           unitCounts.stale += 1;
         } else {
           try {
-            fs.writeFileSync(file, parts.join(defect.replace));
+            fs.writeFileSync(file, planted);
             verdict = judgeUnitDefect(copy, defect, unitCounts, spawn, shard?.witnessLog ? records : null);
           } finally {
             fs.writeFileSync(file, original);
@@ -684,7 +691,7 @@ function sleep(ms) {
 }
 
 module.exports = {
-  JUDGES, REMOVE_ATTEMPTS, UNIT_TESTS, auxiliaryVerdict, judgeCopy, loads, main, readDefects,
+  JUDGES, REMOVE_ATTEMPTS, UNIT_TESTS, auxiliaryVerdict, judgeCopy, loads, main, plantedText, readDefects,
   runUnitWitness, scenarioVerdict, supervise,
 };
 

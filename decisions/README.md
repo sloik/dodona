@@ -121,10 +121,10 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0081](0081-a-node-tests-cases-count-as-its-own-and-a-test-file-without-a-test-is-refused.md) | A Node test's cases count as its own, and a test file without a test is refused | proposed |
 | [0082](0082-a-report-says-why-something-was-refused-missed-or-left-without-an-answer.md) | A report says why something was refused, missed or left without an answer | accepted |
 | [0084](0084-an-approval-of-a-policy-names-the-one-it-replaces-and-a-later-word-ends-it.md) | An approval of a policy names the one it replaces, and a later word ends it | proposed |
-| [0085](0085-each-node-test-file-is-one-check-and-its-verdict-is-nodes-own.md) | Each Node test file is one check, and its verdict is Node's own | proposed |
-| [0086](0086-an-answer-may-leave-its-file-lists-out-and-a-key-holds-one-digest-for-each-list.md) | An answer may leave its file lists out, and a key holds one digest for each list | proposed |
-| [0087](0087-two-stars-in-a-pattern-stand-for-any-number-of-folders.md) | Two stars in a pattern stand for any number of folders | proposed |
-| [0088](0088-installed-packages-are-a-tool-that-stands-in-the-projects-own-folder.md) | Installed packages are a tool that stands in the project's own folder | proposed |
+| [0085](0085-each-node-test-file-is-one-check-and-its-verdict-is-nodes-own.md) | Each Node test file is one check, and its verdict is Node's own | accepted |
+| [0086](0086-an-answer-may-leave-its-file-lists-out-and-a-key-holds-one-digest-for-each-list.md) | An answer may leave its file lists out, and a key holds one digest for each list | accepted |
+| [0087](0087-two-stars-in-a-pattern-stand-for-any-number-of-folders.md) | Two stars in a pattern stand for any number of folders | accepted |
+| [0088](0088-installed-packages-are-a-tool-that-stands-in-the-projects-own-folder.md) | Installed packages are a tool that stands in the project's own folder | accepted |
 | [0089](0089-a-pull-requests-planted-defect-run-may-be-cited-when-git-shows-its-files.md) | A pull request's planted-defect run may be cited when git shows its files | proposed |
 | [0090](0090-a-name-inside-a-tool-may-be-long-hold-a-colon-and-differ-from-another-only-in-case.md) | A name inside a tool may be long, hold a colon, and differ from another only in case | proposed |
 | [0092](0092-a-tool-in-a-version-that-was-ruled-out-is-not-given-to-a-check.md) | A tool in a version that was ruled out is not given to a check | proposed |

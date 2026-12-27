@@ -1,8 +1,8 @@
 """Whether a run may cite a completed run over the same inputs instead of planting every defect again (decisions 0067 and 0089).
 
-    python .github/site/cite_run.py find RECORD DIRECTORY
-    python .github/site/cite_run.py check DIRECTORY
-    python .github/site/cite_run.py recheck DIRECTORY RUN FILE
+    python .github/site/cite_run.py find RECORD DIRECTORY [--checkout FOLDER]
+    python .github/site/cite_run.py check DIRECTORY [--checkout FOLDER]
+    python .github/site/cite_run.py recheck DIRECTORY RUN FILE [--checkout FOLDER]
 
 `find` reads RECORD, what shard_tree.py measured on this machine, and looks for one run to cite. It goes back through main's
 history from the commit checked out, as long as the listed files are the same, and takes the nearest run that planted its own
@@ -19,6 +19,9 @@ defects itself.
 
 `recheck` is for the trace: it asks again for the cited run, and for a miss that was already on record when RUN, the citing
 run, looked. It writes the cited run's facts to FILE and fails on anything it cannot confirm.
+
+Each asks git about FOLDER, or else about the checkout that this script stands in. The workflow starts the copy in the tree of
+listed files and names the checkout: beside this script, a file that nobody lists could stand in for a module it imports.
 """
 from __future__ import annotations
 
@@ -107,18 +110,29 @@ def before_merging(commit: str, host, own: list[str] | None = None) -> list[tupl
 
 
 def doubt(here: str, run: dict, commit: str, host) -> str | None:
-    """Why a pull request's run, made before `here` merged it, may have had other files than `commit`. None when git alone shows that it had not.
+    """Why a pull request's run, made before `here` merged it, may not speak for `commit`. None when git alone shows that it does.
 
     GitHub names the head of such a run. What ran was a merge of that head with main as it stood then, so each merge it can have been is made
     again, and all must give the listed files of `commit`. No commit of main it can have met may differ in a file of the site either: a pull
-    request that changes the workflow, or a script that vouches for a run, cannot vouch for itself."""
+    request that changes the workflow, or a script that vouches for a run, cannot vouch for itself. Nor may it have held a file, listed or
+    not, that neither that commit of main nor `here` holds. Such a file may have stood in for a module of one of those scripts."""
     opened = [each for each in host.opened(run["head_branch"]) if each["created_at"] <= run["created_at"]]
     if not opened or any(each["base"] != "main" or each["moved"] for each in opened):
         return "it can have been merged with another branch than main"
-    ours, site = host.files(commit), host.files(commit, SITE)
-    if any(host.files(base, SITE) != site or host.files(tree) != ours for base, tree in host.tested(run["head_sha"], here)):
-        return f"git does not show that it ran the listed files of {commit}"
+    ours, site, kept = host.files(commit), host.files(commit, SITE), host.paths(here)
+    for base, tree in host.tested(run["head_sha"], here):
+        if host.files(base, SITE) != site or host.files(tree) != ours:
+            return f"git does not show that it ran the listed files of {commit}"
+        if gone := host.paths(tree) - host.paths(base) - kept:
+            return f"it held {min(gone)!a}, which {here} does not, and nothing shows what that did there"
     return None
+
+
+def require_one_line(commit: str, host) -> None:
+    """Refuse when main once pointed to a commit that its own line, up to `commit`, has left. That is so after main was moved onto a branch that
+    had merged it. Git's first parents then name commits of the branch, not those that a run met."""
+    if left := {run["head_sha"] for run in host.runs("push") if on_main(run, "push")} & host.taken(commit).keys():
+        raise NotCited(f"main once pointed to {min(left)}, which its own history up to {commit} holds only beside its line")
 
 
 def candidate(event: str, commit: str, host, pulled: list[tuple[str, dict]]) -> dict:
@@ -233,6 +247,7 @@ def find(record: dict, event: str, folder: pathlib.Path, host, citing: int, root
     """Write the run that `citing` may cite into `folder`, or raise NotCited and leave nothing there."""
     if any(name.startswith(("plant-", "shard-outcome-")) for name in host.names(citing)):
         raise NotCited("an earlier attempt of this run planted the defects itself, and a run counts either its own shards or cited ones")
+    require_one_line(record["commit"], host)
     pulled = before_merging(record["commit"], host, own)
     run = candidate(event, record["commit"], host, pulled)
     held = {}
@@ -261,7 +276,9 @@ def find(record: dict, event: str, folder: pathlib.Path, host, citing: int, root
 
 def recheck(folder: pathlib.Path, commit: str, citing: int, host, root: pathlib.Path = ROOT) -> dict:
     """The cited run's facts, after asking for it again on behalf of the trace of `commit`."""
-    said, pulled = check(folder, commit, root), before_merging(commit, host)
+    said = check(folder, commit, root)
+    require_one_line(commit, host)
+    pulled = before_merging(commit, host)
     # Asked for by its attempt: running the cited run again later does not change what was cited.
     run = host.run(said["cited"]["run_id"], said["cited"]["run_attempt"])
     if any(run.get(name) != said["cited"][ours] for name, ours in (("id", "run_id"), ("run_attempt", "run_attempt"), ("head_sha", "head"))):
@@ -302,6 +319,10 @@ class History:
                 self._files[commit, under] = f"{commit} has no list that can be read"
         return self._files[commit, under]
 
+    def paths(self, commit: str) -> set[str]:
+        """The name of every tracked file of a commit or a tree, whether a shard lists it or not."""
+        return set(shard_tree.tracked(self.root, commit))
+
     def taken(self, commit: str) -> dict[str, str]:
         """Each commit that main's history, up to `commit`, got from a branch, and the commit of main that merged it."""
         parents = {each: rest for each, *rest in map(str.split, git(self.root, "rev-list", "--parents", commit).decode("ascii").splitlines())}
@@ -320,6 +341,8 @@ class History:
         """The commits of main with which `head` can have been merged for a test before `here` took it in: each that `head` does not hold,
         and the newest that it does."""
         main = self.first_parents(here)[1:]
+        if not main:
+            raise NotCited(f"{here} has no parent, so nothing shows what a run of {head} met")
         return main[:len(git(self.root, "rev-list", "--first-parent", main[0], f"^{head}").decode("ascii").split()) + 1]
 
     def tested(self, head: str, here: str) -> list[tuple[str, str]]:
@@ -382,7 +405,19 @@ class GitHub(History):
         return found, totals
 
     def _pages(self, path: str) -> list[dict]:
-        """A listing that says no total: it is complete when a page is not full."""
+        """A listing that says no total. What goes away while it is read moves the items across the pages, and one of them can fall between. So
+        if it has more than one page, it is read until two readings in a row name the same items."""
+        before = None
+        for _ in range(4):
+            found = self._reading(path)
+            names = [each["id"] for each in found] if len(found) >= 100 else []
+            if len(found) < 100 or names == before:
+                return found
+            before = names
+        raise NotCited(f"the host's answer to {path} changes each time it is read")
+
+    def _reading(self, path: str) -> list[dict]:
+        """The pages of such a listing, once: the last one is the first that is not full."""
         found: list[dict] = []
         for page in range(1, 100):
             said = json.loads(github_api(f"{path}{'&' if '?' in path else '?'}per_page=100&page={page}"))
@@ -462,18 +497,21 @@ def main() -> int:
     rechecking.add_argument("directory", type=pathlib.Path)
     rechecking.add_argument("run", type=int)
     rechecking.add_argument("file", type=pathlib.Path)
+    for command in (finding, checking, rechecking):
+        command.add_argument("--checkout", type=pathlib.Path, default=ROOT, help="the checkout to ask git about, when this script runs outside it")
     args = parser.parse_args()
+    root = args.checkout
     try:
-        commit = git(ROOT, "rev-parse", "HEAD").decode("ascii").strip()
+        commit = git(root, "rev-parse", "HEAD").decode("ascii").strip()
         if args.command == "find":
             event = os.environ.get("GITHUB_EVENT_NAME", "an unnamed event")
             branch = [os.environ["GITHUB_HEAD_REF"]] if os.environ.get("GITHUB_BASE_REF") == "main" else []
-            said = find(shard_tree.load(args.shard_record), event, args.directory, GitHub(), int(os.environ["GITHUB_RUN_ID"]),
-                        own=branch if event == "pull_request" else None)
+            said = find(shard_tree.load(args.shard_record), event, args.directory, GitHub(root), int(os.environ["GITHUB_RUN_ID"]),
+                        root=root, own=branch if event == "pull_request" else None)
         elif args.command == "check":
-            said = check(args.directory, commit)
+            said = check(args.directory, commit, root)
         else:
-            said = recheck(args.directory, commit, args.run, GitHub())
+            said = recheck(args.directory, commit, args.run, GitHub(root), root)
             args.file.write_text(json.dumps(said, indent=2) + "\n", encoding="utf-8")
     except (NotCited, Refused, ReconciliationError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(f"no run is cited: {type(error).__name__}: {error}", file=sys.stdout if args.command == "find" else sys.stderr)
