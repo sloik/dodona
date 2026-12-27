@@ -1720,6 +1720,13 @@
    "says": "and the trace would refuse them, so no commit could get a trace"
   },
   {
+   "check": "gap_the_update_bot_names_itself_in_its_commits",
+   "file": "renovate.json",
+   "find": "  \"commitBody\": \"Session: renovate\",\n",
+   "replace": "",
+   "says": "renovate.json says nothing that goes into every commit"
+  },
+  {
    "check": "gap_thin_coverage_is_shown",
    "file": "tools/status.py",
    "find": "        return ident\n",
