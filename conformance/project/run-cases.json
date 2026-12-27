@@ -1258,10 +1258,6 @@
             "o2": "passed"
           }
         },
-        "policy": {
-          "identity": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "reference": "differs"
-        },
         "touch_collisions": {
           "collisions": [
             {
@@ -23643,10 +23639,6 @@
      },
      "project": "passed"
     },
-    "policy": {
-     "identity": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "reference": "differs"
-    },
     "project_status": "unknown"
    },
    "input_edit": [
@@ -23910,10 +23902,6 @@
       "o2": "passed"
      },
      "project": "passed"
-    },
-    "policy": {
-     "identity": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "reference": "differs"
     },
     "project_status": "passed"
    },

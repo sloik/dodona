@@ -301,6 +301,8 @@ def judge(case: dict, host: list[str], tmp: pathlib.Path) -> tuple[list[str], li
         problems.append("the provider received an oversized run result")
     elif results:
         problems.append("the provider was asked to interpret a report the host should have withheld")
+    if "asked_to_interpret" in case and bool(results) != case["asked_to_interpret"]:
+        problems.append(f"the provider was {'given' if results else 'not given'} a run's report")
     if "distinct_run_keys" in case and len({g.get("run_key") for g in started}) != case["distinct_run_keys"]:
         problems.append(f"expected {case['distinct_run_keys']} runs each under its own key")
     return problems, unfinished

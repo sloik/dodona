@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import concurrent.futures
 import contextlib
 import copy
 import errno
@@ -12705,6 +12706,118 @@ def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
                 problems.append(f"tools/status.py: {name}: the short report says {said}, not {wanted}")
 
 
+PROVIDER_KIT = tuple(f"conformance/provider/{name}.py" for name in ("run_provider_kit", "provider_fixture", "planted_provider", "planted_site", "planted_verifier"))
+CASE_READERS = {  # what judges the cases of each file
+    "conformance/provider/cases.json": ("tools/run_provider_cases.py",),
+    "conformance/provider/check-cases.json": ("tools/run_check_cases.py",),
+    "conformance/provider/kit-cases.json": PROVIDER_KIT,
+    "conformance/provider/fixture-cases.json": PROVIDER_KIT,
+    "conformance/provider/answer-cases.json": PROVIDER_KIT,
+    "conformance/project/cases.json": ("tools/run_status_cases.py",),
+    "conformance/project/run-cases.json": ("tools/run_run_cases.py", "tools/run_status_cases.py"),
+}
+
+
+def _altered(value):
+    """The value with one part of it changed, for each of its parts."""
+    if isinstance(value, dict) and value:
+        for key, part in value.items():
+            yield from ({**value, key: other} for other in _altered(part))
+    elif isinstance(value, list) and value:
+        for at, part in enumerate(value):
+            yield from ([*value[:at], other, *value[at + 1:]] for other in _altered(part))
+    elif isinstance(value, (bool, int, str)):
+        yield not value if isinstance(value, bool) else value + 1 if isinstance(value, int) else f"{value}, changed"
+    else:
+        yield {"nobody": "expects this"} if value == {} else ["nobody expects this"] if value == [] else "nobody expects this"
+
+
+def _compared_with_the_reference(judge, case: dict, site: dict):
+    """What `judge` says about an expectation, given what the reference does with this case."""
+    scenario = ["node", str(ROOT / "kernel2" / "dodona-kernel2.js")]
+    if judge is run_run_cases:
+        ref = judge.run_case([*judge.REFERENCE, "--kernel", *scenario], [*judge.REFERENCE_STATUS, "--kernel", *scenario], case, site, "reference run")
+        if "refused" in case["expect"]:
+            return lambda expect: judge.refused_otherwise(expect, ref)
+        first = ref["first"]
+        return lambda expect: (judge.observations({**case, "expect": expect}, ref)
+                               + run_status_cases.expected_differences(first, first["report"], first["project_status"], expect))
+    named = "$" in json.dumps([case["ledgers"], case.get("owner_ledger")])
+    ref, asked = judge.reference_status(case, site, judge._preimages(case, site) if named else {})
+    if "refused" in case["expect"]:
+        return lambda expect: judge.refused_otherwise(expect, ref, asked)
+    report = judge.scenario_report(scenario, ref["judged"])
+    judge.reconcile_report(ref, report)
+    status = report["project"]["status"]
+    headline = "unknown" if ref["project_doubts"] and status in ("passed", "nothing-required") else status
+    return lambda expect: judge.expected_differences(ref, report, headline, expect)
+
+
+def gap_every_expectation_of_a_case_is_compared() -> None:
+    """A case can expect something that its judge never looks at. It then passes there, whatever a command does. Three run cases did, five host cases
+    had a field that nothing read, and a new status case passed before anything was built for it."""
+    for name, readers in CASE_READERS.items():
+        read = {node.value for reader in readers for node in ast.walk(ast.parse((ROOT / reader).read_text(encoding="utf-8")))
+                if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+        fields = {field for case in json.loads((ROOT / name).read_text(encoding="utf-8"))["cases"] for field in case} - {"why"}
+        problems.extend(f"{name}: no judge reads the field {field!r} of its cases" for field in sorted(fields - read))
+    # Two expectations need a provider that is late, and unit tests show both. Another only turns a rule on.
+    elsewhere = {("refusal", "deadline_phase"), ("refusal", "provider_messages"), ("report", "no_sample_dispatch")}
+    # Not every system can set these up, or not without something that is built first.
+    special = {"links", "outside_links", "unreadable", "unreadable_mode", "use_output_reader", "large_directory"}
+
+    def kinds(case: dict) -> set[tuple[str, str]]:
+        return {("refusal" if "refused" in case["expect"] else "report", field) for field in case["expect"]}
+
+    for judge in (run_status_cases, run_run_cases):
+        name, spec = judge.__name__, json.loads(judge.CASES.read_text(encoding="utf-8"))
+        cases = run_run_cases.project_cases(spec) if judge is run_run_cases else spec["cases"]
+        for case in cases:
+            problems.extend(f"{judge.CASES.name}: the case {case['name']!r} expects {field}, and tools/{name}.py does not compare that"
+                            for field in judge.not_compared(case["expect"]))
+        strange = {**cases[0], "expect": {**cases[0]["expect"], "nobody": 1}}
+        try:
+            judge.judge(strange, spec["site"], *[["never-started"]] * (3 if judge is run_run_cases else 2))
+            problems.append(f"tools/{name}.py judges a case that expects something it does not know")
+        except run_status_cases.Unfinished as err:
+            if "nobody" not in str(err):
+                problems.append(f"tools/{name}.py does not name the expectation it does not know: {err}")
+        except OSError as err:
+            problems.append(f"tools/{name}.py starts a case that expects something it does not know: {err}")
+        known = {("report", field) for field in judge.EXPECTED_OF_A_REPORT} | {("refusal", field) for field in judge.EXPECTED_OF_A_REFUSAL}
+        if judge is run_run_cases:  # these are compared by the function that the status judge uses, and are shown there
+            known -= {("report", field) for field in run_status_cases.EXPECTED_OF_A_REPORT}
+        left = (known | set().union(*map(kinds, cases))) - elsewhere
+        usable = sorted((case for case in cases if not special & case.keys() and not elsewhere & kinds(case)), key=lambda case: len(json.dumps(case)))
+        chosen = []
+        while left:
+            best = max(usable, key=lambda case: len({kind for kind in kinds(case) & left if case["expect"][kind[1]] not in (None, [], {})}))
+            if not kinds(best) & left:
+                best = next((case for case in usable if kinds(case) & left), None)
+            if best is None:
+                problems.append(f"{judge.CASES.name} has no case that shows whether tools/{name}.py compares {', '.join(sorted(field for _, field in left))}")
+                break
+            chosen.append(best)
+            left -= kinds(best)
+        try:
+            with concurrent.futures.ThreadPoolExecutor(4) as pool:
+                compared = list(pool.map(lambda case: _compared_with_the_reference(judge, case, spec["site"]), chosen))
+        except (OSError, run_status_cases.Unfinished, run_status_cases.Skip) as err:
+            problems.append(f"tools/{name}.py could not be tried: {type(err).__name__}: {err}")
+            continue
+        for case, differences in zip(chosen, compared):
+            if said := differences(case["expect"]):
+                problems.append(f"{judge.CASES.name}: the reference does not do what the case {case['name']!r} expects: {said[0][:300]}")
+            for field, value in case["expect"].items():
+                for other in _altered(value) if field != "no_sample_dispatch" else ():
+                    try:
+                        said = differences({**case["expect"], field: other})
+                    except (KeyError, ValueError):
+                        continue  # the judge stops over it, so the case does not pass
+                    if not said:
+                        problems.append(f"tools/{name}.py does not notice that the case {case['name']!r} expects another {field}: {json.dumps(other)[:200]}")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_readme_kit_counts_can_change_separately,
               gap_documents_give_a_decisions_present_status,
@@ -12862,7 +12975,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_only_the_judge_names_a_runs_own_fields,
               gap_every_table_row_has_its_heads_cells,
               gap_a_record_says_when_it_is_built,
-              gap_the_short_report_says_why_a_project_is_not_passed, gap_a_changed_status_rule_is_listed, gap_the_first_run_page_explains_every_word_of_a_report]
+              gap_the_short_report_says_why_a_project_is_not_passed, gap_a_changed_status_rule_is_listed, gap_the_first_run_page_explains_every_word_of_a_report,
+              gap_every_expectation_of_a_case_is_compared]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):

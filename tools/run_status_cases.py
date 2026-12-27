@@ -71,6 +71,12 @@ REFERENCE_FIELDS = {"judged": dict, "coverage": dict, "ledger": dict, "not_serve
                     "not_checkable_why": list, "not_matched": list, "policy_not_applied": list, "policy_source": str, "project_doubts": list}
 COMPARED = (*REFERENCE_FIELDS, "touch_collisions", "policy_comparison")
 OUT_KEYS = set(REFERENCE_FIELDS) | {"report", "project_status"}
+# What a case may expect of a report and of a refusal. A field of AS_GIVEN is compared as it stands in the answer.
+AS_GIVEN = ("not_served", "not_checkable", "not_checkable_why", "not_matched", "ledger", "policy_not_applied", "project_doubts", "touch_collisions",
+            "policy_comparison")
+EXPECTED_OF_A_REPORT = frozenset({"status", "project_status", "coverage", *AS_GIVEN})
+EXPECTED_OF_A_REFUSAL = frozenset({"refused", "provider_messages"})
+PARTS = {"status": frozenset({"obligations", "intents", "project"})}  # the expectations that have named parts
 
 
 def output_keys(value: dict) -> set[str]:
@@ -411,6 +417,22 @@ def scenario_report(kernel: list[str], view: dict, *, timeout: float | None = No
     return report
 
 
+def not_compared(expect: dict, of_a_report=EXPECTED_OF_A_REPORT, of_a_refusal=EXPECTED_OF_A_REFUSAL, parts=PARTS) -> list[str]:
+    """What a case expects and its judge does not compare. The case would pass whatever a command does about it."""
+    known = of_a_refusal if "refused" in expect else of_a_report
+    return sorted(expect.keys() - known) + [f"{field}.{part}" for field in sorted(parts.keys() & expect.keys()) for part in sorted(expect[field].keys() - parts[field])]
+
+
+def refused_otherwise(expect: dict, got: dict, asked: dict) -> list[str]:
+    """What is wrong with a refusal, going by the fixture alone."""
+    if not refusal(got) or got["refused"] != expect["refused"]:
+        return [f"expected exactly refused {expect['refused']} with a detail, got {json.dumps(got)[:200]}"]
+    messages = {record.removesuffix(".record.jsonl"): [[message["type"], message["capability"]] for message in sent] for record, sent in asked.items()}
+    if "provider_messages" in expect and not same(messages, expect["provider_messages"]):
+        return [f"the providers were sent other messages than the fixture says: {messages}"]
+    return []
+
+
 def expected_differences(out: dict, report: dict, headline: str, expect: dict) -> list[str]:
     problems = []
     status = expect.get("status", {})
@@ -424,8 +446,7 @@ def expected_differences(out: dict, report: dict, headline: str, expect: dict) -
         problems.append(f"project: expected {status['project']}, got {report['project']}")
     if "project_status" in expect and headline != expect["project_status"]:
         problems.append(f"project_status: expected {expect['project_status']}, got {headline}")
-    for field in ("not_served", "not_checkable", "not_checkable_why", "not_matched", "ledger", "policy_not_applied", "project_doubts", "touch_collisions",
-                  "policy_comparison"):
+    for field in AS_GIVEN:
         if field in expect and not same(out.get(field), expect[field]):
             problems.append(f"{field}: expected {expect[field]}, got {out.get(field)}")
     for name, want in expect.get("coverage", {}).items():
@@ -436,6 +457,8 @@ def expected_differences(out: dict, report: dict, headline: str, expect: dict) -
 
 def judge(case: dict, site: dict, command: list[str], kernel: list[str], generated: bool = False,
           schema_validator=None) -> list[str]:
+    if unknown := not_compared(case["expect"]):
+        raise Unfinished(f"the case expects what this judge does not compare: {', '.join(unknown)}")
     # The current preimages, for ledgers that hold results under the current key: from the reference.
     needs_preimages = "$" in json.dumps(case["ledgers"]) + json.dumps(case.get("owner_ledger"))
     preimages = _preimages(case, site) if needs_preimages else {}
@@ -444,15 +467,8 @@ def judge(case: dict, site: dict, command: list[str], kernel: list[str], generat
     ref, ref_asked = reference_status(case, site, preimages)
     expect = ({"refused": ref["refused"]} if "refused" in ref else {}) if generated else case["expect"]
     if "refused" in expect:
-        if ref.get("refused") != expect["refused"]:
-            raise Unfinished(f"the reference did not give the fixture's refusal {expect['refused']}")
-        if "provider_messages" in expect:
-            observed = {
-                record.removesuffix(".record.jsonl"): [[message["type"], message["capability"]] for message in messages]
-                for record, messages in ref_asked.items()
-            }
-            if not same(observed, expect["provider_messages"]):
-                raise Unfinished(f"the reference did not reach the fixture's provider messages: saw {observed}")
+        if wrong_reference := refused_otherwise(expect, ref, ref_asked):
+            raise Unfinished(f"the reference did not refuse as the fixture says: {'; '.join(wrong_reference)}")
     elif "refused" in ref:
         raise Unfinished(f"the reference refused {ref['refused']} where the fixture expects a report")
     elif needs_preimages and not preimages:
@@ -474,8 +490,7 @@ def judge(case: dict, site: dict, command: list[str], kernel: list[str], generat
         if late:
             problems.append(f"a provider was sent a deadline other than the {deadline} ms given")
     if "refused" in expect:
-        if not refusal(got) or got["refused"] != expect["refused"]:
-            problems.append(f"expected exactly refused {expect['refused']} with a detail, got {json.dumps(got)[:200]}")
+        problems += refused_otherwise(expect, got, asked)
         # Nothing after the broken rule is done: the providers started, and what each was asked, are the reference's.
         if not same(asked, ref_asked):
             problems.append(f"refused at {expect['refused']}, but the providers started or asked differ from the reference's: "
