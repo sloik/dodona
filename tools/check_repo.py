@@ -634,7 +634,12 @@ def gap_the_trace_counts_what_the_ledger_closed() -> None:
     finally:
         sys.path.remove(site)
     report = own_report_when_every_check_passes()
-    for name in trace_counts.COUNTED:
+    script = (ROOT / ".github/site/intent_trace_status.py").read_text(encoding="utf-8")
+    listed = trace_counts.COUNTED.keys() | trace_counts.ONE_BY_ONE
+    problems.extend(f".github/site/trace_counts.py: intent {name} is {'in neither list, so the trace would say nothing about it' if name in report['intents'] else 'not there any more'}"
+                    for name in sorted(listed ^ report["intents"].keys()))
+    problems.extend(f".github/site/intent_trace_status.py never asks for intent {name}, which trace_counts.py lists" for name in sorted(listed) if f'"{name}"' not in script)
+    for name in sorted(trace_counts.COUNTED.keys() & report["intents"].keys()):
         intent = report["intents"][name]
         if not trace_counts.counts_exactly(intent, name):
             problems.append(f".github/site/trace_counts.py: with every check passed, intent {name} has the levels {intent['criterion_levels']} "

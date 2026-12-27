@@ -399,6 +399,13 @@
    "says": "a check in flight in it is `refused`, with no verdict"
   },
   {
+   "check": "gap_dodonas_own_status_is_not_overstated",
+   "file": "README.md",
+   "find": "project's own status is `unknown`",
+   "replace": "project's own status is `passed`",
+   "says": "README.md must say once that the project's own status is `unknown`"
+  },
+  {
    "check": "gap_draft_pull_requests_run_no_heavy_checks",
    "file": ".github/workflows/lint.yml",
    "find": "types: [opened, synchronize, reopened, ready_for_review]",
@@ -1578,6 +1585,13 @@
    "find": "the policy requires no intent",
    "replace": "no intent is required",
    "says": "the short report says ['no intent is required']"
+  },
+  {
+   "check": "gap_the_trace_counts_what_the_ledger_closed",
+   "file": ".github/site/trace_counts.py",
+   "find": "\"0003\": {\"1\": \"sampled\", \"2\": \"sampled\", \"3\": DEFERRED}",
+   "replace": "\"0003\": {\"1\": \"sampled\", \"2\": \"sampled\", \"3\": \"none\"}",
+   "says": "and the trace would refuse them, so no commit could get a trace"
   },
   {
    "check": "gap_thin_coverage_is_shown",
