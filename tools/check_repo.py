@@ -591,6 +591,53 @@ def gap_dodonas_own_status_is_not_overstated() -> None:
             problems.append(f"the check of dodona's own shown status judges {what} wrongly: {found}")
 
 
+def own_report_when_every_check_passes() -> dict:
+    """The second kernel's report on dodona's own intents, policy and owner's ledger as committed, with a passing result for
+    every check that a criterion names: `bounded` for a model case and `sampled` for a test, as in the protected runs. Each
+    check is taken as shown able to fail, so the policy's rule on that is left out."""
+    import canonical
+    import ledger
+    import policy_input
+    intents = intents_as_resolved("dodona")
+    names = sorted({name for intent in intents.values() for item in intent["criteria"].values() for name in item["checked_by"]})
+    provider = {"name": "p", "version": "1", "protocol": "0.2"}
+    preimages = {name: {"obligation": canonical.identity(name), "kind": "check", "inputs": {}, "provider": provider} for name in names}
+    entries = [{"kind": entry["kind"], "body": entry["body"]} for entry in ledger.read(ROOT / "records/owner.ledger")["entries"]]
+    entries += [{"kind": "evidence", "body": {"obligation": name, "preimage": preimage, "core_key": canonical.identity(preimage),
+                                              "platform": "p", "writer": "w", "verdict": "passed",
+                                              "level": "sampled" if ".test.js::" in name else "bounded"}} for name, preimage in preimages.items()]
+    asked = {"kind": "status", "as_of": int(time.time()), "self": {"writer": "w", "platform": "p"},
+             "policy": {**policy_input.from_bytes((ROOT / "policy.toml").read_bytes(), check_schema=False), "non_vacuity": False},
+             "obligations": {name: {"preimage": preimage} for name, preimage in preimages.items()},
+             "intents": {name: {key: value for key, value in intent.items() if key != "baseline"} for name, intent in intents.items()},
+             "steps": [{"do": {"append": entry}} for entry in entries]}
+    # Only the last report is read. The `scenario` command would give one for each of some 280 entries.
+    script = "let text = ''; process.stdin.on('data', (part) => { text += part; }).on('end', () => { process.stdout.write(" \
+             "JSON.stringify(require(process.argv[1]).runScenario(JSON.parse(text), { finalOnly: true }).at(-1))); });"
+    done = subprocess.run(["node", "-e", script, str(ROOT / "kernel2/status.js")], input=json.dumps(asked).encode(), capture_output=True, timeout=120)
+    if done.returncode != 0:
+        raise ValueError(f"the second kernel gave no report: {done.stderr.decode(errors='replace')[-400:]}")
+    return json.loads(done.stdout)
+
+
+def gap_the_trace_counts_what_the_ledger_closed() -> None:
+    """An observation in the owner's ledger closed the deferred criterion of 0003. The script that publishes the trace of
+    `main` went on asking for a score without it, so no commit from then on could get a trace. The pull request that
+    recorded the observation was green, because the tests of that script judge reports made up for them (issue 527)."""
+    site = str(ROOT / ".github/site")
+    sys.path.insert(0, site)
+    try:
+        import trace_counts
+    finally:
+        sys.path.remove(site)
+    report = own_report_when_every_check_passes()
+    for name in trace_counts.COUNTED:
+        intent = report["intents"][name]
+        if not trace_counts.counts_exactly(intent, name):
+            problems.append(f".github/site/trace_counts.py: with every check passed, intent {name} has the levels {intent['criterion_levels']} "
+                            f"and the score {intent['score']}, and the trace would refuse them, so no commit could get a trace")
+
+
 def gap_documents_give_a_decisions_present_status() -> None:
     """Three documents went on calling decision 0072 proposed after it was accepted. Where a document links a
     decision and gives its status directly after the link, as `([decision](link), proposed)`, the status must be the
@@ -8073,9 +8120,11 @@ def gap_combined_trace_requires_provider_guide() -> None:
         problems.append("combined intent trace: stage and judge the provider guide samples")
     names = trace_receipt_tests("ProviderGuideReceipt")
     required = {"test_guide_stages_under_a_disjoint_binding", "test_requires_the_current_source_and_both_exact_samples",
-                "test_refuses_a_malformed_provider_guide_preimage"}
+                "test_refuses_a_malformed_provider_guide_preimage",
+                "test_the_deferred_criterion_counts_exactly_as_its_gate_allows",
+                "test_the_deferred_criteria_are_exactly_the_expected_ones"}
     if not required <= names:
-        problems.append("combined intent trace: exercise the exact provider guide receipt, stale source and "
+        problems.append("combined intent trace: exercise the exact provider guide receipt, its deferred criterion, stale source and "
                         "malformed preimage controls")
     _, criteria, _ = intents.read(ROOT / "intents/0003-a-provider-can-be-written-from-the-documents.md")
     for row, name in zip(criteria[:2], ("provider-wire-examples.test.js", "provider-references.test.js"), strict=True):
@@ -12359,6 +12408,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_wall_ms_choice_is_stated,
               gap_site_executor_splits_long_batches, gap_every_gap_check_is_listed,
               gap_protocol_names_every_part_of_the_provider_kit,
+              gap_the_trace_counts_what_the_ledger_closed,
               gap_the_first_run_page_is_followed_on_every_system,
               gap_named_witnesses_are_judged,
               gap_only_the_judge_names_a_runs_own_fields,
