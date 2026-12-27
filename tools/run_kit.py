@@ -2,7 +2,7 @@
 
 Stage-0 helper (decision 0023).
 
-    python tools/run_kit.py -- <kernel command and arguments>
+    python tools/run_kit.py [--only] -- <kernel command and arguments>
 
 For each scenario under conformance/kernel/, the kernel command is started
 with the scenario as JSON on standard input, without its expected results,
@@ -15,6 +15,12 @@ scenario expects must be present and equal in value and in type (`true` is
 not 1, and 1.0 is not 1); fields it does not mention are ignored. An answer
 that names a key twice, or holds NaN or Infinity, is not read. Exit status is 0 if every scenario matched, 1 if the suite completed
 with mismatches, and 2 if a process did not complete or no scenarios ran.
+
+With --only the judge runs only the scenarios that a JSON list on standard input
+names. The planted-defect runners ask for that, to judge a defect by the cases that
+it names (issue 531). Such a run says nothing about the other scenarios. So its
+report names the ones it ran under `only` and never says that all matched, and its
+exit status is 1 if one of them mismatched and 2 if none did, never 0.
 """
 from __future__ import annotations
 
@@ -126,16 +132,38 @@ def judge(scenario: dict, output: str) -> list[str]:
     return diffs
 
 
+def chosen(names: list[str]) -> list[str]:
+    """The cases that a judge runs with --only, in the order of `names`, which are all the cases it has: those that a JSON list on
+    standard input names. A list that names none, one twice or one that the judge doesn't have is refused."""
+    asked = json.loads(sys.stdin.buffer.read())
+    if not isinstance(asked, list) or not asked or any(not isinstance(name, str) for name in asked):
+        raise ValueError("--only needs a JSON list of cases on standard input")
+    wanted = set(asked)
+    if len(wanted) != len(asked) or not wanted <= set(names):
+        raise ValueError("--only takes each case once, and only cases of this judge")
+    return [name for name in names if name in wanted]
+
+
 def main() -> int:
-    if "--" not in sys.argv or sys.argv[-1] == "--":
+    split = sys.argv.index("--") if "--" in sys.argv else len(sys.argv)
+    some = "--only" in sys.argv and sys.argv.index("--only") < split
+    command = sys.argv[split + 1:]
+    if not command or split > 1 + some:  # no other option stands before the `--`
         print(__doc__)
         return 2
-    command = sys.argv[sys.argv.index("--") + 1:]
-    scenarios = sorted(ROOT.glob("conformance/kernel/*/*.json"))
+    scenarios = {f"{path.parent.name}/{path.stem}": path for path in sorted(ROOT.glob("conformance/kernel/*/*.json"))}
+    only = None
+    if some:
+        try:
+            only = chosen(list(scenarios))
+        except ValueError as err:
+            print(f"UNFINISHED the scenarios to run could not be read: {err}")
+            print(json.dumps({"scenarios": 0, "matched": 0, "all_matched": False, "unfinished": 1, "rejected": []}))
+            return 2
+        scenarios = {name: scenarios[name] for name in only}
     rejected: list[str] = []
     unfinished = 0
-    for path in scenarios:
-        name = f"{path.parent.name}/{path.stem}"
+    for name, path in scenarios.items():
         try:
             scenario = json.loads(path.read_text(encoding="utf-8"))
             done = subprocess.run(command, input=json.dumps(question(scenario)), capture_output=True, text=True,
@@ -162,12 +190,13 @@ def main() -> int:
         else:
             print(f"match    {name}")
     matched = len(scenarios) - len(rejected) - unfinished
-    print(json.dumps({"scenarios": len(scenarios), "matched": matched,
-                      "all_matched": matched == len(scenarios) and bool(scenarios),
-                      "unfinished": unfinished, "rejected": rejected}))
+    report = {"scenarios": len(scenarios), "matched": matched,
+              "all_matched": only is None and matched == len(scenarios) and bool(scenarios),
+              "unfinished": unfinished, "rejected": rejected}
+    print(json.dumps(report if only is None else report | {"only": only}))
     if unfinished or not scenarios:
         return 2
-    return 1 if rejected else 0
+    return 1 if rejected else 0 if only is None else 2
 
 
 if __name__ == "__main__":

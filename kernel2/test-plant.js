@@ -10,7 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { fork } = require('node:child_process');
+const { fork, spawnSync } = require('node:child_process');
 const { compileFunction } = require('node:vm');
 const plant = require('./plant.js');
 
@@ -96,10 +96,27 @@ const hostCheck = (rejected, options) => caseReport(rejected, { cases: 134, judg
 const canonical = (rejected, options) => caseReport(rejected, { vectors: 25 }, options);
 const paths = (rejected, options) => caseReport(rejected, { vectors: 71 }, options);
 
+// The answer of a judge that ran only the cases in `asked` (`--only`, issue 531): its report counts and names these, never says that
+// all matched, and it ends with 1 if one of them was rejected and with 2 otherwise. An answer without a report stays as it is.
+function onlyOf(answer, asked) {
+  const lines = (answer.stdout ?? '').trimEnd().split('\n');
+  let report;
+  try {
+    report = JSON.parse(lines.pop());
+  } catch {
+    return answer;
+  }
+  const { rejected, unfinished } = report;
+  const totals = 'judged' in report ? { cases: asked.length, judged: asked.length, skipped: 0 } : { scenarios: asked.length };
+  const footer = { ...report, ...totals, matched: asked.length - rejected.length - unfinished, all_matched: false, only: asked };
+  return { ...answer, status: rejected.length && !unfinished ? 1 : 2, stdout: [...lines, JSON.stringify(footer)].join('\n') + '\n' };
+}
+
 // A spawn that answers each process, named by its tool, from a queue; one with nothing queued accepts the copy.
+// The answer to `--only` becomes the one a judge gives then.
 function fake(answers, onJudge = () => {}) {
   const calls = [];
-  const spawn = (command, args) => {
+  const spawn = (command, args, options) => {
     const first = path.basename(args[0]);
     const name = args[0] === '--test' ? 'unit' : first === 'dodona-kernel2.js' ? 'loads' : path.basename(first, '.py');
     calls.push(name);
@@ -108,7 +125,7 @@ function fake(answers, onJudge = () => {}) {
     if (queue && queue.length) {
       const answer = queue.shift();
       if (answer instanceof Error) throw answer;
-      return answer;
+      return args.includes('--only') ? onlyOf(answer, JSON.parse(options.input)) : answer;
     }
     if (name === 'loads') return done(0, '{"canonical":"{}","sha256":"0"}');
     if (name === 'run_kit') return kit([]);
@@ -139,6 +156,62 @@ test('a replay that rejects another case, accepts or does not finish is not cred
   for (const second of [kit(['plan/b']), kit([]), killed('SIGTERM')]) {
     assert.deepEqual(judge({ run_kit: [kit(['plan/a']), second] }), unfinished('run_kit', 'did not reject again on replay'));
   }
+});
+
+test('a replay runs only the cases that rejected the copy, where the judge can run them alone', () => {
+  const asked = (judge, first) => {
+    const calls = [];
+    plant.judgeCopy('copy', plant.JUDGES.filter(({ name }) => name === judge), { replay: true, spawn: (command, args, options) => {
+      calls.push({ words: args.slice(1, args.indexOf('--')), input: options.input });
+      return first;
+    } });
+    assert.equal(calls.length, 2, judge);
+    assert.ok(!calls[0].words.includes('--only') && calls[0].input === undefined, `${judge} ran a part of its cases at first`);
+    return { more: calls[1].words.filter((word, at) => word !== calls[0].words[at - 1]), ...calls[1] };
+  };
+  for (const [judge, first] of [['run_kit', kit(['plan/b', 'plan/a'])], ['run_check_cases', hostCheck(['plan/b', 'plan/a'])],
+    ['run_status_cases', projectStatus(['plan/b', 'plan/a'])], ['run_run_cases', runReceipts(['plan/b', 'plan/a'])]]) {
+    const { more, input } = asked(judge, first);
+    assert.deepEqual([more, JSON.parse(input)], [['--only'], ['plan/b', 'plan/a']], judge);
+  }
+  for (const [judge, first] of [['run_ledger_cases', ledger(['torn'])], ['run_provider_cases', session(['wrong-id'])],
+    ['run_vectors', canonical(['a'])], ['native-executor-recovery', caseReport(['a'], { cases: 2 })]]) {
+    const { words, input } = asked(judge, first);
+    assert.ok(!words.includes('--only') && input === undefined, judge);
+  }
+});
+
+test('a judge that was asked for some cases counts only with a report of exactly these', () => {
+  const read = (fields, only, rejected = ['plan/a'], status = undefined) => plant.scenarioVerdict(
+    caseReport(rejected, { scenarios: 1 }, { ...(status === undefined ? {} : { status }), fields: { matched: 1 - rejected.length, all_matched: false, ...fields } }), 'scenarios', only);
+  assert.deepEqual(read({ only: ['plan/a'] }, ['plan/a']), { verdict: 'rejected', cases: ['plan/a'] });
+  assert.deepEqual(read({ only: ['plan/a'] }, ['plan/a'], [], 2), { verdict: 'accepted' });
+  assert.deepEqual(read({ only: ['plan/b', 'plan/a'], scenarios: 2, matched: 1 }, ['plan/a', 'plan/b']), { verdict: 'rejected', cases: ['plan/a'] });
+  for (const only of [undefined, null, [], ['plan/b'], ['plan/a', 'plan/b'], 'plan/a', { 0: 'plan/a' }]) {
+    assert.deepEqual(read({ only }, ['plan/a']), { verdict: 'unfinished' }, JSON.stringify(only));
+  }
+  // It judged fewer cases than it names, or it ended as if every case had matched.
+  assert.deepEqual(read({ only: ['plan/a', 'plan/b'] }, ['plan/a', 'plan/b']), { verdict: 'unfinished' });
+  assert.deepEqual(read({ only: ['plan/a'], all_matched: true }, ['plan/a'], [], 0), { verdict: 'unfinished' });
+  assert.deepEqual(read({ only: ['plan/a'] }, ['plan/a'], [], 0), { verdict: 'unfinished' });
+  // One that was to run every case and ran a part of them shows nothing about the rest.
+  assert.deepEqual(read({}, null), { verdict: 'rejected', cases: ['plan/a'] });
+  assert.deepEqual(read({ only: ['plan/a'] }, null), { verdict: 'unfinished' });
+  assert.deepEqual(read({}, null, [], 2), { verdict: 'unfinished' });
+});
+
+test('the scenario judge itself judges what the runner asks for alone, and never says that all is well', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plant-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'silent.js'), 'process.stdin.resume().on("end", () => console.log("{}"));\n');
+  const python = process.env.DODONA_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const alone = (kernel, asked) => plant.scenarioVerdict(
+    spawnSync(python, ['tools/run_kit.py', '--only', '--', process.execPath, kernel, 'scenario'],
+      { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', input: JSON.stringify(asked) }), 'scenarios', asked);
+  const [name] = fs.readdirSync(path.join(__dirname, '..', 'conformance', 'kernel', 'plan')).filter((file) => file.endsWith('.json'));
+  const asked = [`plan/${path.basename(name, '.json')}`];
+  assert.deepEqual(alone(path.join(dir, 'silent.js'), asked), { verdict: 'rejected', cases: asked });
+  assert.deepEqual(alone(path.join(__dirname, 'dodona-kernel2.js'), asked), { verdict: 'accepted' });
 });
 
 test('a scenario judge that did not finish, or whose report is malformed or incomplete, is not credited', () => {
@@ -421,6 +494,31 @@ test('the unchanged copy is judged once, without a replay', () => {
   assert.deepEqual(f.calls, ['run_kit']);
 });
 
+// A spawn that answers as the judges do. `rejects(judge, planted, asked)` gives the cases that reject the copy, or null for a judge that is
+// ended from outside; a judge that was asked for some cases alone reports only on those. `calls` holds every judge's run.
+function judging(rejects) {
+  const calls = [];
+  const spawn = (command, args, options) => {
+    if (args[0] === '--test') return done(0);
+    const tool = path.basename(args[0]);
+    if (tool === 'dodona-kernel2.js') return done(0, '{"canonical":"{}","sha256":"0"}');
+    const { name, count } = plant.JUDGES.find((judge) => judge.tool === tool);
+    const copy = path.dirname(args.find((arg) => arg.endsWith('dodona-kernel2.js')));
+    const planted = fs.readFileSync(path.join(copy, 'rule.js'), 'utf8') !== 'a = 1; b = 2;';
+    const asked = args.includes('--only') ? JSON.parse(options.input) : null;
+    calls.push([name, planted, asked]);
+    const all = rejects(name, planted, asked);
+    if (all === null) return killed('SIGTERM');
+    const rejected = all.filter((one) => asked === null || asked.includes(one));
+    const total = asked === null ? 9 : asked.length;
+    return done(rejected.length ? 1 : asked === null ? 0 : 2, JSON.stringify({
+      ...(count === 'judged' ? { cases: total, judged: total, skipped: 0 } : { [count]: total }), matched: total - rejected.length, unfinished: 0,
+      rejected, all_matched: asked === null && rejected.length === 0, ...(asked === null ? {} : { only: asked }),
+    }) + '\n');
+  };
+  return { spawn, calls };
+}
+
 // The whole runner, on a made-up kernel with two defects in one file, in a temporary directory of the test's own.
 // A sibling directory named like the runner's copies must survive every batch.
 function batch(t, answers, options = {}) {
@@ -442,7 +540,7 @@ function batch(t, answers, options = {}) {
   const pauses = [];
   const lines = [];
   let failures = options.removeFails === true ? Infinity : options.removeFails || 0;
-  const { spawn, calls } = fake(answers, (name, copy) => {
+  const { spawn, calls } = typeof answers === 'function' ? judging(answers) : fake(answers, (name, copy) => {
     if (name === 'run_kit') seen.push(fs.readFileSync(path.join(copy, 'rule.js'), 'utf8'));
   });
   // Records what the copy holds when it is removed, so a defect left planted would show, and which path was asked.
@@ -566,12 +664,12 @@ test('an unfinished replay prevents a JavaScript shard from succeeding', (t) => 
   assert.deepEqual([run.report.shard_caught, run.report.all_caught, run.report.unfinished], [false, false, 1]);
 });
 
+// A manifest of one defect, with what it names.
+const naming = (fields) => JSON.stringify({ defects: [{ name: 'first', file: 'rule.js', find: 'a = 1', replace: 'a = 0', ...fields }] });
+
 test('a repeated unrelated mismatch cannot substitute for the named witness', (t) => {
-  const manifest = JSON.stringify({ defects: [
-    { name: 'first', file: 'rule.js', find: 'a = 1', replace: 'a = 0', witness: 'run_kit: plan/a' },
-  ] });
   for (const [rejected, expected] of [['plan/a', 0], ['plan/b', 1]]) {
-    const run = batch(t, { run_kit: [kit([]), kit([rejected]), kit([rejected])] }, { manifest });
+    const run = batch(t, (judge, planted) => (planted && judge === 'run_kit' ? [rejected] : []), { manifest: naming({ witness: 'run_kit: plan/a' }) });
     assert.equal(run.code, expected);
     assert.equal(run.report.caught, Number(expected === 0));
     assert.equal(run.report.missed, Number(expected !== 0));
@@ -580,14 +678,90 @@ test('a repeated unrelated mismatch cannot substitute for the named witness', (t
 });
 
 test('a shared plant must reject at every witness on both runs', (t) => {
-  const manifest = JSON.stringify({ defects: [
-    { name: 'shared', file: 'rule.js', find: 'a = 1', replace: 'a = 0', witness: 'run_kit: plan/a',
-      model_witnesses: { 'model/mutant_secondary': 'run_kit: plan/b' } },
-  ] });
-  for (const [cases, expected] of [[['plan/a', 'plan/b'], 0], [['plan/a'], 1]]) {
-    const run = batch(t, { run_kit: [kit([]), kit(['plan/a', 'plan/b']), kit(cases)] }, { manifest });
+  const manifest = naming({ witness: 'run_kit: plan/a', model_witnesses: { 'model/mutant_secondary': 'run_kit: plan/b' } });
+  for (const [second, expected] of [[['plan/a', 'plan/b'], 0], [['plan/a'], 1]]) {
+    let runs = 0;
+    const run = batch(t, (judge, planted) => {
+      if (!planted || judge !== 'run_kit') return [];
+      runs += 1;
+      return runs === 1 ? ['plan/a', 'plan/b'] : second;
+    }, { manifest });
     assert.equal(run.code, expected);
     assert.deepEqual([run.report.defects, run.report.caught], [1, Number(expected === 0)]);
+  }
+});
+
+test('a defect is judged by the cases it names alone, with the same question about the planted, the unchanged and the planted copy', (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dodona-shard-receipt-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const receipt = path.join(temp, 'shard-0.log');
+  const manifest = naming({ witness: 'run_status_cases: b', model_witnesses: { 'model/mutant_x': 'run_ledger_cases: torn' } });
+  const run = batch(t, (judge, planted) => (planted ? ['a', 'b', 'torn'] : []), { manifest, main: { only: ['--shard', '0', '1', '--witness-log', receipt] } });
+  assert.equal(run.code, 0);
+  const whole = plant.JUDGES.map(({ name }) => [name, false, null]);
+  // The ledger judge can only run all its cases.
+  const three = (judge, asked) => [true, false, true].map((planted) => [judge, planted, asked]);
+  assert.deepEqual(run.calls, [...whole, ...three('run_ledger_cases', null), ...three('run_status_cases', ['b'])]);
+  // The receipt names these cases and not the others that would have rejected the copy.
+  const [record] = fs.readFileSync(receipt, 'utf8').split('\n').map((line) => line && JSON.parse(line));
+  assert.deepEqual(record, { defect: 'first', witnesses: ['run_ledger_cases: torn', 'run_status_cases: b'] });
+});
+
+test('a defect that one of its named cases accepts is missed, and the whole kit is asked only to say what rejects it', (t) => {
+  const manifest = naming({ witness: 'run_status_cases: b', model_witnesses: { 'model/mutant_x': 'run_ledger_cases: torn' } });
+  for (const [table, verdict] of [
+    [{ run_status_cases: ['b'], run_kit: ['plan/a'] }, /^MISSED \(the named witnesses did not reject on both runs: run_ledger_cases: torn; rejected by run_kit: plan\/a\) first$/],
+    [{ run_ledger_cases: ['torn', 'other'] }, /^MISSED \(the named witnesses did not reject on both runs: run_status_cases: b; rejected by run_ledger_cases: torn, other\) first$/],
+    [{}, /^MISSED +first$/],
+  ]) {
+    const run = batch(t, (judge, planted) => (planted && table[judge]) || [], { manifest });
+    assert.deepEqual([run.code, run.report.caught, run.report.missed, run.report.all_caught], [1, 0, 1, false]);
+    assert.match(run.verdicts[0], verdict);
+    assert.deepEqual(run.left, ['kernel2-plant-other']);
+  }
+  // A case of a judge that this runner does not have never rejects anything.
+  const unknown = batch(t, (judge, planted) => (planted ? ['b'] : []), { manifest: naming({ witness: 'no_such_judge: b' }) });
+  assert.deepEqual([unknown.code, unknown.report.caught, unknown.report.missed], [1, 0, 1]);
+});
+
+test('a judge that rejects whatever it is asked for alone catches nothing', (t) => {
+  for (const witness of ['run_check_cases: b', 'run_ledger_cases: b']) {
+    let started = false;
+    const run = batch(t, (judge, planted, asked) => {
+      started ||= planted;
+      return (asked || started) && witness.startsWith(judge) ? ['b'] : [];
+    }, { manifest: naming({ witness }) });
+    assert.deepEqual([run.code, run.report.caught, run.report.unfinished, run.report.all_caught], [2, 0, 1, false]);
+    assert.equal(run.verdicts[0], `UNFINISHED (${witness.split(':')[0]} rejects the unchanged copy too) first`);
+  }
+});
+
+test('a machine that goes wrong on the way catches nothing more', (t) => {
+  const two = JSON.stringify({ defects: [
+    { name: 'first', file: 'rule.js', find: 'a = 1', replace: 'a = 0', witness: 'run_kit: plan/a' },
+    { name: 'second', file: 'rule.js', find: 'b = 2', replace: 'b = 0', witness: 'run_check_cases: b' },
+  ] });
+  for (const [unchanged, why] of [[['b'], 'rejects the unchanged copy too'], [null, 'did not finish']]) {
+    const run = batch(t, (judge, planted, asked) => {
+      if (planted) return ['plan/a', 'b'];
+      return asked?.includes('b') ? unchanged : [];
+    }, { manifest: two });
+    assert.deepEqual([run.code, run.report.caught, run.report.unfinished], [2, 1, 1]);
+    assert.deepEqual(run.verdicts.slice(0, 2), ['caught (run_kit: plan/a)   first', `UNFINISHED (run_check_cases ${why}) second`]);
+  }
+});
+
+test('a named case that rejects once and not again, or that a judge does not finish, shows nothing', (t) => {
+  const manifest = naming({ witness: 'run_run_cases: b' });
+  for (const [second, why] of [[[], 'did not reject again on replay'], [null, 'did not finish']]) {
+    let runs = 0;
+    const run = batch(t, (judge, planted) => {
+      if (!planted) return [];
+      runs += 1;
+      return runs === 1 ? ['b'] : second;
+    }, { manifest });
+    assert.deepEqual([run.code, run.report.caught, run.report.missed, run.report.unfinished], [2, 0, 0, 1]);
+    assert.equal(run.verdicts[0], `UNFINISHED (run_run_cases ${why}) first`);
   }
 });
 
