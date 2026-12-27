@@ -11,41 +11,86 @@ import json
 import re
 
 LIMIT = 9007199254740991
-TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|[-0-9.eE+]+|[a-z]+|[][{},:]')
+SPACE = re.compile(r"[ \t\r\n]+")
 
 
 def no_word(text):
     raise ValueError(f"{text} is not JSON")
 
 
-def fault(text: str) -> str | None:
-    """Why the canonical encoding refuses a text (rule 10): `not-json`, or else its first fault in reading order. None if
-    it has none. Depth isn't looked at: it comes after every fault, and the caller judges it."""
+def tokens(text: str):
+    """The first character of each token and, for a scalar, its value. Keep numbers as written."""
+    reader = json.JSONDecoder(parse_int=str, parse_float=str, parse_constant=no_word)
+    at = 0
+    while at < len(text):
+        if gap := SPACE.match(text, at):
+            at = gap.end()
+            continue
+        first = text[at]
+        if first in "[]{},:":
+            at += 1
+            yield first, None
+        else:
+            # Never give the decoder an array or object. Its stack can run out before the next fault.
+            value, at = reader.raw_decode(text, at)
+            yield first, value
+
+
+def scalar_fault(first: str, value) -> str | None:
+    if first == '"' and any(0xD800 <= ord(c) <= 0xDFFF for c in value):
+        return "invalid-string"
+    if first in "-0123456789":
+        if any(c in value for c in ".eE"):
+            return "not-an-integer"
+        if len(value) > len(str(-LIMIT)) or abs(int(value)) > LIMIT:
+            return "integer-out-of-range"
+    return None
+
+
+def fault(text: str, limit: int | None = None) -> str | None:
+    """Rules 8 and 10. Read to the end even after a fault. Bad syntax comes first, depth last."""
+    stack = []  # the names of each open object, None for an array
+    need = "value"  # first allows an empty container, after expects a comma, a closing bracket or the end
+    reason = None
+    deepest = 0
     try:
-        json.loads(text, parse_int=str, parse_float=str, parse_constant=no_word)  # the syntax alone
+        for first, value in tokens(text):
+            if first in "]}":
+                # Only a new container may close without a value. A comma always needs another member.
+                if not stack or need not in ("first", "after") or (first == "]") != (stack[-1] is None):
+                    return "not-json"
+                stack.pop()
+                need = "after"
+            elif need == "after":
+                if first != "," or not stack:
+                    return "not-json"
+                need = "value" if stack[-1] is None else "key"
+            elif need == "colon":
+                if first != ":":
+                    return "not-json"
+                need = "value"
+            elif need == "key" or (need == "first" and stack[-1] is not None):
+                if first != '"':
+                    return "not-json"
+                reason = reason or scalar_fault(first, value)
+                if value in stack[-1]:
+                    reason = reason or "duplicate-key"
+                stack[-1].add(value)
+                need = "colon"
+            elif first in "[{":
+                stack.append(None if first == "[" else set())
+                deepest = max(deepest, len(stack))
+                need = "first"
+            elif first in ",:":
+                return "not-json"
+            else:
+                reason = reason or scalar_fault(first, value)
+                need = "after"
     except ValueError:
         return "not-json"
-    around, before = [], ""  # the keys so far of each open object, None for a list; and the token before
-    for token in TOKEN.findall(text):
-        if token in ("{", "["):
-            around.append(set() if token == "{" else None)
-        elif token in ("}", "]"):
-            around.pop()
-        elif token[0] == '"':
-            string = json.loads(token)
-            if any(0xD800 <= ord(c) <= 0xDFFF for c in string):
-                return "invalid-string"
-            if around and around[-1] is not None and before in ("{", ","):
-                if string in around[-1]:
-                    return "duplicate-key"
-                around[-1].add(string)
-        elif token[0] in "-0123456789":
-            if any(c in token for c in ".eE"):
-                return "not-an-integer"
-            if len(token) > len(str(-LIMIT)) or abs(int(token)) > LIMIT:
-                return "integer-out-of-range"
-        before = token
-    return None
+    if stack or need != "after":
+        return "not-json"
+    return reason or ("too-deep" if limit is not None and deepest > limit else None)
 
 
 def encode(value) -> str:
