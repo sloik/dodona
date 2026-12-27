@@ -64,7 +64,8 @@ from run_provider_kit import observed_identity as identity, this_platform  # noq
 SITE, VALIDATOR = pathlib.Path("out/site.json"), pathlib.Path("out/python")
 RUNS, PRINTED = "out/pinned-runs/", "captured.txt"  # where the executor keeps a folder for each run, and in it what the run printed
 KEY = re.compile(r"sha256:[0-9a-f]{64}")
-CLAUSE = re.compile(r"(=|>=|<)([0-9]+(?:\.[0-9]+)*)")  # of a constraint on a tool's version
+VERSION = r"[0-9]+(?:\.[0-9]+)*"  # of a tool, as a lock holds one and as a constraint names it (docs/configuration.md, Version constraints)
+CLAUSE = re.compile(f"(=|>=|<)({VERSION})")  # of a constraint
 ASKED_FOR = {"obligation.enumerate", "intent.index"}  # the capabilities a kernel's status asks a provider for
 SMALL = 1 << 20  # bytes; a program below this is almost always only the start of one
 WHY = {  # what the host's code for a refused provider means, where a provider that works elsewhere can run into it on Windows
@@ -127,13 +128,16 @@ def providers_here(project: pathlib.Path) -> dict[str, dict]:
 
 
 def satisfies(version: str, constraint: str) -> bool | None:
-    """Whether a constraint accepts this version (docs/configuration.md, Version constraints), or None if it is no constraint."""
+    """Whether a constraint accepts this version, or None if one of the two is not what it should be, so that nothing can be compared."""
+    def numbers(text: str) -> list[tuple[int, str]]:  # each by its length and then its digits, so that one of any length is compared exactly
+        return [(len(digits), digits) for digits in (number.lstrip("0") for number in text.split("."))]
+
     def order(other: str) -> int:
-        pairs = itertools.zip_longest(*([int(number) for number in text.split(".")] for text in (version, other)), fillvalue=0)
+        pairs = itertools.zip_longest(numbers(version), numbers(other), fillvalue=(0, ""))
         return next(((here > there) - (here < there) for here, there in pairs if here != there), 0)
 
     clauses = [CLAUSE.fullmatch(clause) for clause in constraint.split(",")]
-    if not all(clauses):
+    if not all(clauses) or not re.fullmatch(VERSION, version):
         return None
     return all({"=": order(clause[2]) == 0, ">=": order(clause[2]) >= 0, "<": order(clause[2]) < 0}[clause[1]] for clause in clauses)
 
@@ -168,7 +172,7 @@ def listed(path: pathlib.Path, place: str) -> str | None:
 def tool_here(name: str, named: str | None, stated: str | None = None) -> dict:
     """Where a tool is, and the version it says it has, or the one you state for a tool that can't say it."""
     found, state_it = named or shutil.which(name), f"If that is the right one, say it with --tool-version {name}=VERSION"
-    if stated is not None and not re.fullmatch(r"[0-9]+(\.[0-9]+)*", stated):  # as a lock holds one, and a constraint is read against it
+    if stated is not None and not re.fullmatch(VERSION, stated):
         raise Refused(f"{stated} is no version: it has to be numbers with dots between them, such as 1.0")
     if found is None:
         raise Refused(f"there is no {name} on the PATH. Name it with --tool {name}=PATH")
@@ -193,7 +197,7 @@ def tool_here(name: str, named: str | None, stated: str | None = None) -> dict:
         said = subprocess.run([str(program), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     except OSError as err:
         raise Refused(f"{program} cannot be started by itself ({type(err).__name__}), so it cannot say its version. {state_it}") from err
-    version = re.search(r"\d+(\.\d+)+", said.stdout + said.stderr)
+    version = re.search(r"[0-9]+(\.[0-9]+)+", said.stdout + said.stderr)
     if version is None:
         raise Refused(f"{program} --version names no version. {state_it}")
     return {"name": name, "version": version[0], "path": str(path)}

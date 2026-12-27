@@ -17304,12 +17304,14 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
 
     def test_a_tool_that_cannot_say_its_version_has_it_from_you(self):
         # a runner as the provider guide lays it out, a file that no system starts by itself, and a program without --version, as Go's is
-        runner, archive, mute = self.top / "runner", self.top / "ruler.jar", subprocess.CompletedProcess([], 2, "flag provided but not defined\n", "")
+        runner, archive, mute, foreign = self.top / "runner", self.top / "ruler.jar", subprocess.CompletedProcess([], 2, "flag provided but not defined\n", ""), \
+            subprocess.CompletedProcess([], 0, "ruler \u0661.\u0662\n", "")  # digits, but none that a version may hold
         runner.mkdir()
         (runner / "run.py").write_text("print('fits')\n", encoding="utf-8")
         archive.write_bytes(b"PK")
         self.enterContext(contextlib.redirect_stderr(io.StringIO()))  # that a file is small is said, and tested above
-        for place, starts in ((runner, contextlib.nullcontext()), (archive, contextlib.nullcontext()), (archive, patch.object(self.use.subprocess, "run", return_value=mute))):
+        for place, starts in ((runner, contextlib.nullcontext()), (archive, contextlib.nullcontext()),
+                              *((archive, patch.object(self.use.subprocess, "run", return_value=each)) for each in (mute, foreign))):
             with self.subTest(place=place.name, starts=starts):
                 with starts, self.assertRaisesRegex(self.use.Refused, "say it with --tool-version ruler=VERSION"):
                     self.use.tool_here("ruler", str(place))
@@ -17377,12 +17379,16 @@ for line in sys.stdin.buffer:
 
     def test_a_version_is_held_against_the_grammar_of_the_configuration_page(self):
         for version, constraint, fits in (("1.7.4", "=1.7.4", True), ("1.7.5", "=1.7.4", False), ("17.0.0", "=17", True), ("17", "=17.0.1", False), ("17", ">=17", True), ("16.9", ">=17", False),
-                                          ("1.10", ">=1.9", True), ("1.9", "<1.10", True), ("2", "<2", False), ("1.2", ">=1.2,<2", True), ("2.0", ">=1.2,<2", False), ("1.1.9", ">=1.2,<2", False), ("0", ">=0", True)):
+                                          ("1.10", ">=1.9", True), ("1.9", "<1.10", True), ("2", "<2", False), ("1.2", ">=1.2,<2", True), ("2.0", ">=1.2,<2", False), ("1.1.9", ">=1.2,<2", False), ("0", ">=0", True), ("01.7", "=1.07", True),
+                                          ("9007199254740993", "=9007199254740992", False), ("1" + "0" * 5000, ">=" + "9" * 5000, True)):  # past what a reader of numbers keeps apart, or takes at all
             with self.subTest(version=version, constraint=constraint):
                 self.assertIs(self.use.satisfies(version, constraint), fits)
         for constraint in ("", "*", ">1", "<=2", "==1", "^1.2", ">= 1", "=1,", "=1,,<2", "=1.x", "=1.", "1", "=\u0661", "=1\n"):
             with self.subTest(constraint=constraint):
                 self.assertIsNone(self.use.satisfies("1", constraint))
+        for version in ("", "v1.2", "1.2-rc1", "21.0.13+11", "1..2", "1.", ".1", " 1", "+1", "1_0", "\u0661", "1\n"):
+            with self.subTest(version=version):
+                self.assertIsNone(self.use.satisfies(version, ">=0"))
         page = (ROOT / "docs/configuration.md").read_text(encoding="utf-8")
         self.assertIn('operator   = "=" | ">=" | "<"\n', page)
         self.assertGreaterEqual(set(re.findall(r"^\| `([^`]+)` \| ", page, re.M)), {"=1.7.4", ">=17", ">=1.2,<2"})
@@ -17393,7 +17399,7 @@ for line in sys.stdin.buffer:
         runner.mkdir(parents=True)
         (runner / "run.py").write_text("print('fits')\n", encoding="utf-8")
         config = self.project / "dodona.toml"
-        config.write_text(config.read_text(encoding="utf-8").replace("dodona.node-test", "trial.ruler").replace("dodona.intent.markdown", "trial.ruler"), encoding="utf-8")
+        config.write_text(config.read_text(encoding="utf-8").replace("dodona.node-test", "trial.ruler").replace("dodona.intent.markdown", "trial.ruler"), encoding="utf-8", newline="\n")
 
         (self.project / "shelf").mkdir()
         (self.project / "shelf/a").write_text("a", encoding="utf-8")  # a tool that stands in the project has no version to compare
