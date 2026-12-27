@@ -61,8 +61,9 @@ SOURCES = [
     "docs/gap-checks.md",
     "tools/check_repo.py",
     "tools/check_docs.py",   # optional: where it exists, its CHECKS are listed in docs/gap-checks.md too
+    "tools/gap-controls.json",   # optional: a commit from before decision 0091 has none
 ]
-OPTIONAL_SOURCES = {"tools/check_docs.py"}
+OPTIONAL_SOURCES = {"tools/check_docs.py", "tools/gap-controls.json"}
 # The account of each recorded run (decision 0060). Read, and copied by the self-test, one file per run: the outputs
 # beside them are not a source.
 RUNS = "spec/runs"
@@ -577,7 +578,7 @@ def measure(tree) -> list[dict]:
     ratchet("gaps.tool_checks", {"tools": _ids([c[0] for c in _table_rows(text, "| Tool |", rel)], rel)},
             f"{rel} (the 'Tool' table, identity: first cell)")
     rel = "tools/gap-controls.json"
-    if tree.exists(rel):  # a commit from before decision 0091 has none
+    if tree.exists(rel):
         ratchet("gaps.gap_controls", {"checks": _named(_list(_json(tree, rel), "controls", rel), "check", rel)}, f"{rel} (the checks that have a control, by name)")
 
     names = [m["name"] for m in out]
@@ -1220,6 +1221,7 @@ def self_test(mutants: bool, first_failure: bool = False) -> int:
               fails="gaps.gap_checks")
         judge("a tool check row removed", planted(lambda r: drop_lines(r, "docs/gap-checks.md", "| `tools/check_examples.py` |")), 1,
               fails="gaps.tool_checks")
+        judge("the whole list of gap controls deleted", planted(lambda r: (r / "tools/gap-controls.json").unlink()), 1, fails="gaps.gap_controls")
         def docs_checks(r, listed: str, defined: str | None):
             p = r / "docs/gap-checks.md"
             p.write_text(p.read_text(encoding="utf-8") + f"\n## More\n\n| Check | The gap behind it |\n|---|---|\n| `{listed}` | x |\n",

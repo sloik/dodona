@@ -1,6 +1,6 @@
 """Show that every gap check of tools/check_repo.py can still fail (decision 0091).
 
-usage: python tools/check_gap_controls.py [NAME...] [--jobs N]
+    python tools/check_gap_controls.py [NAME...] [--jobs N]
 
 tools/gap-controls.json holds one change of the repository for each check, and the words that the check has to report it with.
 Each change is made in a copy of the checkout, and the check runs there in a process of its own. A control holds if the check
