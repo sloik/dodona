@@ -62,7 +62,7 @@ A smaller example does publish its [statement and proof](https://github.com/goog
 | `spec_warnings` | data with prose | none | `summary` | none |
 | `timing_ms` | data | none | none | none |
 
-Today a host [accepts both `trusted_base` lists and drops them](../writing-a-provider.md). A person reading a dodona project report therefore sees `passed`, and cannot see an axiom.
+When this was written, a host accepted both `trusted_base` lists and dropped them. A person reading a dodona project report therefore saw `passed`, and could not see an axiom. Since [decision 0093](../../decisions/0093-a-report-names-what-its-results-take-for-granted.md) a report shows both lists.
 
 ### Unmapped fields, for #369
 

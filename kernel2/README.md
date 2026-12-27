@@ -124,6 +124,8 @@ Project `status` applies all ledger entries in order and renders only the final 
 
 A tool in a version that its provider or the project ruled out isn't given to a check ([decision 0092](../decisions/0092-a-tool-in-a-version-that-was-ruled-out-is-not-given-to-a-check.md)). `versions.js` compares versions by the digits of each number. `toolsGiven` in `project-status.js` picks the tools of a binding once, for the keys, the requests and `not_given` in the report.
 
+What makes a list of assumptions one is `isGranted` in `vocabulary.js`, for a manifest, a final and an entry in the ledger alike. `grantedBy` in `status.js` joins the lists of the results that count for a check, and `ask` in `project-status.js` notes the manifest's list of each provider that it opens ([decision 0093](../decisions/0093-a-report-names-what-its-results-take-for-granted.md)).
+
 An obligation that leaves out `inputs` may read every file its binding claimed ([decision 0086](../decisions/0086-an-answer-may-leave-its-file-lists-out-and-a-key-holds-one-digest-for-each-list.md)). All such obligations of one answer get the same array, and `project-status.js` works out the digest of that array once, not once for each check.
 
 The JavaScript planted-defect runner accepts `--shard INDEX COUNT`, with zero-based positions in the full manifest. Each shard runs the unchanged baseline and repeats every credited named rejection. Its summary marks the selected inventory only. The repository workflow requires all JavaScript shards to succeed. The runner tests compare the eight shards against a full serial fixture inventory by name. A planted omission at position 8 made this comparison fail.

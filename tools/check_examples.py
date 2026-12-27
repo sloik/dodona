@@ -707,7 +707,8 @@ def main() -> int:
 
 
 def reach_problems(validator, body: dict) -> list[str]:
-    """What a run keeps of how far a check looked, and of a check without an answer (decision 0080)."""
+    """What a run keeps of how far a check looked, of a check without an answer (decision 0080) and of what a result
+    takes for granted (decision 0093)."""
     far = {"finished": True, "stated": {"depth": 12, "engine": "breadth-first"}}
     short = dict(far, finished=False)
     said = {field: body[field] for field in ("obligation", "preimage", "core_key", "platform", "writer")}
@@ -721,6 +722,11 @@ def reach_problems(validator, body: dict) -> list[str]:
         ("a reach without its end", validator, dict(body, reach={"stated": {}}), False),
         ("a reach that states a list", validator, dict(body, reach=dict(far, stated={"depth": [12]})), False),
         ("a reach that states a boolean", validator, dict(body, reach=dict(far, stated={"complete": True})), False),
+        ("a pass that takes something for granted", validator, dict(body, trusted_base=["an axiom"]), True),
+        ("a failure that takes nothing for granted", validator, dict(body, verdict="failed", trusted_base=[]), True),
+        ("a pass that takes one text for granted", validator, dict(body, trusted_base="an axiom"), False),
+        ("a pass that takes an empty text for granted", validator, dict(body, trusted_base=[""]), False),
+        ("a pass that takes a number for granted", validator, dict(body, trusted_base=["an axiom", 1]), False),
         ("an undecided check", undecided, said, True),
         ("an undecided check the provider explains", undecided, dict(said, reason="too-many-states", by="provider"), True),
         ("an undecided check with a verdict", undecided, dict(said, verdict="passed"), False),
@@ -805,7 +811,8 @@ def native_status_problems(validator) -> list[str]:
         "report": {"obligations": {}, "intents": {}, "project": {"status": "nothing-required"}, "rejected": 0},
         "coverage": {"intents": {}, "thinnest": {}},
         "policy_source": "fixture policy", "ledger": {"entries": 0, "torn": False},
-        "not_served": [], "not_checkable": [], "not_checkable_why": [], "not_matched": [], "not_given": [], "policy_not_applied": [],
+        "not_served": [], "not_checkable": [], "not_checkable_why": [], "not_matched": [], "not_given": [], "trusted_base": [],
+        "policy_not_applied": [],
         "project_doubts": [], "project_status": "nothing-required",
     }
     problems = []
@@ -825,17 +832,34 @@ def native_status_problems(validator) -> list[str]:
     }
     shown = validator.evolve(schema={"$ref": validator.schema["$id"] + "#/$defs/obligation"})
     why = {"status": "unknown", "reason": "error", "undecided": {"reason": "timed-out", "by": "host"}}
+    none = {"items": [], "stated": False}
     for label, example, valid in (
         ("an undecided check", why, True), ("an unavailable check", dict(why, reason="unavailable"), True),
         ("an undecided check that does not say why", {"status": "unknown", "reason": "error"}, False),
         ("a check never run with a reason", dict(why, reason="never-run"), False),
-        ("a pass that does not say how far it looked", {"status": "passed"}, False),
-        ("a pass that says it does not know", {"status": "passed", "reach": "not-stated"}, True),
-        ("a failure with its reach", {"status": "failed", "reach": {"finished": False, "stated": {"cases": 17}}}, True),
-        ("a pass with another word for its reach", {"status": "passed", "reach": "finished"}, False),
-        ("a conflict with a reach", {"status": "conflict", "reach": "not-stated"}, False),
+        ("a pass that does not say how far it looked", {"status": "passed", "trusted_base": none}, False),
+        ("a pass that says it does not know", {"status": "passed", "reach": "not-stated", "trusted_base": none}, True),
+        ("a failure with its reach", {"status": "failed", "reach": {"finished": False, "stated": {"cases": 17}}, "trusted_base": none}, True),
+        ("a pass with another word for its reach", {"status": "passed", "reach": "finished", "trusted_base": none}, False),
+        ("a conflict with a reach", {"status": "conflict", "reach": "not-stated", "trusted_base": none}, False),
+        ("a pass that does not say what it takes for granted", {"status": "passed", "reach": "not-stated"}, False),
+        ("a conflict that takes something for granted", {"status": "conflict", "trusted_base": {"items": ["an axiom"], "stated": True}}, True),
+        ("a conflict that does not say what it takes for granted", {"status": "conflict"}, False),
+        ("a conflict that takes an empty text for granted", {"status": "conflict", "trusted_base": {"items": [""], "stated": True}}, False),
+        ("a conflict that takes one text for granted twice", {"status": "conflict", "trusted_base": {"items": ["a", "a"], "stated": True}}, False),
+        ("a conflict whose results may lack a list", {"status": "conflict", "trusted_base": {"items": []}}, False),
+        ("an undecided check that takes nothing for granted", dict(why, trusted_base=none), False),
     ):
         if shown.is_valid(example) != valid:
+            problems.append(f"native status: {label} is {'refused' if valid else 'accepted'} by project-status.schema.json")
+    providers = validator.evolve(schema={"$ref": validator.schema["$id"] + "#/$defs/output/properties/trusted_base"})
+    one = {"binding": "b", "provider": "p", "items": ["the machine"]}
+    for label, example, valid in (  # what each provider takes for granted in all its results (decision 0093)
+        ("two providers with their lists", [one, dict(one, binding="c", items=[])], True), ("one provider twice", [one, one], False),
+        ("a list without its provider", [{"binding": "b", "items": []}], False), ("a provider without a list", [{"binding": "b", "provider": "p"}], False),
+        ("a provider with an empty text", [dict(one, items=[""])], False), ("a provider with one text twice", [dict(one, items=["a", "a"])], False),
+    ):
+        if providers.is_valid(example) != valid:
             problems.append(f"native status: {label} is {'refused' if valid else 'accepted'} by project-status.schema.json")
     intent_status = validator.evolve(schema={"$ref": validator.schema["$id"] + "#/$defs/intent"})
     if not intent_status.is_valid(intent):
@@ -939,7 +963,7 @@ def status_policy_problems(validator) -> list[str]:
         "project": {"status": "passed"}, "platforms": [platform], "intents": [], "errors": [],
         "obligations": [{"binding": "widths", "name": "width/docs/intro.txt", "platform": platform,
                          "status": "passed", "strength": {"class": "fixture", "rank": "sampled"},
-                         "non_vacuous": "none-planted", "isolation": "none", "trusted_base": []}],
+                         "non_vacuous": "none-planted", "isolation": "none", "trusted_base": {"items": [], "stated": False}}],
     }
     missing_identity = dict(passing, policy={"reference": "same"})
     no_policy = dict(passing, policy={"reference": "unavailable"},
@@ -963,7 +987,7 @@ def status_strength_problems(validator) -> list[str]:
     platform = {"os": "linux", "arch": "x86_64"}
     strength = {"class": "fixture", "rank": "sampled"}
     decided = {"binding": "widths", "name": "one", "platform": platform, "status": "passed",
-               "non_vacuous": "none-planted", "isolation": "none", "trusted_base": []}
+               "non_vacuous": "none-planted", "isolation": "none", "trusted_base": {"items": [], "stated": False}}
     undecided = {"binding": "widths", "name": "one", "platform": platform, "status": "unknown", "reason": "never-run"}
 
     def errors(obligation: dict) -> list:
@@ -1008,7 +1032,7 @@ def status_reach_problems(validator) -> list[str]:
     why = {"reason": "timed-out", "by": "host"}
     unknown = dict(named, status="unknown", reason="error", undecided=why)
     decided = dict(named, status="passed", strength={"class": "fixture", "rank": "sampled"}, non_vacuous="none-planted",
-                   isolation="none", trusted_base=[], reach={"finished": True, "stated": {"cases": 17}})
+                   isolation="none", trusted_base={"items": [], "stated": False}, reach={"finished": True, "stated": {"cases": 17}})
     problems = []
     for label, example, valid in (
         ("an undecided check", unknown, True), ("an unavailable check", dict(unknown, reason="unavailable"), True),

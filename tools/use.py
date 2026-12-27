@@ -457,10 +457,14 @@ def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[st
         lines.append(f"check {clean(name)} {item['status']}" + (f" ({IN_WORDS.get(item['reason'], item['reason'])})" if "reason" in item else "") + why(item))
         if asks and name in rested_on and item["status"] == "passed" and item.get("non_vacuous") in vacuous:
             lines.append(f"  {vacuous[item['non_vacuous']]}")
+        if granted := item.get("trusted_base", {}).get("items"):
+            lines.append(f"  takes for granted, its provider says: {'; '.join(map(clean, granted))}")
         if item["status"] == "failed":
             failures = (each for each in reversed(results) if each["obligation"] == name and each["verdict"] == "failed")
             if folders := next(filter(None, (printed(project, each) for each in failures)), []):
                 lines.append(f"  what it printed is in {output(folders)}")
+    lines += [f"binding {clean(row['binding'])} takes for granted, its provider says: {'; '.join(map(clean, row['items']))}"
+              for row in answer["trusted_base"] if row["items"]]
     for name in answer["not_checkable"]:
         refusals = [row for row in answer["not_checkable_why"] if row["name"] == name]
         several = len({row["binding"] for row in refusals}) > 1

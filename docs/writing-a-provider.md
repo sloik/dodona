@@ -60,12 +60,18 @@ honestly, but do not rely on a consequence:
   enforces. The level a binding asks for is in
   [configuration.md](configuration.md).
 - **`trusted_base`** in the manifest lists the standing assumptions every
-  result from you rests on; a final's own `trusted_base` lists the
-  assumptions specific to that result. Today the two are not combined with
-  each other, and neither list is recorded in the evidence: a host accepts
-  both and drops them, and the evidence record's optional `trusted_base`
-  is left out by every host today. Put an assumption in the list that describes it, and
-  do not expect a reader of the evidence to see it yet.
+  result from you rests on. The list has to be there, and may be empty. A
+  final's own `trusted_base` lists the assumptions specific to that result,
+  and the evidence keeps it. Leaving that one out isn't the same as an empty
+  list: an empty one says that the result rests on nothing more than your
+  manifest's list, and a missing one says nothing. An empty text in either is
+  refused. A report shows both and judges neither: yours under your binding,
+  as your manifest has it now, and a result's own under its check
+  ([decision 0093](../decisions/0093-a-report-names-what-its-results-take-for-granted.md)).
+  The two are not combined with each other, so put an assumption in the list
+  that describes it. What has a version belongs in each result's own list,
+  with the version, as in "macOS SDK 27.2, not measured". Then a new version
+  shows in the next result, and an old result keeps what it was made with.
 
 **A tool that stands in the project** has the field `in_project` in its entry
 in `tools` ([decision 0088](../decisions/0088-installed-packages-are-a-tool-that-stands-in-the-projects-own-folder.md)):
@@ -680,7 +686,7 @@ It hands its runner to `node --eval` as text, and that text may hold none of the
 1. `/usr/bin/swift` only starts the compiler that Xcode has selected. `xcrun --find swift` names that one. Its tool is the folder `usr` that holds `bin/swift`.
 2. The system's headers and XCTest stand elsewhere, in the folder that `xcrun --show-sdk-platform-path` names. Make it a second tool, so that a new SDK makes the old results stale. As above, a run names one file of it, `${tool:macos-platform}/Developer/SDKs/MacOSX.sdk/SDKSettings.json`, and the runner goes up from there. Xcode's whole folder `Developer` can't be a tool, because a link in it leads out.
 3. The build asks `xcrun` for that folder again. So let the runner compare the two, and answer with an error if they differ.
-4. What is left can't be recorded as a tool: `xcrun` itself, the runner's own Python, the system's libraries. List it in the manifest's `trusted_base`. No report shows that list yet ([issue 434](https://github.com/sloik/dodona/issues/434)).
+4. What is left can't be recorded as a tool: `xcrun` itself, the runner's own Python, the system's libraries. Let the runner print their versions, and name each in the `trusted_base` of the final, such as "macOS 27.2, not measured". The report shows that list under its check. A new version still doesn't make an old result stale.
 5. Every run starts in a folder of its own that holds nothing but its inputs. So each check builds the whole package, and a planted mistake builds it twice. With one check for each test file, a small package took nine minutes, where `swift test` takes seconds.
 6. The files of a test target compile together. So a check for one test file still needs all files of its target as inputs, and a change in any of them makes its result stale. One check for each test target is quicker, and says less about what failed.
 7. Give the build a home and caches inside the run's folder. Otherwise a result rests on what an earlier build has left behind.

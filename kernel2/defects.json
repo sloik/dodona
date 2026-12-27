@@ -5796,6 +5796,350 @@
       "file": "host-rules.js",
       "find": "(!('constraint' in tool) || isString(tool.constraint))",
       "replace": "(tool.constraint == null || isString(tool.constraint))"
+    },
+    {
+      "name": "trusted base: a result without a list counts as one that takes nothing for granted",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "  return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };\n",
+      "replace": "  return { items: sortedCopy(new Set(lists.flat())), stated: true };\n"
+    },
+    {
+      "name": "trusted base: only the last result's list is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "  return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };\n",
+      "replace": "  return { items: sortedCopy(new Set(lists.at(-1))), stated: lists.length === records.length };\n"
+    },
+    {
+      "name": "trusted base: only the list of the result that gives the level is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "  return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };\n",
+      "replace": "  const level = strongestOf(records.map(statedLevel));\n  const shown = records.findLast((body) => statedLevel(body) === level).trusted_base;\n  return { items: sortedCopy(new Set(vocabulary.isGranted(shown) ? shown : [])), stated: lists.length === records.length };\n"
+    },
+    {
+      "name": "trusted base: the texts stand in the order of the results",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "  return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };\n",
+      "replace": "  return { items: [...new Set(lists.flat())], stated: lists.length === records.length };\n"
+    },
+    {
+      "name": "trusted base: the texts are sorted by their bytes",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "  return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };\n",
+      "replace": "  return { items: [...new Set(lists.flat())].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))), stated: lists.length === records.length };\n"
+    },
+    {
+      "name": "trusted base: a text that two results give is shown twice",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "  return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };\n",
+      "replace": "  return { items: sortedCopy(lists.flat()), stated: lists.length === records.length };\n"
+    },
+    {
+      "name": "trusted base: a conflict shows no list",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "    if (judged.status !== 'unknown') judged.trusted_base = grantedBy(records);\n",
+      "replace": "    if (judged.status !== 'unknown' && judged.status !== 'conflict') judged.trusted_base = grantedBy(records);\n"
+    },
+    {
+      "name": "trusted base: a failure shows no list",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "    if (judged.status !== 'unknown') judged.trusted_base = grantedBy(records);\n",
+      "replace": "    if (judged.status !== 'unknown' && judged.status !== 'failed') judged.trusted_base = grantedBy(records);\n"
+    },
+    {
+      "name": "trusted base: a check without a result has an empty list",
+      "model_case": null,
+      "witness": "run_status_cases: a report shows how far a result looked and why a check has no answer",
+      "file": "status.js",
+      "find": "    if (judged.status !== 'unknown') judged.trusted_base = grantedBy(records);\n",
+      "replace": "    judged.trusted_base = grantedBy(records);\n"
+    },
+    {
+      "name": "trusted base: a list with an empty text is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "  const lists = records.map((body) => body.trusted_base).filter(vocabulary.isGranted);\n",
+      "replace": "  const lists = records.map((body) => body.trusted_base).filter((list) => Array.isArray(list) && list.every((text) => typeof text === 'string'));\n"
+    },
+    {
+      "name": "trusted base: a list of another shape counts as one",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "  return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };\n",
+      "replace": "  return { items: sortedCopy(new Set(lists.flat())), stated: records.every((body) => Object.hasOwn(body, 'trusted_base')) };\n"
+    },
+    {
+      "name": "trusted base: the list of a writer who doesn't count is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "    if (judged.status !== 'unknown') judged.trusted_base = grantedBy(records);\n",
+      "replace": "    if (judged.status !== 'unknown') judged.trusted_base = grantedBy(usable.filter((body) => body.obligation === name && body.platform === state.self.platform && body.core_key === identityOf(details.preimage)));\n"
+    },
+    {
+      "name": "trusted base: the list of a result on another platform is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "    if (judged.status !== 'unknown') judged.trusted_base = grantedBy(records);\n",
+      "replace": "    if (judged.status !== 'unknown') judged.trusted_base = grantedBy(usable.filter((body) => body.obligation === name && [state.self.writer, ...state.policy.trusted_writers].includes(body.writer) && body.core_key === identityOf(details.preimage)));\n"
+    },
+    {
+      "name": "trusted base: the list of a result for other inputs is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "    if (judged.status !== 'unknown') judged.trusted_base = grantedBy(records);\n",
+      "replace": "    if (judged.status !== 'unknown') judged.trusted_base = grantedBy(usable.filter((body) => body.obligation === name && [state.self.writer, ...state.policy.trusted_writers].includes(body.writer) && body.platform === state.self.platform));\n"
+    },
+    {
+      "name": "trusted base: the list of an entry that is no record is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "    if (judged.status !== 'unknown') judged.trusted_base = grantedBy(records);\n",
+      "replace": "    if (judged.status !== 'unknown') judged.trusted_base = grantedBy(ledger.filter(({ kind }) => kind === 'evidence').map(({ body }) => body).filter((body) => isObject(body) && body.obligation === name && [state.self.writer, ...state.policy.trusted_writers].includes(body.writer) && body.platform === state.self.platform && body.core_key === identityOf(details.preimage)));\n"
+    },
+    {
+      "name": "trusted base: a check that takes something for granted loses its pass",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "    if (judged.status !== 'unknown') judged.trusted_base = grantedBy(records);\n",
+      "replace": "    if (judged.status !== 'unknown') judged.trusted_base = grantedBy(records);\n    if (judged.status === 'passed' && judged.trusted_base.items.length > 0) judged.status = 'unknown';\n"
+    },
+    {
+      "name": "trusted base: a check that takes something for granted is shown at the lowest level",
+      "model_case": null,
+      "witness": "run_status_cases: a conflict shows what each of its results takes for granted",
+      "file": "status.js",
+      "find": "    put(levels, name, obligationLevel(judged.status, records));\n",
+      "replace": "    put(levels, name, judged.trusted_base?.items.length > 0 ? 'asserted' : obligationLevel(judged.status, records));\n"
+    },
+    {
+      "name": "trusted base: a manifest may leave its list out",
+      "model_case": null,
+      "witness": "run_check_cases: manifest-without-a-trusted-base (exited) [8b223bf541d3c788]",
+      "file": "host-rules.js",
+      "find": "  if (!isGranted(manifest.trusted_base)) return 'bad-manifest';\n",
+      "replace": "  if ('trusted_base' in manifest && !isGranted(manifest.trusted_base)) return 'bad-manifest';\n"
+    },
+    {
+      "name": "trusted base: a manifest's list may be null",
+      "model_case": null,
+      "witness": "run_check_cases: trusted-base-null (exited) [e08cadb24b21c62b]",
+      "file": "host-rules.js",
+      "find": "  if (!isGranted(manifest.trusted_base)) return 'bad-manifest';\n",
+      "replace": "  if (manifest.trusted_base !== null && !isGranted(manifest.trusted_base)) return 'bad-manifest';\n"
+    },
+    {
+      "name": "trusted base: a manifest's list may be one text",
+      "model_case": null,
+      "witness": "run_check_cases: trusted-base-not-a-list (exited) [226580e2002cffda]",
+      "file": "host-rules.js",
+      "find": "  if (!isGranted(manifest.trusted_base)) return 'bad-manifest';\n",
+      "replace": "  if (!isString(manifest.trusted_base) && !isGranted(manifest.trusted_base)) return 'bad-manifest';\n"
+    },
+    {
+      "name": "trusted base: a manifest's list may hold a number",
+      "model_case": null,
+      "witness": "run_check_cases: trusted-base-with-a-number (exited) [cccd2e68b4e398f3]",
+      "file": "host-rules.js",
+      "find": "  if (!isGranted(manifest.trusted_base)) return 'bad-manifest';\n",
+      "replace": "  if (!Array.isArray(manifest.trusted_base) || manifest.trusted_base.includes('')) return 'bad-manifest';\n"
+    },
+    {
+      "name": "trusted base: a manifest's list may hold an empty text",
+      "model_case": null,
+      "witness": "run_check_cases: trusted-base-with-an-empty-text (exited) [5fa81e8d1252db43]",
+      "file": "host-rules.js",
+      "find": "  if (!isGranted(manifest.trusted_base)) return 'bad-manifest';\n",
+      "replace": "  if (!Array.isArray(manifest.trusted_base) || !manifest.trusted_base.every(isString)) return 'bad-manifest';\n"
+    },
+    {
+      "name": "trusted base: the shape of a final's list is not checked",
+      "model_case": null,
+      "witness": "run_check_cases: assumptions-not-a-list (exited) [787cb5d589166e1d]",
+      "file": "host-rules.js",
+      "find": "  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n",
+      "replace": ""
+    },
+    {
+      "name": "trusted base: a final's list of null is read as none",
+      "model_case": null,
+      "witness": "run_check_cases: assumptions-null (exited) [d68b7bf655496b9e]",
+      "file": "host-rules.js",
+      "find": "  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n",
+      "replace": "  if (final.trusted_base === null) delete final.trusted_base;\n  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n"
+    },
+    {
+      "name": "trusted base: a final's list may hold a number",
+      "model_case": null,
+      "witness": "run_check_cases: assumptions-with-a-number (exited) [523624a54ab5f2b6]",
+      "file": "host-rules.js",
+      "find": "  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n",
+      "replace": "  if ('trusted_base' in final && (!Array.isArray(final.trusted_base) || final.trusted_base.includes(''))) return 'bad-final';\n"
+    },
+    {
+      "name": "trusted base: a final's list may hold an empty text",
+      "model_case": null,
+      "witness": "run_check_cases: assumptions-with-an-empty-text (exited) [3d863d2183ff6315]",
+      "file": "host-rules.js",
+      "find": "  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n",
+      "replace": "  if ('trusted_base' in final && (!Array.isArray(final.trusted_base) || !final.trusted_base.every(isString))) return 'bad-final';\n"
+    },
+    {
+      "name": "trusted base: a final's list is checked only where the verdict counts",
+      "model_case": null,
+      "witness": "run_check_cases: malformed-assumptions-on-an-error (exited) [77bacd3589f2c2ab]",
+      "file": "host-rules.js",
+      "find": "  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n",
+      "replace": "  if (RESTING_ON_A_RUN.includes(final.verdict) && 'trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n"
+    },
+    {
+      "name": "trusted base: the path of an attachment is looked at before a final's list",
+      "model_case": null,
+      "witness": "run_check_cases: two-faults-assumptions-and-attachment (exited) [0bd658cac2893c40]",
+      "file": "host-rules.js",
+      "find": "  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n  const attachments = list(final.attachments).map(objectOr);\n  if (!attachments.every((attachment) => passesPathCheck(attachment.path))) return 'bad-path';\n",
+      "replace": "  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n  const attachments = list(final.attachments).map(objectOr);\n  if (!attachments.every((attachment) => passesPathCheck(attachment.path))) return 'bad-path';\n  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n"
+    },
+    {
+      "name": "trusted base: an empty list in a final is refused",
+      "model_case": null,
+      "witness": "run_check_cases: takes-nothing-for-granted (exited) [13cd64243f6f736a]",
+      "file": "host-rules.js",
+      "find": "  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n",
+      "replace": "  if ('trusted_base' in final && !(isGranted(final.trusted_base) && final.trusted_base.length > 0)) return 'bad-final';\n"
+    },
+    {
+      "name": "trusted base: what a result takes for granted is not recorded",
+      "model_case": null,
+      "witness": "run_run_cases: what a result takes for granted is kept and shown",
+      "file": "project-run.js",
+      "find": "if (step.granted !== undefined) record.end.granted = step.granted;",
+      "replace": ""
+    },
+    {
+      "name": "trusted base: what a failed check takes for granted is not recorded",
+      "model_case": null,
+      "witness": "run_run_cases: what a result takes for granted is kept and shown",
+      "file": "project-run.js",
+      "find": "if (step.granted !== undefined) record.end.granted = step.granted;",
+      "replace": "if (step.verdict === 'passed' && step.granted !== undefined) record.end.granted = step.granted;"
+    },
+    {
+      "name": "trusted base: a check without a list is recorded with an empty one",
+      "model_case": null,
+      "witness": "run_run_cases: how far a check looked is kept and shown",
+      "file": "project-run.js",
+      "find": "...(end.granted === undefined ? {} : { trusted_base: end.granted }),",
+      "replace": "trusted_base: end.granted ?? [],"
+    },
+    {
+      "name": "trusted base: a result's list is recorded sorted",
+      "model_case": null,
+      "witness": "run_run_cases: what a result takes for granted is kept and shown",
+      "file": "project-run.js",
+      "find": "    if (granted !== undefined) result.granted = granted;\n",
+      "replace": "    if (granted !== undefined) result.granted = [...new Set(granted)].sort();\n"
+    },
+    {
+      "name": "trusted base: what its provider takes for granted is recorded with each result",
+      "model_case": null,
+      "witness": "run_run_cases: how far a check looked is kept and shown",
+      "file": "project-run.js",
+      "find": "    if (granted !== undefined) result.granted = granted;\n",
+      "replace": "    result.granted = [...session.manifest.trusted_base, ...(granted ?? [])];\n"
+    },
+    {
+      "name": "trusted base: what a provider takes for granted is not reported",
+      "model_case": null,
+      "witness": "run_status_cases: a result says what it takes for granted, and its provider what all its results do",
+      "file": "project-status.js",
+      "find": "    trusted_base: canonicalSet(granted),\n",
+      "replace": "    trusted_base: [],\n"
+    },
+    {
+      "name": "trusted base: a provider that takes nothing for granted is not named",
+      "model_case": null,
+      "witness": "run_status_cases: a result says what it takes for granted, and its provider what all its results do",
+      "file": "project-status.js",
+      "find": "    trusted_base: canonicalSet(granted),\n",
+      "replace": "    trusted_base: canonicalSet(granted.filter((one) => one.items.length > 0)),\n"
+    },
+    {
+      "name": "trusted base: a binding that was asked twice stands twice",
+      "model_case": null,
+      "witness": "run_status_cases: a binding that is asked twice has one entry",
+      "file": "project-status.js",
+      "find": "    trusted_base: canonicalSet(granted),\n",
+      "replace": "    trusted_base: granted,\n"
+    },
+    {
+      "name": "trusted base: one provider's list stands under every binding",
+      "model_case": null,
+      "witness": "run_status_cases: a result says what it takes for granted, and its provider what all its results do",
+      "file": "project-status.js",
+      "find": "    trusted_base: canonicalSet(granted),\n",
+      "replace": "    trusted_base: canonicalSet(granted.map((one) => ({ ...one, items: granted[0].items }))),\n"
+    },
+    {
+      "name": "trusted base: the providers of intents are not named",
+      "model_case": null,
+      "witness": "run_status_cases: a result says what it takes for granted, and its provider what all its results do",
+      "file": "project-status.js",
+      "find": "    root, site, bindings, obligations.listed, claims, granted, record,",
+      "replace": "    root, site, bindings, obligations.listed, claims, [], record,"
+    },
+    {
+      "name": "trusted base: the providers of definitions are not named",
+      "model_case": null,
+      "witness": "run_status_cases: the provider of the definitions has an entry too",
+      "file": "project-status.js",
+      "find": "await definitionsOf(root, site, bindings, claims, granted, record);",
+      "replace": "await definitionsOf(root, site, bindings, claims, [], record);"
+    },
+    {
+      "name": "trusted base: a provider's texts stand in its own order",
+      "model_case": null,
+      "witness": "run_status_cases: a result says what it takes for granted, and its provider what all its results do",
+      "file": "project-status.js",
+      "find": "items: sortedSet(answer.manifest.trusted_base) });",
+      "replace": "items: answer.manifest.trusted_base });"
+    },
+    {
+      "name": "trusted base: a text that a provider gives twice stands twice",
+      "model_case": null,
+      "witness": "run_status_cases: a result says what it takes for granted, and its provider what all its results do",
+      "file": "project-status.js",
+      "find": "items: sortedSet(answer.manifest.trusted_base) });",
+      "replace": "items: [...answer.manifest.trusted_base].sort(compareUnits) });"
+    },
+    {
+      "name": "trusted base: a check without a list shows what its provider takes for granted",
+      "model_case": null,
+      "witness": "run_status_cases: one provider behind two bindings has an entry for each",
+      "file": "project-status.js",
+      "find": "    report,\n    coverage: coverageOf(",
+      "replace": "    report: { ...report, obligations: Object.fromEntries(Object.entries(report.obligations).map(([name, one]) => [name, one.trusted_base === undefined || one.trusted_base.items.length > 0\n      ? one : { ...one, trusted_base: { ...one.trusted_base, items: sortedSet(granted.flatMap(({ items }) => items)) } }])) },\n    coverage: coverageOf("
     }
   ],
   "unit_defects": [

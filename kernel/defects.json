@@ -4280,8 +4280,8 @@
       "witness": "run-receipts-judge: a check its provider ends before any run says why",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "=> Ended::Verdict { verdict, strength, reach, reason, said },\n",
-      "replace": "=> Ended::Verdict { verdict, strength, reach, reason, said: said.filter(|_| check.runs > 0) },\n"
+      "find": "=> Ended::Verdict { verdict, strength, stated, reason, said },\n",
+      "replace": "=> Ended::Verdict { verdict, strength, stated, reason, said: said.filter(|_| check.runs > 0) },\n"
     },
     {
       "name": "run: a retried check keeps the words of its first ending",
@@ -5048,24 +5048,24 @@
       "witness": "run-receipts-judge: how far a check looked is kept and shown",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "fields.extend(reach.clone().map(|reach| (\"reach\", reach)));",
-      "replace": "fields.extend(reach.clone().filter(|_| false).map(|reach| (\"reach\", reach)));"
+      "find": "fields.extend(stated.iter().cloned());",
+      "replace": "fields.extend(stated.iter().filter(|(field, _)| *field != \"reach\").cloned());"
     },
     {
       "name": "run: how far a failed check looked is not recorded",
       "witness": "run-receipts-judge: how far a check looked is kept and shown",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "fields.extend(reach.clone().map(|reach| (\"reach\", reach)));",
-      "replace": "fields.extend(reach.clone().filter(|_| verdict == \"passed\").map(|reach| (\"reach\", reach)));"
+      "find": "fields.extend(stated.iter().cloned());",
+      "replace": "fields.extend(stated.iter().filter(|(field, _)| *field != \"reach\" || verdict == \"passed\").cloned());"
     },
     {
       "name": "run: a check that does not say how far it looked is recorded as finished",
       "witness": "run-receipts-judge: a failed verdict is recorded",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "fields.extend(reach.clone().map(|reach| (\"reach\", reach)));",
-      "replace": "let finished = json::object(vec![(\"finished\", Value::Bool(true)), (\"stated\", json::object(vec![]))]);\n                    fields.extend(reach.clone().or(Some(finished)).map(|reach| (\"reach\", reach)));"
+      "find": "fields.extend(stated.iter().cloned());",
+      "replace": "fields.extend(stated.iter().cloned());\n                    if stated.iter().all(|(field, _)| *field != \"reach\") {\n                        fields.push((\"reach\", json::object(vec![(\"finished\", Value::Bool(true)), (\"stated\", json::object(vec![]))])));\n                    }"
     },
     {
       "name": "run: a check that ended in an error is left out of the next run",
@@ -5450,6 +5450,342 @@
       "file": "src/host.rs",
       "find": ".is_none_or(|c| matches!(c, Value::String(_)));\n    if !manifest.get(\"tools\")",
       "replace": ".is_none_or(|c| matches!(c, Value::String(_) | Value::Null));\n    if !manifest.get(\"tools\")"
+    },
+    {
+      "name": "trusted base: a result without a list counts as one that takes nothing for granted",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "        (\"stated\", Value::Bool(lists.len() == counting.len())),\n",
+      "replace": "        (\"stated\", Value::Bool(true)),\n"
+    },
+    {
+      "name": "trusted base: only the last result's list is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "lists.iter().flat_map(|list| list.array())",
+      "replace": "lists.iter().rev().take(1).flat_map(|list| list.array())"
+    },
+    {
+      "name": "trusted base: only the list of the result that gives the level is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "lists.iter().flat_map(|list| list.array())",
+      "replace": "counting.iter().max_by_key(|b| stated_level(b)).and_then(|b| b.opt(\"trusted_base\")).filter(|list| takes_for_granted(list)).iter().flat_map(|list| list.array())"
+    },
+    {
+      "name": "trusted base: the texts stand in the order of the results",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "    items.sort_by(|x, y| json::key_order(x.str(), y.str()));\n    items.dedup_by(|x, y| x.str() == y.str());\n",
+      "replace": "    let mut seen = BTreeSet::new();\n    items.retain(|x| seen.insert(x.str().to_owned()));\n"
+    },
+    {
+      "name": "trusted base: the texts are sorted by their bytes",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "    items.sort_by(|x, y| json::key_order(x.str(), y.str()));\n",
+      "replace": "    items.sort_by(|x, y| x.str().cmp(y.str()));\n"
+    },
+    {
+      "name": "trusted base: a text that two results give is shown twice",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "    items.dedup_by(|x, y| x.str() == y.str());\n",
+      "replace": ""
+    },
+    {
+      "name": "trusted base: a conflict shows no list",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "            if status != \"unknown\" {\n                f.push((\"trusted_base\", granted(&counting)));\n            }\n",
+      "replace": "            if status != \"unknown\" && status != \"conflict\" {\n                f.push((\"trusted_base\", granted(&counting)));\n            }\n"
+    },
+    {
+      "name": "trusted base: a failure shows no list",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "            if status != \"unknown\" {\n                f.push((\"trusted_base\", granted(&counting)));\n            }\n",
+      "replace": "            if status != \"unknown\" && status != \"failed\" {\n                f.push((\"trusted_base\", granted(&counting)));\n            }\n"
+    },
+    {
+      "name": "trusted base: a check without a result has an empty list",
+      "model_case": null,
+      "witness": "status-judge: a report shows how far a result looked and why a check has no answer",
+      "file": "src/status.rs",
+      "find": "            if status != \"unknown\" {\n                f.push((\"trusted_base\", granted(&counting)));\n            }\n",
+      "replace": "            f.push((\"trusted_base\", granted(&counting)));\n"
+    },
+    {
+      "name": "trusted base: a list with an empty text is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "        .filter(|list| takes_for_granted(list))\n",
+      "replace": "        .filter(|list| matches!(list, Value::Array(texts) if texts.iter().all(|t| matches!(t, Value::String(_)))))\n"
+    },
+    {
+      "name": "trusted base: a list of another shape counts as one",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "        (\"stated\", Value::Bool(lists.len() == counting.len())),\n",
+      "replace": "        (\"stated\", Value::Bool(counting.iter().all(|b| b.opt(\"trusted_base\").is_some()))),\n"
+    },
+    {
+      "name": "trusted base: the list of a writer who doesn't count is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "            if status != \"unknown\" {\n                f.push((\"trusted_base\", granted(&counting)));\n            }\n",
+      "replace": "            if status != \"unknown\" {\n                f.push((\"trusted_base\", granted(&evidence().map(|(_, b)| b).filter(|b| text(b, \"obligation\") == Some(name.as_str()) && text(b, \"platform\") == text(own, \"platform\") && stated_key(b).as_deref() == key.as_deref()).collect::<Vec<_>>())));\n            }\n"
+    },
+    {
+      "name": "trusted base: the list of a result on another platform is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "            if status != \"unknown\" {\n                f.push((\"trusted_base\", granted(&counting)));\n            }\n",
+      "replace": "            if status != \"unknown\" {\n                f.push((\"trusted_base\", granted(&evidence().map(|(_, b)| b).filter(|b| text(b, \"obligation\") == Some(name.as_str()) && (text(b, \"writer\") == text(own, \"writer\") || policy.get(\"trusted_writers\").array().iter().any(|w| text(b, \"writer\") == Some(w.str()))) && stated_key(b).as_deref() == key.as_deref()).collect::<Vec<_>>())));\n            }\n"
+    },
+    {
+      "name": "trusted base: the list of a result for other inputs is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "            if status != \"unknown\" {\n                f.push((\"trusted_base\", granted(&counting)));\n            }\n",
+      "replace": "            if status != \"unknown\" {\n                f.push((\"trusted_base\", granted(&evidence().map(|(_, b)| b).filter(|b| text(b, \"obligation\") == Some(name.as_str()) && (text(b, \"writer\") == text(own, \"writer\") || policy.get(\"trusted_writers\").array().iter().any(|w| text(b, \"writer\") == Some(w.str()))) && text(b, \"platform\") == text(own, \"platform\")).collect::<Vec<_>>())));\n            }\n"
+    },
+    {
+      "name": "trusted base: the list of an entry that is no record is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "            if status != \"unknown\" {\n                f.push((\"trusted_base\", granted(&counting)));\n            }\n",
+      "replace": "            if status != \"unknown\" {\n                f.push((\"trusted_base\", granted(&ledger.iter().filter(|(k, _)| k == \"evidence\").map(|(_, b)| b).filter(|b| counts(b, name, key.as_deref(), own, policy)).collect::<Vec<_>>())));\n            }\n"
+    },
+    {
+      "name": "trusted base: a check that takes something for granted loses its pass",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "            let status = evidence::status(counting.iter().filter_map(|b| text(b, \"verdict\")));\n",
+      "replace": "            let status = evidence::status(counting.iter().filter_map(|b| text(b, \"verdict\")));\n            let status = if status == \"passed\" && counting.iter().any(|b| b.opt(\"trusted_base\").is_some_and(|l| takes_for_granted(l) && !l.array().is_empty())) { \"unknown\" } else { status };\n"
+    },
+    {
+      "name": "trusted base: a check that takes something for granted is shown at the lowest level",
+      "model_case": null,
+      "witness": "status-judge: a conflict shows what each of its results takes for granted",
+      "file": "src/status.rs",
+      "find": "            let level = obligation_level(status, counting.iter().map(|b| stated_level(b)));\n",
+      "replace": "            let level = obligation_level(status, counting.iter().map(|b| stated_level(b)));\n            let level = if counting.iter().any(|b| b.opt(\"trusted_base\").is_some_and(|l| takes_for_granted(l) && !l.array().is_empty())) { level.min(1) } else { level };\n"
+    },
+    {
+      "name": "trusted base: a manifest may leave its list out",
+      "model_case": null,
+      "witness": "host-check-judge: manifest-without-a-trusted-base (exited) [8b223bf541d3c788]",
+      "file": "src/host.rs",
+      "find": "    if !manifest.opt(\"trusted_base\").is_some_and(crate::status::takes_for_granted) {\n",
+      "replace": "    if !manifest.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted) {\n"
+    },
+    {
+      "name": "trusted base: a manifest's list may be null",
+      "model_case": null,
+      "witness": "host-check-judge: trusted-base-null (exited) [e08cadb24b21c62b]",
+      "file": "src/host.rs",
+      "find": "    if !manifest.opt(\"trusted_base\").is_some_and(crate::status::takes_for_granted) {\n",
+      "replace": "    if !manifest.opt(\"trusted_base\").is_some_and(|l| matches!(l, Value::Null) || crate::status::takes_for_granted(l)) {\n"
+    },
+    {
+      "name": "trusted base: a manifest's list may be one text",
+      "model_case": null,
+      "witness": "host-check-judge: trusted-base-not-a-list (exited) [226580e2002cffda]",
+      "file": "src/host.rs",
+      "find": "    if !manifest.opt(\"trusted_base\").is_some_and(crate::status::takes_for_granted) {\n",
+      "replace": "    if !manifest.opt(\"trusted_base\").is_some_and(|l| matches!(l, Value::String(_)) || crate::status::takes_for_granted(l)) {\n"
+    },
+    {
+      "name": "trusted base: a manifest's list may hold a number",
+      "model_case": null,
+      "witness": "host-check-judge: trusted-base-with-a-number (exited) [cccd2e68b4e398f3]",
+      "file": "src/host.rs",
+      "find": "    if !manifest.opt(\"trusted_base\").is_some_and(crate::status::takes_for_granted) {\n",
+      "replace": "    if !manifest.opt(\"trusted_base\").is_some_and(|l| matches!(l, Value::Array(texts) if !texts.iter().any(|t| matches!(t, Value::String(s) if s.is_empty())))) {\n"
+    },
+    {
+      "name": "trusted base: a manifest's list may hold an empty text",
+      "model_case": null,
+      "witness": "host-check-judge: trusted-base-with-an-empty-text (exited) [5fa81e8d1252db43]",
+      "file": "src/host.rs",
+      "find": "    if !manifest.opt(\"trusted_base\").is_some_and(crate::status::takes_for_granted) {\n",
+      "replace": "    if !manifest.opt(\"trusted_base\").is_some_and(|l| matches!(l, Value::Array(texts) if texts.iter().all(|t| matches!(t, Value::String(_))))) {\n"
+    },
+    {
+      "name": "trusted base: the shape of a final's list is not checked",
+      "model_case": null,
+      "witness": "host-check-judge: assumptions-not-a-list (exited) [787cb5d589166e1d]",
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted)\n",
+      "replace": ""
+    },
+    {
+      "name": "trusted base: a final's list of null is read as none",
+      "model_case": null,
+      "witness": "host-check-judge: assumptions-null (exited) [d68b7bf655496b9e]",
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted)\n",
+      "replace": "        && f.opt(\"trusted_base\").is_none_or(|l| matches!(l, Value::Null) || crate::status::takes_for_granted(l))\n"
+    },
+    {
+      "name": "trusted base: a final's list may hold a number",
+      "model_case": null,
+      "witness": "host-check-judge: assumptions-with-a-number (exited) [523624a54ab5f2b6]",
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted)\n",
+      "replace": "        && f.opt(\"trusted_base\").is_none_or(|l| matches!(l, Value::Array(texts) if !texts.iter().any(|t| matches!(t, Value::String(s) if s.is_empty()))))\n"
+    },
+    {
+      "name": "trusted base: a final's list may hold an empty text",
+      "model_case": null,
+      "witness": "host-check-judge: assumptions-with-an-empty-text (exited) [3d863d2183ff6315]",
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted)\n",
+      "replace": "        && f.opt(\"trusted_base\").is_none_or(|l| matches!(l, Value::Array(texts) if texts.iter().all(|t| matches!(t, Value::String(_)))))\n"
+    },
+    {
+      "name": "trusted base: a final's list is checked only where the verdict counts",
+      "model_case": null,
+      "witness": "host-check-judge: malformed-assumptions-on-an-error (exited) [77bacd3589f2c2ab]",
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted)\n",
+      "replace": "        && (!matches!(f.text(\"verdict\"), Some(\"passed\" | \"failed\")) || f.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted))\n"
+    },
+    {
+      "name": "trusted base: the path of an attachment is looked at before a final's list",
+      "model_case": null,
+      "witness": "host-check-judge: two-faults-assumptions-and-attachment (exited) [0bd658cac2893c40]",
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted)\n        && f.opt(\"reach\").is_none_or(crate::status::is_reach);\n    if !shaped {\n        return Err(\"bad-final\");\n    }\n    let attachments: &[Value] = f.opt(\"attachments\").map_or(&[], Value::array);\n    let path_of = |a: &Value| a.text(\"path\").unwrap_or_default().to_owned();\n    if !attachments\n        .iter()\n        .all(|a| passes(&path_of(a)) && attachment(root, &path_of(a)).is_some())\n    {\n        return Err(\"bad-path\");\n    }\n",
+      "replace": "        && f.opt(\"reach\").is_none_or(crate::status::is_reach);\n    if !shaped {\n        return Err(\"bad-final\");\n    }\n    let attachments: &[Value] = f.opt(\"attachments\").map_or(&[], Value::array);\n    let path_of = |a: &Value| a.text(\"path\").unwrap_or_default().to_owned();\n    if !attachments\n        .iter()\n        .all(|a| passes(&path_of(a)) && attachment(root, &path_of(a)).is_some())\n    {\n        return Err(\"bad-path\");\n    }\n    if !f.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted) {\n        return Err(\"bad-final\");\n    }\n"
+    },
+    {
+      "name": "trusted base: an empty list in a final is refused",
+      "model_case": null,
+      "witness": "host-check-judge: takes-nothing-for-granted (exited) [13cd64243f6f736a]",
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted)\n",
+      "replace": "        && f.opt(\"trusted_base\").is_none_or(|l| crate::status::takes_for_granted(l) && !l.array().is_empty())\n"
+    },
+    {
+      "name": "trusted base: what a result takes for granted is not recorded",
+      "model_case": null,
+      "witness": "run-receipts-judge: what a result takes for granted is kept and shown",
+      "file": "src/project_status.rs",
+      "find": "                    fields.extend(stated.iter().cloned());\n",
+      "replace": "                    fields.extend(stated.iter().filter(|(field, _)| *field != \"trusted_base\").cloned());\n"
+    },
+    {
+      "name": "trusted base: what a failed check takes for granted is not recorded",
+      "model_case": null,
+      "witness": "run-receipts-judge: what a result takes for granted is kept and shown",
+      "file": "src/project_status.rs",
+      "find": "                    fields.extend(stated.iter().cloned());\n",
+      "replace": "                    fields.extend(stated.iter().filter(|(field, _)| *field != \"trusted_base\" || verdict == \"passed\").cloned());\n"
+    },
+    {
+      "name": "trusted base: a check without a list is recorded with an empty one",
+      "model_case": null,
+      "witness": "run-receipts-judge: how far a check looked is kept and shown",
+      "file": "src/project_status.rs",
+      "find": "                    fields.extend(stated.iter().cloned());\n",
+      "replace": "                    fields.extend(stated.iter().cloned());\n                    if stated.iter().all(|(field, _)| *field != \"trusted_base\") {\n                        fields.push((\"trusted_base\", Value::Array(vec![])));\n                    }\n"
+    },
+    {
+      "name": "trusted base: a result's list is recorded sorted",
+      "model_case": null,
+      "witness": "run-receipts-judge: what a result takes for granted is kept and shown",
+      "file": "src/project_status.rs",
+      "find": "                    fields.extend(stated.iter().cloned());\n",
+      "replace": "                    fields.extend(stated.iter().map(|(field, value)| {\n                        let sorted = || texts(&sort_set(strings(Some(value)).unwrap_or_default()));\n                        (*field, if *field == \"trusted_base\" { sorted() } else { value.clone() })\n                    }));\n"
+    },
+    {
+      "name": "trusted base: what a provider takes for granted is not reported",
+      "model_case": null,
+      "witness": "status-judge: a result says what it takes for granted, and its provider what all its results do",
+      "file": "src/project_status.rs",
+      "find": "        (\"trusted_base\", canonical_set(&granted)),\n",
+      "replace": "        (\"trusted_base\", canonical_set(&[])),\n"
+    },
+    {
+      "name": "trusted base: a provider that takes nothing for granted is not named",
+      "model_case": null,
+      "witness": "status-judge: a result says what it takes for granted, and its provider what all its results do",
+      "file": "src/project_status.rs",
+      "find": "        (\"trusted_base\", canonical_set(&granted)),\n",
+      "replace": "        (\"trusted_base\", canonical_set(&granted.iter().filter(|one| !one.get(\"items\").array().is_empty()).cloned().collect::<Vec<_>>())),\n"
+    },
+    {
+      "name": "trusted base: a binding that was asked twice stands twice",
+      "model_case": null,
+      "witness": "status-judge: a binding that is asked twice has one entry",
+      "file": "src/project_status.rs",
+      "find": "        (\"trusted_base\", canonical_set(&granted)),\n",
+      "replace": "        (\"trusted_base\", Value::Array(granted)),\n"
+    },
+    {
+      "name": "trusted base: one provider's list stands under every binding",
+      "model_case": null,
+      "witness": "status-judge: a result says what it takes for granted, and its provider what all its results do",
+      "file": "src/project_status.rs",
+      "find": "        (\"trusted_base\", canonical_set(&granted)),\n",
+      "replace": "        (\"trusted_base\", canonical_set(&granted.iter().map(|one| {\n            json::object(vec![(\"binding\", one.get(\"binding\").clone()), (\"provider\", one.get(\"provider\").clone()), (\"items\", granted[0].get(\"items\").clone())])\n        }).collect::<Vec<_>>())),\n"
+    },
+    {
+      "name": "trusted base: the providers of intents are not named",
+      "model_case": null,
+      "witness": "status-judge: a result says what it takes for granted, and its provider what all its results do",
+      "file": "src/project_status.rs",
+      "find": "        project.name.as_deref(),\n        &mut granted,\n",
+      "replace": "        project.name.as_deref(),\n        &mut Vec::new(),\n"
+    },
+    {
+      "name": "trusted base: the providers of definitions are not named",
+      "model_case": null,
+      "witness": "status-judge: the provider of the definitions has an entry too",
+      "file": "src/project_status.rs",
+      "find": "definitions(input, bindings, &claims, &mut granted)?;",
+      "replace": "definitions(input, bindings, &claims, &mut Vec::new())?;"
+    },
+    {
+      "name": "trusted base: a provider's texts stand in its own order",
+      "model_case": null,
+      "witness": "status-judge: a result says what it takes for granted, and its provider what all its results do",
+      "file": "src/project_status.rs",
+      "find": "sort_set(strings(s.manifest.opt(\"trusted_base\")).unwrap_or_default())",
+      "replace": "(strings(s.manifest.opt(\"trusted_base\")).unwrap_or_default())"
+    },
+    {
+      "name": "trusted base: a text that a provider gives twice stands twice",
+      "model_case": null,
+      "witness": "status-judge: a result says what it takes for granted, and its provider what all its results do",
+      "file": "src/project_status.rs",
+      "find": "let items = sort_set(strings(s.manifest.opt(\"trusted_base\")).unwrap_or_default());",
+      "replace": "let mut items = strings(s.manifest.opt(\"trusted_base\")).unwrap_or_default();\n        items.sort_by(|a, b| order(a, b));"
+    },
+    {
+      "name": "trusted base: a check without a list shows what its provider takes for granted",
+      "model_case": null,
+      "witness": "status-judge: one provider behind two bindings has an entry for each",
+      "file": "src/project_status.rs",
+      "find": "        (\"judged\", judged),\n        (\"report\", report),\n",
+      "replace": "        (\"judged\", judged),\n        (\"report\", {\n            let all: Vec<Value> = granted.iter().flat_map(|one| one.get(\"items\").array()).cloned().collect();\n            let mixed = format!(r#\"\"trusted_base\":{{\"items\":{}\"#, json::encode(&canonical_set(&all)));\n            json::parse(json::encode(&report).replace(r#\"\"trusted_base\":{\"items\":[]\"#, &mixed).as_bytes()).unwrap_or(report)\n        }),\n"
     }
   ],
   "unit_defects": [

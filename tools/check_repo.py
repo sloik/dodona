@@ -5644,13 +5644,13 @@ def gap_documents_state_what_an_error_answer_costs() -> None:
 def manifest_field_problems(guide: str, configuration: str, schema: dict) -> list[str]:
     """The documents must state what the manifest fields do today (issue 274, point 12).
 
-    `determinism`, `max_reproducibility` and `trusted_base` are declared in
-    the manifest, but no host reads any of them: nothing refuses a result for
-    its determinism, a binding's `reproducibility` is not checked against
-    `max_reproducibility` (absent or present), and the manifest's standing
-    `trusted_base` is not combined with a final's own list or recorded. The
-    guide, the configuration document and the schema must say so, so an
-    author does not rely on a consequence no host performs.
+    `determinism` and `max_reproducibility` are declared in the manifest, but
+    no host reads them: nothing refuses a result for its determinism, and a
+    binding's `reproducibility` is not checked against `max_reproducibility`
+    (absent or present). A report shows the manifest's `trusted_base` once,
+    under its binding, and doesn't combine it with a final's own list (decision
+    0093). The guide, the configuration document and the schema must say so, so
+    an author does not rely on a consequence no host performs.
     """
     found = []
     for phrase in ("no host reads `determinism`",
@@ -8586,8 +8586,8 @@ def gap_pinned_executor_refusals_can_fail() -> None:
             problems.append(f"pinned executor: {test} does not notice that {plant}: {(result.errors or [('', 'it passed')])[0][1][-300:]}")
 
 
-# What `tools/use.py site` does about a provider of one's own and its tools: the text that makes it, what a planted copy has
-# instead, and the test that must notice.
+# What `tools/use.py site` does about a provider of one's own and its tools, and what a report says of them: the text that makes it,
+# what a planted copy has instead, and the test that must notice.
 OWN_PROVIDER_PLANTS = {
     "it asks a tool whose version was stated": ("    if stated is not None:\n", "    if False:\n", "test_a_tool_that_cannot_say_its_version_has_it_from_you"),
     "it takes a word for a version": ("    if stated is not None and not re.fullmatch(VERSION, stated):", "    if False:",
@@ -8610,6 +8610,17 @@ OWN_PROVIDER_PLANTS = {
                                                                    "test_a_tool_that_cannot_say_its_version_has_it_from_you"),
     "it goes on with a site file that says of no tool whom to ask": (' or any("asked" not in tool for tool in site["tools"])', "", "test_each_refusal_says_what_to_do"),
     "it takes a constraint that no kernel can read": ("        if fits is None:\n            raise Refused(", "        if fits is None:\n            print(", "test_a_tool_outside_a_providers_constraint_is_refused"),
+    "its report keeps a tool that was ruled out to itself": (' for row in answer["not_given"]]', " for row in []]", "test_the_report_says_why_and_whose_words_they_are"),
+    "its report takes the project's word for the provider's": ('("dodona.toml asks for " if row["by"] == "project" else', '("dodona.toml asks for " if False else',
+                                                              "test_the_report_says_why_and_whose_words_they_are"),
+    "its report keeps to itself what one result takes for granted": ('if granted := item.get("trusted_base", {}).get("items"):', "if granted := []:",
+                                                                     "test_what_results_take_for_granted_is_their_providers_word"),
+    "its report keeps to itself what all of a provider's results take for granted": ('for row in answer["trusted_base"] if row["items"]]', "for row in []]",
+                                                                                     "test_what_results_take_for_granted_is_their_providers_word"),
+    "its report has a line for a list that is empty": ('for row in answer["trusted_base"] if row["items"]]', 'for row in answer["trusted_base"]]',
+                                                       "test_what_results_take_for_granted_is_their_providers_word"),
+    "a result's assumption can write a line of the report": ("'; '.join(map(clean, granted))", "'; '.join(granted)", "test_no_name_can_write_a_line_of_the_report"),
+    "a provider's assumption can write a line of the report": ("'; '.join(map(clean, row['items']))", "'; '.join(row['items'])", "test_no_name_can_write_a_line_of_the_report"),
 }
 if sys.platform != "win32":  # where a link needs a right that not every account has
     OWN_PROVIDER_PLANTS["it does not measure a folder whose version was stated"] = (
@@ -13009,7 +13020,7 @@ def gap_dodonas_own_checks_get_their_tools() -> None:
     for program in sorted(ROOT.glob("providers/*/provider.py")):
         session = host.Session([sys.executable, program.relative_to(ROOT).as_posix()], ROOT, [])
         session.close()
-        manifests.append({"tools": [], **session.manifest})
+        manifests.append(session.manifest)
 
     def left_out(tools: list[dict], declared: list[dict]) -> dict[str, str]:
         """Each tool that some provider's checks would go without, and why."""
@@ -15746,7 +15757,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 164)
+        self.assertEqual(len(cases), 177)
         self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these ten.
@@ -15962,7 +15973,7 @@ class StatusJudgeTests(unittest.TestCase):
                             "obligations": {}, "intents": {}, "steps": [{}]},
                  "coverage": {"intents": {}, "thinnest": {}}, "ledger": {},
                  "not_served": [], "not_checkable": [], "not_checkable_why": [], "not_matched": [], "not_given": [],
-                 "policy_not_applied": [], "policy_source": "policy",
+                 "trusted_base": [], "policy_not_applied": [], "policy_source": "policy",
                  "project_doubts": []}
     report = {"obligations": {}, "intents": {}, "project": {"status": "nothing-required"}, "rejected": 0}
     right = dict(reference, report=report, project_status="nothing-required")
@@ -17275,9 +17286,10 @@ class UseTests(unittest.TestCase):
                          "intents": {"0001": {"criteria": {"1": {"gate": "hard", "checked_by": ["t"]}}}}},
               "report": {"intents": {"0001": {"status": "fulfilled", "baseline": "sha256:b", "shown": {"level": "sampled", "weakest_criterion": "1"},
                                               "separation": {"weakest": "self", "act": "match-check", "apart_or_better": 0, "of": 2},
-                                              "exceptions": {"counted": 0, "below_floor": 0, "records": []}}}, "obligations": {"t": {"status": "passed"}}},
+                                              "exceptions": {"counted": 0, "below_floor": 0, "records": []}}},
+                         "obligations": {"t": {"status": "passed", "trusted_base": {"items": [], "stated": False}}}},
               "project_status": "passed", "project_doubts": [], "policy_not_applied": [], "not_checkable": [], "not_checkable_why": [], "not_matched": [],
-              "not_given": [], "not_answered": [], "policy_source": "policy.toml", "policy_comparison": {"comparison": "same"}}
+              "not_given": [], "trusted_base": [], "not_answered": [], "policy_source": "policy.toml", "policy_comparison": {"comparison": "same"}}
     COUNTS = dict.fromkeys(("obligations", "checked", "passed", "failed", "error", "unavailable", "unsupported", "refused", "reused", "known_unsupported"), 0)
     KERNEL = """import pathlib, sys
 pathlib.Path("asked.json").write_bytes(sys.stdin.buffer.read())
@@ -17335,9 +17347,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertEqual(told, "refused: the kernel refuses this project: intent-unreadable: a\\nproject passed\\x1b[2K\n")
 
     def test_what_nobody_foresaw_does_not_read_as_a_failed_project(self):
-        self.assertEqual(self.said("status", answer={"project_status": "passed"})[0], 2)  # an answer of another shape
-        self.site(kernel=[sys.executable, "kernel.py"], executor=[], tools=[{}], providers={})
-        ended, told = self.said("status")
+        ended, told = self.said("status", answer={"project_status": "passed"})  # an answer of another shape
         self.assertEqual(ended, 2)
         self.assertIn("KeyError", told)
 
@@ -17575,14 +17585,15 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         judged["policy"]["required"] = [bad + "lost"]
         judged["intents"] = {bad: {"criteria": {bad: {"gate": "hard", "checked_by": []}}}}
         report["intents"] = {bad: {**report["intents"]["0001"], "status": "draft"}}
-        report["obligations"] = {bad: {"status": "unknown", "reason": "never-run"}}
+        report["obligations"] = {bad: {"status": "unknown", "reason": "never-run"}, bad + "two": {"status": "conflict", "trusted_base": {"items": [bad], "stated": True}}}
         answer |= {"project_status": "unknown", "policy_not_applied": [bad], "not_checkable": [bad], "counts": {**self.COUNTS, "obligations": 2, "checked": 2, "error": 1, "refused": 1},
                    "not_checkable_why": [{"binding": bad, "name": bad, "code": bad, "detail": bad}], "not_matched": [{"intent": bad, "criterion": bad, "pattern": bad}],
+                   "trusted_base": [{"binding": bad, "provider": bad, "items": [bad, bad + "two"]}],
                    "not_given": [{"binding": bad, "tool": bad, "version": bad, "constraint": bad, "by": "project"}], "not_answered": [{"binding": bad, "name": bad, "ended": "error", "provider_reason": bad}, {"binding": bad, "name": bad, "ended": "refused", "reason": "too-many-runs"}]}
         told = self.said("run", answer=answer)[1]
         self.assertEqual([line for line in told.splitlines() if "\x9b" in line or line.startswith("project")], ["project unknown"])
         self.assertTrue(all(char.isprintable() or char == "\n" for char in told))
-        self.assertEqual(told.count("x\\nproject passed"), 18)
+        self.assertEqual(told.count("x\\nproject passed"), 23)
         self.site(kernel=[sys.executable, "kernel.py"], executor=[], tools=[], providers={}, reference_line=bad)
         self.assertEqual(self.said("status", answer={**self.ANSWER, "policy_comparison": {}})[1].splitlines()[-1], "policy compared with nothing: refs/heads/x\\nproject passed\\x1b[2K\\x9b2K\\u2028 is not here")
         for words, answer in ((("status", "--json"), answer), (("ask", "status", "policy.toml"), {"detail": bad})):
@@ -17596,6 +17607,22 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         with patch.object(self.use, "providers_here", return_value=here), patch.object(self.use.shutil, "which", return_value="node-here"):
             ended, told = self.said("site")
         self.assertEqual((ended, len(told.splitlines())), (0, 1))
+
+    def test_what_results_take_for_granted_is_their_providers_word(self):
+        """Decision 0093, rule 7: each list in one line. An empty list and a missing one print nothing."""
+        self.assertEqual([line for line in self.said("status")[1].splitlines() if "granted" in line], [])
+        answer = copy.deepcopy(self.ANSWER)
+        answer["trusted_base"] = [{"binding": "a", "provider": "p", "items": ["the clock", "the machine"]}, {"binding": "b", "provider": "q", "items": []}]
+        answer["report"]["obligations"] = {
+            "one": {"status": "passed", "trusted_base": {"items": ["a lemma", "an axiom"], "stated": False}}, "three": {"status": "unknown", "reason": "never-run"},
+            "two": {"status": "conflict", "trusted_base": {"items": [], "stated": False}}}
+        for verb, asked in (("run", answer), ("status", run_run_cases.status_part(answer))):
+            with self.subTest(verb=verb):
+                lines = self.said(verb, answer=asked)[1].splitlines()
+                at = lines.index("check one passed")
+                self.assertEqual([lines[at + 1], *(line for line in lines[at + 2:] if "granted" in line)],
+                                 ["  takes for granted, its provider says: a lemma; an axiom", "binding a takes for granted, its provider says: the clock; the machine"])
+        self.assertEqual(json.loads(self.said("status", "--json", answer=answer)[1].removesuffix(self.aside)), answer)
 
     def test_a_passed_check_that_does_not_count_says_why(self):
         asks, silent = {"required": ["0001"], "non_vacuity": True}, {"required": ["0001"]}
