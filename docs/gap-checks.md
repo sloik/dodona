@@ -392,7 +392,7 @@ With no usable base (none given, all zeros, missing from the history), the check
 
 A pull request's description must also have a `## Verified` section naming what ran to completion and what it gave, and a `## Not verified` section saying what did not run or was not finished, which may be just "Nothing." ([the template](../.github/pull_request_template.md)). An empty section, a comment or a placeholder such as TODO does not count, nor does a heading inside a code block. This is rule 4 of [AGENTS.md](../AGENTS.md) applied to the description a reviewer reads first.
 
-**Where the description closes an issue** (`closes #12`), each document that still names it in a line from before the change is a finding. Two pages once went on telling readers how to get round limits that the change closing their issue had lifted, and nothing noticed. So the line is corrected in the same change, or a commit message says why it stays right:
+**Where the description closes an issue** (`closes #12`), each document that still names it in a line from before the change is a finding, as `issue 12`, as `#12` alone or by its address. Two pages once went on telling readers how to get round limits that the change closing their issue had lifted, and nothing noticed. So the line is corrected in the same change, or a commit message says why it stays right:
 
 ```text
 Docs-unchanged: issue-12: <why, in at least six words and 40 characters>
