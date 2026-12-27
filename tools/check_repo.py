@@ -12436,8 +12436,8 @@ def gap_session_probe_fits_the_message_schema() -> None:
 def provider_fixture_problems(cases: list[dict], rules: dict, guide: str, readme: str, complete: dict) -> list[str]:
     """What would let a rule about a provider's fixture go unshown or untold (decision 0072, part 3)."""
     found = []
-    if len([case for case in cases if not case["breaks"]]) < 3 or cases[0]["breaks"]:
-        found.append("the first case must be a complete fixture, and each of the three ways to give the unanswered case needs a control")
+    if len([case for case in cases if not case["breaks"]]) < 4 or cases[0]["breaks"]:
+        found.append("the first case must be a complete fixture, and a control is needed for each of the three ways to give the unanswered case and for a planted defect of a planted defect")
     shown = {rule for case in cases for rule in case["breaks"]}
     found += [f"no planted fixture breaks the rule {rule} alone, so nothing shows that it can refuse"
               for rule in rules if [rule] not in [case["breaks"] for case in cases]]

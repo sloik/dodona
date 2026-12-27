@@ -29,7 +29,7 @@ RULES = {
     "shape": f"fits protocol/{SCHEMA}",
     "paths": "names only paths the path check accepts, and no two files one disk could keep as one",
     "files": "every file it names is there, a plain file reached through no link",
-    "names": "names each obligation once, and each planted defect names an obligation here that is not one itself",
+    "names": "names each obligation once, and following `defect_of` from a planted defect ends at an obligation here that is not one",
     "one-passed": "expects `passed` of an obligation that is not a planted defect",
     "one-failed": "expects `failed` of an obligation that is not a planted defect",
     "one-unanswered": "shows a tool that gives no answer, as an obligation or a second change expected `error`, or says why none can",
@@ -174,9 +174,14 @@ def judge_verdicts(fixture: dict, report: Report) -> None:
     names = [one["name"] for one in expected]
     for name in sorted({name for name in names if names.count(name) > 1}):
         report.break_rule("names", f"{name!r} is named more than once")
-    for one in expected:
-        if "defect_of" in one and one["defect_of"] not in plain:
-            report.break_rule("names", f"{one['name']!r} is a planted defect of {one['defect_of']!r}, which is no obligation here that a defect can be planted for")
+    defect_of = {one["name"]: one["defect_of"] for one in expected if "defect_of" in one}
+    for name, end in defect_of.items():  # one planted defect may be of another, as long as the names come to a check (decision 0102)
+        seen = {name}
+        while end in defect_of and end not in seen:
+            seen.add(end)
+            end = defect_of[end]
+        if end not in plain:
+            report.break_rule("names", f"{name!r} is a planted defect of {defect_of[name]!r}, and following `defect_of` from there ends at no obligation here that is not one")
     report.judged("names")
 
     for verdict in ("passed", "failed"):

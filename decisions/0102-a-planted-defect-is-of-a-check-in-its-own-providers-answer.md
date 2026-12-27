@@ -7,6 +7,7 @@ governs:
   - MODEL.md
   - conformance/README.md
   - conformance/project/cases.json
+  - conformance/provider/provider_fixture.py
   - docs/writing-a-provider.md
   - kernel/src/project_status.rs
   - kernel2/project-status.js
@@ -56,6 +57,7 @@ The two providers that come with dodona make none of these mistakes. Whoever wri
 - **Whether the defect is a good one.** A provider can plant something that has little to do with what the check is about. The kernel only knows that the check noticed it.
 - **A second defect that isn't caught.** Then the first one may have been found for the wrong reason. The report says that the second failed, and the check still counts as shown.
 - **A goal that rests only on planted defects.** It is met when they pass, even if the check itself never ran. That was so before, and one of dodona's own goals does it on purpose. But a confirmation covers only the names of a goal's checks. If one of them becomes a planted defect under the same name, the goal still counts it ([issue 539](https://github.com/sloik/dodona/issues/539)).
+- **A misspelt field.** Both kernels read past a field that the protocol doesn't know. If a provider writes `reject` for `rejected`, nobody hears of a check that it couldn't make ([issue 540](https://github.com/sloik/dodona/issues/540)).
 - **What else a key leaves out.** The `kind` of an obligation isn't in it. If two files have the same text, the key doesn't say which of them is in `specified_by` and which in `targets`. That only matters when a provider takes these from a file that it doesn't list among the check's inputs.
 
 ## Alternatives considered
@@ -73,7 +75,8 @@ The cases come first and are seen to fail.
 2. **Seventeen planted defects for each kernel,** one for each part of the rules that could be left out or turned round.
 3. **One run case** in which a planted defect is checked and its result shows the check.
 4. **`tools/host.py` makes keys too,** for dodona's older report on its model checks. It shares the function with the reference, so the two can't differ.
-5. **Claim C37** needs a recorded run, because its files change.
+5. **The provider kit's rule about a fixture follows.** It refused a planted defect of a planted defect in the small project that a provider's author writes. Now the names only have to come to an obligation that isn't one, as in rule 1.
+6. **Claim C37** needs a recorded run, because its files change.
 
 ## What would show this wrong
 

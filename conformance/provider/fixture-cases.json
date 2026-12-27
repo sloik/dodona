@@ -206,16 +206,47 @@
       }
     },
     {
-      "name": "a defect of a defect",
-      "why": "A planted defect breaks a check, not another planted defect.",
-      "breaks": [
-        "names"
-      ],
+      "name": "a planted defect of a planted defect",
+      "why": "The protocol allows it (decision 0102). The second one shows that the first is found for the right reason.",
+      "breaks": [],
       "set": {
         "obligations/3": {
           "name": "deeper",
           "verdict": "passed",
           "defect_of": "narrow::defect:long-line"
+        }
+      }
+    },
+    {
+      "name": "planted defects that name each other",
+      "why": "Following `defect_of` has to end at an obligation that is not a planted defect.",
+      "breaks": [
+        "names"
+      ],
+      "set": {
+        "obligations/3": {
+          "name": "here",
+          "verdict": "passed",
+          "defect_of": "there"
+        },
+        "obligations/4": {
+          "name": "there",
+          "verdict": "passed",
+          "defect_of": "here"
+        }
+      }
+    },
+    {
+      "name": "a planted defect of itself",
+      "why": "The shortest circle.",
+      "breaks": [
+        "names"
+      ],
+      "set": {
+        "obligations/3": {
+          "name": "alone",
+          "verdict": "passed",
+          "defect_of": "alone"
         }
       }
     },

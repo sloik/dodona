@@ -651,7 +651,7 @@ python conformance/provider/run_provider_kit.py --fixture my_fixture/fixture.jso
 | `shape` | It fits its schema. An unknown field is refused, so a misspelt one is not passed over |
 | `paths` | Every path passes the [path check](../protocol/path-check.md), and no two project files differ only in a way some disks ignore |
 | `files` | Every file it names is there, reached through no link |
-| `names` | No obligation is listed twice, and `defect_of` names a listed obligation that is not a planted defect itself |
+| `names` | No obligation is listed twice, and `defect_of` names a listed obligation. That may be a planted defect too, if following `defect_of` from there ends at an obligation that is not one |
 | `one-passed` | An obligation that is not a planted defect is expected `passed` |
 | `one-failed` | An obligation that is not a planted defect is expected `failed` |
 | `one-unanswered` | An obligation or the second change is expected `error`, or the file says why none can be, and not both |
