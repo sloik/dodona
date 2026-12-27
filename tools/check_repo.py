@@ -15387,9 +15387,10 @@ class InputJudgeTests(unittest.TestCase):
         return subprocess.CompletedProcess(["kernel", "scenario"], code, b"", b"")
 
     def judge(self, answers, *, tree_answers=(0, 2, 2, 2, 2, 2, 2),
-              floor_answers=(0, 2, 2, 2, 2, 0, 2, 2, 2, 2, 0, 2, 2, 2, 2)):
+              floor_answers=(0, 2, 2, 2, 2, 0, 2, 2, 2, 2, 0, 2, 2, 2, 2),
+              isolation_answers=(0, 0, 0, 2, 2, 2, 2, 2)):
         if answers:
-            answers = [*answers, *tree_answers, *floor_answers]
+            answers = [*answers, *tree_answers, *floor_answers, *isolation_answers]
         answers = [self.exited(a) if isinstance(a, int) else a for a in answers]
         argv = ["run_input_cases.py", "--", "kernel"]
         # The limit and closed-output cases are judged by their own tests below (MoreInputCaseTests).
@@ -15404,20 +15405,25 @@ class InputJudgeTests(unittest.TestCase):
             with self.subTest(codes=codes):
                 code, summary, _ = self.judge(codes)
                 self.assertEqual((code, summary["unfinished"], summary["rejected"], summary["all_matched"]), (0, 0, [], True))
-                self.assertEqual((summary["cases"], summary["matched"]), (28, 28))
+                self.assertEqual((summary["cases"], summary["matched"]), (36, 36))
 
     def test_an_accepted_fault_is_a_named_mismatch(self):
         code, summary, _ = self.judge([0, 0, 2, 2, 2, 2])
         self.assertEqual((code, summary["unfinished"], summary["all_matched"]), (1, 0, False))
         self.assertEqual(summary["rejected"], [self.repeated_key])
-        self.assertEqual((summary["cases"], summary["matched"]), (28, 27))
+        self.assertEqual((summary["cases"], summary["matched"]), (36, 35))
         code, summary, _ = self.judge([1, 2, 2, 2, 2, 2])
         self.assertEqual((code, summary["unfinished"], summary["rejected"]), (1, 0, [self.control]))
 
     def test_an_accepted_tree_cycle_is_a_named_mismatch(self):
         code, summary, _ = self.judge([0, 2, 2, 2, 2, 2], tree_answers=(0, 2, 2, 2, 0, 2, 2))
-        self.assertEqual((code, summary["unfinished"], summary["matched"]), (1, 0, 27))
+        self.assertEqual((code, summary["unfinished"], summary["matched"]), (1, 0, 35))
         self.assertEqual(summary["rejected"], ["a cycle in a tree is refused"])
+
+    def test_an_accepted_unknown_isolation_is_a_named_mismatch(self):
+        code, summary, _ = self.judge([0, 2, 2, 2, 2, 2], isolation_answers=(0, 0, 0, 0, 2, 2, 2, 2))
+        self.assertEqual((code, summary["unfinished"], summary["matched"]), (1, 0, 35))
+        self.assertEqual(summary["rejected"], ["a status scenario whose min_isolation is an unknown word is refused"])
 
     def test_a_kernel_ended_by_the_operating_system_is_unfinished_not_a_refusal(self):
         # -15: a POSIX signal. 0xC0000005, 0xC00000FD, 0xC0000409: an access violation, a stack overflow and a fail-fast
@@ -15459,7 +15465,7 @@ class InputJudgeTests(unittest.TestCase):
 
     def test_the_same_inputs_are_sent(self):
         _, _, calls = self.judge([0, 1, 2, 1, 2, 2])
-        self.assertEqual([call.args[0] for call in calls], [["kernel", "scenario"]] * 28)
+        self.assertEqual([call.args[0] for call in calls], [["kernel", "scenario"]] * 36)
         sent = [call.kwargs["input"] for call in calls]
         json.loads(sent[0].decode("utf-8"))
         self.assertTrue(sent[1].startswith(b'{"kind": "nothing", '))
@@ -15468,6 +15474,8 @@ class InputJudgeTests(unittest.TestCase):
             sent[5].decode("utf-8")
         self.assertEqual(json.loads(sent[6])["children"]["grand"]["parent"], "middle")
         self.assertEqual(json.loads(sent[10])["children"]["middle"]["parent"], "grand")
+        self.assertEqual([json.loads(data)["policy"]["min_isolation"] for data in sent[28:]],
+                         ["none", "best-effort", "enforced", "strict", "Enforced", 2, None, ["enforced"]])
 
 
 class MoreInputCaseTests(unittest.TestCase):
@@ -15558,11 +15566,13 @@ class MoreInputCaseTests(unittest.TestCase):
         self.assertEqual((rejected, unfinished), ([], 0))
 
         def past_every_limit(command, data):
-            return 0, b'{"refused": "not-json", "outcome": "refused", "reason": "unknown-file"}', "", b""
+            # Several cases now expect not-json. Give a reason that is wrong in every case.
+            return 0, b'{"refused": "wrong-reason", "outcome": "refused", "reason": "unknown-file"}', "", b""
 
         with patch.object(run_input_cases, "ask", side_effect=past_every_limit), \
                 patch.object(run_input_cases, "closed", return_value=(2, "")):
-            _, rejected, _ = run_input_cases.judge_more(["kernel"], "{}")
+            _, rejected, unfinished = run_input_cases.judge_more(["kernel"], "{}")
+        self.assertEqual(unfinished, 0)
         refused = {name for name, _, _, want in cases if want is False or (isinstance(want, dict) and
                    want not in ({"outcome": "refused", "reason": "unknown-file"},))}
         self.assertEqual(set(rejected), refused)
@@ -16706,7 +16716,14 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 181)
+        self.assertEqual(len(cases), 189)
+        by_mode = {case["mode"]: case.get("reason") for case in cases}
+        for mode, reason in (
+                ("broken-off-after-a-repeated-key", "malformed"), ("half-a-pair-in-a-broken-line", "malformed"),
+                ("repeated-key-before-a-fraction", "duplicate-key"), ("fraction-before-half-a-pair", "not-an-integer"),
+                ("deep-line-complete", "too-deep"), ("deep-line-cut-short", "malformed"),
+                ("deep-line-after-a-fraction", "not-an-integer"), ("deep-line-before-a-repeated-key", "duplicate-key")):
+            self.assertEqual(by_mode[mode], reason)
         self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these ten.
