@@ -11868,6 +11868,27 @@ def gap_the_roadmap_calls_nothing_built_missing() -> None:
             problems.append(f"roadmap check: {what} was not noticed")
 
 
+def gap_provider_kit_notices_unlisted_files() -> None:
+    """A verifier could read a setting its check did not list and still pass the kit (issue 426). A verdict can depend
+    on the file's presence, its bytes or its agreement with another file. Only a run description may change."""
+    kit = run_provider_kit
+    cases = json.loads((ROOT / "conformance/provider/answer-cases.json").read_text(encoding="utf-8"))["cases"]
+    if "unlisted" not in kit.Report((kit.FIXTURE,)).rules():
+        problems.append("provider answers: no rule tries a file the check did not list")
+    for mode, reason in {
+        "needs-an-unlisted-file": "another-verdict",
+        "reads-an-unlisted-file": "another-verdict",
+        "compares-two-unlisted-files": "another-verdict",
+        "chooses-a-limit-from-an-unlisted-file": "another-run",
+        "lists-the-file-it-reads": None,
+        "leaves-its-lists-out": None,
+    }.items():
+        expected = [["unlisted", reason]] if reason else []
+        if not any(case["mode"] == mode and case["breaks"] == expected and not case.get("not_run")
+                   and case["exit"] == int(bool(reason)) and (reason or case.get("whole")) for case in cases):
+            problems.append(f"provider answers: missing the case of {mode} with just {expected}")
+
+
 def gap_provider_answers_show_every_rule() -> None:
     """Part 3 of the provider kit compares a provider's verdicts with its fixture through both kernels (decision 0072). Before
     it, a provider that was polite and always wrong kept every rule. Each of its rules needs a planted verifier that breaks
@@ -13119,7 +13140,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_status_strength_follows_kind,
               gap_the_contract_names_every_request_field,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
-              gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_provider_fixture_shows_every_rule, gap_provider_answers_show_every_rule, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
+              gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_provider_fixture_shows_every_rule, gap_provider_answers_show_every_rule,
+              gap_provider_kit_notices_unlisted_files, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
               gap_native_executor_rejects_mismatched_finished_reports,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
               gap_full_qualification_job_limit,
