@@ -35,6 +35,7 @@ const MAX_LINE_BYTES = 1048576;
 const MAX_LOG_BYTES = 1048576;
 const MOST_DEADLINE_MS = 86400000;
 const SERVED = ['definition.index', 'obligation.enumerate', 'intent.index'];
+const SHARED = 'obligation.enumerate'; // any number of bindings may check a file; all else that is served reads it for one binding (decision 0101)
 const LEVELS = ['self', 'helper', 'apart', 'tested', 'cross-make', 'credentialed'];
 const FLOOR_KINDS = ['confirm-baseline', 'match-check', 'grant-amendment', 'close-deferred', 'change-policy'];
 const POLICY_FIELDS = ['floors', 'min_hard_gates', 'not_applied', 'required'];
@@ -607,7 +608,10 @@ async function obligationsOf(root, site, digests, bindings, claims, kept = null,
     const closureOf = (paths) => identityOf(sortedSet(paths.map((rel) => identityOf({ path: rel, identity: identities.get(rel) }))));
     let everyClosure = null; // worked out once, for all the obligations that may read every file
     for (const item of items) {
-      if (found.has(item.name)) throw new Stop('duplicate-obligation', item.name);
+      if (found.has(item.name)) {
+        const first = listed.find((o) => o.name === item.name).binding;
+        throw new Stop('duplicate-obligation', `${item.name} is given ${first === binding.name ? 'twice by ' : `by ${first} and by `}${binding.name}`);
+      }
       if (item.inputs === every && everyClosure === null) everyClosure = closureOf(every);
       found.set(item.name, {
         preimage: {
@@ -1072,7 +1076,7 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
     const files = regularFiles(root);
     for (const binding of served) claims.set(binding.name, claimedFiles(root, files, binding.match));
   }
-  for (const capability of SERVED) {
+  for (const capability of SERVED.filter((c) => c !== SHARED)) {
     const owners = new Map();
     for (const binding of served.filter((b) => b.capabilities.includes(capability))) {
       for (const file of claims.get(binding.name)) {

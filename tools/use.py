@@ -56,6 +56,7 @@ import canonical  # noqa: E402
 import host  # noqa: E402
 import pathcheck  # noqa: E402
 import policy_input  # noqa: E402
+import project_status  # noqa: E402
 import status  # noqa: E402
 import tooltree  # noqa: E402
 from provider_answers import Unseen, measured  # noqa: E402
@@ -67,7 +68,6 @@ FOLDER = re.compile(r"r[0-9]+-[0-9a-f]{16}")  # what the executor calls such a f
 KEY = re.compile(r"sha256:[0-9a-f]{64}")
 VERSION = r"[0-9]+(?:\.[0-9]+)*"  # of a tool, as a lock holds one and as a constraint names it (docs/configuration.md, Version constraints)
 CLAUSE = re.compile(f"(=|>=|<)({VERSION})")  # of a constraint
-ASKED_FOR = {"obligation.enumerate", "intent.index"}  # the capabilities a kernel's status asks a provider for
 SMALL = 1 << 20  # bytes; a program below this is almost always only the start of one
 WHY = {  # what the host's code for a refused provider means, where a provider that works elsewhere can run into it on Windows
     "framing": "A line it wrote ends with a carriage return or starts with a byte-order mark. On Windows, Python's print adds the carriage "
@@ -218,7 +218,7 @@ def stands_here(project: pathlib.Path, name: str, place: str) -> dict | str:
 
 def write_site(project: pathlib.Path, named: dict[str, str], stated: dict[str, str], line: str) -> None:
     config = tomllib.loads(held(project / "dodona.toml", "Start this in the folder of your project").decode("utf-8"))
-    needed = sorted({str(binding.get("provider")) for binding in config.get("binding", []) if ASKED_FOR & set(binding.get("capabilities", []))})
+    needed = sorted({str(binding.get("provider")) for binding in config.get("binding", []) if set(project_status.SERVED) & set(binding.get("capabilities", []))})
     here = providers_here(project)
     if lacking := [name for name in needed if name not in here]:
         raise Refused(f"dodona.toml names {', '.join(lacking)}, and no folder in providers/ holds it. Copy it there from dodona's own providers/, "
