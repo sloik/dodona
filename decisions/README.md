@@ -111,13 +111,13 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0071](0071-a-trace-is-judged-against-the-policys-identity-not-its-commit.md) | A trace is judged against the policy's identity, not its commit | accepted |
 | [0072](0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md) | A provider conformance kit judges the session, the wire, and a fixture the provider's author declares | accepted |
 | [0073](0073-the-checks-reviewers-judgment-is-recorded-as-match-check-acts.md) | The checks reviewer's judgment is recorded as match-check acts | accepted |
-| [0074](0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md) | A change of policy is approved under the policy it changes | proposed |
+| [0074](0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md) | A change of policy is approved under the policy it changes | accepted |
 | [0075](0075-a-schedule-covers-a-deferred-criterion-nothing-checks.md) | A schedule covers a deferred criterion that nothing checks | accepted |
 | [0076](0076-an-empty-identity-earns-no-separation.md) | An empty identity or session earns no separation | accepted |
-| [0077](0077-a-floor-nobody-stated-is-one-that-agents-can-reach.md) | A floor nobody stated is one that agents can reach | proposed |
+| [0077](0077-a-floor-nobody-stated-is-one-that-agents-can-reach.md) | A floor nobody stated is one that agents can reach | accepted |
 | [0078](0078-compare-native-builds-without-sharing-credit.md) | Compare native builds of one locked tool without sharing credit | proposed |
 | [0079](0079-an-act-names-the-sessions-known-to-have-done-the-work-or-none.md) | An act names the sessions known to have done the work, or none | proposed |
-| [0080](0080-a-check-that-ended-without-an-answer-leaves-a-record-that-says-why.md) | A check that ended without an answer leaves a record that says why | proposed |
+| [0080](0080-a-check-that-ended-without-an-answer-leaves-a-record-that-says-why.md) | A check that ended without an answer leaves a record that says why | accepted |
 | [0081](0081-a-node-tests-cases-count-as-its-own-and-a-test-file-without-a-test-is-refused.md) | A Node test's cases count as its own, and a test file without a test is refused | proposed |
 | [0082](0082-a-report-says-why-something-was-refused-missed-or-left-without-an-answer.md) | A report says why something was refused, missed or left without an answer | accepted |
 | [0084](0084-an-approval-of-a-policy-names-the-one-it-replaces-and-a-later-word-ends-it.md) | An approval of a policy names the one it replaces, and a later word ends it | proposed |

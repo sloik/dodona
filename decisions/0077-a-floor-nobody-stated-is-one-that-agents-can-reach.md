@@ -1,7 +1,7 @@
 ---
 id: "0077"
 title: A floor nobody stated is one that agents can reach
-status: proposed
+status: accepted
 date: 2026-12-24
 governs:
   - MODEL.md
@@ -75,3 +75,7 @@ Items 1 to 3 come with the change that builds this record. Until that has merged
 4. **[Decision 0074](0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md)** gives a reference that states no `change-policy` floor the default of this record.
 
 This project's own status does not change: its [policy](../policy.toml) states all five floors, and `apart` for these two. That is the same trap, stated by hand, so no exception and no change of policy can be approved here today. Whether this project should state `helper` until the parts above exist is not ruled here. It would gain from that, so it needs a change of its own that says so, approved by a session other than its author's.
+
+## Acceptance
+
+Accepted as written at `15fea4388208790753436663af581432c78ceae8` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/0080-build` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "**The default floor for `grant-amendment` and for `change-policy` is `self`.**" The key was sealed on #165 before the reviewer started (comment 8102592701, SHA-256 `357d0df7054171e04b5a04d70d74a66aa67604472ad00bfd030bb1a8e19ae124`) and revealed with the full review after it.

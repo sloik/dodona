@@ -63,6 +63,7 @@ from run_provider_kit import observed_identity as identity, this_platform  # noq
 
 SITE, VALIDATOR = pathlib.Path("out/site.json"), pathlib.Path("out/python")
 RUNS, PRINTED = "out/pinned-runs/", "captured.txt"  # where the executor keeps a folder for each run, and in it what the run printed
+FOLDER = re.compile(r"r[0-9]+-[0-9a-f]{16}")  # what the executor calls such a folder: the number of the run and the start of its key
 KEY = re.compile(r"sha256:[0-9a-f]{64}")
 VERSION = r"[0-9]+(?:\.[0-9]+)*"  # of a tool, as a lock holds one and as a constraint names it (docs/configuration.md, Version constraints)
 CLAUSE = re.compile(f"(=|>=|<)({VERSION})")  # of a constraint
@@ -378,11 +379,12 @@ def why(check: dict) -> str:
 def kept(project: pathlib.Path) -> dict[str, int]:
     """The folder of each run whose output is still there, and when it was written."""
     found = {}
-    for path in project.glob(f"{RUNS}r*-*/{PRINTED}"):
-        with contextlib.suppress(OSError):  # it went away meanwhile
-            about = path.stat()
-            if stat.S_ISREG(about.st_mode):
-                found[path.parent.name] = about.st_mtime_ns
+    for path in project.glob(f"{RUNS}*/{PRINTED}"):
+        if FOLDER.fullmatch(path.parent.name):  # any other folder is no run's, and its name could hold a line of its own
+            with contextlib.suppress(OSError):  # it went away meanwhile
+                about = path.stat()
+                if stat.S_ISREG(about.st_mode):
+                    found[path.parent.name] = about.st_mtime_ns
     return found
 
 
@@ -456,9 +458,12 @@ def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[st
         if asks and name in rested_on and item["status"] == "passed" and item.get("non_vacuous") in vacuous:
             lines.append(f"  {vacuous[item['non_vacuous']]}")
         if item["status"] == "failed":
-            failures = (each for each in reversed(results) if each["obligation"] == name and each["verdict"] == "failed")
-            if folders := next(filter(None, (printed(project, each) for each in failures)), []):
-                lines.append(f"  what it printed is in {output(folders)}")
+            failures = [each for each in reversed(results) if each["obligation"] == name and each["verdict"] == "failed"]
+            for each in failures:
+                if folders := printed(project, each):
+                    when = "" if each is failures[0] else " at an earlier failure"  # the last one can have printed something else
+                    lines.append(f"  what it printed{when} is in {output(folders)}")
+                    break
     for name in answer["not_checkable"]:
         refusals = [row for row in answer["not_checkable_why"] if row["name"] == name]
         several = len({row["binding"] for row in refusals}) > 1
