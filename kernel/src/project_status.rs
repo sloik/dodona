@@ -33,6 +33,8 @@ use std::time::{Duration, Instant};
 
 /// What this command serves.
 const SERVED: [&str; 3] = ["definition.index", "obligation.enumerate", "intent.index"];
+/// Any number of bindings may check a file. All else that is served reads it for one binding (decision 0101).
+const SHARED: &str = "obligation.enumerate";
 /// The separation levels a floor may name.
 const LEVELS: [&str; 6] = [
     "self",
@@ -1669,8 +1671,13 @@ fn obligations(
         let mut every_closure = None; // worked out once, for all that may read every file
         for (o, inputs) in items.iter().zip(&read) {
             let name = o.get("name").str();
-            if out.found.iter().any(|(n, _)| n == name) {
-                return stop("duplicate-obligation", name.to_owned());
+            if let Some((first, _)) = out.listed.iter().find(|(_, n)| n == name) {
+                let by = if *first == binding.name {
+                    format!("twice by {first}")
+                } else {
+                    format!("by {first} and by {}", binding.name)
+                };
+                return stop("duplicate-obligation", format!("{name} is given {by}"));
             }
             let closure = if Files::ptr_eq(inputs, &every) {
                 every_closure.get_or_insert_with(|| closure_of(&every)).clone()
@@ -2671,7 +2678,7 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
             claims.push((b.name.clone(), claimed(&files, &b.patterns)?));
         }
     }
-    for capability in SERVED {
+    for capability in SERVED.into_iter().filter(|c| *c != SHARED) {
         let mut owners: Vec<(&str, &str)> = Vec::new();
         for (b, (name, files)) in served.iter().zip(&claims) {
             if !b.serves(capability) {

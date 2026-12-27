@@ -14,7 +14,7 @@
     "archive_digest": "sha256:284548bff5141cac5d015bf0359b9ca6985bba084734220cff8bbd77e7ae5d56"
   },
   "staging": {
-    "candidate_source": "decisions 0092 (a tool in a version that was ruled out is not given to a check), 0093 (a report names what its results take for granted) and 0094 (a result keeps how its runs were isolated), and issues 237 (a failed append leaves the ledger usable) and 530 (one reason for a refused text): kernel/src/canonical.rs, kernel/src/host.rs, kernel/src/json.rs, kernel/src/jsonread.rs, kernel/src/ledger.rs, kernel/src/main.rs, kernel/src/project_status.rs, kernel/src/status.rs, kernel2/host-rules.js, kernel2/project-run.js, kernel2/project-status.js, kernel2/status.js, kernel2/strict-json.js, kernel2/vocabulary.js, tools/check_states.py; unmodified",
+    "candidate_source": "decision 0101 (two bindings may check the same file, and the refusal of a name that is there twice says who gave it): kernel/src/project_status.rs, kernel2/project-status.js; unmodified",
     "kernel_source_hashes": "input-files.sha256.txt",
     "settings": {
       "kernel": "spec/kernel/dump-settings.json",
@@ -38,7 +38,7 @@
   ],
   "changed_since_source": {
     "models": "none; the same retained dumps as runs 155 to 165, member digests verified against run 165's provenance",
-    "kernels": "decisions 0092 (a tool in a version that was ruled out is not given to a check), 0093 (a report names what its results take for granted) and 0094 (a result keeps how its runs were isolated), and issues 237 (a failed append leaves the ledger usable) and 530 (one reason for a refused text), with a new file each depends on (kernel/src/versions.rs); the models have no versions, no such lists and no isolation, the comparison appends nothing to a ledger, and every text that it reads is sound, so none of the changes is used here, and none of the ten listed defects changed"
+    "kernels": "decision 0101 (two bindings may check the same file, and the refusal of a name that is there twice says who gave it); the models have no bindings and no files, and the comparison reads no project, so the change is not used here, and none of the ten listed defects changed"
   },
   "separation": "self"
 }

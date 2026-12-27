@@ -65,7 +65,6 @@ SITE, VALIDATOR = pathlib.Path("out/site.json"), pathlib.Path("out/python")
 RUNS, PRINTED = "out/pinned-runs/", "captured.txt"  # where the executor keeps a folder for each run, and in it what the run printed
 FOLDER = re.compile(r"r[0-9]+-[0-9a-f]{16}")  # what the executor calls such a folder: the number of the run and the start of its key
 KEY = re.compile(r"sha256:[0-9a-f]{64}")
-ASKED_FOR = {"obligation.enumerate", "intent.index"}  # the capabilities a kernel's status asks a provider for
 SMALL = 1 << 20  # bytes; a program below this is almost always only the start of one
 # A word that names a version: letters may lead up to the number, as in v24.23.0 or jq-1.7.1, and a full stop or a colon may end it.
 NAMED = re.compile(rf"[A-Za-z_@/:=-]*({NUMBERS})[.:]?")
@@ -236,7 +235,7 @@ def write_site(project: pathlib.Path, named: dict[str, str], stated: dict[str, s
         config = project_status.read_project(held(project / "dodona.toml", "Start this in the folder of your project"))
     except project_status.Stop as err:
         raise Refused(f"no kernel reads this dodona.toml: {err.detail}. dodona's docs/configuration.md says what one may hold") from err
-    needed = sorted({binding["provider"] for binding in config["binding"] if ASKED_FOR & set(binding["capabilities"])})
+    needed = sorted({binding["provider"] for binding in config["binding"] if set(project_status.SERVED) & set(binding["capabilities"])})
     here = providers_here(project)
     if lacking := [name for name in needed if name not in here]:
         raise Refused(f"dodona.toml names {', '.join(lacking)}, and no folder in providers/ holds it. Copy it there from dodona's own providers/, "

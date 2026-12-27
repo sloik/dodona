@@ -2519,6 +2519,30 @@
       "replace": "if (false) throw new Stop('overlapping-bindings'"
     },
     {
+      "name": "status step 4: two bindings may not check one file",
+      "witness": "run_status_cases: two bindings whose checks read the same file",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  for (const capability of SERVED.filter((c) => c !== SHARED)) {\n",
+      "replace": "  for (const capability of SERVED) {\n"
+    },
+    {
+      "name": "status step 4: two bindings may index the definitions of one file",
+      "witness": "run_status_cases: two bindings claiming one file for definition.index",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  for (const capability of SERVED.filter((c) => c !== SHARED)) {\n",
+      "replace": "  for (const capability of SERVED.filter((c) => c === 'intent.index')) {\n"
+    },
+    {
+      "name": "status step 4: two bindings may read the goals of one file",
+      "witness": "run_status_cases: two bindings claiming one file for one capability",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  for (const capability of SERVED.filter((c) => c !== SHARED)) {\n",
+      "replace": "  for (const capability of SERVED.filter((c) => c === 'definition.index')) {\n"
+    },
+    {
       "name": "status step 5: hello offers a smaller line limit",
       "witness": "run_status_cases: a child with an empty name",
       "model_case": "(project status)",
@@ -2691,8 +2715,8 @@
       "witness": "run_status_cases: an obligation name across two bindings",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (found.has(item.name)) throw new Stop('duplicate-obligation', item.name);",
-      "replace": "if (listed.some((o) => o.binding === binding.name && o.name === item.name)) throw new Stop('duplicate-obligation', item.name);"
+      "find": "      if (found.has(item.name)) {\n        const first",
+      "replace": "      if (listed.some((o) => o.binding === binding.name && o.name === item.name)) {\n        const first"
     },
     {
       "name": "status step 6: the provider's code digest is cut to 15 digits",

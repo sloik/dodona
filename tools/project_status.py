@@ -26,6 +26,7 @@ from policy_input import FLOOR_DEFAULTS  # noqa: E402
 from versions import satisfies  # noqa: E402
 
 SERVED = ("definition.index", "obligation.enumerate", "intent.index")
+SHARED = "obligation.enumerate"  # any number of bindings may check a file; all else that is served reads it for one binding (decision 0101)
 ENUMERATED: dict = {}  # each obligation's binding, as enumerated, the files of F (step 5) and the tools it is given (step 6), for a run command
 GRANTED: list = []  # what each provider that was asked takes for granted in all its results (decision 0093)
 TRANSCRIPT: list = []  # every message sent to and read from a provider, in order, for a run command that keeps one
@@ -432,7 +433,8 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
         not_given += ruled_out
         for item in items:
             if item["name"] in found:
-                raise Stop("duplicate-obligation", item["name"])
+                first = next(o["binding"] for o in listed if o["name"] == item["name"])
+                raise Stop("duplicate-obligation", f"{item['name']} is given " + (f"twice by {first}" if first == binding["name"] else f"by {first} and by {binding['name']}"))
             given = [{"path": p, "identity": identity[p]} for p in item["inputs"]]
             specified_by, targets = set(item["specified_by"]), set(item["targets"])
             version = f"{sess.manifest['version']}+{site['providers'][binding['provider']]['digest']}+{site['runner']}"
@@ -969,7 +971,7 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
             raise Stop("no-provider", b["provider"])
     # Step 4.
     claims = {b["name"]: claimed(root, b.get("match", [])) for b in served}
-    for capability in SERVED:
+    for capability in (c for c in SERVED if c != SHARED):
         owners: dict = {}
         for b in served:
             if capability in b["capabilities"]:

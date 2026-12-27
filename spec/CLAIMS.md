@@ -1781,19 +1781,14 @@ Both unchanged kernels agreed with the model on every state of both models: 71,7
 
 It binds what decision 0058 computes: the 54 files the `states` path depends on, and the ten listed defects by content in `listed_defects`. Of those 54, these differ from run 164: `kernel/src/project_status.rs`, `kernel/src/status.rs`, `kernel2/project-status.js`, `kernel2/status.js`. The first kernel was built with the CI-pinned Rust 1.100.0, the second ran on Node v24.23.0, and the checker on Python 3.12.3. The record is in [`runs/run-165`](runs/run-165/every-state/complete.txt).
 
-### Run 166 — every retained state again, after decisions 0092, 0093 and 0094 and issues 237 and 530
+### Run 166 — every retained state again, after decision 0101
 
-2026-12-27. The same comparison as runs 142 to 165, on the same retained dumps (Model checks run 49077509117; member digests verified against run 165's provenance), rerun by Argo (`self`) after both kernels gained these changes:
-- [decision 0092](../decisions/0092-a-tool-in-a-version-that-was-ruled-out-is-not-given-to-a-check.md): a tool in a version that its provider or the project ruled out is not given to a check;
-- [decision 0093](../decisions/0093-a-report-names-what-its-results-take-for-granted.md): a report names what its results take for granted;
-- [decision 0094](../decisions/0094-a-result-keeps-how-its-runs-were-isolated-and-a-policy-can-ask-for-more.md): a result keeps how its runs were isolated, and a policy can ask for more;
-- issue 237: the first kernel leaves the ledger usable after an append that failed halfway;
-- issue 530: both kernels give the same reason for a text that they refuse.
+2026-12-27. The same comparison as runs 142 to 165, on the same retained dumps (Model checks run 49077509117; member digests verified against run 165's provenance), rerun by Argo (`self`) after both kernels gained [decision 0101](../decisions/0101-two-bindings-may-check-the-same-file.md): two bindings may check the same file, and the refusal of a name that is there twice says who gave it.
 
-The models have no versions, no such lists and no isolation. The comparison appends nothing to a ledger, and every text that it reads is sound. So none of the changes is used here and this run does not judge them; the kit's cases and the planted defects do. It shows that what the models do cover has not changed. None of the ten listed defects changed.
+The models have no bindings and no files, and the comparison reads no project. So the change is not used here and this run does not judge it; the kit's status cases, a run case and the planted defects do. It shows that what the models do cover has not changed. None of the ten listed defects changed.
 
 Both unchanged kernels agreed with the model on every state of both models: 71,744 in the evidence model and 78,894 in the intent model, with 0 differences. All ten listed planted defects were caught, by this many differing states:
 - **first kernel:** 15,104, 11,349, 404, 34,020 and 4,860;
 - **second kernel:** 34,064, 11,349, 404, 34,020 and 4,860.
 
-It binds what decision 0058 computes: the 55 files the `states` path depends on, and the ten listed defects by content in `listed_defects`. Of those 55, these differ from run 165: `kernel/src/canonical.rs`, `kernel/src/host.rs`, `kernel/src/json.rs`, `kernel/src/jsonread.rs`, `kernel/src/ledger.rs`, `kernel/src/main.rs`, `kernel/src/project_status.rs`, `kernel/src/status.rs`, `kernel2/host-rules.js`, `kernel2/project-run.js`, `kernel2/project-status.js`, `kernel2/status.js`, `kernel2/strict-json.js`, `kernel2/vocabulary.js`, `tools/check_states.py`. One is new: `kernel/src/versions.rs`. The comparison's own script now counts overlapping places too, before it plants a mistake in one. The first kernel was built with the CI-pinned Rust 1.100.0, the second ran on Node v24.23.0, and the checker on Python 3.12.3. The record is in [`runs/run-166`](runs/run-166/every-state/complete.txt).
+It binds what decision 0058 computes: the 54 files the `states` path depends on, and the ten listed defects by content in `listed_defects`. Of those 54, these differ from run 165: `kernel/src/project_status.rs`, `kernel2/project-status.js`. The first kernel was built with the CI-pinned Rust 1.100.0, the second ran on Node v24.23.0, and the checker on Python 3.12.3. The record is in [`runs/run-166`](runs/run-166/every-state/complete.txt).

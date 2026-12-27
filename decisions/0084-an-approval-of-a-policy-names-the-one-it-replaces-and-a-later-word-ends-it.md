@@ -1,7 +1,7 @@
 ---
 id: "0084"
 title: An approval of a policy names the one it replaces, and a later word ends it
-status: proposed
+status: accepted
 date: 2026-12-26
 governs:
   - conformance/README.md
@@ -85,3 +85,7 @@ The kernel files are bound by claim C37, so this needs a recorded run. This proj
 - An approval that doesn't count although it names this change and reaches the floor, and no such act came after it.
 - A project where several changes of policy wait at once in one ledger, and each approval undoes the one before.
 - A project where acts below the floor keep ending approvals, so that the same change has to be approved again and again.
+
+## Acceptance
+
+Accepted as written at `69148925cba30eaed5de3bcbdba9b0f928fa5e20` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/531-named` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "What comes after it ends it only if it also reaches the floor." The key was sealed on #165 before the reviewer started (comment 8127095623, SHA-256 `038e87fc8f5e7448962648d60a6477f7ace7cdc2066988e95ad05934a7d7e803`) and revealed with the full review after it.

@@ -1,7 +1,7 @@
 ---
 id: "0090"
 title: A name inside a tool may be long, hold a colon, and differ from another only in case
-status: proposed
+status: accepted
 date: 2026-12-27
 governs:
   - conformance/vectors/tool-tree.json
@@ -81,3 +81,7 @@ I also compared the reference with Unicode 15.0, 16.0 and 17.0 (`self`). All thr
 - A tool that had a digest before and has another now.
 - A tool with a digest although a link in it leads to a file outside.
 - A run that names a file whose name breaks the path check.
+
+## Acceptance
+
+Accepted as written at `69148925cba30eaed5de3bcbdba9b0f928fa5e20` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/531-named` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "The path check drops both length limits, permits `:` under rule 7 and refuses paths that differ only in case." The key was sealed on #165 before the reviewer started (comment 8127095623, SHA-256 `fc7c3987b03f0f0068f377cf25fefc71fae9fd9e7d6a3ab6961bd088c839aae2`) and revealed with the full review after it.
