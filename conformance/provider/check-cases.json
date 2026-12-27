@@ -1104,6 +1104,38 @@
       "why": "An answer nested deeper than 64 is refused, after it has been read whole."
     },
     {
+      "mode": "deep-line-complete",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "too-deep",
+      "runs": 0,
+      "why": "An answer with 100,000 nested arrays has no fault except its depth."
+    },
+    {
+      "mode": "deep-line-cut-short",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "malformed",
+      "runs": 0,
+      "why": "A line that ends before all its arrays close is malformed even at 100,000 levels."
+    },
+    {
+      "mode": "deep-line-after-a-fraction",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "not-an-integer",
+      "runs": 0,
+      "why": "A fraction before 100,000 nested arrays counts before their depth."
+    },
+    {
+      "mode": "deep-line-before-a-repeated-key",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "duplicate-key",
+      "runs": 0,
+      "why": "Even a key repeated after 100,000 nested arrays counts before their depth."
+    },
+    {
       "mode": "nan-in-an-answer",
       "run": "exited",
       "outcome": "refused",

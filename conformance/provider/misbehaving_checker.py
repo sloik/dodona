@@ -385,6 +385,15 @@ def main() -> None:
                "fraction-before-half-a-pair": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"x": 1.5, "y": "\\ud800"}}',
                "nan-in-an-answer": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"x": NaN}}',
                "deep-and-duplicate": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": ' + '{"x": ' * 65 + '1' + '}' * 65 + ', "body": {}}'}
+        if MODE.startswith("deep-line-") and body.get("op") == "start":
+            start = '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {'
+            deep = "[" * 100_000 + "1" + "]" * 100_000
+            raw.update({
+                "deep-line-complete": start + '"x":' + deep + '}}',
+                "deep-line-cut-short": start + '"x":' + deep[:-1],
+                "deep-line-after-a-fraction": start + '"f":1.5,"x":' + deep + '}}',
+                "deep-line-before-a-repeated-key": start + '"x":' + deep + ',"x":1}}',
+            })
         if MODE in raw and body.get("op") == "start":
             sys.stdout.buffer.write((raw[MODE] % request["id"]).encode("utf-8") + b"\n")
             sys.stdout.buffer.flush()

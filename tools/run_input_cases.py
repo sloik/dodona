@@ -40,8 +40,9 @@ reported with status 2, is a `MISMATCH`. The strict-input faults above still
 count any status of the kernel's own as a refusal.
 Depth is judged after every other problem of the text (a repeated key in a
 text too deep is still `duplicate-key`), and before anything about its shape.
-A text 100,000 levels deep is refused the same way, never by a crash. An
-object of 80,000 distinct keys is read like any other.
+Both `canonical` and `key` read a text 100,000 levels deep, then one cut
+short, one with an earlier fraction and one with a later repeated key. Only
+the first gives `too-deep`. An object of 80,000 distinct keys is read like any other.
 
 Last, an answer that cannot be written (issue 207): each command is started
 with its output on a pipe whose reading end this judge closes before it sends
@@ -183,6 +184,20 @@ def in_field(text: str, levels: int) -> str:
     return text[:-1] + (", " if text != "{}" else "") + '"x": ' + nested(levels - 1) + "}"
 
 
+def deep_readings() -> list[tuple[str, str, bytes, dict]]:
+    """Depth comes last even when the fault lies beyond what a recursive reader can reach (rules 8 and 10)."""
+    deep = nested(100_000).encode()
+    cases = []
+    for command, name in (("canonical", "a canonical text"), ("key", "an array given as a preimage")):
+        for what, data, reason in (
+                ("nested 100,000 levels deep", deep, "too-deep"),
+                ("cut short at 100,000 levels", deep[:-1], "not-json"),
+                ("with a fraction before 100,000 arrays", b'[1.5,' + deep + b']', "not-an-integer"),
+                ("with a repeated key after 100,000 arrays", b'[' + deep + b',{"x":0,"x":1}]', "duplicate-key")):
+            cases.append((f"{name} {what} is {reason}", command, data, {"refused": reason}))
+    return cases
+
+
 def limit_cases(scenario: str, folder: pathlib.Path) -> list[tuple[str, str, bytes, object]]:
     """(name, command, input, what it must give): True to be answered with status 0, False to be refused with
     another status, or a dict that the answer, given with status 0, must hold."""
@@ -221,7 +236,7 @@ def limit_cases(scenario: str, folder: pathlib.Path) -> list[tuple[str, str, byt
         (f"a path set nested {w} levels deep is answered", "path-set", in_field('{"paths": ["a", "b"]}', w).encode(), True),
         (f"a path set nested {w + 1} levels deep is refused", "path-set", in_field('{"paths": ["a", "b"]}', w + 1).encode(), False),
         (f"a canonical text nested {w + 1} levels deep is too-deep", "canonical", nested(w + 1).encode(), {"refused": "too-deep"}),
-        ("a canonical text nested 100,000 levels deep is too-deep", "canonical", nested(100_000).encode(), {"refused": "too-deep"}),
+        *deep_readings(),
         (f"a canonical text nested {w + 1} levels deep with a key repeated is duplicate-key", "canonical",
          deep_and_repeated.encode(), {"refused": "duplicate-key"}),
         ("a preimage nested 100,000 levels deep is too-deep", "key", key_at(100_000), {"refused": "too-deep"}),

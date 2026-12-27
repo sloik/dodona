@@ -11046,7 +11046,40 @@ def gap_a_refused_text_has_one_reason() -> None:
     comparison have to tell each planted reader from it, and the comparison has to notice a mistake that both kernels share."""
     import base64
     import random
+    import host
     import kernel_differential as comparison
+
+    # Some decoders cannot reach the end of a deep line. Make that happen even on a reader that can.
+    loads = json.loads
+
+    def limited(text, *args, **kwargs):
+        if isinstance(text, str) and "[" * 65 in text:
+            raise RecursionError("the decoder ran out of stack")
+        return loads(text, *args, **kwargs)
+
+    deep = "[" * 65 + "1" + "]" * 65
+    with patch.object(json, "loads", limited):
+        for text, reason, wire in (
+                (deep, "too-deep", "too-deep"), (deep[:-1], "not-json", "malformed"),
+                ("[1.5," + deep + "]", "not-an-integer", "not-an-integer"),
+                ("[" + deep + ',{"x":0,"x":1}]', "duplicate-key", "duplicate-key")):
+            raw = text.encode("utf-8")
+            for command in ("canonical", "key"):
+                try:
+                    answer = comparison.by_the_rules(command, raw)
+                except RecursionError:
+                    answer = {"raised": "RecursionError"}
+                if answer != {"refused": reason}:
+                    problems.append(f"tools/kernel_differential.py: the deep {command} input should give {reason}, got {answer}")
+            for limit in (64, None):
+                try:
+                    host.strict_load(raw, limit)
+                except host.Refused as err:
+                    if str(err) != wire:
+                        problems.append(f"tools/host.py: the deep line should give {wire} at limit {limit}, got {err}")
+                else:
+                    problems.append(f"tools/host.py: accepted a deep line the decoder could not read at limit {limit}")
+
     for name, command in (("canonical", "canonical"), ("core-key", "key"), ("core-key-more", "key")):
         vectors = json.loads((ROOT / "conformance" / "vectors" / f"{name}.json").read_text(encoding="utf-8"))
         for row in vectors["accept"] + vectors["reject"]:
@@ -11056,6 +11089,8 @@ def gap_a_refused_text_has_one_reason() -> None:
                 problems.append(f"conformance/vectors/{name}.json: {row['name']}: the reference answers {said}")
 
     asked = comparison.readings(random.Random(comparison.SEED), comparison.READINGS)
+    if {command for command, data in asked if b"[" * 100_000 in data} != {"canonical", "key"}:
+        problems.append("tools/kernel_differential.py: both commands need a random text 100,000 levels deep")
     right = [comparison.by_the_rules(*each) for each in asked]
     question = json.dumps([[command, base64.b64encode(data).decode("ascii")] for command, data in asked])
     with tempfile.TemporaryDirectory() as tmp:
