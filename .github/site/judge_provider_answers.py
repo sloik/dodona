@@ -8,11 +8,14 @@ could not tell a wrong provider from a right one would look the same. The result
 All of it is done twice: with this site's own executor, and with the kit's executor for any pinned tool, which must agree.
 With the second one the provider is also judged on a project whose code loads an installed package (decision 0088). This
 site's own executor takes no argument that names a file of a tool, and no project here needs that.
+A judgement is a chain of programs that wait for each other, so several run at a time.
 """
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -26,6 +29,7 @@ sys.path.insert(0, str(KIT))
 import provider_fixture  # noqa: E402
 
 PROVIDER = ROOT / "providers" / "node-test" / "provider.py"
+AT_ONCE = max(1, min(3, (os.cpu_count() or 1) - 1))  # one processor stays free, since some rules have a time limit
 UNRUN = """or its result carries a mark such as # SKIP or # TODO.
         return "error", "not-this-test"\n"""
 WRONG = (  # what the copy does, the text changed, what it becomes, and the rules it must break with their reasons
@@ -98,22 +102,27 @@ def main() -> int:
         for name, case in (("plain", {}), ("packaged", PACKAGED)):
             (tmp / "fixture" / name).mkdir(parents=True)
             fixtures[name] = provider_fixture.lay_out(shipped, case, tmp / "fixture" / name)
-        source = PROVIDER.read_text(encoding="utf-8")
-        for name, site in sites.items():
+        source, work = PROVIDER.read_text(encoding="utf-8"), []  # the site, the provider and its fixture, what a copy does and the rules it breaks
+        for name in sites:
             fixture, copies = (fixtures["packaged"], NO_LINK) if name == "packaged" else (fixtures["plain"], WRONG)
-            status, said, told = judge(PROVIDER, fixture, site)
-            print(told)
-            if status != 0 or said.get("passes_the_kit") is not True or said.get("judged") != "session, wire and answers judged":
-                wrong.append(f"the shipped provider does not pass the kit with the {name} executor (exit status {status})")
-            for does, text, becomes, rules in copies:
+            work.append((name, PROVIDER, fixture, None, []))
+            for number, (does, text, becomes, rules) in enumerate(copies):
                 if source.count(text) != 1:
                     wrong.append(f"{does}: the text to change is in the provider {source.count(text)} times, so nothing was planted")
                     continue
-                planted = tmp / "provider.py"
+                planted = tmp / "copies" / f"{name}-{number}" / "provider.py"
+                planted.parent.mkdir(parents=True)
                 planted.write_text(source.replace(text, becomes), encoding="utf-8")
-                status, said, told = judge(planted, fixture, site)
+                work.append((name, planted, fixture, does, rules))
+        with concurrent.futures.ThreadPoolExecutor(AT_ONCE) as pool:
+            answers = pool.map(lambda one: judge(one[1], one[2], sites[one[0]]), work)
+            for (name, _, _, does, rules), (status, said, told) in zip(work, answers):
                 broken = said.get("broken", [])
-                if status != 1 or said.get("passes_the_kit") is not False or sorted(broken) != sorted(rules):
+                if does is None:
+                    print(told)
+                    if status != 0 or said.get("passes_the_kit") is not True or said.get("judged") != "session, wire and answers judged":
+                        wrong.append(f"the shipped provider does not pass the kit with the {name} executor (exit status {status})")
+                elif status != 1 or said.get("passes_the_kit") is not False or sorted(broken) != sorted(rules):
                     wrong.append(f"{does}, with the {name} executor: exit status {status}, broken {broken}, expected {rules}\n{told}")
                 else:
                     print(f"refused as expected with the {name} executor, {does}: {broken}")
