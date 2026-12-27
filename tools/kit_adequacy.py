@@ -237,10 +237,23 @@ def run_unit_witness(kernel_dir: pathlib.Path, witness: str) -> str:
     return "unfinished"
 
 
+def anchor_count(source: str | None, text: str) -> int:
+    """Count possible starts of a nonempty anchor. In 'aaa', 'aa' starts twice."""
+    if source is None or not text:
+        return 0
+    count = start = 0
+    while (at := source.find(text, start)) != -1:
+        count += 1
+        start = at + 1
+    return count
+
+
 def planted_text(original: str, defect: dict) -> str | None:
     """The source with the defect in it, or None unless its text stands there exactly once: at the first of two
     places the kit would judge another fault than the one the defect names."""
-    return original.replace(defect["find"], defect["replace"]) if original.count(defect["find"]) == 1 else None
+    if anchor_count(original, defect["find"]) != 1:
+        return None
+    return original.replace(defect["find"], defect["replace"], 1)
 
 
 def unit_witness_name(defect: dict) -> str:

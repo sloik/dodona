@@ -3602,7 +3602,7 @@ def check_planted_defect_anchors(directory: str) -> None:
             except (OSError, UnicodeError):
                 sources[file] = None
         source = sources[file]
-        count = 0 if source is None else source.count(defect["find"])
+        count = kit_adequacy.anchor_count(source, defect["find"])
         if count != 1:
             problems.append(f"{directory}/defects.json: {defect['name']!r}: its text to replace is in {directory}/{file} {count} times, not once")
         if source is not None and directory == "kernel" and file == "src/project_status.rs":
@@ -3651,7 +3651,7 @@ def gap_js_provider_cleanup_plant_targets_shutdown() -> None:
     plants = [defect for defect in defects if defect["name"] == name and defect["file"] == "check.js"]
     source = (kernel / "check.js").read_text(encoding="utf-8")
     provider = source.partition("\nasync function runCheck(")[2]
-    if len(plants) != 1 or source.count(plants[0]["find"]) != 1 or plants[0]["find"] not in provider:
+    if len(plants) != 1 or kit_adequacy.anchor_count(source, plants[0]["find"]) != 1 or plants[0]["find"] not in provider:
         problems.append("the JavaScript provider cleanup mutation must target the provider shutdown")
 
 
@@ -3696,7 +3696,7 @@ def unit_plant_problems(where: str, listed, kit_names, read_source, witness_exis
             found.append(f"{label}: {file!r} is not a relative path inside the kernel")
             continue
         source = read_source(file)
-        count = 0 if source is None else source.count(entry["find"])
+        count = kit_adequacy.anchor_count(source, entry["find"])
         if count != 1:
             found.append(f"{label}: its text to replace is in {file} {count} times, not once")
         if entry["find"] == entry["replace"]:
@@ -3758,7 +3758,7 @@ def gap_unit_planted_defects_are_counted() -> None:
     if uncounted_defects(" ".join(map(guarded.format, ("nine planted", "Twenty-eight planted", "1,041 planted", "planted")))) != ["nine", "Twenty-eight", "1,041"]:
         problems.append("the check for uncounted planted defects does not tell a stated number from none")
     # The controls: each planted entry must be refused, and a sound one accepted.
-    sources = {"a": "once", "b": "x x"}
+    sources = {"a": "once", "b": "x x", "c": "aaa"}
     good = {"name": "real", "file": "a", "find": "once", "replace": "gone", "unit_witness": "w"}
 
     def judged(*entries):
@@ -3767,6 +3767,7 @@ def gap_unit_planted_defects_are_counted() -> None:
 
     controls = {"no list": None, "an empty list": [], "a kit defect's name": dict(good, name="kit one"),
                 "listed twice": None, "text found twice": dict(good, file="b", find="x"),
+                "overlapping matches": dict(good, file="c", find="aa"),
                 "text not found": dict(good, find="absent"), "nothing planted": dict(good, replace="once"),
                 "no such witness": dict(good, unit_witness="missing"),
                 "outside the kernel": dict(good, file="../a"), "no witness named": dict(good, unit_witness=" ")}
@@ -13695,30 +13696,51 @@ class KitAdequacyTests(unittest.TestCase):
                 summary = json.loads(output.getvalue().splitlines()[-1])
                 self.assertEqual((summary["caught"], summary["all_caught"]), (int(want == 0), want == 0))
 
+    def test_an_empty_file_does_not_make_an_empty_anchor_unique(self):
+        self.assertIsNone(kit_adequacy.planted_text("", {"find": "", "replace": "insert"}))
+
+    def test_the_repository_counts_overlapping_places_in_both_kernels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            for directory in ("kernel", "kernel2"):
+                with self.subTest(directory=directory), patch.object(sys.modules[__name__], "ROOT", root), \
+                        patch.object(sys.modules[__name__], "problems", []) as found:
+                    kernel = root / directory
+                    kernel.mkdir()
+                    (kernel / "rule").write_text("aaaa", encoding="utf-8")
+                    defects = [{"name": find, "file": "rule", "find": find, "replace": "x"} for find in ("aaaa", "aa")]
+                    (kernel / "defects.json").write_text(json.dumps({"defects": defects}), encoding="utf-8")
+                    check_planted_defect_anchors(directory)
+                    self.assertEqual(len(found), 1, found)
+                    self.assertIn("3 times, not once", found[0])
+
     def test_a_plant_goes_in_only_where_its_text_stands_exactly_once(self):
         # At the first of two places the kit would judge another fault than the one the name says.
-        for text, planted in (("old", True), ("old old", False), ("new", False)):
+        for text, find, planted in (("old", "old", True), ("old old", "old", False), ("new", "old", False),
+                                    ("aaa", "aa", False), ("aa", "aa", True)):
             with self.subTest(text=text), tempfile.TemporaryDirectory() as tmp:
                 root = pathlib.Path(tmp)
                 kernel = root / "kernel"
                 kernel.mkdir()
                 (kernel / "fixture.rs").write_text(text, encoding="utf-8")
-                defect = {"name": "one place", "file": "fixture.rs", "find": "old", "replace": "planted"}
+                defect = {"name": "one place", "file": "fixture.rs", "find": find, "replace": "planted"}
                 (kernel / "defects.json").write_text(json.dumps({"defects": [defect]}), encoding="utf-8")
                 with patch.object(kit_adequacy, "ROOT", root), \
                         patch.object(kit_adequacy, "passes_kit", side_effect=[(True, []), (False, ["plan/named"])]) as asked, \
                         contextlib.redirect_stdout(io.StringIO()) as output:
                     status = kit_adequacy.main()
-                self.assertEqual((status, asked.call_count), (0, 2) if planted else (1, 1))
-                self.assertEqual("STALE    one place" in output.getvalue(), not planted)
+                with self.subTest(witness="kit"):
+                    self.assertEqual((status, asked.call_count), (0, 2) if planted else (1, 1))
+                    self.assertEqual("STALE    one place" in output.getvalue(), not planted)
                 # The list that the unit tests judge is planted by a loop of its own.
                 (kernel / "defects.json").write_text(json.dumps({"defects": [], "unit_defects": [defect | {"unit_witness": "fixture::tests::one"}]}), encoding="utf-8")
                 with patch.object(kit_adequacy, "ROOT", root), patch.object(kit_adequacy, "passes_kit", return_value=(True, [])), \
                         patch.object(kit_adequacy, "run_unit_witness", side_effect=["passed", "rejected", "rejected"]) as asked, \
                         contextlib.redirect_stdout(io.StringIO()) as output:
                     status = kit_adequacy.main()
-                self.assertEqual((status, asked.call_count), (0, 3) if planted else (1, 1))
-                self.assertEqual("STALE    one place" in output.getvalue(), not planted)
+                with self.subTest(witness="unit"):
+                    self.assertEqual((status, asked.call_count), (0, 3) if planted else (1, 1))
+                    self.assertEqual("STALE    one place" in output.getvalue(), not planted)
 
     def test_a_shared_plant_requires_every_declared_witness(self):
         for rejected, want in ((["evidence/a", "evidence/b"], 0), (["evidence/a"], 1)):
