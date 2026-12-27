@@ -800,7 +800,7 @@ function keptSession(binding, answers, change = {}, pending = false) {
     manifest: MANIFEST,
     next_id: 2,
     request: { binding, definitions: [], files: [FILE_A, FILE_B] },
-    obligations: [obligation('a1', 'm/a.txt'), { ...obligation('a2', 'm/b.txt'), defect_of: 'a1' }],
+    obligations: [obligation('a1', 'm/a.txt'), { ...obligation('a2', 'm/b.txt'), expect: 'violated', defect_of: 'a1' }],
     provider: { name: 't.check', version: '1.0.0+0123456789abcdef+r0', protocol: '0.2' },
     tools: [CHECKER],
     platform: PLATFORM,

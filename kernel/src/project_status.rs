@@ -6956,7 +6956,7 @@ mod run_input {
                 ("kind", json::string("model")),
                 ("specified_by", Value::Array(vec![json::string("spec/a.tla")])),
                 ("targets", Value::Array(vec![])),
-                ("expect", json::string("holds")),
+                ("expect", json::string("violated")),
                 ("config", json::object(vec![("depth", Value::Number(3))])),
                 ("defect_of", json::string("o0")),
                 ("inputs", Value::Array(vec![json::string("spec/a.tla")])),
