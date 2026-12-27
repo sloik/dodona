@@ -703,7 +703,7 @@ class ClaimCoverageReceipt(unittest.TestCase):
             self.assertIn(manifest, declared)
             source = json.loads((root / manifest).read_bytes())
             self.assertEqual(source["commit"], commit)
-            files = {f"{trace.CLAIM_ROOT}/{path}" for path in source["inputs"]}
+            files = {f"{trace.CLAIM_ROOT}/{claim_coverage.staged_as(path)}" for path in source["inputs"]}
             sidecars = {f"{trace.CLAIM_ROOT}/{path}" for path in claim_coverage.SIDECARS}
             self.assertEqual(declared, files | {manifest} | sidecars)
             for path in claim_coverage.SIDECARS:
@@ -711,9 +711,13 @@ class ClaimCoverageReceipt(unittest.TestCase):
                 self.assertEqual(staged, prefixed_sidecar(commit, trace.CLAIM_ROOT, path))
             self.assertIn(f"{trace.CLAIM_ROOT}/spec/assurance/Assurance.tla", declared)
             self.assertNotIn("spec/assurance/Assurance.tla", declared)
+            # A script that a claim only names is data here, never one more test of this binding (#521).
+            scripts = {path.removeprefix(f"{trace.CLAIM_ROOT}/") for path in declared if path.endswith((".js", ".mjs", ".cjs"))}
+            self.assertEqual(scripts, {claim_coverage.TEST, claim_coverage.DEFECTS_TEST, claim_coverage.RUNS_TEST, claim_coverage.READER})
+            self.assertIn(f"{trace.CLAIM_ROOT}/kernel2/test-plant.js.txt", declared)
             for path, digest in source["inputs"].items():
                 committed = trace.git("show", f"{commit}:{path}")
-                staged = (root / trace.CLAIM_ROOT / path).read_bytes()
+                staged = (root / trace.CLAIM_ROOT / claim_coverage.staged_as(path)).read_bytes()
                 self.assertEqual(staged, committed)
                 self.assertEqual(trace.raw_identity(staged), digest)
 

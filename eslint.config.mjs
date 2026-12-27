@@ -33,6 +33,14 @@ const node = Object.fromEntries([
 // which is gone, only stops, and the planted-defect runner says so hours later. So each planted copy of the second kernel is
 // made here in memory and looked at. Before them, copies that are broken on purpose have to be found, or this proves nothing.
 const BROKEN = ['const a = 1;\nmodule.exports = b;\n', 'const a = 1;\na = 2;\n', 'const a = ;\n'];
+function plantedCopy(source, { name, find, replace }) {
+  const first = typeof find === 'string' && find.length ? source.indexOf(find) : -1;
+  if (first < 0 || first !== source.lastIndexOf(find)) {
+    throw new Error(`Cannot plant "${name}": the text to replace must occur exactly once`);
+  }
+  return source.replace(find, () => replace);
+}
+
 const names = [];
 const planted = {
   meta: { name: 'planted-copies', version: '1.0.0' },
@@ -42,7 +50,7 @@ const planted = {
     names.splice(0, names.length, ...all.map(({ name }) => ({ name, line: text.slice(0, text.indexOf(JSON.stringify(name))).split('\n').length })));
     const read = (file) => fs.readFileSync(path.join(path.dirname(filename), file), 'utf8');
     return [...BROKEN.map((copy) => ({ text: copy, filename: 'broken.js' })),
-      ...all.map(({ file, find, replace }) => ({ text: read(file).split(find).join(replace), filename: path.basename(file) }))];
+      ...all.map((defect) => ({ text: plantedCopy(read(defect.file), defect), filename: path.basename(defect.file) }))];
   },
   postprocess(messages) {
     const unseen = messages.slice(0, BROKEN.length).filter((said) => said.length !== 1).map(() => (

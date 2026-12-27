@@ -51,6 +51,12 @@ jobs:
           "$RUNNER_TEMP/lint/bin/python" -I -m pip install --quiet --no-deps --require-hashes -r .github/lint-tools.txt
       - name: Python, with ruff (ruff.toml)
         run: '"$RUNNER_TEMP/lint/bin/ruff" check --no-cache --output-format=full .'
+      # A file named like one of Python's own modules would run in its place in every script beside it, and so also in the check that would find it
+      # (decision 0089). ruff is a program of its own. No setting, waiver or ignored path of the checkout counts here.
+      - name: Python, no file with the name of one of Python's own modules
+        run: >-
+          "$RUNNER_TEMP/lint/bin/ruff" check --no-cache --output-format=full --isolated --ignore-noqa --no-respect-gitignore
+          --target-version py312 --select A005 --config 'lint.flake8-builtins.strict-checking = true' .
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.5'
