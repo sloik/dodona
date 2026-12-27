@@ -29858,6 +29858,48 @@
      ]
     }
    }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "case": {
+    "name": "a check is told of a tool its name, version and digest and nothing else",
+    "why": "The site also says where the tool lies. That holds for one machine, so a provider that used it would answer differently on another one, under the same key. The requests are compared with the reference's.",
+    "run_input_edit": [
+     [
+      [
+       "site",
+       "tools",
+       0,
+       "path"
+      ],
+      "/opt/checker"
+     ]
+    ],
+    "expect": {
+     "batches": 1,
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "checked": 2,
+      "passed": 2
+     },
+     "written_kinds": [
+      "evidence",
+      "evidence"
+     ],
+     "status": {
+      "obligations": {
+       "o1": "passed",
+       "o2": "passed"
+      }
+     }
+    }
+   }
   }
  ]
 }

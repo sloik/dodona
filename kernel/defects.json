@@ -5938,6 +5938,14 @@
       "file": "src/project_status.rs",
       "find": "        granted.push(json::object(vec![\n            (\"binding\", json::string(&binding.name)),\n            (\"provider\", json::string(&binding.provider)),\n            (\"items\", texts(&items)),\n        ]));\n",
       "replace": "        if granted.iter().all(|entry| entry.text(\"binding\") != Some(binding.name.as_str())) {\n            granted.push(json::object(vec![\n                (\"binding\", json::string(&binding.name)),\n                (\"provider\", json::string(&binding.provider)),\n                (\"items\", texts(&items)),\n            ]));\n        }\n"
+    },
+    {
+      "name": "run: a check is told everything that the site says of a tool",
+      "model_case": null,
+      "witness": "run-receipts-judge: a check is told of a tool its name, version and digest and nothing else",
+      "file": "src/project_status.rs",
+      "find": "            .map(|t| fields_of(t, &[\"name\", \"version\", \"digest\"]))\n",
+      "replace": "            .cloned()\n"
     }
   ],
   "unit_defects": [

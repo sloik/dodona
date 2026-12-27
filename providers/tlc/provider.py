@@ -151,6 +151,9 @@ def enumerate_obligations(body: dict) -> dict:
 
 def describe_run(body: dict) -> dict:
     config = body["obligation"]["config"]
+    if not {"java", "tla2tools"} <= {tool["name"] for tool in body["tools"]}:
+        # No run would help. The check is asked again once the site has both, each in a version that was not ruled out.
+        return {"final": {"verdict": "unsupported", "reason": "tool-not-given"}}
     args = [config["root"] if a == config["model"] else a.replace("<config>", config["config"]) for a in config["arguments"]]
     return {"next": {"program": {"tool": "java", "path": "bin/java"},
                      "args": ["-cp", "${tool:tla2tools}/tla2tools.jar", "tlc2.TLC"] + args,

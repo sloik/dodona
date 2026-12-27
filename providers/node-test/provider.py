@@ -441,6 +441,8 @@ def cannot_check(reason: str) -> dict:
 
 def describe_run(body: dict) -> dict:
     config = body["obligation"]["config"]
+    if "node" not in [tool["name"] for tool in body["tools"]]:
+        return cannot_check("tool-not-given")
     ahead, packages = "", []
     if any(tool["name"] == PACKAGES for tool in body["tools"]):
         if any(f["path"].split("/")[0].casefold() == INSTALLED for f in body["inputs"]):  # one folder where case doesn't count

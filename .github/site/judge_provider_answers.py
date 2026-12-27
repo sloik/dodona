@@ -33,6 +33,7 @@ WRONG = (  # what the copy does, the text changed, what it becomes, and the rule
      [["verdicts", "another-verdict"], ["follows-change", "not-restored"]]),
     ("a planted defect that survives is called caught", 'return "failed", None  # it survived', 'return "passed", None  # it survived', [["verdicts", "another-verdict"]]),
     ("a result does not say how far it looked", '"strength": STRENGTH, "reach": reach}', '"strength": STRENGTH}', [["reach", "not-stated"]]),
+    ("it doesn't look whether it was given Node", 'if "node" not in [tool["name"] for tool in body["tools"]]:', "if False:", [["without-a-tool", "refused"]]),
     ("a test that did not run is called failed", UNRUN, UNRUN.replace('"error", "not-this-test"', '"failed", None'), [["unanswered", "another-verdict"]]),
     ("it stops when a test did not run", UNRUN, UNRUN.replace('return "error", "not-this-test"', "raise SystemExit(1)"), [["unanswered", "refused"]]),
 )

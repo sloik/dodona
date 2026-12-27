@@ -107,7 +107,9 @@
             "type": "string"
           },
           "constraint": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^(=|>=|<)[0-9]+(\\.[0-9]+)*(,(=|>=|<)[0-9]+(\\.[0-9]+)*)*$",
+            "description": "The versions the provider can use, for example \">=1.2,<2\" (docs/configuration.md, Version constraints). Whatever breaks this grammar accepts no version, so no check would get the tool (decision 0092)."
           },
           "in_project": {
             "$ref": "common.schema.json#/$defs/relpath",

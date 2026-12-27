@@ -7,14 +7,17 @@
 too. --policy-ref names the protected branch the policy is read from
 (origin/main unless given). --from-native-report reads a completed native
 status JSON document and lists which effective criteria lack evidence, and
-what keeps a project that is not passed from it.
+what keeps a project that is not passed from it. It also names the tools that
+the report says no check was given.
 --unshown-only emits just the project-wide criteria_not_shown array in a JSON object.
 
 It gathers what a kernel needs and judges nothing itself: the intents and
 their criteria from intents/, the bar from policy.toml, the obligations and
 the inputs each depends on as things stand now (asked of the provider), and
 the entries of the ledger (read by the kernel). The kernel works out every
-status. The rules are the status rules in conformance/README.md.
+status. The rules are the status rules in conformance/README.md. Its keys hold
+every tool that the site pins, so where a constraint rules one of them out
+(decision 0092) it reports nothing. A kernel's own `status` does.
 """
 from __future__ import annotations
 
@@ -29,6 +32,7 @@ import tomllib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import host  # noqa: E402
 import intents as intents_tool  # noqa: E402
+import project_status  # noqa: E402
 
 ROOT = host.ROOT
 OWNER_LEDGER = ROOT / "records" / "owner.ledger"
@@ -155,6 +159,11 @@ def scenario(ledger_entries: list[dict], writer: str, policy: dict) -> dict:
     tools, _ = host.lock_tools()
     session = host.Session([sys.executable, str(ROOT / "providers" / "tlc" / "provider.py")], ROOT, [])
     try:
+        declared = tomllib.loads((ROOT / "dodona.toml").read_text(encoding="utf-8")).get("tool", [])
+        _, ruled_out = project_status.tools_given("", session.manifest, tools, declared)
+        if ruled_out:
+            why = ", ".join(f"{entry['tool']} {entry['version']} (the {entry['by']} asks for {entry['constraint']})" for entry in ruled_out)
+            raise SystemExit(f"no check may use {why}; no status is reported")
         found, files = host.list_project(session, ROOT)
         # Decision 0055 rule 4: a planted defect names the obligation it guards.
         obligations = {o["name"]: {"preimage": host.preimage(o, host.inputs_of(o, files), tools, session.manifest),
@@ -366,6 +375,8 @@ def native_criteria(report: dict) -> dict:
                        for row in intents for name in row["criteria_not_shown"]]
     result = {"criteria_not_shown": project_unshown, "project_status": report["project_status"],
               "not_passed_because": not_passed_because(report, effective), "policy_source": report["policy_source"], "project_doubts": report["project_doubts"], "intents": intents}
+    if report.get("not_given"):
+        result["not_given"] = report["not_given"]
     if "policy_comparison" in report:
         result["policy_comparison"] = report["policy_comparison"]
     return result

@@ -3,7 +3,8 @@
 
 run_provider_kit.py uses this when it is given `--fixture FILE --site FILE` and a provider. The fixture is judged first
 (provider_fixture.py). Then its project is copied to a private folder, the provider enumerates the obligations there, and
-each is taken through each kernel's `check` command. The declared change is made in the copy and undone again.
+each is taken through each kernel's `check` command. Some are asked again without a tool that their runs used. The declared
+change is made in the copy and undone again.
 
 The site file is JSON, and names only what this machine has:
 
@@ -40,6 +41,7 @@ import provider_fixture  # noqa: E402
 import provider_host  # noqa: E402
 import relay_executor  # noqa: E402
 import tooltree  # noqa: E402
+import versions  # noqa: E402
 
 RELAY = pathlib.Path(__file__).resolve().parent / "relay_executor.py"
 KERNELS = ("first", "second")
@@ -52,6 +54,7 @@ RULES = {
     "enumerated": "enumerates exactly the obligations its fixture lists, each over files it was given",
     "verdicts": "gets the expected verdict on each obligation through each kernel",
     "reach": "says how far it looked with every passed or failed verdict it gives",
+    "without-a-tool": "asks for no run with a tool it was not given, and gives no false verdict without it",
     "unanswered": "ends in error when its tool exits without answering, unless its fixture says why the tool always answers",
     "follows-change": "its verdict follows the declared change, and comes back with the bytes",
 }
@@ -144,6 +147,7 @@ class Answers:
         self.site: dict = {}
         self.tools: list[dict] = []
         self.in_place: dict[str, str] = {}  # the tools of the fixture that stand in its project, and where
+        self.used: dict[str, set[str]] = {}  # by obligation, the tools of its runs that were seen
         self.checks = 0
         self.reaches = 0  # results that said how far they looked
 
@@ -175,10 +179,11 @@ class Answers:
             for rule in (*RULES, *apart):
                 self.report.missed[rule] = "the provider offers no obligation.check, and this part judges verifiers only"
             return
-        after = ("verdicts", "reach", "unanswered", "follows-change", *apart)
+        after = ("verdicts", "reach", "without-a-tool", "unanswered", "follows-change", *apart)
         if not self.step("fixture", self.read_fixture, ("enumerated", *after)) or not self.step("enumerated", self.enumerated, after):
             return
         self.step("verdicts", lambda: self.listed(lambda verdict: verdict != "error", "verdicts"))
+        self.step("without-a-tool", self.without_a_tool)
         self.step("follows-change", self.follow_the_change)
         self.step("unanswered", self.no_answer)
         if apart:
@@ -236,6 +241,10 @@ class Answers:
         lacking = sorted(set(self.fixture["tools"]) - set(here))
         if lacking:
             raise Unseen(f"the site has no tool {', '.join(lacking)}")
+        for tool in self.manifest.get("tools", []):  # a project gives no check a tool that its provider rules out, so nothing done with it would count
+            name, version = tool["name"], here.get(tool["name"], {}).get("version", "")
+            if name in self.fixture["tools"] and "in_project" not in tool and not versions.satisfies(version, tool["constraint"]):
+                raise Unseen(f"the site has the tool {name} in the version {version!r}, and the provider asks for {tool['constraint']!r} (decision 0092)")
         self.tools = [{"name": name, "version": here[name]["version"], "digest": measured(pathlib.Path(here[name]["path"]), self.identity)}
                       for name in canonical.sort_set(self.fixture["tools"])]
         self.report.evidence["tools"] = self.tools
@@ -299,10 +308,12 @@ class Answers:
             raise Unseen(f"the {kernel} kernel gave no answer: {type(err).__name__}") from err
         finally:
             tree.end()
-        runs = relay_executor.troubles(record.read_text(encoding="utf-8").splitlines())
+        lines = record.read_text(encoding="utf-8").splitlines()
+        runs = relay_executor.troubles(lines)
         for number, trouble in enumerate(runs, 1):
             if trouble is not None:
                 raise Unseen(f"run {number} for {obligation['name']!r} through the {kernel} kernel shows nothing: {trouble}")
+        self.used.setdefault(obligation["name"], set()).update(relay_executor.tools_used(lines))
         said, reason = (answer.get("verdict"), answer.get("reason")) if isinstance(answer, dict) else (None, None)
         if status != 0 or not isinstance(answer, dict) or answer.get("outcome") not in ("verdict", "refused"):
             raise Unseen(f"the {kernel} kernel gave no answer that can be read")
@@ -314,8 +325,9 @@ class Answers:
             raise Unseen(f"the {kernel} kernel reached no verdict of the provider's: {said}, {reason}")
         return said, len(runs), answer.get("reach")
 
-    def verdict(self, rule: str, obligation: dict, expected: str, other: str = "another-verdict", when: str = "") -> None:
-        """Take one obligation through both kernels and compare. Every obligation is judged, whatever the one before gave."""
+    def verdict(self, rule: str, obligation: dict, expected: str, other: str = "another-verdict", when: str = "", instead: tuple[str, ...] = ()) -> None:
+        """Take one obligation through both kernels and compare. Every obligation is judged, whatever the one before gave.
+        `instead` has the verdicts that are as good as the expected one."""
         name = obligation["name"]
         try:
             first, second = (self.through(kernel, obligation) for kernel in KERNELS)
@@ -331,7 +343,7 @@ class Answers:
             self.looked(f"{name!r}{when}", first[2], second[2])
         if first[0].startswith("refused"):
             self.broke(rule, "refused", f"{name!r}{when}: both kernels refuse what it sent ({first[0]})")
-        elif first[0] != expected:
+        elif first[0] != expected and first[0] not in instead:
             self.broke(rule, other, f"{name!r}{when}: its fixture expects {expected!r}, and it gives {first[0]!r}")
         elif expected == "error" and first[1] == 0:
             self.broke(rule, "no-run", f"{name!r}{when}: it ended in error without running the tool")
@@ -359,6 +371,32 @@ class Answers:
         for one in self.fixture["obligations"]:
             if wanted(one["verdict"]):
                 self.verdict(rule, self.named(obligations, one["name"], rule), one["verdict"])
+
+    def without_a_tool(self) -> None:
+        """For each tool that a run used, ask two of those checks again without it: one expected `passed` and one expected `failed`,
+        plain ones where there are any. A project's site may lack the tool, or have it in a version that was ruled out (decision
+        0092). To say that there is no answer is right then, and so is the expected verdict, reached in another way. A test may
+        also fail for a good reason in a project that lacks what the test loads."""
+        obligations, tried = self.ask(), {}
+        plain_first = sorted((one for one in self.fixture["obligations"] if one["verdict"] != "error"), key=lambda one: "defect_of" in one)
+        given = self.tools
+        for tool in given:
+            asked: dict[str, str] = {}
+            for one in plain_first:
+                if tool["name"] in self.used.get(one["name"], ()):
+                    asked.setdefault(one["verdict"], one["name"])
+            instead = ("unsupported", "error", "failed") if tool["name"] in self.in_place else ("unsupported", "error")
+            self.tools = [each for each in given if each is not tool]
+            try:
+                for expected, name in asked.items():
+                    self.verdict("without-a-tool", self.named(obligations, name, "without-a-tool"), expected, when=f" without the tool {tool['name']!r}", instead=instead)
+            finally:
+                self.tools = given
+            if asked:
+                tried[tool["name"]] = canonical.sort_set(asked.values())
+        self.report.evidence["asked_without"] = tried
+        if not tried:
+            raise Unseen("no run with a tool of the fixture was seen, so there was none to leave out")
 
     @staticmethod
     def named(obligations: dict[str, dict], name: str, rule: str) -> dict:

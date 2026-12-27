@@ -1297,6 +1297,7 @@ def conclude(args) -> int:
                 key = kernel(args.kernel, "key", made_with)["core_key"]
                 body = {"obligation": name, "preimage": made_with, "core_key": key, "platform": platform_name(), "verdict": verdict,
                         "writer": args.writer, "level": LEVEL_OF_RANK.get(final["strength"]["rank"], "asserted"), "strength": final["strength"], "summary": final.get("summary", {}),
+                        **{field: final[field] for field in ("reach", "trusted_base") if field in final},
                         "executor": runs["executor"], "unpinned_tools": unpinned,
                         # What the job found, outside the key: a tool pinned by a floor keeps its results across builds.
                         "tools_measured": {n: {"digest": measured.get(pinned[n]["file"]), "version": runs.get("versions", {}).get(pinned[n]["file"])}

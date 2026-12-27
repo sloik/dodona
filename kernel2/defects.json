@@ -6292,6 +6292,14 @@
       "file": "project-status.js",
       "find": "    report,\n    coverage: coverageOf(",
       "replace": "    report: { ...report, obligations: Object.fromEntries(Object.entries(report.obligations).map(([name, one]) => [name, one.trusted_base === undefined || one.trusted_base.items.length > 0\n      ? one : { ...one, trusted_base: { ...one.trusted_base, items: sortedSet(granted.flatMap(({ items }) => items)) } }])) },\n    coverage: coverageOf("
+    },
+    {
+      "name": "run: a check is told everything that the site says of a tool",
+      "model_case": null,
+      "witness": "run_run_cases: a check is told of a tool its name, version and digest and nothing else",
+      "file": "project-status.js",
+      "find": "tools: given.map((tool) => ({ name: tool.name, version: tool.version, digest: tool.digest })),",
+      "replace": "tools: given,"
     }
   ],
   "unit_defects": [

@@ -1,5 +1,5 @@
 {
-  "about": "What part 3 of the provider kit must say of planted_verifier.py in each mode, with the fixture of fixture-cases.json, the planted site and two hosts. `breaks` is every rule that must be reported broken, with its reason, and `not_run` every rule that must be reported as not run; no other may be either. `exit` is the kit's exit status. `name` names a case whose mode is not enough to tell it. `edit` changes the fixture as a case of fixture-cases.json does, `second` and `executor` pick a mode of planted_site.py, `tools` replaces the site's tools, `folders` gives it more of them, each a folder of the case, `disagree` says that the kernels must be reported as disagreeing, and `says` is what the result must hold. `whole` says that the case is judged on all three parts and must pass the kit. `undeclared` hands in a change the fixture's author did not declare: the one at the top of this file, with the fields the case gives instead, or a file that is not there where it gives `null`. `because` is part of why the first of its rules in `not_run` was not run.",
+  "about": "What part 3 of the provider kit must say of planted_verifier.py in each mode, with the fixture of fixture-cases.json, the planted site and two hosts. `breaks` is every rule that must be reported broken, with its reason, and `not_run` every rule that must be reported as not run; no other may be either. `exit` is the kit's exit status. `name` names a case whose mode is not enough to tell it. `edit` changes the fixture as a case of fixture-cases.json does, `second` and `executor` pick a mode of planted_site.py, `tools` replaces the site's tools, `folders` gives it more of them, each a folder of the case, `versions` gives a tool of the site another version, `disagree` says that the kernels must be reported as disagreeing, and `says` is what the result must hold. `whole` says that the case is judged on all three parts and must pass the kit. `undeclared` hands in a change the fixture's author did not declare: the one at the top of this file, with the fields the case gives instead, or a file that is not there where it gives `null`. `because` is part of why the first of its rules in `not_run` was not run.",
   "deadline_ms": 10000,
   "undeclared": {
     "files": {
@@ -136,9 +136,120 @@
         ]
       ],
       "not_run": [
-        "reach"
+        "reach",
+        "without-a-tool"
       ],
       "exit": 1
+    },
+    {
+      "mode": "asks-for-a-tool-it-was-not-given",
+      "why": "It never looks whether it was given its tool. In a project whose site lacks the tool, each of its checks would be refused, and nothing would say why.",
+      "breaks": [
+        [
+          "without-a-tool",
+          "refused"
+        ]
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "fails-without-its-saw",
+      "why": "Without its second tool its run ends as if it had found a mistake. So a sound file is told as wrong, and a planted defect as caught. The fixture lists the planted defect first, and the kit has to ask about the plain check.",
+      "breaks": [
+        [
+          "without-a-tool",
+          "another-verdict"
+        ]
+      ],
+      "exit": 1,
+      "edit": {
+        "set": {
+          "tools": [
+            "ruler",
+            "saw"
+          ],
+          "obligations/0": {
+            "name": "narrow::defect:long-line",
+            "verdict": "passed",
+            "defect_of": "narrow"
+          },
+          "obligations/1": {
+            "name": "narrow",
+            "verdict": "passed"
+          }
+        }
+      },
+      "folders": {
+        "saw": "changed"
+      }
+    },
+    {
+      "mode": "passes-without-its-saw",
+      "why": "Without its second tool its run finds nothing, and it takes that for a pass.",
+      "breaks": [
+        [
+          "without-a-tool",
+          "another-verdict"
+        ]
+      ],
+      "exit": 1,
+      "edit": {
+        "set": {
+          "tools": [
+            "ruler",
+            "saw"
+          ]
+        }
+      },
+      "folders": {
+        "saw": "changed"
+      }
+    },
+    {
+      "mode": "works-without-its-saw",
+      "why": "Without its second tool it comes to the expected verdicts in another way, and there is nothing wrong with that.",
+      "breaks": [],
+      "exit": 0,
+      "edit": {
+        "set": {
+          "tools": [
+            "ruler",
+            "saw"
+          ]
+        }
+      },
+      "folders": {
+        "saw": "changed"
+      },
+      "says": {
+        "asked_without": {
+          "ruler": [
+            "narrow",
+            "wide"
+          ],
+          "saw": [
+            "narrow",
+            "wide"
+          ]
+        }
+      }
+    },
+    {
+      "mode": "fails-without-its-shelf",
+      "why": "The tool stands in the project, and a project may lack it. A test may rightly fail there, so only a pass would be false.",
+      "breaks": [],
+      "exit": 0,
+      "edit": {
+        "set": {
+          "tools": [
+            "ruler",
+            "shelf"
+          ]
+        }
+      },
+      "folders": {
+        "shelf": "changed"
+      }
     },
     {
       "mode": "adds-an-obligation",
@@ -152,6 +263,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -169,6 +281,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -186,6 +299,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -203,6 +317,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -220,6 +335,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -237,6 +353,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -254,6 +371,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -271,6 +389,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -288,6 +407,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -306,6 +426,7 @@
         "enumerated",
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -325,6 +446,7 @@
         "enumerated",
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -347,7 +469,7 @@
     {
       "mode": "can-use-a-tool-of-the-project",
       "name": "a fixture with a tool that stands in its project",
-      "why": "The provider finds it in the project, as in a real one, and its files are none of the project's own.",
+      "why": "The provider finds it in the project, as in a real one, and its files are none of the project's own. No run lists it, so only the ruler is left out in turn.",
       "breaks": [],
       "exit": 0,
       "edit": {
@@ -360,6 +482,14 @@
       },
       "folders": {
         "shelf": "changed"
+      },
+      "says": {
+        "asked_without": {
+          "ruler": [
+            "narrow",
+            "wide"
+          ]
+        }
       }
     },
     {
@@ -406,6 +536,7 @@
         "enumerated",
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -444,6 +575,7 @@
         "enumerated",
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -482,6 +614,7 @@
         "enumerated",
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -520,6 +653,7 @@
         "enumerated",
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -558,6 +692,7 @@
         "enumerated",
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -588,6 +723,7 @@
         "enumerated",
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -607,6 +743,7 @@
         "enumerated",
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -634,6 +771,7 @@
         "enumerated",
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -652,6 +790,7 @@
         "enumerated",
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -762,6 +901,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -776,6 +916,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -791,6 +932,7 @@
         "enumerated",
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -806,6 +948,7 @@
         "enumerated",
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -815,11 +958,31 @@
     },
     {
       "mode": "right",
+      "name": "a site with the tool in a version that its provider rules out",
+      "why": "No kernel would give a check of a project this tool, so nothing the provider does with it would count. The site file is wrong, and not the provider.",
+      "breaks": [],
+      "not_run": [
+        "enumerated",
+        "verdicts",
+        "reach",
+        "without-a-tool",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2,
+      "versions": {
+        "ruler": "0.9"
+      },
+      "because": "in the version '0.9', and the provider asks for '>=1'"
+    },
+    {
+      "mode": "right",
       "why": "The run never happened.",
       "breaks": [],
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -834,6 +997,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -848,6 +1012,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -862,6 +1027,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -876,6 +1042,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -890,6 +1057,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -904,6 +1072,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -918,6 +1087,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -932,6 +1102,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],
@@ -944,6 +1115,7 @@
       "not_run": [
         "verdicts",
         "reach",
+        "without-a-tool",
         "unanswered",
         "follows-change"
       ],

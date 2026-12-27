@@ -779,7 +779,8 @@ def native_evidence_problems(validator, stage0) -> list[str]:
     older = dict(body, executor="fixture-executor", summary={"states": 3}, unpinned_tools=[])
     measured = dict(older, tools_measured={"java": {"digest": "0" * 64, "version": "25.0.1"},
                                           "tla2tools": {"digest": "1" * 64, "version": None}})
-    for label, retained in (("without measurements", older), ("with measurements", measured)):
+    worded = dict(measured, reach={"finished": True, "stated": {"depth": 12}}, trusted_base=["the clock is right"])
+    for label, retained in (("without measurements", older), ("with measurements", measured), ("that says how far it looked and what it takes for granted", worded)):
         if not stage0.is_valid(retained) or validator.is_valid(retained):
             problems.append(f"stage-0 evidence {label}: must pass only the stage-0 schema")
     missing_executor = dict(measured)
