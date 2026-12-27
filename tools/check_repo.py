@@ -15486,7 +15486,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 162)
+        self.assertEqual(len(cases), 164)
         self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these ten.
@@ -15497,6 +15497,13 @@ class CheckHostJudgeTests(unittest.TestCase):
         ids = [run_check_cases.case_id(c) for c in cases]
         self.assertEqual(len(set(ids)), len(cases))
         self.assertEqual(ids, [run_check_cases.case_id(json.loads(json.dumps(c))) for c in cases])
+
+    def test_a_constraint_that_is_no_text_is_refused_before_any_run(self):
+        cases = {case["mode"]: case for case in self.spec["cases"] if "constraint" in case["mode"]}
+        self.assertEqual(sorted(cases), ["tool-constraint-not-text", "tool-constraint-null"])
+        for mode, case in cases.items():
+            with self.subTest(mode=mode):
+                self.assertEqual((case["outcome"], case["reason"], case["runs"]), ("refused", "bad-manifest", 0))
 
     def test_a_replayed_continuation_has_both_native_witnesses(self):
         cases = [case for case in self.spec["cases"] if case["mode"] == "replays-a-continuation-id"]
