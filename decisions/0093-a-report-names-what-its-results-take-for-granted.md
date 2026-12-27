@@ -6,9 +6,13 @@ date: 2026-12-27
 governs:
   - conformance/README.md
   - conformance/project/
+  - MODEL.md
   - docs/writing-a-provider.md
-  - protocol/evidence-record.schema.json
+  - protocol/common.schema.json
+  - protocol/messages.schema.json
+  - protocol/project-evidence.schema.json
   - protocol/project-status.schema.json
+  - protocol/provider-manifest.schema.json
   - tools/use.py
 supersedes: []
 ---
@@ -28,39 +32,43 @@ Two cases show what that costs:
 
 ## Decision
 
-1. **A result's own list is kept.** The evidence of a `passed` or `failed` check has `trusted_base` if the final has it: the same texts, sorted, each once. A list in any other shape, or with an empty text in it, is `bad-final`.
-2. **A missing list isn't an empty one.** An empty list says that this result takes nothing for granted beyond what its provider always does. A missing list says nothing.
-3. **The report gives the list of each check.** A check that is `passed` or `failed` has `trusted_base` with two fields. `items` has every text that the results which count for it give. `stated` is `false` if one of those results has no list.
-4. **The report gives the list of each provider,** as its manifest has it now, under the provider's name. It isn't mixed into the lists of the checks, so a reader can tell what always holds from what one result adds. It isn't copied into the ledger either: a provider's code is part of the core key, so no result counts beside the list of another version.
-5. **They are shown and not judged.** No list changes a status, a level or what a policy asks for. A kernel compares the texts for equality and reads nothing else in them.
-6. **`tools/use.py` prints them,** each list in one line under what it belongs to, and each text as its provider's word. An empty list and a missing one print nothing. `--json` has both.
+1. **A result's own list is kept.** The evidence of a `passed` or `failed` check has `trusted_base` if the final has it, word for word, as it has `reach`.
+2. **A list holds texts, and none of them is empty.** That goes for the list in a final, if it has one, and for the one in a manifest, which always has one. A final that breaks this is `bad-final`, and a manifest `bad-manifest`. The schema of a manifest asked for the list before, but no host noticed when it was missing.
+3. **The report gives the list of each check** for which results count, so of one that is `passed`, `failed` or in `conflict`. Its `trusted_base` has two fields. `items` has every text that those results give, sorted, each once. `stated` is `false` if one of them has no such list.
+4. **A missing list isn't an empty one.** An empty list says that this result takes nothing for granted beyond what its provider always does. A missing list says nothing.
+5. **The report gives the list of each provider** that it asked, as its manifest has it now, with the binding that names the provider. It isn't mixed into the lists of the checks, so a reader can tell what always holds from what one result adds. It isn't copied into the ledger either: a provider's code is part of the core key, so no result counts beside the list of another version.
+6. **They are shown and not judged.** No list changes a status, a level or what a policy asks for. A kernel compares the texts for equality and reads nothing else in them.
+7. **`tools/use.py` prints them,** each list in one line, and each text as its provider's word. An empty list and a missing one print nothing. `--json` has both.
 
 ## What this does not decide
 
 - **Whether a policy may allow or forbid an assumption.** The texts are free, and two providers can name one thing in two ways. That is worth a rule once a provider for a prover exists ([#321](https://github.com/sloik/dodona/issues/321), [#367](https://github.com/sloik/dodona/issues/367)).
 - **What changed between two results** of one check. Both are in the ledger.
+- **What an executor takes for granted,** such as a run that isn't isolated. A status asks no executor. What one has to guarantee is a question of its own ([#426](https://github.com/sloik/dodona/issues/426)).
 - **The kernel's own assumptions.** MODEL.md lists them, and they are the same for every report.
 
 ## Alternatives considered
 
 - **One list for each check that joins all three levels,** as MODEL.md puts it. Each check would repeat its provider's list, and the one line that differs would be hard to find. MODEL.md's row on `trusted_base` changes with this record.
 - **A missing list counts as an empty one.** Then every provider written before this record would claim that its results take nothing for granted.
+- **The list of the one result that gives the level,** as for `reach`. Two results that count can rest on different things, and the check rests on both. In a conflict that can be the reason why they differ.
 - **A result without a list is refused.** That would refuse those providers too. For a test tool there is often nothing to add to the manifest's list, and a check with `stated: false` says as much.
 - **What can't be pinned makes a result count for less.** Every tool rests on something. A rule that lowers the level for saying so would teach providers to stay silent.
 
 ## Consequences
 
-- Two schemas, the contract, both kernels, the reference and the provider guide change. C37 binds some of these files, so the change needs a recorded run of that claim.
+- Schemas, the contract, both kernels, the reference and the provider guide change. C37 binds some of these files, so the change needs a recorded run of that claim.
 - An entry written before this record has no list, so its check shows `stated: false`. No result goes stale.
+- A provider whose manifest has no list is refused now. The provider kit has always refused it.
 - The guide tells authors to pin what they can as a tool, and to name the version of what they can't: "macOS SDK 27.2, not measured" says more than "the SDK isn't measured", and the next result shows when it has changed.
 - New cases, each with a planted defect in both kernels:
   - a missing list shown as an empty one;
   - a list lost between the final and the evidence, or between the evidence and the report;
   - two results that count, of which only the last one's list is shown;
   - a list taken from a result that doesn't count: an old key, another writer, another platform;
-  - one provider's list shown under another's name, or mixed into the lists of its checks;
+  - one provider's list shown under another binding, or mixed into the lists of its checks;
   - a check that loses its pass or its level because it has a list;
-  - a list of another shape that is accepted.
+  - a list of another shape that is accepted, in a final, in a manifest or in the ledger.
 
 ## What would show this wrong
 

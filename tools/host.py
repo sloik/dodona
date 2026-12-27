@@ -361,6 +361,11 @@ def strict_load(raw: bytes, limit: int | None = 64):
 TOOL_NAME_TEXT = re.compile(r"[A-Za-z0-9._-]+")
 
 
+def takes_for_granted(value) -> bool:
+    """Whether this is a list of what a provider takes for granted (decision 0093, rule 2): texts, none of them empty."""
+    return isinstance(value, list) and all(isinstance(text, str) and text != "" for text in value)
+
+
 def manifest_has_its_shape(manifest) -> bool:
     # The manifest must name the protocol version hello offered, 0.2 (issue 335).
     if not isinstance(manifest, dict) or manifest.get("protocol") != "0.2" or not isinstance(manifest.get("capabilities"), list):
@@ -374,7 +379,7 @@ def manifest_has_its_shape(manifest) -> bool:
         if item["capability"] == "obligation.check" and "strength" in item:  # given as null is given
             if not isinstance(strength, dict) or not isinstance(strength.get("class"), str) or strength.get("rank") not in RANKS:
                 return False
-    if len(names) != len(set(names)):
+    if len(names) != len(set(names)) or not takes_for_granted(manifest.get("trusted_base")):
         return False
     tools = manifest.get("tools")  # a manifest without a list of tools is not read as declaring none
     return isinstance(tools, list) and all(isinstance(t, dict) and isinstance(t.get("name"), str) and TOOL_NAME_TEXT.fullmatch(t["name"])
@@ -673,7 +678,7 @@ def check_final(final: dict, manifest: dict, capability: str, runs_done: int, ro
     attachments = final.get("attachments", [])
     if not isinstance(attachments, list) or not all(isinstance(a, dict) and isinstance(a.get("path"), str) and isinstance(a.get("identity"), str) for a in attachments):
         raise Refused("bad-final")
-    if "reach" in final and not reach_has_its_shape(final["reach"]):
+    if "reach" in final and not reach_has_its_shape(final["reach"]) or "trusted_base" in final and not takes_for_granted(final["trusted_base"]):
         raise Refused("bad-final")
     # Each rule is checked over every attachment before the next rule.
     for item in attachments:

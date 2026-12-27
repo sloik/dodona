@@ -172,11 +172,12 @@ def run(body: dict) -> dict:
     return described
 
 
-# What a final says about how far it looked (decision 0080), by mode: the fields in which it differs from a plain pass.
+# What a final says about how far it looked (decision 0080) and what it takes for granted (decision 0093), by mode: the fields
+# in which it differs from a plain pass.
 FAR = {"finished": True, "stated": {"cases": 100, "seed": "a1"}}
 SHORT = dict(FAR, finished=False)
 STOPPED = {"verdict": "error", "reason": "too-many-states"}
-REACH = {
+SAID = {
     "states-its-reach": {"reach": FAR},
     "states-no-more-than-an-end": {"reach": {"finished": True, "stated": {}}},
     "unfinished-pass": {"reach": SHORT},
@@ -194,7 +195,18 @@ REACH = {
     "reach-states-a-boolean": {"reach": dict(FAR, stated={"complete": True})},
     "malformed-reach-on-an-error": dict(STOPPED, reach=None),
     "two-faults-reach-and-attachment": {"reach": None, "attachments": [{"path": "../outside.txt", "identity": "sha256:" + "f" * 64}]},
+    "states-what-it-takes-for-granted": {"trusted_base": ["the clock is right"]},
+    "takes-nothing-for-granted": {"trusted_base": []},
+    "assumptions-not-a-list": {"trusted_base": "the clock is right"},
+    "assumptions-null": {"trusted_base": None},
+    "assumptions-with-a-number": {"trusted_base": ["the clock is right", 1]},
+    "assumptions-with-an-empty-text": {"trusted_base": ["the clock is right", ""]},
+    "malformed-assumptions-on-an-error": dict(STOPPED, trusted_base=None),
+    "two-faults-assumptions-and-attachment": {"trusted_base": None, "attachments": [{"path": "../outside.txt", "identity": "sha256:" + "f" * 64}]},
 }
+# A trusted_base that no manifest may have (decision 0093, rule 2), by mode.
+MANIFEST_BASE = {"trusted-base-not-a-list": "the clock is right", "trusted-base-null": None, "trusted-base-with-a-number": ["the clock is right", 1],
+                 "trusted-base-with-an-empty-text": ["the clock is right", ""]}
 
 
 def main() -> None:
@@ -229,9 +241,11 @@ def main() -> None:
     if MODE == "tool-name-with-a-slash":
         tools = [{"name": "checker", "constraint": "=1"}, {"name": "a/b", "constraint": "*"}]
     manifest = {"protocol": "0.3" if MODE == "unoffered-protocol-version" else "0.2", "name": "misbehaving.checker", "version": "0",
-                "capabilities": capabilities, "tools": tools, "trusted_base": []}
+                "capabilities": capabilities, "tools": tools, "trusted_base": MANIFEST_BASE.get(MODE, [])}
     if MODE == "manifest-without-tools":
         del manifest["tools"]
+    if MODE == "manifest-without-a-trusted-base":
+        del manifest["trusted_base"]
     send({"type": "manifest", "echo": hello["echo"] + (" changed" if MODE == "wrong-echo" else ""), "manifest": manifest})
     if MODE == "stops-reading":
         wait(600)  # up to 60 s, as before
@@ -264,8 +278,8 @@ def main() -> None:
                 answer = {"final": {"verdict": "failed", "strength": {"class": "test", "rank": RANK}}}
         else:
             answer = passed
-            if MODE in REACH:
-                answer = {"final": dict(passed["final"], **REACH[MODE])}
+            if MODE in SAID:
+                answer = {"final": dict(passed["final"], **SAID[MODE])}
             if MODE == "stronger-than-declared":
                 answer = {"final": {"verdict": "passed", "strength": {"class": "test", "rank": "exhaustive"}}}
             if MODE == "failed-stronger-than-declared":

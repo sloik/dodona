@@ -604,8 +604,8 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
                                                  by="provider" if stated else "host")))
             else:
                 strength = final["strength"]
-                far = {"reach": final["reach"]} if "reach" in final else {}
-                records.append(("evidence", dict(identity, verdict=ended, strength=strength, **far,
+                said = {field: final[field] for field in ("reach", "trusted_base") if field in final}
+                records.append(("evidence", dict(identity, verdict=ended, strength=strength, **said,
                                                 level=host.LEVEL_OF_RANK.get(strength.get("rank"), "asserted"), runs=receipts[name])))
                 if name in assignments and receipts[name]:
                     assignment = assignments[name]

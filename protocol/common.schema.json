@@ -147,6 +147,14 @@
       },
       "description": "How far a result looked (decision 0080). It is the provider's own word, as strength is. A kernel reads finished and nothing else, and passes the rest on word for word."
     },
+    "trusted_base": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "What a provider takes for granted, each in its own words (decision 0093). A kernel shows the texts, compares them for equality and reads nothing else in them."
+    },
     "capability": {
       "enum": [
         "intent.index",

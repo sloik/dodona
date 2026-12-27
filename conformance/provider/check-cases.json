@@ -1379,6 +1379,110 @@
       "reason": "bad-final",
       "runs": 1,
       "why": "The rules for a final in order: its shape is looked at before any attachment's path."
+    },
+    {
+      "mode": "manifest-without-a-trusted-base",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "runs": 0,
+      "why": "Decision 0093, rule 2: every manifest has a trusted_base. A missing list isn't an empty one."
+    },
+    {
+      "mode": "trusted-base-not-a-list",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "runs": 0,
+      "why": "Decision 0093, rule 2: a trusted_base is a list of texts, none of them empty."
+    },
+    {
+      "mode": "trusted-base-null",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "runs": 0,
+      "why": "Decision 0093, rule 2: a trusted_base is a list of texts, none of them empty. Null is there, and it is no list."
+    },
+    {
+      "mode": "trusted-base-with-a-number",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "runs": 0,
+      "why": "Decision 0093, rule 2: a trusted_base is a list of texts, none of them empty."
+    },
+    {
+      "mode": "trusted-base-with-an-empty-text",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "runs": 0,
+      "why": "Decision 0093, rule 2: a trusted_base is a list of texts, none of them empty."
+    },
+    {
+      "mode": "states-what-it-takes-for-granted",
+      "run": "exited",
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "A control: a pass may say what it takes for granted."
+    },
+    {
+      "mode": "takes-nothing-for-granted",
+      "run": "exited",
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "A control: an empty list says that there is nothing."
+    },
+    {
+      "mode": "assumptions-not-a-list",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Decision 0093, rule 2: a trusted_base is a list of texts, none of them empty."
+    },
+    {
+      "mode": "assumptions-null",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Decision 0093, rule 2: a trusted_base is a list of texts, none of them empty. Null is not the same as leaving it out."
+    },
+    {
+      "mode": "assumptions-with-a-number",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Decision 0093, rule 2: a trusted_base is a list of texts, none of them empty."
+    },
+    {
+      "mode": "assumptions-with-an-empty-text",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Decision 0093, rule 2: a trusted_base is a list of texts, none of them empty."
+    },
+    {
+      "mode": "malformed-assumptions-on-an-error",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "The shape of a trusted_base is judged for every verdict."
+    },
+    {
+      "mode": "two-faults-assumptions-and-attachment",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "The rules for a final in order: its shape is looked at before any attachment's path."
     }
   ]
 }

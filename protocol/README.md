@@ -128,6 +128,8 @@ What a kernel records, it appends to one file. The format, what counts as an ent
 
 A final `passed` or `failed` can carry `reach` ([decision 0080](../decisions/0080-a-check-that-ended-without-an-answer-leaves-a-record-that-says-why.md)): `finished`, which is `true` if the tool looked at everything it was asked to, and `stated`, a map from names the provider chooses to whole numbers or strings, such as `depth`, `states`, `cases` or `seed`. A `passed` with `finished: false` is refused with `unfinished-pass`. A `failed` can be unfinished, because a counterexample stands however much was left to search. A kernel reads `finished` and nothing else. It keeps `reach` in the evidence and shows it in the report word for word. A result without it is shown as `not-stated`, never as finished.
 
+A provider can say what its results take for granted, in `trusted_base` ([decision 0093](../decisions/0093-a-report-names-what-its-results-take-for-granted.md)): a list of texts, none of them empty. The manifest needs one, and it holds for every result. A final can have one of its own for what this result adds, such as the axioms a proof used. A kernel keeps the final's list in the evidence word for word. The report gives the manifest's list with the binding, and the lists of the results that count with their check. `stated` is `false` there when one of those results has no list, so that nobody reads a missing list as an empty one. No rule judges by them.
+
 ## Rules for every message
 
 - Paths are relative, use `/`, and pass the normative path check.

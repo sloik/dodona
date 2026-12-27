@@ -255,11 +255,8 @@
           "description": "The weakest among the runs."
         },
         "trusted_base": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "The union of the kernel's, the provider's and the records' assumptions this status rests on."
+          "$ref": "project-status.schema.json#/$defs/obligation/properties/trusted_base",
+          "description": "What the records this status rests on take for granted beyond what their providers always do (decision 0093)."
         },
         "stand_in": {
           "$ref": "common.schema.json#/$defs/platform",

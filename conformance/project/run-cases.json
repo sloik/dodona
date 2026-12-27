@@ -29088,6 +29088,7 @@
        "o1": {
         "status": "passed",
         "non_vacuous": "none-planted",
+        "trusted_base": {"items": [], "stated": false},
         "reach": "not-stated"
        },
        "o2": {
@@ -29145,6 +29146,7 @@
        "o1": {
         "status": "passed",
         "non_vacuous": "none-planted",
+        "trusted_base": {"items": [], "stated": false},
         "reach": {
          "finished": true,
          "stated": {
@@ -29156,6 +29158,7 @@
        "o2": {
         "status": "failed",
         "non_vacuous": "none-planted",
+        "trusted_base": {"items": [], "stated": false},
         "reach": {
          "finished": false,
          "stated": {
@@ -29166,6 +29169,69 @@
       }
      },
      "written_kinds": ["evidence", "evidence"]
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "checks": {
+    "o1": {
+     "trusted_base": [
+      "version 2, not measured",
+      "the clock is right",
+      "version 2, not measured"
+     ]
+    },
+    "o2": {
+     "verdict": "failed",
+     "trusted_base": []
+    }
+   },
+   "case": {
+    "name": "what a result takes for granted is kept and shown",
+    "why": "Decision 0093: a final's list stands in the evidence word for word, and in the report sorted, each text once. An empty list is kept too.",
+    "expect": {
+     "recorded": {
+      "o1": "passed",
+      "o2": "failed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "checked": 2,
+      "passed": 1,
+      "failed": 1
+     },
+     "batches": 1,
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "passed",
+        "trusted_base": {
+         "items": [
+          "the clock is right",
+          "version 2, not measured"
+         ],
+         "stated": true
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       },
+       "o2": {
+        "status": "failed",
+        "trusted_base": {
+         "items": [],
+         "stated": true
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       }
+      }
+     },
+     "written_kinds": [
+      "evidence",
+      "evidence"
+     ]
     }
    }
   },

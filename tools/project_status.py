@@ -27,6 +27,7 @@ from versions import satisfies  # noqa: E402
 
 SERVED = ("definition.index", "obligation.enumerate", "intent.index")
 ENUMERATED: dict = {}  # each obligation's binding, as enumerated, the files of F (step 5) and the tools it is given (step 6), for a run command
+GRANTED: list = []  # what each provider that was asked takes for granted in all its results (decision 0093)
 TRANSCRIPT: list = []  # every message sent to and read from a provider, in order, for a run command that keeps one
 KEEP_OPEN: dict | None = None  # a run command sets this: step 5's sessions of bindings that check are kept open
 NOTHING = {"do": {"set_gate": {"intent": "", "criterion": "", "to": "hard"}}}
@@ -288,6 +289,7 @@ def session(root: pathlib.Path, site: dict, binding: dict):
     if manifest["name"] != binding["provider"]:
         sess.close()
         raise Stop("provider-mismatch", f"binding {binding['name']} names {binding['provider']}, the provider says {manifest['name']}")
+    GRANTED.append({"binding": binding["name"], "provider": binding["provider"], "items": canonical_sorted(manifest["trusted_base"])})
     return sess
 
 
@@ -964,6 +966,7 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
                     if f["path"] in owners:
                         raise Stop("overlapping-bindings", f"{f['path']} is claimed by {owners[f['path']]} and {b['name']} for {capability}")
                     owners[f["path"]] = b["name"]
+    GRANTED.clear()
     definitions = definitions_of(root, site, bindings, claims)
     obligations, listed, unchecked, not_given = obligations_of(root, site, bindings, claims, project["tool"])
     intents, touches, unread_criteria, authored, scope_doubts, missing = intents_of(
@@ -982,7 +985,7 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
     out = {"judged": judged, "coverage": coverage(intents, policy["min_hard_gates"]), "policy_source": asked["policy_source"],
            "ledger": ledger_note, "not_served": not_served, "not_checkable": canonical_sorted(item["name"] for item in unchecked),
            "not_checkable_why": unchecked, "not_matched": missing, "not_given": not_given,
-           "policy_not_applied": asked["policy"]["not_applied"]}
+           "trusted_base": canonical_set(GRANTED), "policy_not_applied": asked["policy"]["not_applied"]}
     if comparison is not None:
         out["policy_comparison"] = comparison
     criteria = [criterion for intent in intents.values() for criterion in intent["criteria"].values()]

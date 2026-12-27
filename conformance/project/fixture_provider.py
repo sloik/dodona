@@ -7,7 +7,7 @@ ANSWERS.json holds `manifest` (the manifest to send; its echo is copied from hel
 the report's exit status is 0, failed otherwise), `strength_rank`, `no_tools_in_run`, `late_ms`, `edit_input` (a file changed while the check runs), `final_at_start`, `ends_at_start` (this verdict, with the plan's `reason`, as the first answer),
 `strength_class`, `tool_digest`, `missing_input`, `outputs`, `neither_or_both`, `declares_inputs` (the first answer carries `declared`), `break_at_result` (a reason: the answer to a run's
 report breaks the session that way after any configured `late_ms`), `bad_input_identity`, `extra_input`, `run_platform`, `wall_ms`, `wrong_id_at_result`,
-`reach` (what the final gives as its `reach`)),
+`reach` and `trusted_base` (what the final gives as each)),
 and, as before, 
 `wrong_echo` is true) and, for each capability, the body to answer with; under `raw`, for a
 capability, a line to send as it is instead, with %ID% replaced by the request's id; `delay_ms`, a
@@ -69,8 +69,7 @@ def check_answer(script: dict, body: dict) -> dict:
         final["strength"] = {"class": plan.get("strength_class", "c"), "rank": plan.get("strength_rank", "bounded")}
     else:
         final["reason"] = plan.get("reason", "as the case scripts it")
-    if "reach" in plan:
-        final["reach"] = plan["reach"]
+    final |= {field: plan[field] for field in ("reach", "trusted_base") if field in plan}
     return {"final": final}
 
 
