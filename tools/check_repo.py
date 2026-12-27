@@ -967,7 +967,7 @@ def gap_vectors_distinguish_extensions_and_repeated_paths() -> None:
 def gap_tool_tree_digest_matches_its_vectors() -> None:
     """How a tool tree's digest is computed was unwritten, so a lock could not have been checked by anyone else. Then several ordinary
     tools turned out to have no digest, because their names were judged as a project's own are, and a link that leads out of the tree
-    through another link had one (decision 0090). Here each rule is taken away once, and each that went is put back once."""
+    through another link had one (decision 0090). Compare each result and test which changes to names and links the listings expose."""
     import pathcheck
     import tooltree
     vectors = json.loads((ROOT / "conformance" / "vectors" / "tool-tree.json").read_text(encoding="utf-8"))
@@ -1024,19 +1024,25 @@ def gap_tool_tree_digest_matches_its_vectors() -> None:
         return digest(items)
 
     changed = {f"the rule {reason} is gone": (pathcheck, "check", without(reason)) for reason in
-               ("not-utf8", "empty-segment", "dot-segment", "forbidden-character", "trailing-dot-or-space", "leading-space",
+               ("not-utf8", "empty", "empty-segment", "dot-segment", "forbidden-character", "trailing-dot-or-space", "leading-space",
                 "reserved-name", "not-nfc", "unassigned-character")}
     changed |= {f"the rule {reason} holds for a tool as for a project": (pathcheck, "check", again(reason))
                 for reason in ("too-long", "segment-too-long", "forbidden-character")}
     changed |= {"names that differ only in case are one": (tooltree, "digest", folding),
+                "a name may contain DEL": (pathcheck, "FORBIDDEN", pathcheck.FORBIDDEN - {"\x7f"}),
+                "a name may end in a space": (pathcheck, "check", lambda raw, **where: check(raw.rstrip(b" "), **where)),
                 "a link's own text is not judged": (tooltree, "outside", lambda path, target: False),
                 "a link with a drive in front is a name": (tooltree, "outside", text(":", "")),
                 "a link with a drive in front is a name if no slash follows": (tooltree, "DRIVE", re.compile("[A-Za-z]:/")),
+                "only an upper-case letter names a drive": (tooltree, "DRIVE", re.compile("[A-Z]:(?!:)")),
                 "a letter and two colons are a drive": (tooltree, "DRIVE", re.compile("[A-Za-z]:")),
+                "a letter and three colons are a drive": (tooltree, "DRIVE", re.compile("[A-Za-z]:(?!:)|[A-Za-z]:::")),
                 "a backslash in a link is part of a name": (tooltree, "outside", text("\\", "")),
                 "a link is not followed through the others": (tooltree, "leads_out", lambda path, links: False),
                 "a refusal does not say at which path": (tooltree.Unusable, "__init__", lambda self, reason, at=None: vars(self).update(at=None)),
                 "a link is followed through one other only": (tooltree, "FOLLOWED", 2),
+                "following stops after 63 links": (tooltree, "FOLLOWED", 63),
+                "a 65th link is followed": (tooltree, "FOLLOWED", 65),
                 "a ring of links leads out": (tooltree, "leads_out", lambda path, links: links.get(str(pathlib.PurePosixPath(path).parent / links[path]))
                                               == path.split("/")[-1] or leads_out(path, links)),
                 **{f"no disk is one where {what}": (tooltree, "DISKS", tuple(disk for disk in tooltree.DISKS if disk is not left_out))
