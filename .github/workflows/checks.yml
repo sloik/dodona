@@ -507,6 +507,7 @@ jobs:
 
   # Every shard checks the unchanged kernel and plants a disjoint part of the
   # manifest. The matrix supplies the ordinal and total to keep the partition full.
+  # A shard took up to 134 of its 180 minutes with 1,333 defects in both kernels. With 1,661 of them and more cases it needs about 200.
   planted-defects-rust-shards:
     needs: [scope, cite]
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' && !(needs.cite.result == 'success' && needs.cite.outputs.cited == 'true') }}
@@ -516,7 +517,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: ubuntu-26.04
-    timeout-minutes: 180
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -646,7 +647,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: ubuntu-26.04
-    timeout-minutes: 180
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
