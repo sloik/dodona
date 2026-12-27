@@ -89,7 +89,7 @@ version    = number { "." number }
 
 There is no *or*, no wildcard and no spaces. Which version the resolver picks when several satisfy the constraint is not decided. Whatever it picks is written to the lock as an exact version and does not change until the project asks to resolve again.
 
-**Nothing compares a tool's version with a constraint today**, neither with this one nor with the one in a provider's manifest ([issue 485](https://github.com/sloik/dodona/issues/485)). A result made with a version outside of both still counts. It stays bound to the exact bytes of the tool that made it, so it is never taken for a result of another version. What a tool outside its constraint should lead to is not decided.
+**No kernel compares a tool's version with a constraint today**, neither with this one nor with the one in a provider's manifest ([issue 485](https://github.com/sloik/dodona/issues/485)). `tools/use.py site` compares it with the one in the manifest, and refuses a tool outside it. With a site file written in another way, a result made with a version outside of both still counts. It stays bound to the exact bytes of the tool that made it, so it is never taken for a result of another version. What a kernel should make of a tool outside its constraint is not decided.
 
 ### Generate a draft lock from staged releases
 

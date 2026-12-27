@@ -17375,6 +17375,54 @@ for line in sys.stdin.buffer:
         told = self.said("run")[1].splitlines()
         self.assertEqual([line for line in told if line.startswith(("check ", "ran "))], ["check narrow.txt passed", "check wide.txt failed", "ran 2 of 2 checks: 1 passed, 1 failed"], told)
 
+    def test_a_version_is_held_against_the_grammar_of_the_configuration_page(self):
+        for version, constraint, fits in (("1.7.4", "=1.7.4", True), ("1.7.5", "=1.7.4", False), ("17.0.0", "=17", True), ("17", "=17.0.1", False), ("17", ">=17", True), ("16.9", ">=17", False),
+                                          ("1.10", ">=1.9", True), ("1.9", "<1.10", True), ("2", "<2", False), ("1.2", ">=1.2,<2", True), ("2.0", ">=1.2,<2", False), ("1.1.9", ">=1.2,<2", False), ("0", ">=0", True)):
+            with self.subTest(version=version, constraint=constraint):
+                self.assertIs(self.use.satisfies(version, constraint), fits)
+        for constraint in ("", "*", ">1", "<=2", "==1", "^1.2", ">= 1", "=1,", "=1,,<2", "=1.x", "=1.", "1", "=\u0661", "=1\n"):
+            with self.subTest(constraint=constraint):
+                self.assertIsNone(self.use.satisfies("1", constraint))
+        page = (ROOT / "docs/configuration.md").read_text(encoding="utf-8")
+        self.assertIn('operator   = "=" | ">=" | "<"\n', page)
+        self.assertGreaterEqual(set(re.findall(r"^\| `([^`]+)` \| ", page, re.M)), {"=1.7.4", ">=17", ">=1.2,<2"})
+
+    def test_a_tool_outside_a_providers_constraint_is_refused(self):
+        """A provider says which versions of a tool it works with. Nothing read that, so a result with any other counted (issue 485)."""
+        runner = self.project / "providers/ruler/runner"
+        runner.mkdir(parents=True)
+        (runner / "run.py").write_text("print('fits')\n", encoding="utf-8")
+        config = self.project / "dodona.toml"
+        config.write_text(config.read_text(encoding="utf-8").replace("dodona.node-test", "trial.ruler").replace("dodona.intent.markdown", "trial.ruler"), encoding="utf-8")
+
+        (self.project / "shelf").mkdir()
+        (self.project / "shelf/a").write_text("a", encoding="utf-8")  # a tool that stands in the project has no version to compare
+        asks = self.RULER.replace('"constraint": ">=1"} for tool in ("python", "ruler-runner")]', '"constraint": ASKS[tool]} for tool in ("python", "ruler-runner")] + '
+                                  '[{"name": "shelf", "constraint": ">=1", "in_project": "shelf"}]')
+        self.assertNotEqual(asks, self.RULER)
+
+        def site(constraint: str, version: str = "1.4", python: str = ">=0") -> tuple[int, str]:
+            (runner.parent / "provider.py").write_text(f"ASKS = {{'python': {python!r}, 'ruler-runner': {constraint!r}}}\n{asks}", encoding="utf-8")
+            (self.project / "out/site.json").unlink(missing_ok=True)
+            return self.said("site", "--tool", f"python={sys.executable}", "--tool", "ruler-runner=providers/ruler/runner", "--tool-version", f"ruler-runner={version}")
+
+        for constraint, version in ((">=2", "1.4"), ("<1.4", "1.4"), ("=1.4", "1.4.1")):
+            with self.subTest(constraint=constraint, version=version):
+                ended, told = site(constraint, version)
+                self.assertEqual((ended, told.splitlines()[-1]), (2, f"refused: ruler-runner is {version}, and trial.ruler says that it works with {constraint}. "
+                                                                     "Name another with --tool ruler-runner=PATH"))
+                self.assertFalse((self.project / "out/site.json").exists())
+        ended, told = site(">=1", python="<3")  # what a program says of itself can be read wrongly, and then you can say it
+        self.assertEqual(ended, 2)
+        self.assertRegex(told.splitlines()[-1], r"^refused: python is 3\.[0-9.]+, and trial\.ruler says that it works with <3\. Name another with --tool python=PATH, "
+                                                r"or its version with --tool-version python=VERSION if that is not the right one$")
+        ended, told = site(">=1.4,<2")
+        self.assertEqual((ended, "ruler-runner is" in told), (0, False), told)
+        self.assertEqual(set(self.use.site_here(self.project)["providers"]["trial.ruler"]), {"command"})  # the kernel takes no more than it knows
+        ended, told = site("*")
+        self.assertEqual(ended, 0, told)
+        self.assertIn("trial.ruler asks for ruler-runner in the version *, which is no constraint, so nobody compared it with 1.4", told.splitlines())
+
     def test_a_provider_whose_lines_the_protocol_refuses_is_told_why(self):
         (self.project / "providers/ruler").mkdir(parents=True)
         # Both read their greeting first: one that ends without it can be gone before a busy machine has sent it, and is then `closed`.
