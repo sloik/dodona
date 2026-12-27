@@ -61,7 +61,7 @@ A **run description** (see [messages.schema.json](messages.schema.json)) names: 
 |---|---|
 | [common.schema.json](common.schema.json) | Identities, names, platforms, verdicts, status, strength, isolation, capability names |
 | [provider-manifest.schema.json](provider-manifest.schema.json) | What a provider announces |
-| [project-evidence.schema.json](project-evidence.schema.json) | The body of an evidence entry appended by native project `run`, with ordered run receipts and definitions for recorded sample assignments and results |
+| [project-evidence.schema.json](project-evidence.schema.json) | The body of an evidence entry appended by native project `run`, with ordered run receipts, how the runs were isolated, and definitions for recorded sample assignments and results |
 | [stage0-evidence.schema.json](stage0-evidence.schema.json) | The body of a retained evidence entry written by the Stage-0 model host, including recorded tool measurements when present |
 | [evidence-record.schema.json](evidence-record.schema.json) | The richer draft evidence entry. Check and conformance records require `strength`. Build records omit it |
 | [provider-fixture.schema.json](provider-fixture.schema.json) | Draft: the small project a verifier's author ships beside it, and the verdict a correct provider gives for each obligation there. [How to write one](../docs/writing-a-provider.md#the-fixture-you-ship) |

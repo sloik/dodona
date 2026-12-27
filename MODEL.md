@@ -1,6 +1,6 @@
 # dodona data model
 
-Status: **draft 0.4**. This file defines the terms the [architecture](ARCHITECTURE.md) uses, and it is wider than what is built. Both seed kernels implement the parts the [conformance kit](conformance/README.md) judges: obligation status from the ledger (section 4); intent status, gates, confirmation, amendments, evidence levels and separation grades (section 5); and the `run` and `status` commands (section 7). Not built: decision, artifact and tool nodes; build, conformance and reproducibility obligations; the `strength` and `isolation` of an obligation in the project report; and the agent commands other than `run` and `status`. Field-level schemas live in [protocol/](protocol/README.md).
+Status: **draft 0.4**. This file defines the terms the [architecture](ARCHITECTURE.md) uses, and it is wider than what is built. Both seed kernels implement the parts the [conformance kit](conformance/README.md) judges: obligation status from the ledger (section 4); intent status, gates, confirmation, amendments, evidence levels and separation grades (section 5); and the `run` and `status` commands (section 7). Not built: decision, artifact and tool nodes; build, conformance and reproducibility obligations; the `strength` of an obligation in the project report; and the agent commands other than `run` and `status`. Field-level schemas live in [protocol/](protocol/README.md).
 
 ## 1. Nodes
 
@@ -90,7 +90,7 @@ Each status also reports:
 - `non_vacuous`: `shown` if this obligation has at least one planted defect, an obligation whose `defect_of` names it, and every one is itself `passed`; `not-shown` if any is not; `none-planted` if there are none, which is not `shown`. An obligation that is itself a planted defect carries no `non_vacuous`: it is the showing, and is not asked for defects of its own. With `minimum.non_vacuity` true an obligation counts as passed for a criterion only when it is `passed` and `shown`; with it absent or false `non_vacuous` is reported and nothing is held back ([decision 0055](decisions/0055-every-policy-field-a-project-states-is-read-by-a-rule-that-can-fail.md) rule 4)
 - `reach`: how far the result looked: whether the search finished, and what the provider states about it, such as a depth or a number of cases. It is the provider's own word, shown and not judged, and `not-stated` where the provider gives none. A pass that says it did not finish is refused ([decision 0080](decisions/0080-a-check-that-ended-without-an-answer-leaves-a-record-that-says-why.md))
 - `trusted_base`: what the results that count take for granted: every text in their own lists, and whether each of them has a list. The report gives the list of each provider once, beside the obligations. They are the providers' own words, shown and not judged ([decision 0093](decisions/0093-a-report-names-what-its-results-take-for-granted.md))
-- `isolation`: the weakest isolation level among the runs
+- `isolation`: the strongest isolation level among the results that count, each of which keeps the weakest level among its runs. It is the executors' own word. Where the policy sets `minimum.isolation`, a pass below it counts for no criterion, and `run` checks it again ([decision 0094](decisions/0094-a-result-keeps-how-its-runs-were-isolated-and-a-policy-can-ask-for-more.md))
 
 A rerun never replaces a record. It adds one, and disagreement becomes `conflict`. A conflict is cleared only by a change of inputs or by an explicit, recorded decision to retire named records.
 
@@ -224,7 +224,7 @@ Assumed by the kernel's design:
 2. A provider declares every input its result depends on.
 3. Equal identities mean equal content.
 4. The input copy handed to a run is not altered while the run uses it.
-5. The executor ran the tools it reported, on the platform it reported.
+5. The executor ran the tools it reported, on the platform it reported, with the isolation it reported.
 6. The ledger keeps what was written and does not alter it.
 7. The kernel itself, and the seed it was built from, behave as specified.
 8. Each pinned tool is what its upstream published.
@@ -239,7 +239,7 @@ Declared by each provider in its manifest, for example: the model checker is cor
 
 Reported per record, for example: this proof used these axioms; this run was not isolated.
 
-Assumptions 1, 2 and 5 are not left as pure trust. The executor's report is compared with the lock, and a second run under the same key can expose a wrong verdict as a conflict. A second platform can do the same only when both give the check the same key. None of that removes the assumption; it makes violations more likely to be seen. A file or environment variable outside the declared inputs can still change the verdict without changing the key. An old pass may then be used again ([issue 426](https://github.com/sloik/dodona/issues/426)).
+Assumptions 1, 2 and 5 are not left as pure trust. The executor's report is compared with the lock, and a second run under the same key can expose a wrong verdict as a conflict. No run checks the word about isolation, but [the executor kit](conformance/README.md#how-an-executor-is-judged) can show that it was broken. A second platform can do the same only when both give the check the same key. None of that removes the assumption; it makes violations more likely to be seen. A file or environment variable outside the declared inputs can still change the verdict without changing the key. An old pass may then be used again ([issue 426](https://github.com/sloik/dodona/issues/426)).
 
 [Decision 0095](decisions/0095-a-check-gives-the-same-answer-when-an-unlisted-file-changes.md) gives the provider kit a way to expose some such mistakes. The kit tries one unlisted fixture file at a time. It repeats the same check and compares the verdict and the runs the provider asks for. It does not vary environment variables or network access. A pass leaves the assumption in place.
 

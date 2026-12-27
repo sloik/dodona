@@ -5948,6 +5948,14 @@
       "replace": "            .cloned()\n"
     },
     {
+      "name": "isolation: a minimum that is no word of the scale asks for nothing",
+      "model_case": null,
+      "witness": "input-judge: a status scenario whose min_isolation is an unknown word is refused",
+      "file": "src/status.rs",
+      "find": "if asked.is_some_and(|value| !matches!(value, Value::String(word) if ISOLATION.contains(&word.as_str()))) {",
+      "replace": "if asked.is_some_and(|value| !matches!(value, Value::String(_))) {"
+    },
+    {
       "name": "isolation: the weakest word among the results is shown",
       "model_case": null,
       "witness": "status/a_result_shows_how_its_runs_were_isolated",

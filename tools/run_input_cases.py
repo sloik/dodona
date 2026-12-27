@@ -124,6 +124,19 @@ def floor_cases() -> list[tuple[str, bytes, bool]]:
     return cases
 
 
+def isolation_cases() -> list[tuple[str, bytes, bool]]:
+    """A `min_isolation` that is none of the three words makes a status scenario invalid (decision 0094). A result with an unknown word
+    counts as `none`; a minimum read that way would ask for nothing."""
+    def asking(minimum) -> bytes:
+        policy = {"min_hard_gates": 1, "required": [], "trusted_writers": [], "floors": {}, "attestors": {}, "makes": [], "min_isolation": minimum}
+        return json.dumps({"kind": "status", "self": {"writer": "w", "platform": "p"}, "policy": policy,
+                           "obligations": {}, "intents": {}, "steps": [{"do": {}}]}).encode("utf-8")
+
+    known = [(f"a status scenario whose min_isolation is {word} is answered", asking(word), True) for word in ("none", "best-effort", "enforced")]
+    unknown = (("an unknown word", "strict"), ("a known word in capitals", "Enforced"), ("a number", 2), ("null", None), ("a list", ["enforced"]))
+    return known + [(f"a status scenario whose min_isolation is {name} is refused", asking(minimum), False) for name, minimum in unknown]
+
+
 def ended_by_the_system(code: int) -> bool:
     """A status the kernel did not return itself: a POSIX signal, or a Windows exception (NTSTATUS error range)."""
     return code < 0 or 0xC0000000 <= code <= 0xCFFFFFFF
@@ -351,6 +364,7 @@ def main() -> int:
         cases += [(f"{name} is refused", faulty.encode("utf-8", errors="surrogateescape"), False) for name, faulty in faults(text)]
         cases.extend(tree_cases())
         cases.extend(floor_cases())
+        cases.extend(isolation_cases())
     except Exception as err:  # the judge could not build its cases: nothing was judged, which is not a pass or a mismatch
         unfinished = 1
         print(f"UNFINISHED the cases could not be made: {type(err).__name__}: {err}")

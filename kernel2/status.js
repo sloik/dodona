@@ -726,6 +726,10 @@ function withDefaults(intents) {
 // Checked before any step is taken, so that the refusal is not mistaken for a step that threw.
 function validate(scenario) {
   hardGateFloor(scenario.policy);
+  // Read as `none`, a minimum that is no word of the scale would ask for nothing (decision 0094).
+  if (Object.hasOwn(scenario.policy, 'min_isolation') && !vocabulary.ISOLATION.includes(scenario.policy.min_isolation)) {
+    throw new Error('min_isolation is not none, best-effort or enforced');
+  }
 }
 
 function runScenario(scenario, { finalOnly = false } = {}) {

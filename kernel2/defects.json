@@ -6302,6 +6302,14 @@
       "replace": "tools: given,"
     },
     {
+      "name": "isolation: a minimum that is no word of the scale asks for nothing",
+      "model_case": null,
+      "witness": "run_input_cases: a status scenario whose min_isolation is an unknown word is refused",
+      "file": "status.js",
+      "find": "&& !vocabulary.ISOLATION.includes(scenario.policy.min_isolation)) {",
+      "replace": "&& typeof scenario.policy.min_isolation !== 'string') {"
+    },
+    {
       "name": "isolation: the weakest word among the results is shown",
       "model_case": null,
       "witness": "run_kit: status/a_result_shows_how_its_runs_were_isolated",

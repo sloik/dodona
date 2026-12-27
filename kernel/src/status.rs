@@ -834,7 +834,12 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
     let as_of = v.opt("as_of").and_then(whole_second);
     let match_floor = floor(policy, "match-check");
     let non_vacuity_minimum = matches!(policy.opt("non_vacuity"), Some(Value::Bool(true)));
-    let isolation_minimum = isolation_rank(policy.opt("min_isolation"));
+    let asked = policy.opt("min_isolation");
+    // Read as `none`, a minimum that is no word of the scale would ask for nothing (decision 0094).
+    if asked.is_some_and(|value| !matches!(value, Value::String(word) if ISOLATION.contains(&word.as_str()))) {
+        return Err("min_isolation is not none, best-effort or enforced".into());
+    }
+    let isolation_minimum = isolation_rank(asked);
     let floor = floor(policy, "confirm-baseline");
     let maximum = policy.opt("max_deferred_days").and_then(whole_second).filter(|days| *days > 0);
     let sampling_floor = policy.opt("varying").map_or(Some((1, 0)), varying::policy);
