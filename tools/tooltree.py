@@ -10,8 +10,10 @@ import json
 import os
 import pathlib
 import posixpath
+import re
 import stat
 import sys
+import unicodedata
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import canonical  # noqa: E402
@@ -19,6 +21,7 @@ import pathcheck  # noqa: E402
 
 
 FOLLOWED = 64  # links on one way: no system follows more, so a longer way, or a ring, leads nowhere
+DRIVE = re.compile("[A-Za-z]:(?!:)")  # Windows: C:/lib, and C:lib in the folder in use there. B::Deparse is a name
 
 
 class Unusable(Exception):
@@ -32,10 +35,23 @@ class Unusable(Exception):
 def outside(path: str, target: str) -> bool:
     """Whether the text of the link at `path` leads out of the tree, on any platform."""
     landed = posixpath.normpath(posixpath.join(posixpath.dirname(path), target))
-    return target.startswith("/") or target[1:2] == ":" or "\\" in target or landed == ".." or landed.startswith("../")
+    return target.startswith("/") or DRIVE.match(target) is not None or "\\" in target or landed == ".." or landed.startswith("../")
 
 
-def leads_out(path: str, links: dict[str, str]) -> bool:
+class Links(dict):
+    """The text of each link of a tree, by its path."""
+
+    def __init__(self, items: list[dict]):
+        super().__init__((item["path"], item["target"]) for item in items if item["kind"] == "link")
+        self.folded = {pathcheck.fold(path): target for path, target in self.items()}
+
+    def named(self, path: str) -> str | None:
+        """The text of the link that a system may find under this name, or None. macOS and Windows find it in upper and in lower
+        case, and macOS also if a letter and its accent are written apart. The names in a tree are all in one form (NFC)."""
+        return self.get(unicodedata.normalize("NFC", path), self.folded.get(pathcheck.fold(path)))
+
+
+def leads_out(path: str, links: Links) -> bool:
     """Whether the link at `path` leads out of the tree when it is followed, through every other link on the way."""
     at, ahead, followed = path.split("/")[:-1], links[path].split("/")[::-1], 1
     while ahead:
@@ -46,7 +62,7 @@ def leads_out(path: str, links: dict[str, str]) -> bool:
             at.pop()
         elif part not in ("", "."):
             at.append(part)
-            if (onward := links.get("/".join(at))) is not None:
+            if (onward := links.named("/".join(at))) is not None:
                 if followed == FOLLOWED:
                     return False
                 followed += 1
@@ -69,9 +85,11 @@ def digest(items: list[dict]) -> str:
     for item in items:
         if item["kind"] not in ("file", "program", "link"):
             raise Unusable("not-a-file-or-link", item["path"])
+        if item["kind"] == "link" and item["target"] != item["target"].encode("utf-8", errors="ignore").decode("utf-8"):
+            raise Unusable("link-not-utf8", item["path"])
         if item["kind"] == "link" and outside(item["path"], item["target"]):
             raise Unusable("link-leaves-the-tree", item["path"])
-    links = {item["path"]: item["target"] for item in items if item["kind"] == "link"}
+    links = Links(items)
     for path in links:
         if leads_out(path, links):
             raise Unusable("link-leaves-the-tree", path)

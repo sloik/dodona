@@ -840,8 +840,10 @@ def gap_tool_tree_digest_matches_its_vectors() -> None:
     import pathcheck
     import tooltree
     vectors = json.loads((ROOT / "conformance" / "vectors" / "tool-tree.json").read_text(encoding="utf-8"))
-    no_text = {"name": "a name that is no text, which JSON can't hold", "reason": "bad-path",
-               "items": [{"path": "lib/\udcff", "kind": "file", "identity": "sha256:" + "0" * 64}]}
+    no_text = [{"name": "a name that is no text, which JSON can't hold", "reason": "bad-path", "at": "lib/\udcff",
+                "items": [{"path": "lib/\udcff", "kind": "file", "identity": "sha256:" + "0" * 64}]},
+               {"name": "a link whose text is none, which JSON can't hold", "reason": "link-not-utf8", "at": "lib/word",
+                "items": [{"path": "lib/word", "kind": "link", "target": "\udcff"}]}]
 
     def differences() -> list[str]:
         found = []
@@ -852,15 +854,16 @@ def gap_tool_tree_digest_matches_its_vectors() -> None:
                 got = f"refused: {err}"
             if got != item["digest"]:
                 found.append(f"tool-tree vectors: '{item['name']}' must have digest {item['digest']}, the reference gives {got}")
-        for item in [*vectors["reject"], no_text]:
+        for item in [*vectors["reject"], *no_text]:
             try:
-                got = tooltree.digest(item["items"])
+                got = tooltree.digest(item["items"]), None
             except tooltree.Unusable as err:
-                got = str(err)
+                got = str(err), err.at
             except UnicodeEncodeError:
-                got = "an error of its own"
-            if got != item["reason"]:
-                found.append(f"tool-tree vectors: '{item['name']}' must be refused as {item['reason']}, the reference gives {got}")
+                got = "an error of its own", None
+            if got != (item["reason"], item.get("at")):
+                found.append(f"tool-tree vectors: '{item['name']}' must be refused as {item['reason']} at {ascii(item.get('at'))}, "
+                             f"the reference gives {got[0]} at {ascii(got[1])}")
         return found
 
     problems.extend(differences())
@@ -868,13 +871,16 @@ def gap_tool_tree_digest_matches_its_vectors() -> None:
         problems.append("tool-tree vectors: too few to mean anything")
     if len({item["digest"] for item in vectors["accept"]}) != len(vectors["accept"]) - 1:
         problems.append("tool-tree vectors: the first two have one digest, and every other tree has its own")
-    check, digest = pathcheck.check, tooltree.digest
+    check, digest, outside, leads_out = pathcheck.check, tooltree.digest, tooltree.outside, tooltree.leads_out
 
     def without(reason: str):
         return lambda raw, **where: None if (found := check(raw, **where)) == reason else found
 
     def again(reason: str):
         return lambda raw, **where: reason if check(raw) == reason else check(raw, **where)
+
+    def text(before: str, after: str):
+        return lambda path, target: outside(path, target.replace(before, after))
 
     def folding(items: list[dict]) -> str:
         if pathcheck.collisions([item["path"] for item in items]):
@@ -888,7 +894,19 @@ def gap_tool_tree_digest_matches_its_vectors() -> None:
                 for reason in ("too-long", "segment-too-long", "forbidden-character")}
     changed |= {"names that differ only in case are one": (tooltree, "digest", folding),
                 "a link's own text is not judged": (tooltree, "outside", lambda path, target: False),
-                "a link is not followed through the others": (tooltree, "leads_out", lambda path, links: False)}
+                "a link with a drive in front is a name": (tooltree, "outside", text(":", "")),
+                "a link with a drive in front is a name if no slash follows": (tooltree, "DRIVE", re.compile("[A-Za-z]:/")),
+                "a letter and two colons are a drive": (tooltree, "DRIVE", re.compile("[A-Za-z]:")),
+                "a backslash in a link is part of a name": (tooltree, "outside", text("\\", "")),
+                "a link is not followed through the others": (tooltree, "leads_out", lambda path, links: False),
+                "a refusal does not say at which path": (tooltree.Unusable, "__init__", lambda self, reason, at=None: vars(self).update(at=None)),
+                "a link is followed through one other only": (tooltree, "FOLLOWED", 2),
+                "a ring of links leads out": (tooltree, "leads_out", lambda path, links: links.get(str(pathlib.PurePosixPath(path).parent / links[path]))
+                                              == path.split("/")[-1] or leads_out(path, links)),
+                "a link is not found in another spelling": (tooltree.Links, "named", dict.get),
+                "a link is found in upper and lower case only": (tooltree.Links, "named", lambda links, path: {each.casefold(): links[each] for each in links}.get(path.casefold())),
+                "a link is found with its accents apart only": (tooltree.Links, "named", lambda links, path: links.get(unicodedata.normalize("NFC", path))),
+                "a link in another spelling leads out": (tooltree.Links, "named", lambda links, path: links.get(path, links.folded.get(pathcheck.fold(path)) and ".."))}
     for what, (module, name, instead) in changed.items():
         with mock.patch.object(module, name, instead):
             if not differences():
@@ -12470,12 +12488,13 @@ def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
     named nothing in 5 of 10 tries and allowed the delivery in one (issue 270)."""
     hard = {"gate": "hard", "checked_by": ["good"]}
     bad = {"gate": "hard", "checked_by": ["bad", "good"]}
-    goals = {"i": {"children": ["child"], "criteria": {"1": hard}}, "child": {"children": [], "criteria": {"1": hard}},
-             "other": {"children": [], "criteria": {"1": bad}}}
+    goals = {"i": {"children": ["child"], "criteria": {"1": hard}}, "child": {"children": ["grandchild"], "criteria": {"1": hard}},
+             "grandchild": {"children": [], "criteria": {"1": hard}}, "other": {"children": [], "criteria": {"1": bad}}}
     shown = {name: {"status": "fulfilled", "criterion_levels": {"1": "sampled"}} for name in goals}
     checks = {"good": {"status": "passed"}, "bad": {"status": "failed"}, "split": {"status": "conflict"}}
 
-    def report(final: str, inner: str, required=("i",), doubts=(), unapplied=(), goal=None, criterion=None, amended=None, **statuses) -> dict:
+    def report(final: str, inner: str, required=("i",), doubts=(), unapplied=(), goal=None, criterion=None, amended=None,
+               asks=True, good=None, **statuses) -> dict:
         intents, answers = json.loads(json.dumps(goals)), json.loads(json.dumps(shown))
         if goal:
             intents[goal]["criteria"]["1"] = criterion
@@ -12483,14 +12502,21 @@ def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
             answers[goal]["amended_criteria"] = {"1": amended}
         for name, status in statuses.items():
             answers[name]["status"] = status
-        return {"judged": {"kind": "status", "policy": {"required": list(required)}, "intents": intents},
-                "report": {"intents": answers, "obligations": checks, "project": {"status": inner}},
+        policy = {"required": list(required), "non_vacuity": asks}
+        found = {**checks, "good": {"status": "passed", "non_vacuous": good}} if good else checks
+        return {"judged": {"kind": "status", "policy": policy, "intents": intents},
+                "report": {"intents": answers, "obligations": found, "project": {"status": inner}},
                 "project_status": final, "policy_source": "fixture", "project_doubts": list(doubts), "policy_not_applied": list(unapplied)}
 
     timed = {"gate": "deferred", "checked_by": ["split"], "condition": "See the live result.", "limit_days": 2}
     sampled = {"gate": "hard", "checked_by": ["good"], "varying": {"good": {"runs": 3, "agree": 2}}}
     wrong_sample = report("failed", "failed", goal="i", criterion=sampled, i="open")
     wrong_sample["report"]["intents"]["i"]["varying_samples"] = {"1": {"good": {"verdict": "failed", "completed": [1, 2, 3]}}}
+    no_sample = report("unknown", "unknown", goal="i", criterion={**bad, "varying": {"bad": {"runs": 3, "agree": 2}}}, i="open")
+    no_sample["report"]["intents"]["i"]["varying_samples"] = {"1": {"bad": {"verdict": "unknown", "completed": []}}}
+    undefined = report("unknown", "unknown", doubts=["a required intent's child is not defined"], i="open")
+    undefined["judged"]["intents"]["i"]["children"].append("nobody")
+    unplanted = "check good passed and does not count, because no mistake is planted for it: intent i, criterion 1"
     cases = {
         "a passed project": (report("passed", "passed"), []),
         "a doubt and a policy field nobody applies": (
@@ -12506,8 +12532,33 @@ def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
         "a failed sample": (wrong_sample, ["intent i is open", "check good is failed: intent i, criterion 1"]),
         "a check an exception took away": (report("unknown", "unknown", goal="i", criterion=bad, amended=hard, i="draft"), ["intent i is draft"]),
         "a failed check that holds nothing back": (report("unknown", "unknown", goal="i", criterion={**bad, "gate": "soft"}, i="draft"), ["intent i is draft"]),
+        "a failed check behind a gate nobody can read": (report("failed", "failed", goal="i", criterion={**bad, "gate": "hrad"}, i="open"),
+                                                         ["intent i is open", "check bad is failed: intent i, criterion 1"]),
+        "a failed check that needs a sample": (no_sample, ["intent i is open"]),
+        "a failed check two intents further down": (report("failed", "failed", goal="grandchild", criterion=bad, i="open"),
+                                                    ["intent i is open", "check bad is failed: intent grandchild, criterion 1"]),
+        "an intent nobody confirmed, two further down": (
+            report("unknown", "unknown", i="open", child="open", grandchild="draft"),
+            ["intent i is open", "intent child is open, and intent i needs it", "intent grandchild is draft, and intent child needs it"]),
+        "a child nobody defined": (undefined, ["doubt: a required intent's child is not defined", "intent i is open"]),
+        "a required intent that stands twice": (report("unknown", "unknown", required=("i", "i"), i="draft"), ["intent i is draft"]),
+        "a passed check with no mistake planted for it": (
+            report("unknown", "unknown", good="none-planted", i="open"),
+            ["intent i is open", unplanted, *(unplanted.replace("intent i", f"intent {name}") for name in ("child", "grandchild"))]),
+        "a passed check whose planted mistake went unnoticed": (
+            report("unknown", "unknown", required=("grandchild",), good="not-shown", grandchild="open"),
+            ["intent grandchild is open", "check good passed and does not count, because a check with a mistake planted for it has not passed: "
+                                          "intent grandchild, criterion 1"]),
+        "a passed check that was shown to notice its mistake": (report("unknown", "unknown", good="shown", i="draft"), ["intent i is draft"]),
+        "no mistake planted, and the policy doesn't ask": (report("unknown", "unknown", good="none-planted", asks=False, i="draft"), ["intent i is draft"]),
+        "no mistake planted for a check that is not needed yet": (
+            report("unknown", "unknown", required=("grandchild",), good="none-planted", goal="grandchild", criterion={**timed, "checked_by": ["good"]}, grandchild="draft"),
+            ["intent grandchild is draft"]),
         "nothing required": (report("nothing-required", "nothing-required", required=()), ["the policy requires no intent"]),
         "a status with no reason in the report": (report("unknown", "passed"), ["the project is unknown, and the report does not say why"]),
+        "a kernel that refused the project": ({"refused": "bad-project", "detail": "line 3: not in the subset of TOML a kernel reads"},
+                                              "native status report refused: the kernel judged nothing and gave the reason bad-project: "
+                                              "line 3: not in the subset of TOML a kernel reads"),
     }
     with tempfile.TemporaryDirectory() as temp:
         path = pathlib.Path(temp) / "native-report.json"
@@ -17152,6 +17203,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             with self.subTest(why=why):
                 self.assertEqual(self.use.fault([{"path": path, "kind": "file", "identity": "sha256:" + "a" * 64} for path in paths], "here"), why)
         self.assertEqual(self.use.fault([{"path": "a/pipe", "kind": "other"}], "here"), "here/a/pipe is neither a file nor a link")
+        self.assertEqual(self.use.fault([{"path": "a/readme", "kind": "link", "target": "caf\udce9.txt"}], "here"), "the text of the link here/a/readme is not UTF-8")
         pipe, link = {"path": "a", "kind": "other"}, {"path": "z", "kind": "link", "target": "../x"}
         for items, why in (([link, pipe], "the link here/z leads out of it"), ([pipe, link], "here/a is neither a file nor a link")):
             with self.subTest(why=why):  # with two faults, the one that is told is told of the part that has it

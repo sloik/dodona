@@ -39,17 +39,20 @@ The path check has two reasons. Every platform has to be able to store a project
 
 **1. Three rules of the path check don't hold for a name inside a tool:** the two limits on length, the `:` in rule 7, and the comparison that ignores case. All the others do, and the same path twice is still refused.
 
-**2. Only the digest follows this.** What a run or an answer names has to pass the whole path check, as before: a program, a `${tool:NAME}/PATH`, an output, an attachment. So a file with such a name counts in the digest, and no run can name it. A message can't carry a listing that holds one either. No host sends a listing today.
+**2. Only the digest follows this.** What a run or an answer names has to pass the whole path check, as before: a program, a `${tool:NAME}/PATH`, an output, an attachment. So a file whose name is too long or holds a colon counts in the digest, and no run can name it. A message can't carry a listing that holds such a name either, and no host sends a listing today. Two files whose names differ only in case can both be named.
 
 **3. A link that leads out of the tree stays refused, and now also if it does so through another link.** What is behind it isn't measured. Until now only the link's own text was read. But `..` after a link goes up from where that link leads. So a chain of links could leave the folder although each text on its own stays inside. Both readings count now, because not every platform follows a link in the same way.
 
-**4. No digest changes.** A listing that has one keeps it, unless it holds a chain as in rule 3. I compared both rules on 173 of the folders above, with one stand-in for the bytes of every file. 160 have the same digest as before, 3 have their first one, and 10 have none either way, because a link leads out.
+macOS and Windows also find a link whose name is written in another case, and macOS one with a letter and its accent written apart. So a link on the way is found under such a name too. Without that, a test could read a file beside the tool and still count as passed after the file had changed. Two smaller corrections belong here: a letter and two colons in front, as in `B::Deparse.3pm`, are a name and no Windows drive, and a link whose text isn't UTF-8 is refused by name instead of ending the program.
+
+**4. No digest changes.** A listing that has one keeps it, unless it holds a chain as in rule 3. I compared both rules on 173 of the folders above, with one stand-in for the bytes of every file. 160 have the same digest as before, 3 have their first one, and 10 have none either way, because a link leads out. The other spellings came last. In 17 folders with 24,000 links, among them Apple's platform folder for macOS, they refuse no link that was taken without them.
 
 ## What this does not settle
 
 - **A tool with a link that leads out of it.** It has no digest, as before. Xcode's developer folder has five such links, `usr/bin/altool` for one, and stays refused. npm links the packages of a workspace from `node_modules` to folders beside it, so that `node_modules` is refused too.
 - **A name that breaks one of the other rules.** Such a tool gets no digest, and `tools/use.py` says which name it is. None of the 193 has one. If one turns up, that is a reason to look at that rule.
-- **A chain that names a link in another case,** on a disk that ignores case. It is read as if there were no link.
+- **Links on Windows.** Their text often holds a backslash, and such a link is refused even if it stays inside the tool. Nobody has tried a tool with links there.
+- **The archives of a release.** `tools/resolve_staged_lock.py`, which writes dodona's own draft lock, still holds the names in an archive to the whole path check.
 
 ## Alternatives considered
 
@@ -62,7 +65,7 @@ The path check has two reasons. Every platform has to be able to store a project
 
 The tests come first and are seen to fail.
 
-1. **The vectors** hold a refused listing for each rule that stays and an accepted one for each that goes. The second kernel's own encoder worked out the new digests. The repository check takes away each rule once and puts back each old one, and a vector has to notice it.
+1. **The vectors** hold a refused listing for each rule that stays, an accepted one for each that goes, and one for each way in which a link leads out. The second kernel's own encoder worked out the new digests. The repository check takes away each rule once and puts back each old one, and a vector has to notice it.
 2. **One vector changes sides:** "two names that differ only in case" was refused and is accepted. So the metrics check shows it once as taken away.
 3. **`tools/use.py`** no longer leaves such packages out, and its words for the other rules stay.
 4. **No kernel changes.** None of them computes this digest.
@@ -74,4 +77,4 @@ What was tried by hand with the finished code (`self`): both pnpm projects from 
 - Two different folders with the same digest.
 - A tool that had a digest before and has another now.
 - A tool with a digest although a link in it leads to a file outside.
-- A run that starts or passes a file whose name breaks the path check.
+- A run that names a file whose name breaks the path check.

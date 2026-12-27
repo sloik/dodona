@@ -135,6 +135,7 @@ def fault(items: list[dict], place: str) -> str | None:
         named = next(filter(broken, above), err.at)
         return {"bad-path": f"{place}/{named} is not a name that every platform can store ({broken(named)})",
                 "colliding-paths": f"{place}/{err.at} is there twice",
+                "link-not-utf8": f"the text of the link {place}/{err.at} is not UTF-8",
                 "link-leaves-the-tree": f"the link {place}/{err.at} leads out of it"}.get(str(err), f"{place}/{err.at} is neither a file nor a link")
     return None
 
