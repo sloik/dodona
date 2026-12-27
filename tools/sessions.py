@@ -31,6 +31,12 @@ def is_name(value) -> bool:
     return isinstance(value, str) and NAME.fullmatch(value) is not None and value not in NO_SESSION
 
 
+def listed(field: str) -> list[str] | None:
+    """The sessions that an act's field lists: `workers:` and the names joined by `+`. None when it is no such list."""
+    names = field.removeprefix("workers:").split("+")
+    return names if field.startswith("workers:") and len(set(names)) == len(names) and all(map(is_name, names)) else None
+
+
 def starts_of(text: str) -> list[str]:
     """What stands before a session's name on a line of a commit message, from the text of the configuration."""
     try:

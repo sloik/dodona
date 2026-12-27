@@ -13355,7 +13355,6 @@ def whose_work_problems(entries: list[dict], page: str) -> list[str]:
             found.append(f"the row from {first} covers entries of another kind, intent or worker")
     for ticket, act in acts.items():
         worker, shown = act.get("worker", {}).get("session", ""), said[ticket]
-        names = worker.removeprefix("workers:").split("+")
         if worker == "":
             if shown:
                 found.append(f"{ticket} names nobody whose work it judges, so it needs no row")
@@ -13364,7 +13363,7 @@ def whose_work_problems(entries: list[dict], page: str) -> list[str]:
                 found.append(f"{ticket} says `not-recorded` where the sessions stand that did the work (decision 0079)")
             elif shown != ["not recorded"]:
                 found.append(f"{ticket} needs one row that says `not recorded`, and has {shown}")
-        elif not worker.startswith("workers:") or len(set(names)) != len(names) or not all(map(sessions.is_name, names)):
+        elif (names := sessions.listed(worker)) is None:
             found.append(f"{ticket} says {worker!r} where the sessions stand that did the work, and that is no list of sessions")
         else:
             if own := sorted(set(act["actor"]["session"].removeprefix("reviewers:").split("+")) & set(names)):
@@ -19204,6 +19203,15 @@ class ObservationReportTests(unittest.TestCase):
 
     def test_another_criterion_is_observed_without_reports(self):
         self.assertEqual(self.observe("4", None, "0001")[:3], (0, 1, 1))
+
+    def test_work_that_no_rule_names_is_still_that_of_listed_sessions(self):
+        self.assertEqual(self.observe("6", None, "0001", worked="workers:s-1+s-2")[:3], (0, 1, 1))
+        for worked, why in (("s-1", "must list the sessions"), ("workers:", "must list the sessions"), ("workers:s-1+s-1", "must list the sessions"),
+                            ("workers:s-1+unknown", "must list the sessions"), ("workers:s-1+s", "s did some of the work")):
+            with self.subTest(worked=worked):
+                ended, appended, asked, _ = self.observe("6", None, "0001", worked=worked)
+                self.assertIn(why, str(ended))
+                self.assertEqual((appended, asked), (0, 0))
 
     def test_the_worker_is_every_session_known_to_have_done_the_work(self):
         for worked, why in (("not-recorded", "names no session"), ("s-1", "workers:session-builder"), ("workers:session-builder+s-1", "must name every session")):
