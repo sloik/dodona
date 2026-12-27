@@ -15,6 +15,8 @@ amends:
 
 # 0072. A provider conformance kit judges the session, the wire, and a fixture the provider's author declares
 
+[Amended by 0092](0092-a-tool-in-a-version-that-was-ruled-out-is-not-given-to-a-check.md), once that record is accepted: part 3 also asks again without each tool that a run used, and hands over no tool that the provider's own manifest rules out.
+
 [Amended by 0095](0095-a-check-gives-the-same-answer-when-an-unlisted-file-changes.md), once that record is accepted and built. Part 3 tries changes to fixture files a check leaves out of its inputs.
 
 ## Context

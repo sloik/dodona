@@ -34,7 +34,8 @@ def identity(data: bytes) -> str:
 def one_run(item: dict, mode: str) -> dict:
     run, root = item["run"], pathlib.Path.cwd()
     measured = identity(b"another tool" if mode == "runs-another-tool" else RULER.read_bytes())
-    report = {"handle": f"r{item['number']}", "platform": run["platform"], "tools_ran": [{"name": "ruler", "digest": measured}],
+    others = [tool for tool in run["tools"] if tool["name"] != "ruler"]  # what a run lists beside the ruler, which reads none of it
+    report = {"handle": f"r{item['number']}", "platform": run["platform"], "tools_ran": [{"name": "ruler", "digest": measured}, *others],
               "isolation": "none", "outputs": []}
     said = b""
     if mode in ENDS:

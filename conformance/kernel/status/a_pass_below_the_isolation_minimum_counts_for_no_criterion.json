@@ -3,7 +3,7 @@
   "name": "a_pass_below_the_isolation_minimum_counts_for_no_criterion",
   "claim": "C24",
   "covers": [],
-  "why": "Decision 0094, rule 5: with a minimum of best-effort a pass that was made with none meets no criterion and gives it no level, and one at the minimum or above does. Nor does it show that the check whose planted defect it is can fail, although this policy doesn't ask for that. A failure counts whatever its level, also beside a pass that reaches the minimum.",
+  "why": "Decision 0094, rule 5: with a minimum of best-effort a pass that was made with none meets no criterion and gives it no level, and one at the minimum or above does. Nor does it show that the check whose planted defect it is can fail, although this policy doesn't ask for that. A failure counts whatever its level, beside a pass that reaches the minimum and alone.",
   "self": {
     "writer": "kernel-a",
     "platform": "p1"
@@ -617,6 +617,132 @@
             "score": {
               "met": 1,
               "of": 3
+            }
+          }
+        },
+        "project": {
+          "status": "failed"
+        }
+      }
+    },
+    {
+      "do": {
+        "change": {
+          "obligation": "ob-a",
+          "preimage": {
+            "obligation": "sha256:042a022299a9ace7de8d960a2ec8533d627b4b2c375629cf05de0df8894cd907",
+            "kind": "check",
+            "inputs": {
+              "specified_by": [
+                "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+              ],
+              "targets": [
+                "sha256:1cb781ea5c85eae8d095acf5fa607d855a1c34f4bd39ff86afc7a79720955291"
+              ],
+              "closure": [
+                "sha256:1cb781ea5c85eae8d095acf5fa607d855a1c34f4bd39ff86afc7a79720955291",
+                "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+              ],
+              "tools": [
+                {
+                  "name": "checker",
+                  "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                }
+              ],
+              "config": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "expect": "holds"
+            },
+            "provider": {
+              "name": "example.checker",
+              "version": "1.0.0",
+              "protocol": "0.2"
+            }
+          }
+        }
+      },
+      "expect": {
+        "obligations": {
+          "ob-a": {
+            "status": "unknown",
+            "reason": "never-run"
+          }
+        },
+        "intents": {
+          "i1": {
+            "status": "open",
+            "score": {
+              "met": 1,
+              "of": 3
+            }
+          }
+        },
+        "project": {
+          "status": "unknown"
+        }
+      }
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "ob-a",
+            "preimage": {
+              "obligation": "sha256:042a022299a9ace7de8d960a2ec8533d627b4b2c375629cf05de0df8894cd907",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:1cb781ea5c85eae8d095acf5fa607d855a1c34f4bd39ff86afc7a79720955291"
+                ],
+                "closure": [
+                  "sha256:1cb781ea5c85eae8d095acf5fa607d855a1c34f4bd39ff86afc7a79720955291",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:86b944fd23ed269e353fa65a69599e20b95c7ecdbb593541e5d4f6b9a7c8d1f0",
+            "platform": "p1",
+            "verdict": "failed",
+            "writer": "kernel-a",
+            "level": "bounded",
+            "isolation": "none"
+          }
+        }
+      },
+      "expect": {
+        "obligations": {
+          "ob-a": {
+            "status": "failed",
+            "isolation": "none"
+          }
+        },
+        "intents": {
+          "i1": {
+            "status": "open",
+            "score": {
+              "met": 1,
+              "of": 3
+            },
+            "criterion_levels": {
+              "c1": "none",
+              "c2": "bounded",
+              "c3": "none"
             }
           }
         },

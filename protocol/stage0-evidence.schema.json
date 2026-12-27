@@ -18,6 +18,8 @@
     "writer": { "$ref": "project-evidence.schema.json#/properties/writer" },
     "strength": { "$ref": "project-evidence.schema.json#/properties/strength" },
     "level": { "$ref": "project-evidence.schema.json#/properties/level" },
+    "reach": { "$ref": "project-evidence.schema.json#/properties/reach" },
+    "trusted_base": { "$ref": "project-evidence.schema.json#/properties/trusted_base" },
     "executor": { "type": "string", "description": "The executor that reported the completed run." },
     "summary": { "type": "object", "description": "The provider's summary of the run." },
     "unpinned_tools": {

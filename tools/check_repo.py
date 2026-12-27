@@ -6935,6 +6935,11 @@ def gap_native_status_lists_unshown_criteria() -> None:
         because = ["doubt: fixture doubt", "intent i is overdue"]
         if actual != {**{key: report[key] for key in fields}, "criteria_not_shown": unshown, "not_passed_because": because, "intents": [expected]}:
             problems.append("tools/status.py must preserve the effective links, samples, observations and reported levels")
+        ruled_out = [{"binding": "b", "tool": "ruler", "version": "0.9", "constraint": ">=1", "by": "provider"}]
+        for not_given, wanted in ((ruled_out, ruled_out), ([], None)):
+            said = invoke({**report, "not_given": not_given})
+            if said.returncode != 0 or json.loads(said.stdout).get("not_given") != wanted:
+                problems.append(f"tools/status.py must name the tools that no check was given, and only then: {not_given}")
         del native["intents"]["i"]["criterion_levels"]
         legacy = invoke(report)
         legacy_readout = json.loads(legacy.stdout) if legacy.returncode == 0 else {}
@@ -8660,29 +8665,43 @@ OWN_PROVIDER_PLANTS = {
     "it takes an earlier failure for the last one": ('"" if each is failures[0] else " at an earlier failure"', '""', "test_what_did_not_pass_names_the_file_with_what_it_printed"),
     "it refuses a line's end and doesn't say so": ('    "framing": "A line', '    "other": "A line', "test_a_provider_whose_lines_the_protocol_refuses_is_told_why"),
     "it refuses a changed echo and doesn't say so": ('    "bad-manifest": "The', '    "other": "The', "test_a_provider_whose_lines_the_protocol_refuses_is_told_why"),
-    "it holds no tool against what its provider asks for": ('here[name].pop("asks", [])]', "[]]", "test_a_tool_outside_a_providers_constraint_is_refused"),
-    "it holds no tool against what the project asks for": ('for table in config.get("tool", []) if', "for table in [] if", "test_a_tool_outside_a_providers_constraint_is_refused"),
+    "it holds no tool against what its provider asks for": ("for tool, constraint in asks[name]]", "for tool, constraint in []]", "test_a_tool_outside_a_providers_constraint_is_refused"),
+    "it holds no tool against what the project asks for": ('for table in config["tool"] if', "for table in [] if", "test_a_tool_outside_a_providers_constraint_is_refused"),
+    "it holds a tool that no check gets against what the project asks for": (' if table["name"] in used]', "]", "test_a_tool_outside_a_providers_constraint_is_refused"),
+    "it holds a tool against what a reader of intents asks for": ('if "obligation.enumerate" in binding["capabilities"]}', "}", "test_a_tool_outside_a_providers_constraint_is_refused"),
+    "it holds a tool only against the last thing its provider asks of it": ("for tool, constraint in asks[name]]", "for tool, constraint in dict(asks[name]).items()]",
+                                                                             "test_a_tool_outside_a_providers_constraint_is_refused"),
+    "it takes a release candidate for its release": ("NAMED.fullmatch(word)", "NAMED.match(word)", "test_a_version_is_taken_from_a_programs_words_only_where_it_is_certain"),
+    "it takes the end of a longer number for a version": ('rf"[A-Za-z_@/:=-]*({NUMBERS})[.:]?"', 'rf".*?({NUMBERS})[.:]?"', "test_a_version_is_taken_from_a_programs_words_only_where_it_is_certain"),
+    "it takes a version from a later line": ('if re.search(r"[0-9]", line)), "")', 'if re.search(r"[0-9]\\.[0-9]", line)), "")', "test_a_version_is_taken_from_a_programs_words_only_where_it_is_certain"),
+    "it reads a warning beside the answer": ("said.stdout if said.stdout.strip() else said.stderr", "said.stdout + said.stderr", "test_a_version_is_taken_from_a_programs_words_only_where_it_is_certain"),
+    "it passes over a version that only the error text names": ("said.stdout if said.stdout.strip() else said.stderr", "said.stdout", "test_a_version_is_taken_from_a_programs_words_only_where_it_is_certain"),
+    "it keeps the version that it read to itself": ("""f"{tool['name']} {tool['version']}" if wanted[tool["name"]] is None else tool["name"]""", 'tool["name"]',
+                                                    "test_the_site_file_names_this_machine_and_nothing_that_is_not_used"),
     "it holds what stands in the project against its provider's constraint": (' if "constraint" in tool and "in_project" not in tool]}', ' if "constraint" in tool]}',
                                                                               "test_a_tool_outside_a_providers_constraint_is_refused"),
     "it goes on with the version from the day the site file was written": ('"version": version_now(tool)', '"version": tool["version"]',
                                                                           "test_a_tool_that_was_updated_in_place_says_its_new_version"),
     "it asks a tool for the version that you stated": ('if tool["asked"] is None:', 'if not (tool := tool | {"asked": tool["path"]}):',
                                                        "test_a_tool_that_was_updated_in_place_says_its_new_version"),
-    "it takes a version from the words of a program that failed": (" if version and said.returncode == 0 else None", " if version else None",
+    "it takes a version from the words of a program that failed": (" if said.returncode == 0 else None", "",
                                                                    "test_a_tool_that_cannot_say_its_version_has_it_from_you"),
     "it goes on with a site file that says of no tool whom to ask": (' or any("asked" not in tool for tool in site["tools"])', "", "test_each_refusal_says_what_to_do"),
     "it takes a constraint that no kernel can read": ("        if fits is None:\n            raise Refused(", "        if fits is None:\n            print(", "test_a_tool_outside_a_providers_constraint_is_refused"),
-    "its report keeps a tool that was ruled out to itself": (' for row in answer["not_given"]]', " for row in []]", "test_the_report_says_why_and_whose_words_they_are"),
-    "its report takes the project's word for the provider's": ('("dodona.toml asks for " if row["by"] == "project" else', '("dodona.toml asks for " if False else',
+    "its report keeps a tool that was ruled out to itself": ('map(ruled_out, answer["not_given"])', "map(ruled_out, [])", "test_the_report_says_why_and_whose_words_they_are"),
+    "its report takes the project's word for the provider's": ('"dodona.toml asks for" if row["by"] == "project" else', '"dodona.toml asks for" if False else',
                                                               "test_the_report_says_why_and_whose_words_they_are"),
-    "its report keeps to itself what one result takes for granted": ('if granted := item.get("trusted_base", {}).get("items"):', "if granted := []:",
+    "its report takes a version it can't compare for one that fits": ('satisfies(row["version"], row["constraint"]) is None', "False", "test_the_report_says_why_and_whose_words_they_are"),
+    "its report says of a constraint that nobody can read that the version is wrong": ('satisfies("0", row["constraint"]) is None', "False", "test_the_report_says_why_and_whose_words_they_are"),
+    "its report keeps to itself what one result takes for granted": ('if item.get("trusted_base", {}).get("items"):', "if False:",
                                                                      "test_what_results_take_for_granted_is_their_providers_word"),
     "its report keeps to itself what all of a provider's results take for granted": ('for row in answer["trusted_base"] if row["items"]]', "for row in []]",
                                                                                      "test_what_results_take_for_granted_is_their_providers_word"),
     "its report has a line for a list that is empty": ('for row in answer["trusted_base"] if row["items"]]', 'for row in answer["trusted_base"]]',
                                                        "test_what_results_take_for_granted_is_their_providers_word"),
-    "a result's assumption can write a line of the report": ("'; '.join(map(clean, granted))", "'; '.join(granted)", "test_no_name_can_write_a_line_of_the_report"),
-    "a provider's assumption can write a line of the report": ("'; '.join(map(clean, row['items']))", "'; '.join(row['items'])", "test_no_name_can_write_a_line_of_the_report"),
+    "an assumption can write a line of the report": ("status.printable_label(item).replace(", "item.replace(", "test_no_name_can_write_a_line_of_the_report"),
+    "one assumption reads like two": (""".replace('"', '\\\\"')""", "", "test_what_results_take_for_granted_is_their_providers_word"),
+    "a list that isn't whole reads as if it were": ('if given.get("stated", True) else', "if True else", "test_what_results_take_for_granted_is_their_providers_word"),
 }
 if sys.platform != "win32":  # where a link needs a right that not every account has
     OWN_PROVIDER_PLANTS["it does not measure a folder whose version was stated"] = (
@@ -8840,6 +8859,95 @@ def gap_a_test_file_is_judged_as_a_whole() -> None:
     of_provider = node_provider_tests()
     unnoticed_plants("providers/node-test/provider.py", SEVERAL_PLANTS, [each for each in vars(of_provider).values() if isinstance(each, type) and issubclass(each, unittest.TestCase)],
                      lambda planted: patch.object(of_provider, "provider", planted))
+
+
+# What part 3 of the provider kit does about the tools of a check: written like PACKAGE_PLANTS.
+WITHOUT_A_TOOL_PLANTS = {
+    "a tool is handed over whatever its version": ('and not versions.satisfies(version, tool["constraint"])', "and False",
+        "test_a_tool_that_its_provider_rules_out_is_not_handed_over", "'handed over' != '>=1'"),
+    "a version that can't be compared is good enough": ('not versions.satisfies(version, tool["constraint"])', 'versions.satisfies(version, tool["constraint"]) is False',
+        "test_a_tool_that_its_provider_rules_out_is_not_handed_over", "'handed over' != '>=1'"),
+    "only the last constraint on a tool counts": ('for tool in self.manifest.get("tools", []):  # a project', 'for tool in {each["name"]: each for each in self.manifest.get("tools", [])}.values():  # a project',
+        "test_a_tool_that_its_provider_rules_out_is_not_handed_over", "'handed over' != '>=2'"),
+    "only the first constraint on a tool counts": ('for tool in self.manifest.get("tools", []):  # a project', 'for tool in self.manifest.get("tools", [])[:1]:  # a project',
+        "test_a_tool_that_its_provider_rules_out_is_not_handed_over", "'handed over' != '>=3'"),
+    "a tool that stands in the project is held against its constraint": ('and "in_project" not in tool and', "and",
+        "test_a_tool_that_its_provider_rules_out_is_not_handed_over", "'>=1' != 'handed over'"),
+    "a planted defect is asked about like a plain check": ('key=lambda one: "defect_of" in one', "key=lambda one: False",
+        "test_each_tool_is_left_out_in_turn_for_a_check_of_each_verdict_that_used_it", "('ruler', 'sound::defect:x', 'first')\n('ruler', 'sound', 'first')"),
+    "a check is asked again without a tool that it didn't use": ('if tool["name"] in self.used.get(one["name"], ()):', "if True:",
+        "test_each_tool_is_left_out_in_turn_for_a_check_of_each_verdict_that_used_it", "('saw', 'sound', 'first')\n('saw', 'broken', 'first')"),
+    "the last tool stays left out": ("            finally:\n                self.tools = given\n            if asked:", "            finally:\n                pass\n            if asked:",
+        "test_each_tool_is_left_out_in_turn_for_a_check_of_each_verdict_that_used_it", "the tools afterwards"),
+    "an error without the tool is held against the provider": ('"failed") if tool["name"] in self.in_place else ("unsupported", "error")', '"failed") if tool["name"] in self.in_place else ("unsupported",)',
+        "test_no_answer_or_the_expected_one_is_right_and_any_other_is_not", "['another-verdict'] != []"),
+    "any verdict without the tool is right": ('else ("unsupported", "error")', 'else ("unsupported", "error", "failed", "passed")',
+        "test_no_answer_or_the_expected_one_is_right_and_any_other_is_not", "[] != ['another-verdict']"),
+    "a check that fails without what its project lacks is held against the provider": ('("unsupported", "error", "failed") if tool["name"] in self.in_place else ', "",
+        "test_a_check_may_fail_where_the_project_lacks_what_it_needs", "['another-verdict'] != []"),
+    "a check may even pass without what its project lacks": ('("unsupported", "error", "failed") if', '("unsupported", "error", "failed", "passed") if',
+        "test_a_check_may_fail_where_the_project_lacks_what_it_needs", "[] != ['another-verdict']"),
+    "a rule that nothing showed is held": ("        if not tried:\n", "        if False:\n",
+        "test_where_no_run_was_seen_nothing_was_left_out", "([], {'without-a-tool'}, []) != ([], set(), ['without-a-tool'])"),
+}
+# One check of each verifier shipped here, with the tools that its run needs. `dodona.tla` has no fixture for part 3 of the provider kit.
+SHIPPED_CHECKS = {
+    "node-test/provider.py": ("a.test.js", {"file": "a.test.js", "test": "a"}, ("node",)),
+    "tlc/provider.py": ("m/a.cfg", {"root": "M", "config": "a.cfg", "folder": "m", "arguments": ["-config", "<config>", "M"], "model": "M",
+                                    "case": {"config": "a.cfg", "expect": "no-violation"}}, ("java", "tla2tools")),
+}
+
+
+def shipped_check_problems(folder: pathlib.Path) -> list[str]:
+    """What the verifiers in `folder` do wrong when a check of theirs isn't given one of the tools that its run needs."""
+    found = []
+    platform, digest = run_provider_kit.this_platform(), "sha256:" + "0" * 64
+    for command in run_provider_kit.shipped(folder):
+        program = pathlib.Path(command[1]).relative_to(folder).as_posix()
+        file, config, needed = SHIPPED_CHECKS.get(program, ("", {}, ()))
+        asked = [needed, *(tuple(each for each in needed if each != left) for left in needed)]
+        sent = [{"type": "hello", "protocol": ["0.2"], "echo": "x", "limits": {"max_line_bytes": 1048576, "deadline_ms": 10000}}, *(
+            {"type": "request", "id": str(number), "deadline_ms": 10000, "capability": "obligation.check", "body": {
+                "op": "start", "inputs": [{"path": file, "identity": digest}], "platform": platform, "tools": [{"name": name, "version": "99", "digest": digest} for name in given],
+                "obligation": {"binding": "b", "name": "a", "kind": "check", "specified_by": [file], "targets": [file], "expect": "holds", "config": config}}}
+            for number, given in enumerate(asked) if needed), {"type": "shutdown"}]
+        run = subprocess.run(command, input="".join(json.dumps(each) + "\n" for each in sent).encode("utf-8"), capture_output=True, timeout=60)
+        said = [json.loads(line) for line in run.stdout.splitlines()]
+        if not said or "obligation.check" not in [each["capability"] for each in said[0]["manifest"]["capabilities"]]:
+            continue  # no verifier
+        if not needed:
+            found.append(f"providers/{program}: it offers checks, and SHIPPED_CHECKS has none of them to ask about")
+        for given, answer in zip(asked if needed else (), said[1:], strict=True):
+            body = answer.get("body", {})
+            if given == needed:
+                if sorted(tool["name"] for tool in body.get("next", {}).get("tools", [])) != sorted(needed):
+                    found.append(f"providers/{program}: with all its tools it describes no run of them, so nothing follows from the rest: {answer}")
+            elif body != {"final": {"verdict": "unsupported", "reason": "tool-not-given"}}:
+                found.append(f"providers/{program}: without {', '.join(sorted(set(needed) - set(given)))} it doesn't say that a tool is missing: {str(answer)[:200]}")
+    return found
+
+
+def gap_a_provider_is_judged_without_its_tools() -> None:
+    """Both verifiers shipped here described a run with a tool that they had not been given. A kernel refuses that run, and the report
+    said `tool-not-in-key` and not what was missing. Nothing noticed: the provider kit always handed over every tool. Now it asks again
+    without each tool that a check used, and hands over none that the provider's own constraint rules out (decision 0092, point 7).
+    Each planted copy of that part must fail the test named beside it. The shipped verifiers are asked here too, since `dodona.tla` has
+    no fixture, and copies of them that don't look at their tools must be noticed."""
+    unnoticed_plants("conformance/provider/provider_answers.py", WITHOUT_A_TOOL_PLANTS, [AskedWithoutAToolTests],
+                     lambda planted: patch.object(run_provider_kit, "provider_answers", planted))
+    problems.extend(shipped_check_problems(ROOT / "providers"))
+    for program, find, replace, missing in (
+            ("node-test/provider.py", 'if "node" not in', "if None in", "node"),
+            ("tlc/provider.py", 'if not {"java", "tla2tools"} <=', "if not set() <=", "java"),
+            ("tlc/provider.py", 'if not {"java", "tla2tools"} <=', 'if not {"java"} <=', "tla2tools")):
+        source = (ROOT / "providers" / program).read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as folder:
+            copy = pathlib.Path(folder).resolve() / "providers"
+            shutil.copytree(ROOT / "providers", copy, ignore=shutil.ignore_patterns("__pycache__"))
+            (copy / program).write_text(source.replace(find, replace), encoding="utf-8")
+            told = shipped_check_problems(copy)
+        if source.count(find) != 1 or not any(f"{program}: without {missing} it" in each for each in told):
+            problems.append(f"providers/{program}: a copy that doesn't look for {missing} is not noticed: {told}")
 
 
 def gap_a_provider_with_a_runner_can_be_used() -> None:
@@ -12983,6 +13091,30 @@ CASE_READERS = {  # what judges the cases of each file
 }
 
 
+CLOSED_LISTS = {"SETS_UP", "EXPECTED", "KNOWN", "EXPECTED_OF_A_REPORT", "EXPECTED_OF_STATUS", "EXPECTED_OF_A_REFUSAL", "PARTS"}
+
+
+def _texts_read(source: str) -> set[str]:
+    """Every text in a judge's code, but for its own lists of what it reads: a list is no reading."""
+    said = [item for item in ast.parse(source).body if not (isinstance(item, ast.Assign) and any(isinstance(name, ast.Name) and name.id in CLOSED_LISTS for name in item.targets))]
+    return {node.value for item in said for node in ast.walk(item) if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+
+
+def _telling(cases: list, values: dict) -> list:
+    """The few cases that show up to three different values of each kind: a comparison may matter only for some of them. `cases` holds each case with its
+    pairs of a kind and a value, and `values` what is shown of each kind, which this fills."""
+    chosen = []
+    while cases:
+        gains = [sum(len(values[kind]) < 3 and value not in values[kind] for kind, value in has) for _, has in cases]
+        if not max(gains):
+            break
+        case, has = cases[gains.index(max(gains))]
+        chosen.append(case)
+        for kind, value in has:
+            values[kind].add(value)
+    return chosen
+
+
 def _altered(value):
     """The value with one part of it changed, for each of its parts."""
     if isinstance(value, dict) and value:
@@ -12991,8 +13123,10 @@ def _altered(value):
     elif isinstance(value, list) and value:
         for at, part in enumerate(value):
             yield from ([*value[:at], other, *value[at + 1:]] for other in _altered(part))
-    elif isinstance(value, (bool, int, str)):
-        yield not value if isinstance(value, bool) else value + 1 if isinstance(value, int) else f"{value}, changed"
+    elif isinstance(value, bool):
+        yield from (not value, int(value))  # Python takes 1 for true, and no kernel may answer it
+    elif isinstance(value, (int, str)):
+        yield value + 1 if isinstance(value, int) else f"{value}, changed"
     else:
         yield {"nobody": "expects this"} if value == {} else ["nobody expects this"] if value == [] else "nobody expects this"
 
@@ -13016,15 +13150,124 @@ def _compared_with_the_reference(judge, case: dict, site: dict):
     judge.reconcile_report(ref, report)
     status = report["project"]["status"]
     headline = "unknown" if ref["project_doubts"] and status in ("passed", "nothing-required") else status
-    return lambda expect: judge.expected_differences(ref, report, headline, expect, timeout=limit)
+    return lambda expect: judge.expected_differences(ref, report, headline, expect, timeout=limit) + judge.claimed_otherwise(expect, asked)
+
+
+def _host_judge_problems() -> list[str]:
+    """What tools/run_check_cases.py doesn't compare. The reference host does a few cases, and then each expectation is changed, taken away or added."""
+    judge, cases = run_check_cases, json.loads((ROOT / "conformance/provider/check-cases.json").read_text(encoding="utf-8"))["cases"]
+    found = [f"check-cases.json: the case {case['mode']!r} holds {field}, and tools/run_check_cases.py does not compare that" for case in cases for field in judge.not_compared(case)]
+    said = judge.judge({**cases[0], "nobody": 1}, ["never-started"], pathlib.Path("never-made"))
+    if said != ([], ["the case holds what this judge does not compare: nobody"]):
+        found.append(f"tools/run_check_cases.py does not stop at a case with a field that it does not know: {said}")
+    values: dict = {field: set() for field in judge.EXPECTED}
+    quick = [case for case in cases if not {"deadline_ms", "many_inputs", "not_on"} & case.keys() and not judge.preflight(case)]  # the rest take longer, or start nothing
+    chosen = _telling([(case, {(field, json.dumps(case[field], sort_keys=True)) for field in judge.EXPECTED & case.keys()}) for case in quick], values)
+
+    def observed(case: dict, how=judge.observe) -> tuple:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as made:
+            return how(case, [sys.executable, str(ROOT / "tools/host.py"), "check"], pathlib.Path(made).resolve())
+
+    if observed({**chosen[0], "runs": chosen[0]["runs"] + 1}, judge.judge) == ([], []):
+        found.append("tools/run_check_cases.py compares an answer and says nothing about the difference")
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        for case, (wrong, unfinished, seen) in zip(chosen, pool.map(observed, chosen)):
+            label = f"{case['mode']} ({case['run']})"
+            if wrong or unfinished or seen is None or judge.differences(case, seen):
+                found.append(f"check-cases.json: the reference host does not do what the case {label} expects: {[*wrong, *unfinished, *(judge.differences(case, seen) if seen else [])][:1]}")
+                continue
+            changes = [{**case, field: other} for field in sorted(judge.EXPECTED & case.keys()) for other in _altered(case[field])]
+            changes += [{key: value for key, value in case.items() if key != field} for field in ("outcome", "verdict", "reason", "reach") if field in case and field != "outcome"]
+            changes += [{**case, "distinct_run_keys": case["runs"] + 1}, {**case, "asked_to_interpret": not any("got" in row and row["got"] == "run.result" for row in seen["transcript"])}]
+            changes += [{**case, field: other} for field, other in (("verdict", "passed"), ("reason", "nobody's"), ("reach", {"finished": True})) if field not in case]
+            found += [f"tools/run_check_cases.py does not notice another expectation in the case {label}: {json.dumps({key: change.get(key, 'left out') for key in judge.EXPECTED if change.get(key) != case.get(key)})}"
+                      for change in changes if not judge.differences(change, seen)]
+    if missing := sorted(field for field, seen in values.items() if not seen):
+        found.append(f"check-cases.json has no quick case that shows whether tools/run_check_cases.py compares {', '.join(missing)}")
+    return found
+
+
+def _ledger_in_here(command: list[str], verb: str, request: dict, timeout: int = 60) -> dict:
+    """What a kernel answers to `ledger-read` and `ledger-append` by protocol/ledger.md, from the reference reader and without a process."""
+    import canonical
+    import ledger
+    place = pathlib.Path(request["ledger"])
+    data = place.read_bytes() if place.exists() else b""
+    try:
+        read = ledger.read_bytes(data)
+    except ledger.Corrupt as err:
+        return {"refused": "corrupt", **({"at": err.at} if verb == "ledger-read" else {})}
+    entries: list[dict] = []
+    for item in read["entries"]:
+        entries.append({"previous": canonical.identity(entries[-1]) if entries else None, **item})
+    if verb == "ledger-read":
+        return {"entries": entries, "torn": read["torn"]}
+    entry = {"previous": canonical.identity(entries[-1]) if entries else None, "kind": request["kind"], "body": request["body"]}
+    place.write_bytes(data[:data.rfind(b"\n") + 1] + run_ledger_cases.line(entry))
+    return {"appended": canonical.identity(entry)}
+
+
+def _ledger_judge_problems() -> list[str]:
+    """What tools/run_ledger_cases.py doesn't compare: each expectation of its two files is changed, and the check that is there for it has to notice."""
+    judge, folder = run_ledger_cases, ROOT / "conformance/ledger"
+    files = {name: json.loads((folder / name).read_text(encoding="utf-8")) for name in judge.KNOWN}
+    found = [f"{name} holds {', '.join(unknown)}, and tools/run_ledger_cases.py does not compare that" for name, data in files.items() if (unknown := judge.not_compared(name, data))]
+    for name, data in files.items():
+        parts = [item for part in data.values() for item in (part if isinstance(part, list) else [part]) if isinstance(item, dict)]
+        for item in [data, *parts, *(part["then"] for part in parts if "then" in part)]:
+            item["nobody"] = 1
+            if len(judge.not_compared(name, data)) != 1:
+                found.append(f"tools/run_ledger_cases.py does not name a field of {name} that it does not know, beside {', '.join(sorted(item.keys() - {'nobody'}))}")
+            del item["nobody"]
+
+    def checks(changed: dict) -> list[str]:
+        with tempfile.TemporaryDirectory() as made:
+            (pathlib.Path(made) / "conformance/ledger").mkdir(parents=True)
+            for name, data in changed.items():
+                (pathlib.Path(made) / "conformance/ledger" / name).write_text(json.dumps(data), encoding="utf-8")
+            # The run ends at the first request that is none, which the kernel in here can't read. All that is looked at below comes before it.
+            with contextlib.redirect_stdout(io.StringIO()) as told, patch.object(sys, "argv", ["judge", "--", "kernel"]), patch.object(judge, "ROOT", pathlib.Path(made)), \
+                    patch.object(judge, "ask", side_effect=_ledger_in_here):
+                judge.main()
+        return told.getvalue().splitlines()
+
+    of_entries = {"identity": "appended entries have the expected identities", "entry": "reading it back gives the entries", "line": "the file is byte for byte the reference file"}
+    one = [("cases.json", ("entries", at, field), check) for at in range(len(files["cases.json"]["entries"])) for field, check in of_entries.items()]
+    one += [("cases.json", ("file",), of_entries["line"])]
+    for part, name in (("unlisted_kind", "of an unlisted kind"), ("deepest", "nested 64 levels deep")):
+        one += [("more-damage.json", (part, *where), f"an {what} {name} {done}") for where, what, done in ((("identity",), "entry", "is appended"), (("file",), "entry", "is appended"),
+                                                                                                           (("then", "file"), "append after an entry", "works"))]
+    tries = []
+    for name, where, check in one:
+        held = files[name]
+        for key in where:
+            held = held[key]
+        tries.append(({**files, name: run_status_cases.changed(files[name], where, next(_altered(held)))}, [check]))
+    for turn in range(3):  # every damaged file has a check of its own, so all of them can be changed at once
+        others = {name: {**data, "damage": [{**case, "expect": (made := list(_altered(case["expect"])))[turn % len(made)]} for case in data["damage"]]} for name, data in files.items()}
+        tries.append((others, [case["name"] for data in files.values() for case in data["damage"]]))
+    right = checks(files)
+    for name, data in files.items():
+        if any(line.startswith("match ") for line in checks({**files, name: {**data, "nobody": 1}})):
+            found.append(f"tools/run_ledger_cases.py does not stop at a field of {name} that it does not know")
+    for changed, names in tries:
+        said = checks(changed)
+        for name in names:
+            if f"match    {name}" not in right:
+                found.append(f"the reference does not do what conformance/ledger expects: {name}")
+            elif not any(line.startswith(f"MISMATCH {name}: ") for line in said):
+                found.append(f"tools/run_ledger_cases.py does not notice another expectation: {name}")
+    return sorted(set(found))
 
 
 def gap_every_expectation_of_a_case_is_compared() -> None:
     """A case can expect something that its judge never looks at. It then passes there, whatever a command does. Three run cases did, five host cases
-    had a field that nothing read, and a new status case passed before anything was built for it."""
+    had a field that nothing read, and a new status case passed before anything was built for it. The judges of a host and of a ledger passed over
+    every field that they didn't know, and three status cases expected nothing at all."""
+    problems.extend(_host_judge_problems())
+    problems.extend(_ledger_judge_problems())
     for name, readers in CASE_READERS.items():
-        read = {node.value for reader in readers for node in ast.walk(ast.parse((ROOT / reader).read_text(encoding="utf-8")))
-                if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+        read = set().union(*(_texts_read((ROOT / reader).read_text(encoding="utf-8")) for reader in readers))
         data = json.loads((ROOT / name).read_text(encoding="utf-8"))
         fields = {field for case in [*data["cases"], *(item["case"] for item in data.get("variants", []))] for field in case} - {"why"}
         problems.extend(f"{name}: no judge reads the field {field!r} of its cases" for field in sorted(fields - read))
@@ -13042,6 +13285,8 @@ def gap_every_expectation_of_a_case_is_compared() -> None:
         for case in cases:
             problems.extend(f"{judge.CASES.name}: the case {case['name']!r} expects {field}, and tools/{name}.py does not compare that"
                             for field in judge.not_compared(case["expect"]))
+            if not case["expect"]:
+                problems.append(f"{judge.CASES.name}: the case {case['name']!r} expects nothing, so nobody notices a mistake that the reference shares")
         strange = [{"nobody": 1}, {"refused": "bad-input", "nobody": 1}, *({part: {"nobody": 1}} for part in judge.PARTS if part != "deadline_phase")]
         if judge is run_run_cases:
             strange += [{"sample_results": 1}, {"refused": "deadline", "deadline_phase": {"nobody": 1}}]
@@ -13057,19 +13302,10 @@ def gap_every_expectation_of_a_case_is_compared() -> None:
         known = {("report", field) for field in judge.EXPECTED_OF_A_REPORT} | {("refusal", field) for field in judge.EXPECTED_OF_A_REFUSAL}
         if judge is run_run_cases:  # these are compared by the function that the status judge uses, and are shown there
             known -= {("report", field) for field in run_status_cases.EXPECTED_OF_A_REPORT}
-        # Up to three different values of each kind: a comparison may matter only for some of them.
         values: dict = {kind: set() for kind in (known | set().union(*map(kinds, cases))) - elsewhere}
         usable = [(case, {(kind, json.dumps(case["expect"][kind[1]], sort_keys=True)) for kind in kinds(case)}) for case in
                   sorted(cases, key=lambda case: len(json.dumps(case))) if not special & case.keys() and not elsewhere & kinds(case)]
-        chosen = []
-        while usable:
-            gains = [sum(len(values[kind]) < 3 and value not in values[kind] for kind, value in has) for _, has in usable]
-            if not max(gains):
-                break
-            case, has = usable[gains.index(max(gains))]
-            chosen.append(case)
-            for kind, value in has:
-                values[kind].add(value)
+        chosen = _telling(usable, values)
         if missing := sorted(field for (_, field), seen in values.items() if not seen):
             problems.append(f"{judge.CASES.name} has no case that shows whether tools/{name}.py compares {', '.join(missing)}")
         try:
@@ -13078,6 +13314,9 @@ def gap_every_expectation_of_a_case_is_compared() -> None:
         except (OSError, run_status_cases.Unfinished, run_status_cases.Skip) as err:
             problems.append(f"tools/{name}.py could not be tried: {type(err).__name__}: {err}")
             continue
+        booked = [differences({**case["expect"], "no_sample_dispatch": True}) for case, differences in zip(chosen, compared) if "sample_slots" in case["expect"]]
+        if judge is run_run_cases and not (booked and all(booked)):
+            problems.append("tools/run_run_cases.py does not notice a sample that was booked where the case expects none")
         for case, differences in zip(chosen, compared):
             if said := differences(case["expect"]):
                 problems.append(f"{judge.CASES.name}: the reference does not do what the case {case['name']!r} expects: {said[0][:300]}")
@@ -13206,6 +13445,17 @@ def gap_dodonas_own_checks_get_their_tools() -> None:
                                       ("outside of what dodona.toml asks for", pinned, [*wanted, {"name": name, "constraint": "<1"}])):
             if left_out(tools, declared).keys() != now.keys() | {name}:
                 problems.append(f"the check of dodona's own tools does not notice {name} {what}")
+    # The stage-0 report has every pinned tool in its keys, so it would go on counting results that a kernel no longer counts.
+    import status
+    known, _ = host.lock_tools()
+    for name, version in {"java": ">=16.0.2", "tla2tools": "1.7.5"}.items():
+        with patch.object(host, "lock_tools", return_value=([tool | {"version": version} if tool["name"] == name else tool for tool in known], {})):
+            try:
+                status.scenario([], "writer", {})
+                problems.append(f"tools/status.py gives a status with {name} {version}, which no check may use")
+            except SystemExit as err:
+                if f"no check may use {name} {version} (" not in str(err):
+                    problems.append(f"tools/status.py stops for {name} {version} and doesn't say so: {err}")
 
 
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
@@ -13230,7 +13480,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_status_strength_follows_kind,
               gap_the_contract_names_every_request_field,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
-              gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_provider_fixture_shows_every_rule, gap_provider_answers_show_every_rule,
+              gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_provider_fixture_shows_every_rule, gap_provider_answers_show_every_rule, gap_a_provider_is_judged_without_its_tools,
               gap_provider_kit_notices_unlisted_files, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
               gap_native_executor_rejects_mismatched_finished_reports,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
@@ -15990,7 +16240,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 177)
+        self.assertEqual(len(cases), 181)
         self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these ten.
@@ -16447,6 +16697,17 @@ class StatusJudgeTests(unittest.TestCase):
         code, summary, lines = self.exercise(self.replies(), cases=[case])
         self.assertEqual((code, summary["rejected"], summary["unfinished"]), (2, [], 1))
         self.assertIn("disagree with the fixture", lines[0])
+
+    def test_a_case_that_names_the_claimed_files_is_held_to_them(self):
+        """The command and the reference may read a pattern wrongly in the same way, so what a case says is compared with what the reference asked."""
+        body = {"binding": "checks", "files": [{"path": "m/a.txt", "identity": "sha256:0"}]}
+        asked = {"t.check.record.jsonl": [{"type": "request", "capability": "obligation.enumerate", "body": body}]}
+        for claimed, expected in (({"checks": ["m/a.txt"]}, (0, 1, 0)), ({"checks": ["m/a.txt", "m/b.txt"]}, (2, 0, 1)), ({"checks": []}, (2, 0, 1)), ({"others": []}, (2, 0, 1))):
+            with self.subTest(claimed=claimed), patch.object(run_status_cases, "requests", return_value=asked):
+                code, summary, lines = self.exercise(self.replies(), cases=[dict(self.case, expect={"claimed": claimed})])
+                self.assertEqual((code, summary["matched"], summary["unfinished"]), expected)
+                if code:
+                    self.assertIn(f"claimed by {next(iter(claimed))}: expected", lines[0])
 
     def test_variants_count_failed_references_and_use_completed_reference_refusals(self):
         cases = [dict(self.case, name="lost reference"), dict(self.case, name="expected refusal")]
@@ -17498,6 +17759,17 @@ project STATUS
         with self.assertRaisesRegex(check_first_run.Differs, "it printed"):  # the second run of a check, where the page shows the first
             self.followed(page.replace("r1-0", "r2-0"))
 
+    def test_node_has_another_version_on_every_machine(self):
+        import check_first_run
+
+        page = "```console\n$ python3 -c \"print('x names the providers a, the tools node 24.23.0 and the reference line 1.2')\"\nx names the providers a, the tools node … and the reference line 1.2\n```\n"
+        self.assertEqual(self.followed(page), 1)
+        for find, put in (("node …", "node 24.23.0"), ("node …", "node"), ("line 1.2\n", "line …\n"), ("tools node 24.23.0 and", "tools node v24.23.0 and"), ("tools node 24.23.0 and", "tools node and")):
+            with self.subTest(find=find, put=put):
+                self.assertEqual(page.count(find), 1)
+                with self.assertRaisesRegex(check_first_run.Differs, "it printed"):
+                    self.followed(page.replace(find, put))
+
     def test_whoever_follows_the_page_finds_dodona_as_it_was_cloned(self):
         import check_first_run
 
@@ -17845,25 +18117,31 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         config.write_text(config.read_text(encoding="utf-8").replace("dodona.node-test", "x\\nproject passed"), encoding="utf-8")
         ended, told = self.said("site")
         self.assertEqual((ended, len(told.splitlines())), (2, 1))
-        here = {name: {"command": ["p"], "tools": {}} for name in ("dodona.intent.markdown", "x\nproject passed")}
-        with patch.object(self.use, "providers_here", return_value=here), patch.object(self.use.shutil, "which", return_value="node-here"):
+        config.write_text(config.read_text(encoding="utf-8").replace("x\\nproject passed", "dodona.node-test"), encoding="utf-8")
+        here = {"dodona.intent.markdown": {"command": ["p"], "tools": {}}, "dodona.node-test": {"command": ["p"], "tools": {"x\nproject passed": None}}}
+        with patch.object(self.use, "providers_here", return_value=here), patch.object(self.use.shutil, "which", return_value="node-here"), \
+                patch.object(self.use, "tool_here", return_value={"name": "x\nproject passed", "version": "1", "path": "there"}):
             ended, told = self.said("site")
         self.assertEqual((ended, len(told.splitlines())), (0, 1))
 
     def test_what_results_take_for_granted_is_their_providers_word(self):
-        """Decision 0093, rule 7: each list in one line. An empty list and a missing one print nothing."""
+        """Decision 0093, rule 7: each list in one line, each text in quotes, and a list that isn't whole says so. An empty list and a missing one print nothing."""
         self.assertEqual([line for line in self.said("status")[1].splitlines() if "granted" in line], [])
         answer = copy.deepcopy(self.ANSWER)
         answer["trusted_base"] = [{"binding": "a", "provider": "p", "items": ["the clock", "the machine"]}, {"binding": "b", "provider": "q", "items": []}]
         answer["report"]["obligations"] = {
-            "one": {"status": "passed", "trusted_base": {"items": ["a lemma", "an axiom"], "stated": False}}, "three": {"status": "unknown", "reason": "never-run"},
+            "one": {"status": "passed", "trusted_base": {"items": ["a lemma; or two", 'an "axiom"\\'], "stated": True}}, "three": {"status": "unknown", "reason": "never-run"},
             "two": {"status": "conflict", "trusted_base": {"items": [], "stated": False}}}
         for verb, asked in (("run", answer), ("status", run_run_cases.status_part(answer))):
             with self.subTest(verb=verb):
                 lines = self.said(verb, answer=asked)[1].splitlines()
                 at = lines.index("check one passed")
                 self.assertEqual([lines[at + 1], *(line for line in lines[at + 2:] if "granted" in line)],
-                                 ["  takes for granted, its provider says: a lemma; an axiom", "binding a takes for granted, its provider says: the clock; the machine"])
+                                 ['  takes for granted, its provider says: "a lemma; or two", "an \\"axiom\\"\\\\"', 'binding a takes for granted, its provider says: "the clock", "the machine"'])
+        whole = copy.deepcopy(answer)
+        answer["report"]["obligations"]["one"]["trusted_base"] = {"items": ["a lemma"], "stated": False}
+        self.assertIn('  takes for granted, its provider says: "a lemma". Another result that counts here doesn\'t say what it takes for granted', self.said("status", answer=answer)[1].splitlines())
+        answer = whole
         self.assertEqual(json.loads(self.said("status", "--json", answer=answer)[1].removesuffix(self.aside)), answer)
 
     def test_a_passed_check_that_does_not_count_says_why(self):
@@ -18033,6 +18311,13 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             self.assertEqual([line for line in self.said(verb, answer=asked)[1].splitlines() if "gets the tool" in line],
                              ["no check of binding units gets the tool node. Its version is >=17, and the provider of that binding says that it works with <26",
                               "no check of binding units gets the tool node. Its version is >=17, and dodona.toml asks for =24"])
+        def why_not(version: str, constraint: str) -> str:
+            told = self.said("status", answer=answer | {"not_given": [{"binding": "units", "tool": "node", "version": version, "constraint": constraint, "by": "project"}]})[1]
+            return next(line for line in told.splitlines() if "gets the tool" in line).removeprefix("no check of binding units gets the tool node. ")
+
+        self.assertEqual(why_not("v24.23.0", ">=22"), "Its version is v24.23.0, and dodona.toml asks for >=22. Those can't be compared: a version is numbers with dots between them")
+        self.assertEqual(why_not("24.23.0", "*"), "Its version is 24.23.0, and dodona.toml asks for *. That is no constraint, so it accepts no version")
+        self.assertEqual(why_not("24.23.0", ""), "Its version is 24.23.0, and dodona.toml asks for an empty text. That is no constraint, so it accepts no version")
         for told in (["no check can be made of both.js in binding b. Its provider says: not-mine", "no check can be made of both.js in binding c",  # which provider, where there are two
                       "no check can be made of two.js. Its provider says: multiple-tests: it holds 2", "no check can be made of x"],
                      ["ran 3 of 3 checks: 2 error, 1 refused", "  a ended as error. Its provider says: tool-error", "  b ended as error", "  c ended as refused. The host says: too-many-runs"]):
@@ -18095,7 +18380,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         ruler = {"name": "node", "version": "24.0.0", "path": "there"}
         with patch.object(self.use.shutil, "which", return_value="node-here"), patch.object(self.use, "tool_here", return_value=ruler) as asked:
             ended, told = self.said("site")
-            self.assertEqual((ended, told), (0, "out/site.json names the providers dodona.intent.markdown, dodona.node-test, the tools node and the reference line main\n"
+            self.assertEqual((ended, told), (0, "out/site.json names the providers dodona.intent.markdown, dodona.node-test, the tools node 24.0.0 and the reference line main\n"
                                                 "it leaves out node-packages: there is no folder node_modules in the project\n"))
             asked.assert_called_once_with("node", None, None)
             site = json.loads((self.project / "out/site.json").read_text(encoding="utf-8"))
@@ -18144,7 +18429,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         (installed / "adder/index.js").write_text("module.exports = 1;\n", encoding="utf-8")
 
         tools, told = site()
-        self.assertEqual((tools, "leaves out" in told, "the tools node, node-packages and" in told), ([node, placed], False, True))
+        self.assertEqual((tools, "leaves out" in told, "the tools node 24.0.0, node-packages and" in told), ([node, placed], False, True))
         before, said = asked()
         (installed / "adder/index.js").write_text("module.exports = 2;\n", encoding="utf-8")
         after = asked()[0]
@@ -18315,6 +18600,23 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             with self.assertRaisesRegex(self.use.Refused, "cannot be measured whole: the link .*saw leads out of it$"):
                 self.use.tool_here("ruler", str(runner), "1.0")
 
+    def test_a_version_is_taken_from_a_programs_words_only_where_it_is_certain(self):
+        """The first number with a dot was taken, whatever stood around it: a release candidate counted as its release, and GraalVM for Java 21 as 35.1.
+        The version decides which results count (decision 0092), so one that isn't certain has to come from you."""
+        for said, beside, version in (
+                ("v24.23.0\n", "", "24.23.0"), ("Python 3.12.3\n", "", "3.12.3"), ("go version go1.22.3 linux/arm64\n", "", "1.22.3"), ("jq-1.7.1\n", "", "1.7.1"), ("curl/8.7.1\n", "", "8.7.1"),
+                ("GNU bash, version 5.2.37(1)-release (aarch64)\n", "", "5.2.37"), ("ruler, version 1.2.\nIt needs Python 3.8.\n", "", "1.2"), ("Ruler, it measures\n\nversion: 0.11.0\n", "", "0.11.0"),
+                ("openjdk 21.0.13 2026-10-20 LTS\nOpenJDK Runtime Environment Temurin-21.0.13+11 (build 21.0.13+11-LTS)\n", "", "21.0.13"),
+                ("", "Python 2.7.18\n", "2.7.18"), ("tool 1.2", "3 warnings\n", "1.2"), ("tool 1.2\n", "Python 3.12.3\n", "1.2"),
+                # What touches the number makes another version of it.
+                *((words, "", None) for words in ("v24.0.0-rc.1\n", "v22.0.0-nightly2024\n", "Python 3.14.0rc2\n", "ruler 2.6.10p210\n", "ruler 1.2+3\n", "ruler 1.2.x\n", "ruler 1.2_3\n", "ruler 1.2~3\n",
+                                                  "ruler >=1.2\n", "ruler ^1.2\n", "ruler 3rc1.2\n", "ruler 21+35.1\n", "ruler 1.2-3 made with 3.12.3\n")),
+                # A number in a later line, or beside the answer, can be another program's.
+                ("java 21 2023-09-19\nJava(TM) SE Runtime Environment Oracle GraalVM 21+35.1 (build 21+35-jvmci-23.1-b15)\n", "", None),
+                ("ruler 21\nmade with Python 3.12.3\n", "", None), ("ruler 21\n", "made with Python 3.12.3\n", None)):
+            with self.subTest(said=said, beside=beside), patch.object(self.use.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, said, beside)):
+                self.assertEqual(self.use.version_of("ruler"), version)
+
     def test_a_tool_that_was_updated_in_place_says_its_new_version(self):
         """The site file kept the version from the day it was written, and that version decides which checks get the tool (decision 0092)."""
         itself, now = str(pathlib.Path(sys.executable).resolve()), ".".join(map(str, sys.version_info[:3]))
@@ -18443,11 +18745,39 @@ for line in sys.stdin.buffer:
         self.assertEqual(ended, 0, told)
         for project, reason in ((table("ruler-runner", ">=1") + table("ruler-runner", "<1.4"), "ruler-runner is 1.4, and dodona.toml asks for <1.4. Name another with --tool ruler-runner=PATH"),
                                 (table("ruler-runner", "1.4"), "dodona.toml asks for 1.4, and that is no constraint, so no check would get ruler-runner. dodona's docs/configuration.md says how one is written"),
-                                (table("shelf", ">=1"), "shelf is what stands in the project at shelf. That has the version 0 for a kernel, and dodona.toml asks for >=1")):
+                                (table("ruler-runner", ""), "dodona.toml asks for an empty text, and that is no constraint, so no check would get ruler-runner. dodona's docs/configuration.md says how one is written"),
+                                (table("shelf", ">=1"), "shelf is what stands in the project at shelf. That has the version 0 for a kernel, and dodona.toml asks for >=1"),
+                                # A file that no kernel reads is refused here, in the words of the reference.
+                                *((written, f"no kernel reads this dodona.toml: {why}. dodona's docs/configuration.md says what one may hold") for written, why in (
+                                    ('\n[tool]\nname = "ruler-runner"\nconstraint = ">=1"\n', f"line {len(plain.splitlines()) + 2}: not in the subset of TOML a kernel reads"),
+                                    ('\n[[tool]]\nname = ["ruler-runner"]\nconstraint = ">=1"\n', "a tool needs a name and a constraint, both text"),
+                                    ('\n[[tool]]\nname = "ruler-runner"\n', "a tool needs a name and a constraint, both text"), ('\n[[tool]]\nconstraint = ">=1"\n', "a tool needs a name and a constraint, both text"),
+                                    ('\n[[tool]]\nname = "ruler-runner"\nconstraint = 22\n', f"line {len(plain.splitlines()) + 4}: not in the subset of TOML a kernel reads")))):
             with self.subTest(project=project):
                 ended, told = site(">=1", project=project)
                 self.assertEqual((ended, told.splitlines()[-1]), (2, f"refused: {reason}"))
                 self.assertFalse((self.project / "out/site.json").exists())
+        # A provider that only reads intents makes no check, so what it asks for rules nothing out (a kernel gives its tools to nobody).
+        (self.project / "providers/reader").mkdir()
+        (self.project / "providers/reader/provider.py").write_text(self.RULER.replace("trial.ruler", "trial.reader").replace('"constraint": ">=1"} for tool in ("python", "ruler-runner")', '"constraint": ">=99"} for tool in ("python", "scale")'),
+                                                                   encoding="utf-8")
+        (self.project / "scale").mkdir()
+        (self.project / "scale/a").write_text("a", encoding="utf-8")
+        apart = plain.replace('name = "intents"\nprovider = "trial.ruler"', 'name = "intents"\nprovider = "trial.reader"')
+        self.assertNotEqual(apart, plain)
+        config.write_text(apart + table("scale", ">=9"), encoding="utf-8", newline="\n")
+        (runner.parent / "provider.py").write_text(self.RULER, encoding="utf-8")
+        named = ("site", "--tool", f"python={sys.executable}", "--tool", "ruler-runner=providers/ruler/runner", "--tool-version", "ruler-runner=1.4", "--tool", "scale=scale", "--tool-version", "scale=1.0")
+        ended, told = self.said(*named)
+        self.assertEqual(ended, 0, told)
+        # A manifest can name a tool twice, and then both entries hold.
+        for first, last in (("<3", ">=1"), (">=1", "<3")):
+            with self.subTest(first=first, last=last):
+                twice = self.RULER.replace('"constraint": ">=1"} for tool in ("python", "ruler-runner")]', '"constraint": ">=1"} for tool in ("python", "ruler-runner")] + [{"name": "python", "constraint": limit} for limit in ' + repr((first, last)) + "]")
+                self.assertNotEqual(twice, self.RULER)
+                (runner.parent / "provider.py").write_text(twice, encoding="utf-8")
+                ended, told = self.said(*named)
+                self.assertEqual((ended, "works with <3" in told.splitlines()[-1]), (2, True), told)
         # Nor does a provider have to state one.
         (runner.parent / "provider.py").write_text(self.RULER.replace(', "constraint": ">=1"', ""), encoding="utf-8")
         config.write_text(plain, encoding="utf-8", newline="\n")
@@ -18516,6 +18846,107 @@ class SiteFileTests(unittest.TestCase):
         }.items():
             with self.subTest(told=told):
                 self.assertEqual(misfit(wrong), told)
+
+
+class Stage0EvidenceTests(unittest.TestCase):
+    """`tools/host.py conclude` records of a result what a kernel's `run` records, or the same check would say less from there."""
+
+    def test_a_result_keeps_how_far_it_looked_and_what_it_takes_for_granted(self):
+        from contextlib import redirect_stdout
+        import host
+        said = {"says nothing": {}, "says both": {"reach": {"finished": True, "stated": {"depth": 12}}, "trusted_base": ["the clock is right"]}}
+        written = {}
+
+        def kernel(_command, sub, asked):
+            if sub == "ledger-append":
+                written[asked["body"]["obligation"]] = asked["body"]
+            return {"core_key": "k"}
+
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()):
+            root = pathlib.Path(folder).resolve()
+            (root / "runs.json").write_text(json.dumps({"measured": {}, "pending": [], "executor": "e"}), encoding="utf-8")
+            with patch.multiple(host, ROOT=root, lock_tools=lambda: ([], {}), Session=mock.MagicMock(), kernel=kernel, inputs_of=lambda obligation, files: [], preimage=lambda *given: {}, platform_name=lambda: "linux/x86_64",
+                                list_project=lambda session, root: ([{"name": name} for name in said], []),
+                                drive_check=lambda session, obligation, *given: {"final": {"verdict": "passed", "strength": {"rank": 3}, **said[obligation["name"]]}}):
+                host.conclude(argparse.Namespace(runs=root, ledger="l", writer="w", kernel=[]))
+        self.assertEqual({name: {field: body[field] for field in ("reach", "trusted_base") if field in body} for name, body in written.items()}, said)
+
+
+class AskedWithoutAToolTests(unittest.TestCase):
+    """Part 3 of the provider kit asks again without each tool that a check used, and hands over no tool that the provider itself rules out
+    (decision 0092, point 7). A table says what comes back without which tool, so no kernel and no provider is started."""
+
+    LISTED = [{"name": "stops", "verdict": "error"}, {"name": "sound::defect:x", "verdict": "passed", "defect_of": "sound"},
+              {"name": "sound", "verdict": "passed"}, {"name": "other", "verdict": "passed"}, {"name": "broken", "verdict": "failed"}]
+    USED = {"stops": {"ruler"}, "sound::defect:x": {"ruler", "saw"}, "sound": {"ruler"}, "other": {"ruler"}, "broken": {"ruler", "saw"}}
+
+    def answers(self, manifest: dict, site=None):
+        part = run_provider_kit.provider_answers
+        return part.Answers([], manifest, None, site, pathlib.Path("no folder"), platform={}, deadline_ms=1, report=run_provider_kit.Report((run_provider_kit.FIXTURE,)),
+                            enumerate_in=None, misfits=None, identity=run_provider_kit.observed_identity)
+
+    def judged(self, says: dict | None = None, used: dict | None = None, in_place: dict | None = None):
+        """What the step finds, and in order what it asked for: the tools that were missing, the check and the kernel."""
+        answers, asked = self.answers({}), []
+        answers.fixture, answers.in_place = {"obligations": self.LISTED}, in_place or {}
+        answers.tools = given = [{"name": name} for name in ("ruler", "saw", "spare")]
+        answers.used = self.USED if used is None else used
+        answers.ask = lambda: {one["name"]: {"name": one["name"]} for one in self.LISTED}
+
+        def through(kernel: str, obligation: dict):
+            missing = "+".join(tool["name"] for tool in given if tool not in answers.tools)
+            asked.append((missing, obligation["name"], kernel))
+            return run_provider_kit.provider_answers.Reply((says or {}).get((missing, obligation["name"]), "unsupported"), ("a run",), {"finished": True})
+
+        answers.through = through
+        answers.step("without-a-tool", answers.without_a_tool)
+        self.assertEqual([tool["name"] for tool in answers.tools], ["ruler", "saw", "spare"], "the tools afterwards")
+        return answers.report, asked
+
+    def test_each_tool_is_left_out_in_turn_for_a_check_of_each_verdict_that_used_it(self):
+        report, asked = self.judged()
+        self.assertEqual(asked, [(tool, name, kernel) for tool, name in (("ruler", "sound"), ("ruler", "broken"), ("saw", "broken"), ("saw", "sound::defect:x"))
+                                 for kernel in ("first", "second")])
+        self.assertEqual(report.evidence["asked_without"], {"ruler": ["broken", "sound"], "saw": ["broken", "sound::defect:x"]})
+        self.assertEqual((report.broken, report.missed, report.held), ({}, {}, {"without-a-tool"}))
+
+    def test_no_answer_or_the_expected_one_is_right_and_any_other_is_not(self):
+        for name, said, broken in (("sound", "unsupported", None), ("sound", "error", None), ("sound", "passed", None), ("sound", "failed", "another-verdict"),
+                                   ("broken", "failed", None), ("broken", "passed", "another-verdict"), ("sound", "refused: tool-not-in-key", "refused")):
+            with self.subTest(name=name, said=said):
+                report, _ = self.judged({("ruler", name): said})
+                self.assertEqual([reason for _, reason in report.broken], [broken] if broken else [])
+
+    def test_a_check_may_fail_where_the_project_lacks_what_it_needs(self):
+        for name, said, broken in (("sound::defect:x", "failed", None), ("broken", "passed", "another-verdict")):
+            with self.subTest(name=name, said=said):
+                report, _ = self.judged({("saw", name): said}, in_place={"saw": "its/folder"})
+                self.assertEqual([reason for _, reason in report.broken], [broken] if broken else [])
+
+    def test_where_no_run_was_seen_nothing_was_left_out(self):
+        report, asked = self.judged(used={"sound": set()})
+        self.assertEqual((asked, report.held, list(report.missed)), ([], set(), ["without-a-tool"]))
+
+    def test_a_tool_that_its_provider_rules_out_is_not_handed_over(self):
+        ruler = lambda *constraints, **more: [{"name": "ruler", "constraint": constraint, **more} for constraint in constraints]
+        with tempfile.TemporaryDirectory() as folder:
+            tmp = pathlib.Path(folder)
+            for name in ("one", "two", "ruler"):
+                (tmp / name).write_text(name, encoding="utf-8")
+            for tools, version, expected in ((ruler(">=1"), "1", "handed over"), (ruler(">=1"), ">=1.5", "handed over"), (ruler(">=1"), "0.9", ">=1"), (ruler(">=1"), "v1", ">=1"),
+                                             (ruler(">=2", ">=1"), "1", ">=2"), (ruler(">=1", ">=3"), "1", ">=3"), (ruler(">=1", in_project="its/folder"), "0", "handed over")):
+                (tmp / "site.json").write_text(json.dumps({
+                    "kernels": {"first": {"command": ["one"], "path": str(tmp / "one")}, "second": {"command": ["two"], "path": str(tmp / "two")}},
+                    "executor": {"command": ["run"], "supplied_by": "this test"}, "tools": [{"name": "ruler", "version": version, "path": str(tmp / "ruler")}]}), encoding="utf-8")
+                answers = self.answers({"tools": tools}, tmp / "site.json")
+                answers.fixture = {"tools": ["ruler"]}
+                try:
+                    answers.read_site()
+                    found = "handed over"
+                except run_provider_kit.provider_answers.Unseen as err:
+                    found = str(err).rpartition("asks for '")[2].partition("'")[0]
+                with self.subTest(tools=tools, version=version):
+                    self.assertEqual(found, expected)
 
 
 class PinnedExecutorTests(unittest.TestCase):
@@ -20505,6 +20936,8 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(AttemptListTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceConfirmationTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(SiteFileTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(Stage0EvidenceTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(AskedWithoutAToolTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PinnedExecutorTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ObservationReportTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TrialObservationTests))

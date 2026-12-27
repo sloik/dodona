@@ -26,6 +26,9 @@ run that must not start was started, and no process the provider started is
 still running. The mode and the way a run ends are given in the environment,
 not on any command line.
 
+A case that holds a field this judge doesn't know ends as `UNFINISHED`: were it
+passed over, the case would match for nothing.
+
 Only a completed answer is judged: the host exited 0 within its time and
 printed one JSON object with a string `outcome`. A host that could not start,
 ran out of time (it is ended through subprocess.run's own handle on the process
@@ -78,6 +81,15 @@ HOST_SECONDS = 120
 RECORD_LIMIT = 1 << 26  # the largest transcript or run record the fixture writes, with every many_inputs entry
 ANSWER_LIMIT = 1 << 20  # the most of the host's standard output that is ever read
 Unobserved = observing.Unobserved
+# What a case sets up, and what it expects of the host.
+SETS_UP = frozenset({"mode", "run", "why", "not_on", "deadline_ms", "change_input", "names_a_missing_file", "names_a_missing_spec", "second_input", "many_inputs",
+                     "non_ascii_input", "whole_input", "input_text"})
+EXPECTED = frozenset({"outcome", "verdict", "reason", "reach", "runs", "asked_to_interpret", "distinct_run_keys"})
+
+
+def not_compared(case: dict) -> list[str]:
+    """The fields of a case that this judge would pass over."""
+    return sorted(case.keys() - SETS_UP - EXPECTED)
 
 
 def preflight(case: dict) -> bool:
@@ -134,6 +146,15 @@ CANNOT_SEE_SHUTDOWN = {"stops-reading", "too-slow"}
 
 def judge(case: dict, host: list[str], tmp: pathlib.Path) -> tuple[list[str], list[str]]:
     """Run one case in its private folder: what the host got wrong, and what left the case unfinished."""
+    if unknown := not_compared(case):
+        return [], [f"the case holds what this judge does not compare: {', '.join(unknown)}"]
+    problems, unfinished, seen = observe(case, host, tmp)
+    return problems + (differences(case, seen) if seen is not None else []), unfinished
+
+
+def observe(case: dict, host: list[str], tmp: pathlib.Path) -> tuple[list[str], list[str], dict | None]:
+    """Run one case: what the fixture saw go wrong, what left the case unfinished, and what the host was given, did and
+    answered. That is None without a completed answer, and then nothing more is judged."""
     problems: list[str] = []
     unfinished: list[str] = []
     nonce = secrets.token_hex(16)  # this case's: an acknowledgment left by any other case or run is not this one's
@@ -235,16 +256,20 @@ def judge(case: dict, host: list[str], tmp: pathlib.Path) -> tuple[list[str], li
         gone_wrong, gone_unfinished = observing.watch_fixture(tmp, nonce, work)
         problems += gone_wrong
         unfinished += gone_unfinished
-    answer = seen_by["answer"]
-    if answer is None:
-        return problems, unfinished  # no completed answer: nothing below is judged
-    transcript, given_and_printed = seen_by["transcript"], seen_by["given"]
+    return problems, unfinished, None if seen_by["answer"] is None else {**seen_by, "obligation": obligation, "inputs": inputs, "tools": tools}
+
+
+def differences(case: dict, seen: dict) -> list[str]:
+    """Where what was observed isn't what the case expects and the contract says."""
+    problems: list[str] = []
+    answer, transcript, given_and_printed = seen["answer"], seen["transcript"], seen["given"]
+    obligation, inputs, tools = seen["obligation"], seen["inputs"], seen["tools"]
     got_msgs = [r for r in transcript if "got" in r]
     described = [r["described"] for r in transcript if "described" in r]
     started = [r for r in given_and_printed if "number" in r]
     printed = [r["printed"] for r in given_and_printed if "printed" in r]
-    want = {k: case[k] for k in ("outcome", "verdict", "reason") if k in case}
-    want["reach"] = case.get("reach", "not-stated") if case.get("verdict") in ("passed", "failed") else None
+    want = {k: case.get(k) for k in ("outcome", "verdict", "reason")}  # what a case doesn't expect, a host may not say
+    want["reach"] = case.get("reach", "not-stated" if case.get("verdict") in ("passed", "failed") else None)
     if not same({k: answer.get(k) for k in want}, want):
         problems.append(f"expected {want}, got {{{', '.join(f'{k!r}: {answer.get(k)!r}' for k in want)}}}")
     if case.get("reason") in ("unknown-file", "bad-input"):
@@ -301,11 +326,11 @@ def judge(case: dict, host: list[str], tmp: pathlib.Path) -> tuple[list[str], li
         problems.append("the provider received an oversized run result")
     elif results:
         problems.append("the provider was asked to interpret a report the host should have withheld")
-    if "asked_to_interpret" in case and bool(results) != case["asked_to_interpret"]:
+    if "asked_to_interpret" in case and not same(bool(results), case["asked_to_interpret"]):
         problems.append(f"the provider was {'given' if results else 'not given'} a run's report")
     if "distinct_run_keys" in case and len({g.get("run_key") for g in started}) != case["distinct_run_keys"]:
         problems.append(f"expected {case['distinct_run_keys']} runs each under its own key")
-    return problems, unfinished
+    return problems
 
 
 def main() -> int:

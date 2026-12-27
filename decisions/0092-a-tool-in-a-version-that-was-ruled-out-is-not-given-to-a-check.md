@@ -6,13 +6,16 @@ date: 2026-12-27
 governs:
   - conformance/README.md
   - conformance/project/
+  - conformance/provider/
   - docs/configuration.md
   - docs/writing-a-provider.md
   - protocol/project-status.schema.json
+  - protocol/provider-manifest.schema.json
   - tools/use.py
 supersedes: []
 amends:
   - "0034"
+  - "0072"
 ---
 
 # 0092. A tool in a version that was ruled out is not given to a check
@@ -23,7 +26,7 @@ A provider's manifest names the tools it works with, and for each a `constraint`
 
 Such a result is bound to the exact bytes of the tool, so it is never taken for one of another version. What nobody does is compare what was said to be acceptable with what was used.
 
-A provider can look at the version itself and answer `unsupported`, and [the guide](../docs/writing-a-provider.md) advises it. `tools/use.py site` refuses a tool outside its provider's constraint. Neither is enough. A provider may forget to look, a site file can be written in another way, and it is the kernel that says what counts.
+A provider can look at the version itself and answer `unsupported`, and [the guide](../docs/writing-a-provider.md) advised it. `tools/use.py site` refuses a tool outside its provider's constraint. Neither is enough. A provider may forget to look, a site file can be written in another way, and it is the kernel that says what counts.
 
 ## Decision
 
@@ -38,13 +41,21 @@ Nothing about the version is written into a ledger. Each `status` and each `run`
 - **A pass that was recorded with this tool doesn't count** while the site states a version that is ruled out.
 - **The same pass counts again** as soon as the site states one that fits. Nothing has to run, and no old note says that the check can't be made.
 
+A provider that answers `unsupported` because of the version leaves just such a note, under a key that doesn't hold the version. So the guide no longer advises that.
+
 **3. A site may state a floor instead of a version,** such as `>=21.0.13`. dodona's own site does so for Java and Node, whose builds change without notice. A floor stands for that version and every later one, so a constraint accepts it only if it accepts all of them: `>=17` does, `>=17,<26` and `=21.0.13` don't.
 
-**4. What can't be compared isn't given.** No constraint accepts a version that breaks the grammar, such as `v24.23.0` or `21.0.13+11`, and a constraint that breaks it, such as `*`, accepts no version. A site then has to state the version in numbers, `24.23.0`. A `constraint` that isn't text at all is refused where it stands: a manifest that holds one is `bad-manifest`. In the project's file every `[[tool]]` has a `name` and a `constraint`, both text, or the file is `bad-project`.
+**4. What can't be compared isn't given.** No constraint accepts a version that breaks the grammar, such as `v24.23.0` or `21.0.13+11`, and a constraint that breaks it, such as `*`, accepts no version. A site then has to state the version in numbers, `24.23.0`. A `constraint` that isn't text at all is refused where it stands: a manifest that holds one is `bad-manifest`. So is a manifest whose `in_project` isn't text or is empty, because that field decides whether the constraint beside it is compared. In the project's file every `[[tool]]` has a `name` and a `constraint`, both text, or the file is `bad-project`.
 
 **5. The report says which tools were not given, and why.** `status` and `run` get the field `not_given`. It has one entry for each binding, tool and constraint that ruled the tool out: `binding`, `tool`, the `version` that the site states, the `constraint`, and `by`, which is `provider` or `project`. A tool that the site doesn't have at all isn't in it.
 
 **6. Numbers are compared by their digits, whatever their length.** A program that reads them into a number of its own may round a long one or refuse it.
+
+**7. The provider kit judges a provider by the same rules** ([0072](0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md), part 3). Both verifiers shipped here failed the third of these when it was written:
+
+- **A constraint outside the grammar breaks the manifest's schema,** so its author hears of it from the kit and not from a project where no check gets the tool.
+- **A tool that the provider's own manifest rules out isn't handed over.** The answers are not run then. The site file is the reason, and not the provider.
+- **Each tool that a run used is left out once** (the rule `without-a-tool`). Two checks are asked again without it, one that is expected to pass and one that is expected to fail. The provider may say that it has no answer, or reach the expected verdict in another way. A run with the missing tool breaks the rule, and so does the other verdict. Where the tool stands in the project a check may also fail, because a project may lack it.
 
 ## What this does not settle
 
@@ -75,3 +86,4 @@ Nothing about the version is written into a ledger. Each `status` and each `run`
 - A check that stays `unsupported`, or has to run again, although the site states the right version again.
 - A tool in `not_given` that a check got, or one that was ruled out and isn't there.
 - A provider or a site in use that can't state a version in numbers.
+- A sound provider that breaks `without-a-tool`, for example because its tool has another task than its checks.

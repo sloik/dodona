@@ -16,6 +16,8 @@ completed with mismatches, and 2 if it did not complete or no check ran.
 Output that is not JSON from a kernel that exited with 0 is a wrong answer.
 Two cases judge a failed write. An exit above 0 for an unwritable folder is
 a mismatch. Only the deliberately short write expects exit 2 with no answer.
+A field of the case files that this judge doesn't know ends the run as
+`UNFINISHED` too: were it passed over, a check would match for nothing.
 A check this system cannot set up is printed as SKIPPED with the reason, is not
 counted among the checks, and is named in the summary's `skipped`. A skip does
 not change the exit status: a run with every other check matched exits 0, and
@@ -44,6 +46,36 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 WRITER_MISMATCH = 3
 HELD_WAIT_MS = 1500
 SHORT_WRITE = "a short write leaves only whole entries and a guarded retry works"
+APPENDED = {"append", "identity", "file", "then"}
+KNOWN = {  # the parts of each case file and the fields of each part; `about` and `note` are for a reader
+    "cases.json": {"about": None, "append": {"kind", "body"}, "entries": {"entry", "identity", "line"}, "file": None, "damage": {"name", "how", "expect", "note"}},
+    "more-damage.json": {"about": None, "damage": {"name", "file", "expect", "note"}, "unlisted_kind": APPENDED, "deepest": APPENDED, "bad_requests": {"name", "request", "body_levels"}},
+}
+
+
+def not_compared(name: str, spec: dict) -> list[str]:
+    """What a case file holds and this judge would pass over."""
+    parts = KNOWN[name]
+    unknown = {part for part in spec if part not in parts}
+    for part, fields in parts.items():
+        held = spec.get(part)
+        for item in (held if isinstance(held, list) else [held]) if fields is not None else ():
+            unknown |= {f"{part}.{field}" for field in item.keys() - fields}
+            unknown |= {f"{part}.then.{field}" for field in item.get("then", {}).keys() - {"append", "file"}}
+    return sorted(unknown)
+
+
+def same(a, b) -> bool:
+    """Equal as JSON text, so a boolean never stands in for a number, nor a float for an integer."""
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+def cases_of(name: str) -> dict:
+    """A case file, if this judge compares all that it holds."""
+    spec = json.loads((ROOT / "conformance" / "ledger" / name).read_text(encoding="utf-8"))
+    if unknown := not_compared(name, spec):
+        raise Unfinished(f"{name} holds what this judge does not compare: {', '.join(unknown)}")
+    return spec
 
 
 class Deep(dict):
@@ -172,7 +204,7 @@ def main() -> int:
 
     stopped = Stopped()
     with stopped, tempfile.TemporaryDirectory() as tmp:
-        spec = json.loads((ROOT / "conformance" / "ledger" / "cases.json").read_text(encoding="utf-8"))
+        spec, more = cases_of("cases.json"), cases_of("more-damage.json")
         good = spec["file"].encode("utf-8")
         lines = good.splitlines(keepends=True)
         last_id = spec["entries"][-1]["identity"]
@@ -193,17 +225,20 @@ def main() -> int:
 
         # Appending through the kernel must give exactly the reference bytes.
         built = folder / "built.ledger"
-        identities = []
+        identities, added, before = [], [], b""
         for item in spec["append"]:
             answer = ask(command, "ledger-append", {"ledger": str(built), "kind": item["kind"], "body": item["body"], "wait_ms": 2000})
             identities.append(answer.get("appended") if isinstance(answer, dict) else None)
+            now = built.read_bytes() if built.exists() else b""
+            added.append(now.removeprefix(before))
+            before = now
         check("appended entries have the expected identities", identities == [e["identity"] for e in spec["entries"]], str(identities))
-        check("the file is byte for byte the reference file", built.exists() and built.read_bytes() == good)
+        check("the file is byte for byte the reference file", before == good and added == [e["line"].encode("utf-8") for e in spec["entries"]])
         answer = read(built)
         check("reading it back gives the entries", isinstance(answer, dict) and answer.get("torn") is False
-              and answer.get("entries") == [e["entry"] for e in spec["entries"]], str(summary(answer)))
-        check("a ledger that does not exist is empty", summary(read(folder / "absent.ledger")) == {"torn": False, "entries": 0})
-        check("an empty file is empty", summary(read(fresh("empty.ledger", b""))) == {"torn": False, "entries": 0})
+              and same(answer.get("entries"), [e["entry"] for e in spec["entries"]]), str(summary(answer)))
+        check("a ledger that does not exist is empty", same(summary(read(folder / "absent.ledger")), {"torn": False, "entries": 0}))
+        check("an empty file is empty", same(summary(read(fresh("empty.ledger", b""))), {"torn": False, "entries": 0}))
 
         extra = {"previous": last_id, "kind": "evidence", "body": {"obligation": "ob-9", "verdict": "passed"}}
         first, second = spec["append"][:2]
@@ -246,7 +281,7 @@ def main() -> int:
                 for cut in range(1, len(lines[-1])):
                     path = fresh(f"torn-{cut}.ledger", good[:-cut])
                     got = summary(read(path))
-                    if got != want:
+                    if not same(got, want):
                         wrong.append((cut, got))
                         continue
                     # Appending to a torn ledger drops the torn bytes and carries on from the last whole entry.
@@ -269,18 +304,17 @@ def main() -> int:
                 "append-entry-by-hand": lambda: good + line(extra),
             }[how]()
             got = summary(read(fresh("damaged.ledger", data)))
-            check(case["name"], got == want, f"expected {want}, got {got}")
+            check(case["name"], same(got, want), f"expected {want}, got {got}")
             if "refused" in want:
                 refused = ask(command, "ledger-append", {"ledger": str(folder / "damaged.ledger"), "kind": "evidence", "body": {}, "wait_ms": 500})
                 check(case["name"] + ": and nothing can be appended to it", refused == {"refused": "corrupt"}, str(refused))
 
         # More damage: each case is a whole file with the answer a reader must give.
-        more = json.loads((ROOT / "conformance" / "ledger" / "more-damage.json").read_text(encoding="utf-8"))
         for case in more["damage"]:
             data, want = case["file"].encode("utf-8"), case["expect"]
             path = fresh("more.ledger", data)
             got = summary(read(path))
-            check(case["name"], got == want, f"expected {want}, got {got}")
+            check(case["name"], same(got, want), f"expected {want}, got {got}")
             if "refused" in want:
                 refused = ask(command, "ledger-append", {"ledger": str(path), "kind": "evidence", "body": {}, "wait_ms": 500})
                 check(case["name"] + ": and nothing can be appended to it", refused == {"refused": "corrupt"} and path.read_bytes() == data

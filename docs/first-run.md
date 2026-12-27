@@ -38,11 +38,11 @@ A **provider** knows one kind of tool or file. The two you copied read Node's te
 ```console
 $ python3 -m pip install -q --target out/python --require-hashes -r ../dodona/.github/schema-validator.txt
 $ python3 ../dodona/tools/use.py site
-out/site.json names the providers dodona.intent.markdown, dodona.node-test, the tools node and the reference line main
+out/site.json names the providers dodona.intent.markdown, dodona.node-test, the tools node … and the reference line main
 it leaves out node-packages: there is no folder node_modules in the project
 ```
 
-The first command puts the package that checks `policy.toml` into this project's `out/` folder and nowhere else. The second writes the **site file**. It says where Node is, and on which line of your repository the policy stands that yours is compared with: `main`, unless you end the command with `--line NAME`. `greet` loads no package from npm, so nothing is missing there ([a project that does](#your-own-project)). Do it again after you update Node. If it refuses your Node, unpack a build from nodejs.org anywhere and end the command with `--tool node=PATH`, where PATH leads to the file `bin/node` in it (on Windows `node.exe`). `out/` is about this machine, so it is not committed.
+The first command puts the package that checks `policy.toml` into this project's `out/` folder and nowhere else. The second writes the **site file**. It says where Node is and which version Node says it has (this page shows `…` for it), and on which line of your repository the policy stands that yours is compared with: `main`, unless you end the command with `--line NAME`. `greet` loads no package from npm, so nothing is missing there ([a project that does](#your-own-project)). Do it again after you update Node. If it refuses your Node, unpack a build from nodejs.org anywhere and end the command with `--tool node=PATH`, where PATH leads to the file `bin/node` in it (on Windows `node.exe`). `out/` is about this machine, so it is not committed.
 
 ## 3. Commit, and ask
 
@@ -58,12 +58,12 @@ intent 0001 draft, not shown: criterion 1
   no confirmation counts for this intent and its checks as they are now: sha256:cf313eebed37d250a74c4202660cc0485416f804452d5ae5ad77d2b88caa014c
 check tests/greet.test.js::greets by name unknown (never-run: no result yet for these exact files, tools and provider)
 check tests/greet.test.js::greets by name::defect:the name is forgotten unknown (never-run: no result yet for these exact files, tools and provider)
-binding intents takes for granted, its provider says: the intent files are read as the repository holds them
-binding tests takes for granted, its provider says: the Node runtime runs the test and reports its result correctly; the test shows the property on the examples it runs, and no more
+binding intents takes for granted, its provider says: "the intent files are read as the repository holds them"
+binding tests takes for granted, its provider says: "the Node runtime runs the test and reports its result correctly", "the test shows the property on the examples it runs, and no more"
 policy the same as on refs/heads/main
 ```
 
-`unknown` is not a failure. Nothing has run, so nothing is shown, and the ledger that keeps results, `out/dodona.ledger`, is made by the first run. `status` never runs anything. It judges the files as they are on disk, committed or not. Only the policy is compared with a commit, and in a repository that has an `origin` with `origin`'s ([your own project](#your-own-project)).
+`unknown` is not a failure. Nothing has run, so nothing is shown, and the ledger that keeps results, `out/dodona.ledger`, is made by the first run. `status` runs no check. It starts the providers, which list the checks and the intents, and asks each tool for its version. It judges the files as they are on disk, committed or not. Only the policy is compared with a commit, and in a repository that has an `origin` with `origin`'s ([your own project](#your-own-project)).
 
 ## 4. Run the test
 
@@ -75,8 +75,8 @@ intent 0001 draft
   no confirmation counts for this intent and its checks as they are now: sha256:cf313eebed37d250a74c4202660cc0485416f804452d5ae5ad77d2b88caa014c
 check tests/greet.test.js::greets by name passed
 check tests/greet.test.js::greets by name::defect:the name is forgotten passed
-binding intents takes for granted, its provider says: the intent files are read as the repository holds them
-binding tests takes for granted, its provider says: the Node runtime runs the test and reports its result correctly; the test shows the property on the examples it runs, and no more
+binding intents takes for granted, its provider says: "the intent files are read as the repository holds them"
+binding tests takes for granted, its provider says: "the Node runtime runs the test and reports its result correctly", "the test shows the property on the examples it runs, and no more"
 ran 2 of 2 checks: 2 passed
 policy the same as on refs/heads/main
 ```
@@ -111,8 +111,8 @@ intent 0001 fulfilled
   evidence: sampled, separation: self (match-check), 0 of 3 acts apart or better
 check tests/greet.test.js::greets by name passed
 check tests/greet.test.js::greets by name::defect:the name is forgotten passed
-binding intents takes for granted, its provider says: the intent files are read as the repository holds them
-binding tests takes for granted, its provider says: the Node runtime runs the test and reports its result correctly; the test shows the property on the examples it runs, and no more
+binding intents takes for granted, its provider says: "the intent files are read as the repository holds them"
+binding tests takes for granted, its provider says: "the Node runtime runs the test and reports its result correctly", "the test shows the property on the examples it runs, and no more"
 policy the same as on refs/heads/main
 ```
 
@@ -141,8 +141,8 @@ intent 0001 open, not shown: criterion 1
   evidence: none, separation: self (match-check), 0 of 3 acts apart or better
 check tests/greet.test.js::greets by name unknown (never-run: no result yet for these exact files, tools and provider)
 check tests/greet.test.js::greets by name::defect:the name is forgotten unknown (never-run: no result yet for these exact files, tools and provider)
-binding intents takes for granted, its provider says: the intent files are read as the repository holds them
-binding tests takes for granted, its provider says: the Node runtime runs the test and reports its result correctly; the test shows the property on the examples it runs, and no more
+binding intents takes for granted, its provider says: "the intent files are read as the repository holds them"
+binding tests takes for granted, its provider says: "the Node runtime runs the test and reports its result correctly", "the test shows the property on the examples it runs, and no more"
 policy the same as on refs/heads/main
 $ python3 ../dodona/tools/use.py run
 project failed
@@ -151,8 +151,8 @@ intent 0001 open, not shown: criterion 1
 check tests/greet.test.js::greets by name failed
   what it printed is in out/pinned-runs/r1-…/captured.txt
 check tests/greet.test.js::greets by name::defect:the name is forgotten unknown (error). Its provider says: stale-defect
-binding intents takes for granted, its provider says: the intent files are read as the repository holds them
-binding tests takes for granted, its provider says: the Node runtime runs the test and reports its result correctly; the test shows the property on the examples it runs, and no more
+binding intents takes for granted, its provider says: "the intent files are read as the repository holds them"
+binding tests takes for granted, its provider says: "the Node runtime runs the test and reports its result correctly", "the test shows the property on the examples it runs, and no more"
 ran 2 of 2 checks: 1 failed, 1 error
   tests/greet.test.js::greets by name::defect:the name is forgotten ended as error. Its provider says: stale-defect
   what it printed is in out/pinned-runs/r1-…/captured.txt
@@ -173,8 +173,8 @@ intent 0001 fulfilled
   evidence: sampled, separation: self (match-check), 0 of 3 acts apart or better
 check tests/greet.test.js::greets by name passed
 check tests/greet.test.js::greets by name::defect:the name is forgotten passed
-binding intents takes for granted, its provider says: the intent files are read as the repository holds them
-binding tests takes for granted, its provider says: the Node runtime runs the test and reports its result correctly; the test shows the property on the examples it runs, and no more
+binding intents takes for granted, its provider says: "the intent files are read as the repository holds them"
+binding tests takes for granted, its provider says: "the Node runtime runs the test and reports its result correctly", "the test shows the property on the examples it runs, and no more"
 ran 0 of 2 checks: 2 had a result already
 policy the same as on refs/heads/main
 ```
@@ -201,8 +201,8 @@ check tests/greet.test.js::greets by name passed
   it does not count: a check with a mistake planted for it has not passed
 check tests/greet.test.js::greets by name::defect:the name is forgotten failed
   what it printed is in out/pinned-runs/r1-…/captured.txt
-binding intents takes for granted, its provider says: the intent files are read as the repository holds them
-binding tests takes for granted, its provider says: the Node runtime runs the test and reports its result correctly; the test shows the property on the examples it runs, and no more
+binding intents takes for granted, its provider says: "the intent files are read as the repository holds them"
+binding tests takes for granted, its provider says: "the Node runtime runs the test and reports its result correctly", "the test shows the property on the examples it runs, and no more"
 ran 2 of 2 checks: 1 passed, 1 failed
 policy the same as on refs/heads/main
 $ git restore tests/greet.test.js
@@ -299,8 +299,8 @@ check tests/bye.test.js::says goodbye by name passed
 check tests/bye.test.js::says goodbye by name::defect:the name is forgotten passed
 check tests/greet.test.js::greets by name passed
 check tests/greet.test.js::greets by name::defect:the name is forgotten passed
-binding intents takes for granted, its provider says: the intent files are read as the repository holds them
-binding tests takes for granted, its provider says: the Node runtime runs the test and reports its result correctly; the test shows the property on the examples it runs, and no more
+binding intents takes for granted, its provider says: "the intent files are read as the repository holds them"
+binding tests takes for granted, its provider says: "the Node runtime runs the test and reports its result correctly", "the test shows the property on the examples it runs, and no more"
 ran 4 of 4 checks: 4 passed
 policy the same as on refs/heads/main
 ```
@@ -335,8 +335,8 @@ check tests/bye.test.js::says goodbye by name passed
 check tests/bye.test.js::says goodbye by name::defect:the name is forgotten passed
 check tests/greet.test.js::greets by name passed
 check tests/greet.test.js::greets by name::defect:the name is forgotten passed
-binding intents takes for granted, its provider says: the intent files are read as the repository holds them
-binding tests takes for granted, its provider says: the Node runtime runs the test and reports its result correctly; the test shows the property on the examples it runs, and no more
+binding intents takes for granted, its provider says: "the intent files are read as the repository holds them"
+binding tests takes for granted, its provider says: "the Node runtime runs the test and reports its result correctly", "the test shows the property on the examples it runs, and no more"
 policy the same as on refs/heads/main
 ```
 
@@ -361,8 +361,8 @@ policy the same as on refs/heads/main
 | project `failed` | Something it requires has failed |
 | project `nothing-required` | `policy.toml` requires no intent. That is never a pass |
 | project `unknown` | Anything else. Each doubt, each missing result and each missing agreement is named |
-| `no check of binding … gets the tool …` | The version in your site file is one that the provider or a `[[tool]]` in `dodona.toml` rules out, or one that can't be compared with what they ask for. A check that needs the tool gets no answer, and what it passed with that version doesn't count |
-| `binding … takes for granted, its provider says: …` | What every result of that binding rests on and dodona hasn't checked, in its provider's words. Indented under a check, it is about the results of that check |
+| `no check of binding … gets the tool …` | The version in your site file is one that the provider or a `[[tool]]` in `dodona.toml` rules out, or one that can't be compared with what they ask for, and then the line says so. A check that needs the tool gets no answer, and what it passed with that version doesn't count |
+| `binding … takes for granted, its provider says: …` | What every result of that binding rests on and dodona hasn't checked, in its provider's words, each text in quotes. Indented under a check, it is about the results of that check. The line says so if another result that counts there doesn't say what it takes for granted |
 | `policy the same as on …` | Where the policy was read that yours was compared with: `refs/heads/` is your own copy, `refs/remotes/origin/` is `origin`'s as last fetched. If it says `compared with nothing`, a doubt says so too, and the project doesn't pass. The same goes for `not the same`, unless somebody approved the change in `owner.ledger`. The line then says so, and [you should look at the change yourself](#what-this-does-not-show) |
 
 If several of an intent's words fit, it gets the one that stands first in this table. Other words come up in other projects. [MODEL.md](../MODEL.md) has them all.

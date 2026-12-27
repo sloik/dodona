@@ -38,7 +38,7 @@ Two cases show what that costs:
 4. **A missing list isn't an empty one.** An empty list says that this result takes nothing for granted beyond what its provider always does. A missing list says nothing.
 5. **The report gives the list of each provider** that it asked, as its manifest has it now, with the binding that names the provider. It isn't mixed into the lists of the checks, so a reader can tell what always holds from what one result adds. It isn't copied into the ledger either: a provider's code is part of the core key, so no result counts beside the list of another version.
 6. **They are shown and not judged.** No list changes a status, a level or what a policy asks for. A kernel compares the texts for equality and reads nothing else in them.
-7. **`tools/use.py` prints them,** each list in one line, and each text as its provider's word. An empty list and a missing one print nothing. `--json` has both.
+7. **`tools/use.py` prints them** as their provider's word, each list in one line and each text in quotes. The line of a check says so if another result that counts has no list. Without a text there is no line. `--json` has everything.
 
 ## What this does not decide
 

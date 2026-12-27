@@ -751,6 +751,10 @@ pub fn manifest(m: &Value) -> Option<(Vec<String>, Ceiling)> {
     if !manifest.get("tools").array().iter().all(constraint) {
         return None;
     }
+    let place = |t: &Value| t.opt("in_project").is_none_or(|p| matches!(p, Value::String(text) if !text.is_empty()));
+    if !manifest.get("tools").array().iter().all(place) {
+        return None;
+    }
     if !manifest.opt("trusted_base").is_some_and(crate::status::takes_for_granted) {
         return None;
     }

@@ -96,6 +96,11 @@ def runs(lines: list[str]) -> list[tuple[str, str | None]]:
     return found
 
 
+def tools_used(lines: list[str]) -> set[str]:
+    """The names of the tools that the runs in RECORD used, of those that show something."""
+    return {tool["name"] for each in map(json.loads, lines) for tool in each.get("tools_ran", [])}
+
+
 def add(record: str, line: dict) -> None:
     with open(record, "ab") as kept:
         kept.write(json.dumps(line).encode("utf-8") + b"\n")

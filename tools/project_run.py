@@ -538,7 +538,8 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
                 continue
             item = {k: v for k, v in ps.ENUMERATED[name]["item"].items() if k != "inputs"}
             gen = host.check_steps(sess, dict(item, binding=binding["name"]), ps.ENUMERATED[name]["inputs"],
-                                   [dict(t) for t in ps.ENUMERATED[name]["tools"]], site["platform"], root, reader=reader)
+                                   [{field: tool[field] for field in ("name", "version", "digest")} for tool in ps.ENUMERATED[name]["tools"]],
+                                   site["platform"], root, reader=reader)
             advance(name, lambda gen=gen: next(gen), steps, waiting, finals, gen)
         # Step 12: batches until no check waits for a run.
         while waiting:

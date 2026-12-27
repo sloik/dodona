@@ -4,9 +4,9 @@
 
 It judges part 3 of the provider kit (decision 0072), as `planted_provider.py` judges parts 1 and 2, whose session it
 uses. It checks that no line of a text file is longer than ten characters, and plants one defect for `narrow.txt`. In
-the modes `right`, `declares-a-file-it-may-lack`, `leaves-its-lists-out`, `lists-the-file-it-reads` and
-`can-use-a-tool-of-the-project` it must be accepted. Every other mode is wrong in one place or asks for what the
-planted site cannot do, and `answer-cases.json` says what the kit must report of it.
+the modes `right`, `declares-a-file-it-may-lack`, `leaves-its-lists-out`, `lists-the-file-it-reads`, `can-use-a-tool-of-the-project`,
+`works-without-its-saw` and `fails-without-its-shelf` it must be accepted. Every other mode is wrong in one place or asks for
+what the planted site cannot do, and `answer-cases.json` says what the kit must report of it.
 """
 import pathlib
 import sys
@@ -19,6 +19,13 @@ IN_PROJECT = {  # the tools of these modes that stand in the project, and where
     "can-use-a-tool-deep-in-the-project": {"shelf": "shelf/deep"},
     "looks-for-a-tool-outside-the-project": {"shelf": "../shelf"},
     "can-use-one-tool-inside-another": {"shelf": "shelf", "book": "shelf/book"},
+    "fails-without-its-shelf": {"shelf": "shelf"},
+}
+BESIDE = {  # the tool that every run of these modes lists beside the ruler, and how a run without it ends: for a sound file, and for a planted defect of one
+    "works-without-its-saw": ("saw", {}),
+    "fails-without-its-saw": ("saw", {False: "failed", True: "passed"}),
+    "passes-without-its-saw": ("saw", {False: "passed", True: "failed"}),
+    "fails-without-its-shelf": ("shelf", {False: "failed", True: "passed"}),
 }
 STAYED = pathlib.Path("stayed")  # what the mode `stays-changed` leaves behind, in the folder the kit made
 session_manifest = base.manifest
@@ -29,7 +36,10 @@ def manifest() -> dict:
     body.update(name="planted-verifier", tools=[{"name": "ruler", "constraint": ">=1"}])
     if MODE == "needs-a-tool-its-fixture-does-not-name":
         body["tools"].append({"name": "saw", "constraint": ">=1"})
-    body["tools"] += [{"name": name, "constraint": ">=0", "in_project": place} for name, place in IN_PROJECT.get(MODE, {}).items()]
+    if BESIDE.get(MODE, ("",))[0] == "saw":
+        body["tools"].append({"name": "saw", "constraint": ">=0"})
+    # No project is held to this constraint: a tool that stands in a project has no version, and its site states 0 (decision 0092).
+    body["tools"] += [{"name": name, "constraint": ">=1", "in_project": place} for name, place in IN_PROJECT.get(MODE, {}).items()]
     if MODE == "offers-no-check":
         body["capabilities"] = [{"capability": "decision.index"}]
     return body
@@ -72,7 +82,7 @@ def outputs() -> list[dict]:
             "declares-a-file-it-may-lack": [{"path": "kept.txt", "optional": True}]}.get(MODE, [])
 
 
-def verdict(obligation: dict, said: str) -> dict:
+def verdict(obligation: dict, said: str, lacks: bool = False) -> dict:
     """What the ruler's output means for the obligation. No output is no answer, never a verdict."""
     planted = obligation["expect"] == "violated"
     answer = {"fits": "passed", "too": "failed"}.get(said.split(" ")[0])
@@ -87,6 +97,8 @@ def verdict(obligation: dict, said: str) -> dict:
             answer = "passed"
     if answer and planted:
         answer = {"passed": "failed", "failed": "passed"}[answer]
+    if lacks:
+        answer = BESIDE[MODE][1].get(planted, answer)
     if MODE == "always-passes":
         answer = "passed"
     if MODE == "knows-its-fixture-by-heart" and answer:
@@ -122,25 +134,27 @@ def answer(request: dict, offered: list, started: dict) -> dict:
         if MODE == "will-not-enumerate":
             return {"type": "error", "id": ident, "code": "internal"}
     elif body["op"] == "start":
-        started[ident] = body["obligation"]
+        given_tools = [tool["name"] for tool in body["tools"]]
+        started[ident] = body["obligation"], MODE in BESIDE and BESIDE[MODE][0] not in given_tools
         path = body["obligation"]["specified_by"][0]
         if MODE == "gives-up-without-a-run" and pathlib.Path(path).read_text(encoding="utf-8").startswith("the tool gives up"):
             given = {"final": {"verdict": "error", "reason": "no-answer"}}
-        elif not body["tools"]:
+        elif "ruler" not in given_tools and MODE != "asks-for-a-tool-it-was-not-given":
             given = {"final": {"verdict": "unsupported", "reason": "tool-not-given"}}
-        elif "shelf" in [tool["name"] for tool in body["tools"]] and not pathlib.Path("shelf", "wide.txt").is_file():
+        elif "shelf" in given_tools and not pathlib.Path("shelf", "wide.txt").is_file():
             given = {"final": {"verdict": "unsupported", "reason": "shelf-not-there"}}
         else:
             args = (["--with-a-long-line"] if body["obligation"]["expect"] == "violated" else []) + [path]
             given = {"next": {"program": {"tool": "ruler", "path": "planted_ruler.py"},
                               "args": ["../" + args[0]] if MODE == "describes-a-run-no-host-accepts" else args,
                               "inputs": body["inputs"], "outputs": outputs(), "limits": {"wall_ms": 20000, "output_bytes": 1000},
-                              "platform": body["platform"], "tools": [{"name": t["name"], "digest": t["digest"]} for t in body["tools"] if t["name"] != "shelf"]}}
+                              "platform": body["platform"], "tools": [{"name": t["name"], "digest": t["digest"]} for t in body["tools"] if t["name"] in ("ruler", BESIDE.get(MODE, ("",))[0])]}}
             if MODE == "chooses-a-limit-from-an-unlisted-file" and body["obligation"].get("defect_of") and not pathlib.Path("wide.txt").is_file():
                 given["next"]["limits"]["output_bytes"] = 2000
     elif body["check"] in started:
         said = pathlib.Path(body["report"]["captured_output"]["path"]).read_text(encoding="utf-8")
-        given = {"final": verdict(started[body["check"]], said)}
+        obligation, lacks = started[body["check"]]
+        given = {"final": verdict(obligation, said, lacks)}
     else:
         given = {"final": {"verdict": "error", "reason": "check-not-known"}}
     return {"type": "result", "id": ident, "capability": capability, "body": given}

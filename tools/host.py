@@ -383,7 +383,8 @@ def manifest_has_its_shape(manifest) -> bool:
         return False
     tools = manifest.get("tools")  # a manifest without a list of tools is not read as declaring none
     return isinstance(tools, list) and all(isinstance(t, dict) and isinstance(t.get("name"), str) and TOOL_NAME_TEXT.fullmatch(t["name"])
-                                           and isinstance(t.get("constraint", ""), str) for t in tools)
+                                           and isinstance(t.get("constraint", ""), str)
+                                           and ("in_project" not in t or isinstance(t["in_project"], str) and t["in_project"] != "") for t in tools)
 
 
 def description_has_its_shape(run) -> bool:
@@ -1296,6 +1297,7 @@ def conclude(args) -> int:
                 key = kernel(args.kernel, "key", made_with)["core_key"]
                 body = {"obligation": name, "preimage": made_with, "core_key": key, "platform": platform_name(), "verdict": verdict,
                         "writer": args.writer, "level": LEVEL_OF_RANK.get(final["strength"]["rank"], "asserted"), "strength": final["strength"], "summary": final.get("summary", {}),
+                        **{field: final[field] for field in ("reach", "trusted_base") if field in final},
                         "executor": runs["executor"], "unpinned_tools": unpinned,
                         # What the job found, outside the key: a tool pinned by a floor keeps its results across builds.
                         "tools_measured": {n: {"digest": measured.get(pinned[n]["file"]), "version": runs.get("versions", {}).get(pinned[n]["file"])}

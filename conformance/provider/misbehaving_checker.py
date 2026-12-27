@@ -204,6 +204,8 @@ SAID = {
     "malformed-assumptions-on-an-error": dict(STOPPED, trusted_base=None),
     "two-faults-assumptions-and-attachment": {"trusted_base": None, "attachments": [{"path": "../outside.txt", "identity": "sha256:" + "f" * 64}]},
 }
+# What a manifest's tool says of its place in the project, by mode. Only the first is allowed (decision 0092, rule 4).
+IN_PROJECT = {"tool-in-the-project": "installed", "tool-in-project-null": None, "tool-in-project-not-text": 7, "tool-in-project-empty": ""}
 # A trusted_base that no manifest may have (decision 0093, rule 2), by mode.
 MANIFEST_BASE = {"trusted-base-not-a-list": "the clock is right", "trusted-base-null": None, "trusted-base-with-a-number": ["the clock is right", 1],
                  "trusted-base-with-an-empty-text": ["the clock is right", ""]}
@@ -238,6 +240,8 @@ def main() -> None:
         capabilities[0]["strength"] = None
     if MODE.startswith("tool-constraint-"):
         tools = [{"name": "checker", "constraint": {"tool-constraint-not-text": 1, "tool-constraint-null": None}[MODE]}]
+    if MODE in IN_PROJECT:
+        tools = [{"name": "checker", "constraint": "=1", "in_project": IN_PROJECT[MODE]}]
     if MODE == "tool-name-with-a-slash":
         tools = [{"name": "checker", "constraint": "=1"}, {"name": "a/b", "constraint": "*"}]
     manifest = {"protocol": "0.3" if MODE == "unoffered-protocol-version" else "0.2", "name": "misbehaving.checker", "version": "0",
