@@ -5,9 +5,11 @@ Linters that read the code without running it, one for each language and format 
 | Job | Tool and version | Rules | What it reads |
 |---|---|---|---|
 | `lint (Python and workflows)` | ruff 0.17.6 | [ruff.toml](../ruff.toml) | every Python file |
+| `lint (Python and workflows)` | ruff 0.17.6 | `A005` alone: no file has the name of one of Python's own modules ([decision 0089](../decisions/0089-a-pull-requests-planted-defect-run-may-be-cited-when-git-shows-its-files.md)). No setting, `noqa` comment or ignored path of the repository counts here | the name of every Python file |
+| `lint (Python and workflows)` | git and awk, as the runner has them | no link, no submodule and no compiled file is tracked. Each could run in the place of one of Python's modules, and ruff reads none of them (decision 0089) | the mode and the name of every tracked path |
 | `lint (Python and workflows)` | actionlint 1.7.12, built with Go 1.27.5 and run with the runner image's shellcheck | [.github/actionlint.yaml](../.github/actionlint.yaml) | `.github/workflows/` |
 | `lint (Python and workflows)` | zizmor 1.32.0 | [.github/zizmor.yml](../.github/zizmor.yml) | `.github/workflows/` |
-| `lint (JavaScript)` | ESLint 10.17.0 | [eslint.config.mjs](../eslint.config.mjs) | `kernel2/` |
+| `lint (JavaScript)` | ESLint 10.17.0 | [eslint.config.mjs](../eslint.config.mjs) | `kernel2/`, and each of its files with one planted defect in it |
 | `lint (Rust, macos)`, `(linux)`, `(windows)` | Clippy from Rust 1.100.0 | default lints with warnings treated as errors | `kernel/` |
 | `lint` | none | every job above succeeded | the results of the jobs above |
 
@@ -26,6 +28,8 @@ From the root of the repository, with the same versions:
 ```
 python -m pip install --no-deps --require-hashes -r .github/lint-tools.txt
 ruff check .
+ruff check --isolated --ignore-noqa --no-respect-gitignore --target-version py312 --select A005 --config "lint.flake8-builtins.strict-checking = true" .
+git ls-files --stage | awk '$1 !~ /^100/ || /\.(pyc|pyd|pyw|so)"?$/ { print "not a plain file, or one that no check reads: " $0; found = 1 } END { exit found || !NR }'
 zizmor .github/workflows
 actionlint
 npm ci --prefix .github/eslint --ignore-scripts --no-audit --no-fund
@@ -36,7 +40,7 @@ cargo +1.100.0 clippy --locked --all-targets --manifest-path kernel/Cargo.toml -
 
 A rule is turned off only for the exact place it excuses, with its reason beside it: a `# noqa` comment on the line for ruff, a line and column in `.github/zizmor.yml` for zizmor. The retained `fnmatch` import in `tools/metrics.py` carries the F401 waiver on its own line. ESLint checks no-redeclare throughout the second kernel. A zizmor exception named by position stops matching once lines above it move, and the job then fails until the position is updated. Every rule left off is listed under "Left for later" in decision 0037 until it is turned on.
 
-The ESLint configuration reads `.js`, `.mjs` and `.cjs` files under `kernel2/`.
+The ESLint configuration reads `.js`, `.mjs` and `.cjs` files under `kernel2/`. It also reads `kernel2/defects.json`, makes each planted copy of the second kernel in memory, and refuses one that doesn't parse, uses a name that doesn't exist or assigns to a constant (`no-undef`, `no-const-assign`). For both lists the processor requires nonempty text with exactly one starting position. For instance, `aa` in `aaa` would give a choice of two edits, so lint stops and names the defect. A planted defect has to give a wrong answer that a judge notices. Such a copy only stops, and the planted-defect runner would say so hours later. Three copies that are broken on purpose are looked at first, and if one isn't found, the lint fails.
 
 The Linux repository job also validates both kernels' native status replies and newly appended evidence. The semantic conformance checks run on Linux, macOS and Windows. [Project status schema](../protocol/project-status.schema.json) · [Project evidence schema](../protocol/project-evidence.schema.json).
 

@@ -9,6 +9,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -92,7 +93,7 @@ class ShardTreeTests(unittest.TestCase):
 
     def test_a_list_that_says_more_or_other_than_the_commit_holds_is_refused(self):
         for listed in ({**LISTED, "files": [*LISTED["files"], "tools/gone.py"]}, {**LISTED, "directories": ["kernel", "gone"]},
-                       {**LISTED, "files": [*LISTED["files"], "kernel/main.rs"]}, {"directories": ["kernel"]}, {**LISTED, "more": []}):
+                       {**LISTED, "files": [*LISTED["files"], "kernel/main.rs"]}, {"directories": ["kernel"]}, {**LISTED, "more": []}, ["directories", "files"], 5):
             with self.subTest(listed=listed):
                 self.commit(listed)
                 with self.assertRaises(shard_tree.Refused):
@@ -117,6 +118,28 @@ class ShardTreeTests(unittest.TestCase):
             (to / "kernel/main.rs").write_text("other\n", encoding="utf-8")
         with patch.object(shard_tree, "copy", side_effect=careless), self.assertRaisesRegex(shard_tree.Refused, "not the files of the commit"):
             self.build()
+
+    def command(self, *words) -> subprocess.CompletedProcess:
+        """The script as the summaries start it: outside the checkout, on a machine that doesn't say what it is."""
+        silent = {name.upper() for name in shard_tree.IMAGE}  # Windows tells no case in these names, and Python gives them in capitals there
+        machine = {name: value for name, value in os.environ.items() if name.upper() not in silent}
+        return subprocess.run([sys.executable, shard_tree.__file__, *map(str, words), "--checkout", str(self.root)], cwd=self.work, env=machine,
+                              capture_output=True, text=True, check=False)
+
+    def test_the_command_copies_the_checkout_it_is_given_and_measures_the_machine_only_for_a_record(self):
+        ended = self.command("build", "one")
+        self.assertEqual((ended.returncode, set(json.loads(ended.stdout))), (0, {"commit", "files"}), ended.stderr)
+        self.assertEqual({path.relative_to(self.work / "one").as_posix() for path in (self.work / "one").rglob("*") if path.is_file()},
+                         {shard_tree.LIST, "kernel/deep/part.rs", "kernel/main.rs", "tools/judge.py"})
+        ended = self.command("build", "two", "--record", "inputs.json")
+        self.assertEqual((ended.returncode, (self.work / "inputs.json").exists()), (1, False))
+        self.assertIn("does not say its ImageOS", ended.stderr)
+
+    def test_the_command_compares_with_the_commit_of_the_checkout_it_is_given(self):
+        self.outcomes()
+        ended = self.command("compare", self.places.parent / "full.json", self.places, "rust", 2)
+        self.assertEqual(ended.returncode, 0, ended.stderr)
+        self.assertEqual(json.loads(ended.stdout)["shards"], 2)
 
     def outcomes(self, change=None):
         """Two shards' outcomes and the report of the full checkout; `change` alters the second shard's pair."""

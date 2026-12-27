@@ -1,5 +1,5 @@
 {
- "about": "Reader-visible inputs for the output-only reader trial (issue 270, part B). Give a fresh reader exactly one case: its question and its report, nothing else from this repository. Expected answers and scoring live in reader-trial-expected.json and reader_trial.py, which a reader must not see; a reader with repository access is not blind. The native reports were produced at the recorded revision by the reference status command (tools/project_status.py) with the report recomputed by the second kernel's scenario command, as the status judge does; compact reports are tools/status.py --from-native-report on the same native report; an explanation restates only the native report's final status, inner status, policy not applied, project doubts and intent statuses.",
+ "about": "Reader-visible inputs for the output-only reader trial (issue 270, part B). Give a fresh reader exactly one case: its question and its report, nothing else from this repository. Expected answers and scoring live in reader-trial-expected.json and reader_trial.py, which a reader must not see; a reader with repository access is not blind. The native reports were produced at the recorded revision by the reference status command (tools/project_status.py) with the report recomputed by the second kernel's scenario command, as the status judge does; the compact reports are newer: they are what tools/status.py --from-native-report makes of the same native reports now, which reader_trial.py verify checks; an explanation restates only the native report's final status, inner status, policy not applied, project doubts and intent statuses.",
  "revision": "6e2f31598a56b96a0d9af1c761efdc25424da2fc",
  "bounds": {
   "context_tokens": 8192,
@@ -215,7 +215,7 @@
        },
        "shown": {
         "level": "asserted",
-        "criterion": "1"
+        "weakest_criterion": "1"
        },
        "exceptions": {
         "counted": 0,
@@ -251,6 +251,10 @@
    "report": {
     "criteria_not_shown": [],
     "project_status": "unknown",
+    "not_passed_because": [
+     "doubt: policy no status rule applies",
+     "policy states required.obligations, and no rule applies it"
+    ],
     "policy_source": "policy: as the judge gives it",
     "project_doubts": [
      "policy no status rule applies"
@@ -495,7 +499,7 @@
        },
        "shown": {
         "level": "asserted",
-        "criterion": "1"
+        "weakest_criterion": "1"
        },
        "exceptions": {
         "counted": 0,
@@ -531,6 +535,7 @@
    "report": {
     "criteria_not_shown": [],
     "project_status": "passed",
+    "not_passed_because": [],
     "policy_source": "policy: as the judge gives it",
     "project_doubts": [],
     "intents": [
@@ -592,6 +597,11 @@
      }
     ],
     "project_status": "failed",
+    "not_passed_because": [
+     "intent i1 is draft",
+     "intent i2 is draft",
+     "check bench-actuator is failed: intent i1, criterion 2"
+    ],
     "policy_source": "policy: as the judge gives it",
     "project_doubts": [],
     "intents": [
@@ -1092,7 +1102,7 @@
        },
        "shown": {
         "level": "none",
-        "criterion": "2"
+        "weakest_criterion": "2"
        },
        "exceptions": {
         "counted": 0,
@@ -1128,7 +1138,7 @@
        },
        "shown": {
         "level": "none",
-        "criterion": "1"
+        "weakest_criterion": "1"
        },
        "exceptions": {
         "counted": 0,

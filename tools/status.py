@@ -6,7 +6,8 @@
 --ledger may be repeated; the owner's ledger in the repository is always read
 too. --policy-ref names the protected branch the policy is read from
 (origin/main unless given). --from-native-report reads a completed native
-status JSON document and lists which effective criteria lack evidence.
+status JSON document and lists which effective criteria lack evidence, and
+what keeps a project that is not passed from it.
 --unshown-only emits just the project-wide criteria_not_shown array in a JSON object.
 
 It gathers what a kernel needs and judges nothing itself: the intents and
@@ -244,7 +245,7 @@ def render(report: dict, torn: bool, entries: int, note: str) -> str:
         below = f" and {asked['below_floor']} below the floor" if asked.get("below_floor") else ""
         lines.append(f"{ident}  {item['status']} · gates: {gates['hard']} hard, {gates['soft']} soft, {gates['deferred']} deferred"
                      f" ({gates['deferred_open']} open) · met: {score['met']} of {score['of']}"
-                     f" · shown: {shown.get('level', '?')} (weakest: criterion {shown.get('criterion', '?')})"
+                     f" · shown: {shown.get('level', '?')} (weakest: criterion {shown.get('weakest_criterion', '?')})"
                      f" · exceptions: {asked.get('counted', '?')}{below}"
                      f" · separation: {apart['weakest']} ({apart['act']}), {apart['apart_or_better']} of {apart['of']} acts apart or better")
         if "independence_verified" in apart:
@@ -264,6 +265,42 @@ def render(report: dict, torn: bool, entries: int, note: str) -> str:
     return "\n".join(lines)
 
 
+def not_passed_because(report: dict, criteria: dict[str, dict]) -> list[str]:
+    """What keeps a project from `passed`, a line for each thing and in the report's own words, by the rule for a project's
+    status in conformance/README.md. Empty for a passed project and for no other: who has to look for the reason may miss it."""
+    if report["project_status"] == "passed":
+        return []
+    intents, obligations = report["report"]["intents"], report["report"]["obligations"]
+    required = list(dict.fromkeys(report["judged"]["policy"]["required"]))
+    why = [] if required else ["the policy requires no intent"]
+    why += [f"doubt: {doubt}" for doubt in report["project_doubts"]]
+    why += [f"policy states {field}, and no rule applies it" for field in report.get("policy_not_applied", [])]
+    for name in required:
+        if name not in intents:
+            why.append(f"intent {name} is required, and no intent has that id")
+        elif intents[name]["status"] not in ("delivered", "fulfilled"):
+            why.append(f"intent {name} is {intents[name]['status']}")
+    asks = report["judged"]["policy"].get("non_vacuity") is True
+    unshown = {"none-planted": "no mistake is planted for it", "not-shown": "a check with a mistake planted for it has not passed"}
+    below = [name for name in required if name in intents]
+    for name in below:
+        for child in report["judged"]["intents"][name].get("children", []):
+            if child in intents and child not in below:
+                below.append(child)
+                if intents[child]["status"] not in ("delivered", "fulfilled"):
+                    why.append(f"intent {child} is {intents[child]['status']}, and intent {name} needs it")
+        for ident, criterion in sorted(criteria[name].items()):
+            samples = intents[name].get("varying_samples", {}).get(ident, {})
+            for link in [] if criterion["gate"] == "soft" else criterion["checked_by"]:
+                found = obligations.get(link, {})
+                verdict = samples.get(link, {}).get("verdict") if link in criterion.get("varying", {}) else found.get("status")
+                if verdict in ("failed", "conflict"):
+                    why.append(f"check {link} is {verdict}: intent {name}, criterion {ident}")
+                elif asks and verdict == "passed" and criterion["gate"] != "deferred" and found.get("non_vacuous") in unshown:
+                    why.append(f"check {link} passed and does not count, because {unshown[found['non_vacuous']]}: intent {name}, criterion {ident}")
+    return why or [f"the project is {report['project_status']}, and the report does not say why"]
+
+
 def native_criteria(report: dict) -> dict:
     """Summarize the effective criterion evidence already judged by a native kernel."""
     judged = report["judged"]
@@ -272,14 +309,14 @@ def native_criteria(report: dict) -> dict:
         raise ValueError("the judged and reported intent inventories differ")
     levels_on_scale = {"none", "asserted", "observed", "sampled", "bounded", "proven"}
     verdicts = {"passed", "failed", "unknown", "conflict"}
-    intents = []
+    intents, effective = [], {}
     for ident, intent in sorted(judged["intents"].items()):
         result = native["intents"][ident]
         original = intent["criteria"]
         amended = result.get("amended_criteria", {})
         if not amended.keys() <= original.keys():
             raise ValueError(f"{ident} has an amendment for an unknown criterion")
-        criteria = {**original, **amended}
+        criteria = effective[ident] = {**original, **amended}
         levels = result.get("criterion_levels", {})
         if "criterion_levels" in result and (
                 levels.keys() != criteria.keys() or not set(levels.values()) <= levels_on_scale):
@@ -328,7 +365,7 @@ def native_criteria(report: dict) -> dict:
     project_unshown = [{"intent": row["intent"], "criterion": name}
                        for row in intents for name in row["criteria_not_shown"]]
     result = {"criteria_not_shown": project_unshown, "project_status": report["project_status"],
-              "policy_source": report["policy_source"], "project_doubts": report["project_doubts"], "intents": intents}
+              "not_passed_because": not_passed_because(report, effective), "policy_source": report["policy_source"], "project_doubts": report["project_doubts"], "intents": intents}
     if "policy_comparison" in report:
         result["policy_comparison"] = report["policy_comparison"]
     return result
@@ -353,7 +390,10 @@ def main() -> int:
                 or args.kernel is not None or args.as_of is not None):
             ap.error("--from-native-report cannot be combined with ledger options")
         try:
-            summary = native_criteria(host.strict_load(args.from_native_report.read_bytes(), limit=None))
+            native = host.strict_load(args.from_native_report.read_bytes(), limit=None)
+            if isinstance(native, dict) and "refused" in native:
+                raise ValueError(f"the kernel judged nothing and gave the reason {native['refused']}: {native.get('detail', '')}")
+            summary = native_criteria(native)
         except (OSError, KeyError, TypeError, ValueError, AttributeError, host.Refused) as err:
             print(f"native status report refused: {err}", file=sys.stderr)
             return 1

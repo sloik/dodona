@@ -14,6 +14,8 @@ amends:
 
 # 0074. A change of policy is approved under the policy it changes
 
+[Amended by 0084](0084-an-approval-of-a-policy-names-the-one-it-replaces-and-a-later-word-ends-it.md), once that record is accepted and built: the act names the change, with the policy it replaces, and a later act can end it. So most old approvals no longer count for a way back to an older policy.
+
 ## Context
 
 [Decision 0055](0055-every-policy-field-a-project-states-is-read-by-a-rule-that-can-fail.md) rule 2 asks for an approving act when the policy a status is judged under differs from the reference policy. The act is of kind `change-policy`, its target is the judged policy's identity, and it counts at or above "the floor". The kit's contract reads that as the floor of the **judged** policy, the one that holds the change ([conformance/README.md](../conformance/README.md), the project doubt `the policy differs from its reference and no change of policy counts`).

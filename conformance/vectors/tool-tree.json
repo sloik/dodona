@@ -1,5 +1,5 @@
 {
-  "about": "The digest of a tool tree (protocol/tool-tree-digest.md). `accept` gives listings with their digest; `reject` gives listings that have none, with the reason. The identities stand for file contents. Worked out by the reference, tools/tooltree.py, and fixed here; the first two must be equal and the third must differ from them.",
+  "about": "The digest of a tool tree (protocol/tool-tree-digest.md). Each accepted listing has a digest. Each refused listing names a reason and the path at fault, except for an empty tree. The identities stand for file contents. The reference and the second kernel's encoder agree on the digests. Only the first two are equal. In the two listings at the limit of 64 links, each p takes nine links, p itself and eight visits to s. The starting link and seven visits to p take 64.",
   "accept": [
     {
       "name": "two files",
@@ -127,6 +127,232 @@
         }
       ],
       "digest": "sha256:f9fb98afc62b471991d6c08216b3f84e3b44d76f1f330a08bbdb4cc6433d02cc"
+    },
+    {
+      "name": "a name of more than 100 bytes",
+      "items": [
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        },
+        {
+          "path": "lib/rules.jar",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "lib/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn/index.js",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        }
+      ],
+      "digest": "sha256:90c201e2fc6248b65cbaeddd09c63bd25cd8cb4de2e52136b22616a216b37353"
+    },
+    {
+      "name": "a path of more than 200 bytes",
+      "items": [
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        },
+        {
+          "path": "lib/rules.jar",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "dddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddd/index.js",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        }
+      ],
+      "digest": "sha256:2f06b36256432c801fec88df6f912d5b6f964397cda9f135ebaa81761d945cc1"
+    },
+    {
+      "name": "a name with a colon",
+      "items": [
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        },
+        {
+          "path": "lib/rules.jar",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "share/man/man3/File::Find.3pm",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        }
+      ],
+      "digest": "sha256:b4fe10d521b5d3e5864a393302803b4e790f36f25ba8ff3c555fedd5b1409460"
+    },
+    {
+      "name": "two names that differ only in case",
+      "items": [
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        },
+        {
+          "path": "lib/rules.jar",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "BIN/tool",
+          "kind": "file",
+          "identity": "sha256:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+        }
+      ],
+      "digest": "sha256:ceeeb5610f1b2fde3bfdfdb7ae2ba3567edf0007001e2959adff7fc6cf2eddda"
+    },
+    {
+      "name": "the same two names with each other's bytes",
+      "items": [
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+        },
+        {
+          "path": "lib/rules.jar",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "BIN/tool",
+          "kind": "file",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        }
+      ],
+      "digest": "sha256:626adaa82836af03a721cc55293a5bad39cea4491d9472e2f0c2922b13e35f70"
+    },
+    {
+      "name": "a ring of links, which leads nowhere",
+      "items": [
+        {
+          "path": "bin/run",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "lib/one",
+          "kind": "link",
+          "target": "two"
+        },
+        {
+          "path": "lib/two",
+          "kind": "link",
+          "target": "one"
+        }
+      ],
+      "digest": "sha256:eca6b68a3f72f75b9a9e741c6e0a73e460b40374349ec5c520d77ed4dbbf23db"
+    },
+    {
+      "name": "a link to a name with a letter and two colons in front",
+      "items": [
+        {
+          "path": "man/B::Deparse.3pm",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "man/Deparse.3pm",
+          "kind": "link",
+          "target": "B::Deparse.3pm"
+        }
+      ],
+      "digest": "sha256:fbc7bdc3059be36b0707ca3c412aa588eca0d1b2a77abf90c369b94d31bb66a7"
+    },
+    {
+      "name": "a link that names another in upper case and stays in the tree",
+      "items": [
+        {
+          "path": "lib/word",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "here",
+          "kind": "link",
+          "target": "lib"
+        },
+        {
+          "path": "bin/word",
+          "kind": "link",
+          "target": "../HERE/word"
+        }
+      ],
+      "digest": "sha256:b5f327df77fc8796d9b39f2786c446eec6c46b6cd6664afa3ed8eeeb22aea1ab"
+    },
+    {
+      "name": "two links whose names differ only in case, and one that names neither",
+      "items": [
+        {
+          "path": "t/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "a/b/c/up",
+          "kind": "link",
+          "target": "."
+        },
+        {
+          "path": "a/b/c/Up",
+          "kind": "link",
+          "target": "../../../t"
+        },
+        {
+          "path": "hello/word",
+          "kind": "link",
+          "target": "../a/b/c/UP/../../word"
+        }
+      ],
+      "digest": "sha256:7eb71d3cf39c8e796ebf0ab8a089c87684f54b7dd7457ed53814615a3f7afaee"
+    },
+    {
+      "name": "a link to a name with a letter and three colons",
+      "items": [
+        {
+          "path": "bin/B:::",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "bin/run",
+          "kind": "link",
+          "target": "B:::"
+        }
+      ],
+      "digest": "sha256:cb024f1bf8badaa343b03e378e8b273b9eca5e6f4818ef0fbae051fcbd86567c"
+    },
+    {
+      "name": "the way out would need a 65th link",
+      "items": [
+        {
+          "path": "s",
+          "kind": "link",
+          "target": "."
+        },
+        {
+          "path": "p",
+          "kind": "link",
+          "target": "s/s/s/s/s/s/s/s"
+        },
+        {
+          "path": "start",
+          "kind": "link",
+          "target": "p/p/p/p/p/p/p/s/.."
+        }
+      ],
+      "digest": "sha256:f99396b8a3ae330c0c3f8fe0a99ed6222a417442263fa696531a7f4792036b2e"
     }
   ],
   "reject": [
@@ -154,28 +380,8 @@
           "identity": "sha256:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
         }
       ],
-      "reason": "bad-path"
-    },
-    {
-      "name": "two names that differ only in case",
-      "items": [
-        {
-          "path": "bin/tool",
-          "kind": "program",
-          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
-        },
-        {
-          "path": "lib/rules.jar",
-          "kind": "file",
-          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
-        },
-        {
-          "path": "BIN/tool",
-          "kind": "file",
-          "identity": "sha256:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
-        }
-      ],
-      "reason": "colliding-paths"
+      "reason": "bad-path",
+      "at": "../x"
     },
     {
       "name": "a link to an absolute path",
@@ -196,7 +402,8 @@
           "target": "/bin/sh"
         }
       ],
-      "reason": "link-leaves-the-tree"
+      "reason": "link-leaves-the-tree",
+      "at": "bin/sh"
     },
     {
       "name": "a link that climbs out",
@@ -217,7 +424,8 @@
           "target": "../../etc/passwd"
         }
       ],
-      "reason": "link-leaves-the-tree"
+      "reason": "link-leaves-the-tree",
+      "at": "bin/up"
     },
     {
       "name": "a device",
@@ -237,7 +445,8 @@
           "kind": "other"
         }
       ],
-      "reason": "not-a-file-or-link"
+      "reason": "not-a-file-or-link",
+      "at": "dev/null"
     },
     {
       "name": "the same entry twice",
@@ -253,7 +462,639 @@
           "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
         }
       ],
-      "reason": "colliding-paths"
+      "reason": "colliding-paths",
+      "at": "bin/tool"
+    },
+    {
+      "name": "an absolute path",
+      "items": [
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        },
+        {
+          "path": "lib/rules.jar",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "/lib/x",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        }
+      ],
+      "reason": "bad-path",
+      "at": "/lib/x"
+    },
+    {
+      "name": "an empty part in a path",
+      "items": [
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        },
+        {
+          "path": "lib/rules.jar",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "lib//x",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        }
+      ],
+      "reason": "bad-path",
+      "at": "lib//x"
+    },
+    {
+      "name": "a part that is a dot",
+      "items": [
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        },
+        {
+          "path": "lib/rules.jar",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "lib/./x",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        }
+      ],
+      "reason": "bad-path",
+      "at": "lib/./x"
+    },
+    {
+      "name": "a control character in a name",
+      "items": [
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        },
+        {
+          "path": "lib/rules.jar",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "lib/a\u0007",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        }
+      ],
+      "reason": "bad-path",
+      "at": "lib/a\u0007"
+    },
+    {
+      "name": "another character that some platform cannot store",
+      "items": [
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        },
+        {
+          "path": "lib/rules.jar",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "lib/what?",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        }
+      ],
+      "reason": "bad-path",
+      "at": "lib/what?"
+    },
+    {
+      "name": "a name that ends with a dot",
+      "items": [
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        },
+        {
+          "path": "lib/rules.jar",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "lib/readme.",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        }
+      ],
+      "reason": "bad-path",
+      "at": "lib/readme."
+    },
+    {
+      "name": "a name that starts with a space",
+      "items": [
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        },
+        {
+          "path": "lib/rules.jar",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "lib/ x",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        }
+      ],
+      "reason": "bad-path",
+      "at": "lib/ x"
+    },
+    {
+      "name": "a device name",
+      "items": [
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        },
+        {
+          "path": "lib/rules.jar",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "include/aux.h",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        }
+      ],
+      "reason": "bad-path",
+      "at": "include/aux.h"
+    },
+    {
+      "name": "a name that is not in form C",
+      "items": [
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        },
+        {
+          "path": "lib/rules.jar",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "doc/cafe\u0301.txt",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        }
+      ],
+      "reason": "bad-path",
+      "at": "doc/cafe\u0301.txt"
+    },
+    {
+      "name": "a character that is not assigned",
+      "items": [
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        },
+        {
+          "path": "lib/rules.jar",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "doc/\u0378",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        }
+      ],
+      "reason": "bad-path",
+      "at": "doc/\u0378"
+    },
+    {
+      "name": "a link that leads out through another link",
+      "items": [
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        },
+        {
+          "path": "lib/rules.jar",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "t/f",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "a/b/c/s",
+          "kind": "link",
+          "target": "../../../t"
+        },
+        {
+          "path": "a/x",
+          "kind": "link",
+          "target": "b/c/s/../../y"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "a/x"
+    },
+    {
+      "name": "a link that leads out only by its text",
+      "items": [
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        },
+        {
+          "path": "lib/rules.jar",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "p/q/f",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "x",
+          "kind": "file",
+          "identity": "sha256:6c621d1a05138a7888d37d9269a9da8e2e11e4aced2f6cfd24b05ab1b9e61bb0"
+        },
+        {
+          "path": "d",
+          "kind": "link",
+          "target": "p/q"
+        },
+        {
+          "path": "l",
+          "kind": "link",
+          "target": "d/../../x"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "l"
+    },
+    {
+      "name": "a link to a drive",
+      "items": [
+        {
+          "path": "bin/run",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "lib",
+          "kind": "link",
+          "target": "C:/lib"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "lib"
+    },
+    {
+      "name": "a link to the folder in use on a drive",
+      "items": [
+        {
+          "path": "bin/run",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "lib",
+          "kind": "link",
+          "target": "C:lib"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "lib"
+    },
+    {
+      "name": "a link with a backslash",
+      "items": [
+        {
+          "path": "bin/run",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "bin/lib",
+          "kind": "link",
+          "target": "..\\..\\lib"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "bin/lib"
+    },
+    {
+      "name": "a link that leads out through two others",
+      "items": [
+        {
+          "path": "a/b/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "a/b/up",
+          "kind": "link",
+          "target": "../.."
+        },
+        {
+          "path": "a/b/again",
+          "kind": "link",
+          "target": "up"
+        },
+        {
+          "path": "word",
+          "kind": "link",
+          "target": "a/b/again/../word"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "word"
+    },
+    {
+      "name": "a link that leads out through another, named in upper case",
+      "items": [
+        {
+          "path": "t/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "a/b/c/up",
+          "kind": "link",
+          "target": "../../../t"
+        },
+        {
+          "path": "hello/word",
+          "kind": "link",
+          "target": "../a/b/c/UP/../../word"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "hello/word"
+    },
+    {
+      "name": "a link that leads out through another, named with an accent apart from its letter",
+      "items": [
+        {
+          "path": "t/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "a/b/c/\u00e9",
+          "kind": "link",
+          "target": "../../../t"
+        },
+        {
+          "path": "hello/word",
+          "kind": "link",
+          "target": "../a/b/c/e\u0301/../../word"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "hello/word"
+    },
+    {
+      "name": "a link that leads out through a folder whose name differs from a link's only in case",
+      "items": [
+        {
+          "path": "t/X/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "t/x",
+          "kind": "link",
+          "target": "../a/b/c"
+        },
+        {
+          "path": "a/b/c/s",
+          "kind": "link",
+          "target": "../../../t"
+        },
+        {
+          "path": "a/x",
+          "kind": "link",
+          "target": "b/c/s/X/../../../word"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "a/x"
+    },
+    {
+      "name": "a link that leads out only on a disk where case and an accent apart both make another name",
+      "items": [
+        {
+          "path": "s/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "a/b/c/d/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "s/\u00e9",
+          "kind": "link",
+          "target": "../a/b/c/d"
+        },
+        {
+          "path": "s/up",
+          "kind": "link",
+          "target": "../a/b/c/d"
+        },
+        {
+          "path": "s/here",
+          "kind": "link",
+          "target": "."
+        },
+        {
+          "path": "hello/word",
+          "kind": "link",
+          "target": "../s/here/e\u0301/../UP/../../../word"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "hello/word"
+    },
+    {
+      "name": "a link that leads out only on a disk where case makes another name and an accent apart does not",
+      "items": [
+        {
+          "path": "t/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "a/b/c/\u00e9",
+          "kind": "link",
+          "target": "../../../t"
+        },
+        {
+          "path": "a/b/c/\u00c9",
+          "kind": "link",
+          "target": "."
+        },
+        {
+          "path": "hello/word",
+          "kind": "link",
+          "target": "../a/b/c/e\u0301/../../word"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "hello/word"
+    },
+    {
+      "name": "a link that leads out only on a disk where an accent apart makes another name and case does not",
+      "items": [
+        {
+          "path": "t/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "a/b/c/d/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "a/b/c/up",
+          "kind": "link",
+          "target": "../../../t"
+        },
+        {
+          "path": "t/\u00e9",
+          "kind": "link",
+          "target": "../a/b/c/d"
+        },
+        {
+          "path": "hello/word",
+          "kind": "link",
+          "target": "../a/b/c/UP/e\u0301/../../../word"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "hello/word"
+    },
+    {
+      "name": "a link that leads out only on a disk where neither case nor an accent apart makes another name",
+      "items": [
+        {
+          "path": "p/q/f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "path": "p/q/\u00e9",
+          "kind": "link",
+          "target": "."
+        },
+        {
+          "path": "p/q/up",
+          "kind": "link",
+          "target": "."
+        },
+        {
+          "path": "hello/word",
+          "kind": "link",
+          "target": "../p/q/e\u0301/UP/../../../word"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "hello/word"
+    },
+    {
+      "name": "an empty path",
+      "items": [
+        {
+          "path": "",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      ],
+      "reason": "bad-path",
+      "at": ""
+    },
+    {
+      "name": "a name that ends with a space",
+      "items": [
+        {
+          "path": "lib/readme ",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      ],
+      "reason": "bad-path",
+      "at": "lib/readme "
+    },
+    {
+      "name": "DEL in a name",
+      "items": [
+        {
+          "path": "lib/a\u007f",
+          "kind": "file",
+          "identity": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      ],
+      "reason": "bad-path",
+      "at": "lib/a\u007f"
+    },
+    {
+      "name": "a lower-case drive letter alone with its colon",
+      "items": [
+        {
+          "path": "bin/run",
+          "kind": "link",
+          "target": "c:"
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "bin/run"
+    },
+    {
+      "name": "the way out takes exactly 64 links",
+      "items": [
+        {
+          "path": "s",
+          "kind": "link",
+          "target": "."
+        },
+        {
+          "path": "p",
+          "kind": "link",
+          "target": "s/s/s/s/s/s/s/s"
+        },
+        {
+          "path": "start",
+          "kind": "link",
+          "target": "p/p/p/p/p/p/p/.."
+        }
+      ],
+      "reason": "link-leaves-the-tree",
+      "at": "start"
     }
   ]
 }

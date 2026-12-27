@@ -140,16 +140,32 @@ class ReconcileTrace(unittest.TestCase):
         """A binding whose Repository run cites run 9 of an earlier commit."""
         facts = {"id": 9, "run_attempt": 1, "path": ".github/workflows/checks.yml", "head_branch": "main", "event": "push",
                  "head_sha": OTHER_SHA, "status": "completed", "conclusion": "success"}
-        citation = {"commit": SHA, "inputs": "sha256:" + "3" * 64, "cited": {"run_id": 9, "run_attempt": 1, "commit": OTHER_SHA}}
+        citation = {"commit": SHA, "inputs": "sha256:" + "3" * 64, "cited": {"run_id": 9, "run_attempt": 1, "commit": OTHER_SHA, "head": OTHER_SHA}}
         return reconcile.bind_producers(model=producer("models.yml"), repository=producer("checks.yml"), sha=SHA, artifacts=[],
                                         citation=citation | changed, cited_run=facts | (run or {}))
 
     def test_a_cited_run_is_bound_beside_the_producers_and_shown_as_cited(self):
         binding = self.cited()
         self.assertEqual(binding["cited"], {"run_id": 9, "run_attempt": 1, "workflow": "checks.yml", "event": "push", "head_sha": OTHER_SHA,
-                                            "status": "completed", "conclusion": "success", "inputs": "sha256:" + "3" * 64})
+                                            "commit": OTHER_SHA, "status": "completed", "conclusion": "success", "inputs": "sha256:" + "3" * 64})
         self.assertEqual(reconcile.check_producers_record(binding, SHA), binding)
         self.assertNotIn("cited", reconcile.bind_producers(model=producer("models.yml"), repository=producer("checks.yml"), sha=SHA, artifacts=[]))
+
+    def pull_request(self, run=None, **changed):
+        """A binding whose Repository run cites the run of a pull request: its head, and the merge of it that ran (decision 0089)."""
+        cited = {"run_id": 9, "run_attempt": 1, "commit": "d" * 40, "head": "e" * 40}
+        return self.cited({"event": "pull_request", "head_branch": "topic", "head_sha": "e" * 40} | (run or {}), cited=cited | changed)
+
+    def test_a_cited_run_of_a_pull_request_is_bound_with_its_head_and_the_merge_it_ran(self):
+        binding = self.pull_request()
+        self.assertEqual([binding["cited"][name] for name in ("event", "head_sha", "commit")], ["pull_request", "e" * 40, "d" * 40])
+        self.assertEqual(reconcile.check_producers_record(binding, SHA), binding)
+        for change in ({"head_branch": "main"}, {"event": "push"}, {"event": "pull_request_target"}, {"conclusion": "failure"}, {"head_sha": "d" * 40}, {"head_sha": "f" * 40}):
+            with self.subTest(change=change), self.assertRaises(reconcile.ReconciliationError):
+                self.pull_request(change)
+        for change in ({"commit": "e" * 40}, {"commit": SHA}, {"head": SHA}, {"commit": "x"}):
+            with self.subTest(change=change), self.assertRaises(reconcile.ReconciliationError):
+                self.pull_request({"head_sha": change["head"]} if "head" in change else None, **change)
 
     def test_refuses_a_cited_run_that_is_not_a_successful_push_to_main_of_the_checks_workflow(self):
         for change in ({"event": "workflow_dispatch"}, {"event": "pull_request"}, {"conclusion": "failure"}, {"status": "in_progress"},
@@ -166,11 +182,24 @@ class ReconcileTrace(unittest.TestCase):
 
     def test_a_stored_binding_whose_cited_run_was_changed_is_refused(self):
         binding = self.cited()
-        for change in ({"conclusion": "failure"}, {"event": "schedule"}, {"head_sha": SHA}, {"head_sha": "x"}, {"run_id": 0}):
+        for change in ({"conclusion": "failure"}, {"event": "schedule"}, {"event": "pull_request"}, {"head_sha": SHA}, {"head_sha": "x"}, {"commit": "d" * 40}, {"run_id": 0}):
             with self.subTest(change=change), self.assertRaises(reconcile.ReconciliationError):
                 reconcile.check_producers_record(binding | {"cited": binding["cited"] | change}, SHA)
         with self.assertRaises(reconcile.ReconciliationError):
             reconcile.check_producers_record(binding | {"cited": None}, SHA)
+
+    def test_a_cited_run_needs_its_attempt_and_the_digest_of_its_inputs(self):
+        attempts, digests = (None, 0, -1, True, 1.0, "1"), (None, 0, "3" * 64, "sha256:3", "sha256:" + "G" * 64)
+        for binding in (self.cited(), self.pull_request()):
+            for name, values in (("run_attempt", attempts), ("inputs", digests)):
+                with self.subTest(name=name), self.assertRaisesRegex(reconcile.ReconciliationError, "attempt|digest"):
+                    reconcile.check_producers_record(binding | {"cited": {each: held for each, held in binding["cited"].items() if each != name}}, SHA)
+                for value in values:
+                    with self.subTest(name=name, value=value), self.assertRaisesRegex(reconcile.ReconciliationError, "attempt|digest"):
+                        reconcile.check_producers_record(binding | {"cited": binding["cited"] | {name: value}}, SHA)
+        for value in attempts:  # the citation and the run agree, and neither names an attempt
+            with self.subTest(both=value), self.assertRaisesRegex(reconcile.ReconciliationError, "attempt"):
+                self.cited({"run_attempt": value}, cited={"run_id": 9, "run_attempt": value, "commit": OTHER_SHA, "head": OTHER_SHA})
 
 
 REPO = reconcile.REPOSITORY
@@ -419,11 +448,22 @@ class FetchCommand(unittest.TestCase):
         with self.assertRaisesRegex(reconcile.ReconciliationError, "is not on origin/main"):
             self.fetch()
 
-    def test_a_failed_github_call_is_a_refusal(self):
-        with unittest.mock.patch.object(reconcile.subprocess, "check_output",
-                                        side_effect=reconcile.subprocess.CalledProcessError(1, "gh")):
-            with self.assertRaisesRegex(reconcile.ReconciliationError, "GitHub could not be asked"):
-                reconcile.github_api("actions/runs/1")
+    def test_a_question_that_the_host_gave_up_on_is_asked_again_and_a_refused_one_is_not(self):
+        def said(status, error=""):
+            return reconcile.subprocess.CompletedProcess("gh", status, b"the answer", error.encode())
+        slow, broken, unknown = said(1, "gh: HTTP 502"), said(1, "stream error: stream ID 1; CANCEL"), said(1, "gh: Not Found (HTTP 404)")
+        for what, answers, times, why in (
+                ("answered", [said(0)], 1, None), ("answered the second time", [slow, said(0)], 2, None), ("answered the third time", [broken, slow, said(0)], 3, None),
+                ("never answered", [slow, slow, slow, said(0)], 3, "actions/runs/1: gh: HTTP 502"), ("refused", [unknown, said(0)], 1, "HTTP 404"),
+                ("no program to ask with", [FileNotFoundError("gh"), said(0)], 1, "gh"), ("no answer at all", [reconcile.subprocess.TimeoutExpired("gh", 300), said(0)], 1, "timed out")):
+            with self.subTest(what=what), unittest.mock.patch.object(reconcile.subprocess, "run", side_effect=answers) as asked, \
+                    unittest.mock.patch.object(reconcile.time, "sleep") as waited:
+                if why is None:
+                    self.assertEqual(reconcile.github_api("actions/runs/1"), b"the answer")
+                else:
+                    with self.assertRaisesRegex(reconcile.ReconciliationError, f"GitHub could not be asked for .*{why}"):
+                        reconcile.github_api("actions/runs/1")
+                self.assertEqual((asked.call_count, waited.call_count), (times, times - 1))
 
     def test_refuses_a_malformed_commit(self):
         with self.assertRaisesRegex(reconcile.ReconciliationError, "full commit SHA"):

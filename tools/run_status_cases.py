@@ -1,6 +1,6 @@
 """Judge a command that reports a project's status (decision 0034).
 
-    python tools/run_status_cases.py --kernel KERNEL... [--jobs N] [--variants] [--schema-check] -- STATUS COMMAND...
+    python tools/run_status_cases.py --kernel KERNEL... [--jobs N] [--variants] [--schema-check] [--only] -- STATUS COMMAND...
 
 Each case in conformance/project/cases.json is a small project, set up afresh in a directory of
 its own, with providers that answer from a file of the case (conformance/project/fixture_provider.py)
@@ -20,6 +20,8 @@ An incomplete process or broken reference premise leaves the case unfinished.
 A provider the case makes wait (`delay_ms`) answers a probe while it waits; one still answering after the command
 returned was left running, which is a mismatch (issue 200). Records that differ from the reference's are printed.
 With --schema-check, the command's actual answer also has to match the native status schema.
+With --only the cases that a JSON list on standard input names are judged and no others, and the exit status
+is never 0 (tools/run_kit.py says why).
 """
 from __future__ import annotations
 
@@ -39,6 +41,7 @@ import time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import canonical  # noqa: E402
 import host  # noqa: E402
+import run_kit  # noqa: E402
 from project_status import reconcile_report  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -639,6 +642,8 @@ def main() -> int:
                          "against the reference's answer (slower)")
     ap.add_argument("--schema-check", action="store_true",
                     help="also validate the actual command's output with the native project status schema")
+    ap.add_argument("--only", action="store_true",
+                    help="judge only the cases that a JSON list on standard input names; such a run never passes")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 2, help="cases judged at once, each in a folder of its own")
     ap.add_argument("command", nargs=argparse.REMAINDER)
     args = ap.parse_args()
@@ -663,6 +668,9 @@ def main() -> int:
         names = [case["name"] for case in cases]
         if any(not isinstance(name, str) or not name for name in names) or len(set(names)) != len(names):
             raise ValueError("cases must have distinct nonempty names")
+        only = run_kit.chosen(names) if args.only else None
+        if only is not None:
+            cases, names = [case for case in cases if case["name"] in only], only
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
             results = list(pool.map(one, cases))
     except Exception as err:
@@ -684,17 +692,19 @@ def main() -> int:
         else:
             matched += 1
             print(f"match    {name}")
-    return finish(len(cases), skipped, matched, rejected, unfinished)
+    return finish(len(cases), skipped, matched, rejected, unfinished, only)
 
 
-def finish(cases: int, skipped: int, matched: int, rejected: list[str], unfinished: int) -> int:
+def finish(cases: int, skipped: int, matched: int, rejected: list[str], unfinished: int, only: list[str] | None = None) -> int:
+    """Print the closing report and give the exit status. A run with --only names its cases in the report and never passes."""
     judged = cases - skipped
-    all_matched = judged > 0 and unfinished == 0 and not rejected
-    print(json.dumps({"cases": cases, "judged": judged, "skipped": skipped, "matched": matched, "all_matched": all_matched,
-                      "rejected": rejected, "unfinished": unfinished}))
+    all_matched = only is None and judged > 0 and unfinished == 0 and not rejected
+    report = {"cases": cases, "judged": judged, "skipped": skipped, "matched": matched, "all_matched": all_matched,
+              "rejected": rejected, "unfinished": unfinished}
+    print(json.dumps(report if only is None else report | {"only": only}))
     if unfinished or not judged:
         return 2
-    return 0 if all_matched else 1
+    return 1 if rejected else 0 if only is None else 2
 
 
 if __name__ == "__main__":

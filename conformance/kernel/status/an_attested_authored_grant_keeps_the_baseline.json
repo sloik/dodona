@@ -347,7 +347,7 @@
             "status": "fulfilled",
             "baseline": "sha256:ef38b3d0dbe8cfd7b0ab1664b1cdff19b68d78985e6bcb540fc96961391fc2ff",
             "shown": {
-              "criterion": "c2",
+              "weakest_criterion": "c2",
               "level": "asserted"
             },
             "gates": {

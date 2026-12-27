@@ -129,6 +129,7 @@
     },
     {
       "name": "lost run recorded as passed",
+      "witness": "evidence/lost_run_is_an_error",
       "model_case": null,
       "file": "src/evidence.rs",
       "find": "attempts[i].outcome = \"error\".into();",
@@ -413,6 +414,7 @@
     },
     {
       "name": "current run reports true",
+      "witness": "plan/running_a_current_obligation_does_nothing",
       "model_case": null,
       "file": "src/plan.rs",
       "find": "ran = Some(go);",
@@ -420,6 +422,7 @@
     },
     {
       "name": "every definition in one file",
+      "witness": "plan/file_identity_ignores_other_files",
       "model_case": null,
       "file": "src/plan.rs",
       "find": "files.contains(d.get(\"file\").str())",
@@ -501,6 +504,7 @@
     },
     {
       "name": "tree checks always pass",
+      "witness": "tree/a_check_can_stop_passing",
       "model_case": null,
       "file": "src/tree.rs",
       "find": "node.check = status.into();",
@@ -532,6 +536,7 @@
     },
     {
       "name": "shopping ignores order",
+      "witness": "attempts/agreement_before_a_refusal_is_not_shopping",
       "model_case": null,
       "file": "src/attempts.rs",
       "find": "if r == \"agreed\" && prior_failure {",
@@ -555,6 +560,7 @@
     },
     {
       "name": "verification ignores disagreement",
+      "witness": "platforms/a_disagreement_voids_that_keys_stand_in",
       "model_case": null,
       "file": "src/platforms.rs",
       "find": "reproducibility(records, key) == \"agrees\"",
@@ -562,6 +568,7 @@
     },
     {
       "name": "stand in unsorted",
+      "witness": "platforms/stand_in_needs_a_verified_claim",
       "model_case": null,
       "file": "src/platforms.rs",
       "find": "            stood.sort();",
@@ -601,6 +608,7 @@
     },
     {
       "name": "soft gate blocks",
+      "witness": "intent/a_failing_soft_gate_does_not_block",
       "model_case": null,
       "file": "src/intent.rs",
       "find": "} else if lacking(\"hard\") {",
@@ -608,6 +616,7 @@
     },
     {
       "name": "hard minimum always one",
+      "witness": "intent/minimum_of_two_hard_gates",
       "model_case": null,
       "file": "src/intent.rs",
       "find": "} else if hard < min {",
@@ -615,13 +624,15 @@
     },
     {
       "name": "floor capped apart",
+      "witness": "intent/floor_above_apart",
       "model_case": null,
       "file": "src/intent.rs",
-      "find": "    let floor = rank(policy.get(\"exception_separation\").str());\n    let min",
-      "replace": "    let floor = rank(policy.get(\"exception_separation\").str()).min(2);\n    let min"
+      "find": "    let floor = rank(policy.get(\"exception_separation\").str());\n    let min = hard_gate_floor(policy)?;\n    let mut confirmed",
+      "replace": "    let floor = rank(policy.get(\"exception_separation\").str()).min(2);\n    let min = hard_gate_floor(policy)?;\n    let mut confirmed"
     },
     {
       "name": "unclaimed attestation earns cap",
+      "witness": "intent/attested_but_nothing_claimed",
       "model_case": null,
       "file": "src/intent.rs",
       "find": "let claim = a.opt(\"claims\").map(Value::str).unwrap_or(\"self\");",
@@ -629,6 +640,7 @@
     },
     {
       "name": "missing started by counts",
+      "witness": "acts/the_worker_is_never_separate",
       "model_case": null,
       "file": "src/acts.rs",
       "find": "text(a, \"started_by\").is_some() && ",
@@ -652,6 +664,7 @@
     },
     {
       "name": "missing acts omitted",
+      "witness": "status/an_act_about_another_worker_is_self",
       "model_case": null,
       "file": "src/status.rs",
       "find": "            let mut levels = vec![(\n                \"confirm-baseline\",\n                confirmations.into_iter().max().unwrap_or(0),\n            )];",
@@ -659,6 +672,7 @@
     },
     {
       "name": "nothing required passes",
+      "witness": "status/nothing_required_is_never_a_pass",
       "model_case": null,
       "file": "src/status.rs",
       "find": "        \"nothing-required\"\n    } else if required.iter().any",
@@ -666,6 +680,7 @@
     },
     {
       "name": "unchecked mac",
+      "witness": "acts/a_bad_signature_is_no_signature",
       "model_case": null,
       "file": "src/acts.rs",
       "find": "if hmac(&key, json::encode(&payload).as_bytes()) == mac {",
@@ -673,6 +688,7 @@
     },
     {
       "name": "uncovered facts vouched",
+      "witness": "acts/a_claim_alone_earns_helper",
       "model_case": null,
       "file": "src/acts.rs",
       "find": "names.iter().all(|n| covered.iter().any(|x| x == n))",
@@ -680,6 +696,7 @@
     },
     {
       "name": "tested without known examples",
+      "witness": "acts/each_fact_at_its_edges",
       "model_case": null,
       "file": "src/acts.rs",
       "find": "&& examples.iter().all(|(role, field)| {",
@@ -687,6 +704,7 @@
     },
     {
       "name": "wrong preimage key counts",
+      "witness": "status/evidence_counts_only_for_the_inputs_it_states",
       "model_case": null,
       "file": "src/status.rs",
       "find": "&& stated_key(body).as_deref() == key",
@@ -694,6 +712,7 @@
     },
     {
       "name": "any writer counts",
+      "witness": "status/a_writer_policy_names_is_accepted",
       "model_case": null,
       "file": "src/status.rs",
       "find": "        && writer.is_some_and(|writer| trusted_writer(writer, own, policy))",
@@ -701,13 +720,15 @@
     },
     {
       "name": "any platform counts",
+      "witness": "status/records_from_elsewhere_do_not_count",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "&& text(body, \"platform\") == text(own, \"platform\")",
-      "replace": "&& true"
+      "find": "&& text(body, \"platform\") == text(own, \"platform\")\n        && writer.is_some_and",
+      "replace": "&& true\n        && writer.is_some_and"
     },
     {
       "name": "any actor confirms",
+      "witness": "status/confirmation_is_of_one_exact_baseline",
       "model_case": null,
       "file": "src/status.rs",
       "find": "        && sub(record, \"actor\", \"id\") == owner)",
@@ -715,6 +736,7 @@
     },
     {
       "name": "different baseline confirms",
+      "witness": "status/a_direct_edit_to_the_deferred_limit_voids_confirmation",
       "model_case": null,
       "file": "src/status.rs",
       "find": "&& text(record, \"target\") == Some(base)",
@@ -722,6 +744,7 @@
     },
     {
       "name": "confirmation below floor counts",
+      "witness": "status/the_worker_cannot_confirm_its_own_intent",
       "model_case": null,
       "file": "src/status.rs",
       "find": "confirmations.iter().any(|l| *l >= floor)",
@@ -729,6 +752,7 @@
     },
     {
       "name": "missing pair acts omitted",
+      "witness": "status/a_baseline_is_the_same_in_any_order_and_every_check_must_pass",
       "model_case": null,
       "file": "src/status.rs",
       "find": "levels.push((\"match-check\", best));",
@@ -736,6 +760,7 @@
     },
     {
       "name": "unlisted key accepted",
+      "witness": "acts/a_bad_signature_is_no_signature",
       "model_case": null,
       "file": "src/acts.rs",
       "find": "let key = p.opt(\"attestors\").and_then(|a| text(a, keyname));",
@@ -839,6 +864,7 @@
     },
     {
       "name": "completing a run that is not in flight records a result",
+      "witness": "evidence/a_name_in_flight_is_taken_whatever_is_asked",
       "model_case": null,
       "file": "src/evidence.rs",
       "find": "                if let Some(i) = in_flight(&attempts, run) {\n                    attempts[i].outcome = verdict",
@@ -846,6 +872,7 @@
     },
     {
       "name": "a submit under a name in flight starts a second run",
+      "witness": "evidence/a_name_in_flight_is_taken_whatever_is_asked",
       "model_case": null,
       "file": "src/evidence.rs",
       "find": "if in_flight(&attempts, run).is_none() {",
@@ -853,6 +880,7 @@
     },
     {
       "name": "status: a criterion that nothing checks counts as met",
+      "witness": "status/nothing_checked_is_nothing_met",
       "model_case": null,
       "file": "src/intent.rs",
       "find": "!self.checks.is_empty() && !self.lacking()",
@@ -860,6 +888,7 @@
     },
     {
       "name": "status: an unchecked deferred criterion is not counted as open",
+      "witness": "status/nothing_checked_is_nothing_met",
       "model_case": null,
       "file": "src/status.rs",
       "find": ".filter(|c| c.gate == \"deferred\" && !c.met())",
@@ -867,6 +896,7 @@
     },
     {
       "name": "status: a record that states no level counts as proven",
+      "witness": "status/without_the_non_vacuity_minimum_nothing_is_held_back",
       "model_case": null,
       "file": "src/status.rs",
       "find": "and_then(assurance::rank).unwrap_or(1)",
@@ -874,6 +904,7 @@
     },
     {
       "name": "status: an obligation shows the weakest of its records instead of the strongest",
+      "witness": "status/a_stated_none_is_none_and_no_criteria_show_nothing",
       "model_case": null,
       "file": "src/status.rs",
       "find": "levels.max().unwrap_or(0)",
@@ -881,6 +912,7 @@
     },
     {
       "name": "status: a failed or conflicting obligation still shows its level",
+      "witness": "status/the_headline_shows_the_weakest_link",
       "model_case": null,
       "file": "src/status.rs",
       "find": "    if status == \"passed\" {\n        levels.max()",
@@ -888,13 +920,31 @@
     },
     {
       "name": "status: soft criteria are left out of the level shown",
+      "witness": "status/a_pairing_at_self_is_capped_only_below_the_floor",
       "model_case": null,
       "file": "src/status.rs",
       "find": "let level = criteria.iter().map(|(_, _, l)| *l).min().unwrap_or(0);",
       "replace": "let level = criteria.iter().filter(|(_, c, _)| c.gate != \"soft\").map(|(_, _, l)| *l).min().unwrap_or(0);"
     },
     {
+      "name": "status: the headline names a criterion that is shown better than the weakest",
+      "model_case": null,
+      "witness": "status/the_headline_shows_the_weakest_link",
+      "file": "src/status.rs",
+      "find": "        .filter(|(_, _, l)| *l == level)\n        .map(|(name, _, _)| *name)",
+      "replace": "        .map(|(name, _, _)| *name)"
+    },
+    {
+      "name": "status: of several weakest criteria the headline names the last",
+      "model_case": null,
+      "witness": "status/the_headline_shows_the_weakest_link",
+      "file": "src/status.rs",
+      "find": "        .min_by(|a, b| json::key_order(a, b));\n    (level, criterion)",
+      "replace": "        .max_by(|a, b| json::key_order(a, b));\n    (level, criterion)"
+    },
+    {
       "name": "status: a record from another platform raises the level shown",
+      "witness": "status/the_headline_shows_the_weakest_link",
       "model_case": null,
       "file": "src/status.rs",
       "find": "counting.iter().map(|b| stated_level(b))",
@@ -902,6 +952,7 @@
     },
     {
       "name": "status: a refused exception is counted",
+      "witness": "status/exceptions_are_in_the_headline",
       "model_case": null,
       "file": "src/status.rs",
       "find": "|| text(r, \"result\") != Some(\"agreed\")\n            || sub(r, \"lineage\", \"intent\") != Some(name)",
@@ -909,6 +960,7 @@
     },
     {
       "name": "status: an exception granted by someone who is not the owner is counted",
+      "witness": "status/exceptions_are_in_the_headline",
       "model_case": null,
       "file": "src/status.rs",
       "find": "            by_owner && separation >= floor\n",
@@ -916,6 +968,7 @@
     },
     {
       "name": "status: an exception below the floor is counted",
+      "witness": "status/an_exception_below_the_floor_does_not_count",
       "model_case": null,
       "file": "src/status.rs",
       "find": "            by_owner && separation >= floor\n",
@@ -923,6 +976,7 @@
     },
     {
       "name": "status: exceptions below the floor are left out of the report",
+      "witness": "status/an_exception_below_the_floor_does_not_count",
       "model_case": null,
       "file": "src/status.rs",
       "find": "below += 1;",
@@ -930,6 +984,7 @@
     },
     {
       "name": "ledger: the checksum of a line is not verified",
+      "witness": "ledger-judge: a checksum in uppercase",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "|| checksum != canonical::sha256(payload.as_bytes())",
@@ -937,6 +992,7 @@
     },
     {
       "name": "ledger: the length field is not verified",
+      "witness": "ledger-judge: a length that is not the payload's",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "|| length != payload.len().to_string()",
@@ -944,6 +1000,7 @@
     },
     {
       "name": "ledger: previous is not checked against the entry before",
+      "witness": "ledger-judge: the second entry removed",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "(Some(Value::String(p)), Some(want)) => p == want,",
@@ -951,6 +1008,7 @@
     },
     {
       "name": "ledger: a payload that is not in canonical form is accepted",
+      "witness": "ledger-judge: a well-formed entry whose payload is not in canonical form",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "(shaped && json::encode(&entry) == payload).then_some(entry)",
@@ -958,6 +1016,7 @@
     },
     {
       "name": "ledger: a line ending in CR LF is accepted",
+      "witness": "ledger-judge: a carriage return before a line feed",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "let text = std::str::from_utf8(line).ok()?;",
@@ -965,6 +1024,7 @@
     },
     {
       "name": "ledger: a torn ending is not cut off before appending",
+      "witness": "ledger-judge: torn at every byte of the last entry",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "        f.set_len(contents.end as u64)?;\n",
@@ -972,6 +1032,7 @@
     },
     {
       "name": "ledger: an append to a corrupt ledger is allowed",
+      "witness": "ledger-judge: a line that is not an entry added: and nothing can be appended to it",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "    let Ok(contents) = parse(&data) else {\n        return Ok(refused(\"corrupt\"));\n    };",
@@ -979,6 +1040,7 @@
     },
     {
       "name": "ledger: the lock is not taken",
+      "witness": "ledger-judge: a held lock refuses an append",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "    let start = Instant::now();\n    loop {",
@@ -986,6 +1048,7 @@
     },
     {
       "name": "ledger: the lock is not released",
+      "witness": "ledger-judge: an append after an entry nested 64 levels deep works",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "let _ = fs::remove_file(&self.0);",
@@ -993,6 +1056,7 @@
     },
     {
       "name": "ledger: the lock is taken but the wait is ignored",
+      "witness": "ledger-judge: a held lock refuses an append",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "if left.is_zero() {",
@@ -1000,6 +1064,7 @@
     },
     {
       "name": "ledger: an unknown first field is accepted",
+      "witness": "ledger-judge: a byte-order mark before the first entry",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "if marker != \"dodona1\"\n",
@@ -1007,6 +1072,7 @@
     },
     {
       "name": "core key: an unsorted set in a preimage is accepted",
+      "witness": "status/a_preimage_that_cannot_be_keyed_is_rejected",
       "model_case": null,
       "file": "src/canonical.rs",
       "find": "(Value::String(x), Value::String(y)) => json::key_order(x, y) == Ordering::Less,",
@@ -1014,6 +1080,7 @@
     },
     {
       "name": "acts: a claim nobody vouched for is granted in full",
+      "witness": "acts/a_claim_alone_earns_helper",
       "model_case": null,
       "file": "src/acts.rs",
       "find": "let mut level = claims.min(1);",
@@ -1021,6 +1088,7 @@
     },
     {
       "name": "acts: a mac in uppercase is accepted",
+      "witness": "acts/the_check_value_is_exact",
       "model_case": null,
       "file": "src/acts.rs",
       "find": "as_bytes()) == mac {",
@@ -1028,6 +1096,7 @@
     },
     {
       "name": "intent: a step naming a criterion that does not exist is treated as naming the first one",
+      "witness": "intent/a_step_that_names_nothing_changes_nothing",
       "model_case": null,
       "file": "src/intent.rs",
       "find": "    criteria.get_mut(step.text(\"criterion\")?)\n",
@@ -1035,6 +1104,7 @@
     },
     {
       "name": "core key: a repeat in a set is accepted",
+      "witness": "core-key-judge: closure: a member given twice",
       "model_case": null,
       "file": "src/canonical.rs",
       "find": "(Value::String(x), Value::String(y)) => json::key_order(x, y) == Ordering::Less,",
@@ -1042,6 +1112,7 @@
     },
     {
       "name": "core key: only closure is checked for order",
+      "witness": "core-key-judge: declared: two members in descending order",
       "model_case": null,
       "file": "src/canonical.rs",
       "find": "for name in SETS {",
@@ -1057,6 +1128,7 @@
     },
     {
       "name": "core key: an unknown field in a preimage is accepted",
+      "witness": "core-key-judge: a field at the top level named with an x- prefix",
       "model_case": null,
       "file": "src/canonical.rs",
       "find": "    if unknown {",
@@ -1064,6 +1136,7 @@
     },
     {
       "name": "acts: an empty attestor key is accepted",
+      "witness": "acts/a_key_that_is_not_a_key_vouches_for_nothing_empty",
       "model_case": null,
       "file": "src/acts.rs",
       "find": ".filter(|k| !k.is_empty()) else {",
@@ -1071,6 +1144,7 @@
     },
     {
       "name": "acts: an attestor key with uppercase digits is accepted",
+      "witness": "acts/a_key_that_is_not_a_key_vouches_for_nothing_uppercase",
       "model_case": null,
       "file": "src/canonical.rs",
       "find": "let digit = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);",
@@ -1078,6 +1152,7 @@
     },
     {
       "name": "acts: a malformed record is graded by its facts",
+      "witness": "acts/a_record_that_fails_its_schema_is_self",
       "model_case": null,
       "file": "src/acts.rs",
       "find": "    if malformed(r) {\n        return Grade {",
@@ -1085,6 +1160,7 @@
     },
     {
       "name": "acts: unsorted or repeated covers are accepted",
+      "witness": "acts/the_check_value_is_exact",
       "model_case": null,
       "file": "src/acts.rs",
       "find": "    if !in_order {",
@@ -1092,6 +1168,7 @@
     },
     {
       "name": "status: an evidence record with a verdict other than passed or failed counts",
+      "witness": "status/what_is_not_a_record_counts_for_nothing",
       "model_case": null,
       "file": "src/status.rs",
       "find": "text(body, \"verdict\").is_some_and(|v| evidence::VERDICTS.contains(&v))",
@@ -1099,6 +1176,7 @@
     },
     {
       "name": "status: a record lacking writer or platform counts",
+      "witness": "status/what_is_not_a_record_counts_for_nothing",
       "model_case": null,
       "file": "src/status.rs",
       "find": "[\"obligation\", \"platform\", \"writer\", \"core_key\"]",
@@ -1106,6 +1184,7 @@
     },
     {
       "name": "status: an undefined obligation in checked_by counts as passed",
+      "witness": "status/names_the_scenario_does_not_define",
       "model_case": null,
       "file": "src/status.rs",
       "find": "unwrap_or(&(\"unknown\", 0))",
@@ -1113,6 +1192,7 @@
     },
     {
       "name": "status: an undefined required intent is ignored",
+      "witness": "status/names_the_scenario_does_not_define",
       "model_case": null,
       "file": "src/status.rs",
       "find": "                _ => None,\n            })\n",
@@ -1120,6 +1200,7 @@
     },
     {
       "name": "status: a match-check is matched by lineage instead of target",
+      "witness": "status/a_match_check_is_found_by_its_target_alone",
       "model_case": null,
       "file": "src/status.rs",
       "find": ".filter(|r| text(r, \"target\") == Some(target.as_str()))",
@@ -1127,6 +1208,7 @@
     },
     {
       "name": "ledger: a leading zero in the length is accepted",
+      "witness": "ledger-judge: a length with a leading zero",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "|| length != payload.len().to_string()",
@@ -1134,6 +1216,7 @@
     },
     {
       "name": "ledger: two spaces between fields are accepted",
+      "witness": "ledger-judge: two spaces after the checksum only",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "    let text = std::str::from_utf8(line).ok()?;\n",
@@ -1141,6 +1224,7 @@
     },
     {
       "name": "ledger: a blank line is skipped",
+      "witness": "ledger-judge: a blank line at the end",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "for (i, line) in lines.enumerate() {",
@@ -1148,6 +1232,7 @@
     },
     {
       "name": "ledger: previous may skip an entry",
+      "witness": "ledger-judge: a well-formed entry that names the wrong previous entry",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "(Some(Value::String(p)), Some(want)) => p == want,",
@@ -1155,6 +1240,7 @@
     },
     {
       "name": "ledger: a payload with an extra field is accepted",
+      "witness": "ledger-judge: an entry with a fourth field",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "Value::Object(fields) if fields.len() == 3)",
@@ -1162,6 +1248,7 @@
     },
     {
       "name": "ledger: a bad append request writes an entry",
+      "witness": "ledger-judge: a request to append with a kind that is a number is refused, corrupt ledger",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "    let (Some(kind), Some(body)) = (kind, v.opt(\"body\")) else {\n        return Ok(refused(\"bad-request\"));\n    };",
@@ -1169,6 +1256,7 @@
     },
     {
       "name": "acts: an unknown top-level field is ignored",
+      "witness": "acts/a_vouched_act_is_bound_to_what_it_judged",
       "model_case": null,
       "file": "src/acts.rs",
       "find": "    if undefined {",
@@ -1176,6 +1264,7 @@
     },
     {
       "name": "acts: the harness name is not compared with the key",
+      "witness": "acts/a_vouched_act_is_bound_to_what_it_judged",
       "model_case": null,
       "file": "src/acts.rs",
       "find": "if text(att, \"harness\") != Some(keyname) {",
@@ -1183,6 +1272,7 @@
     },
     {
       "name": "status: the baseline reported leaves out the gates",
+      "witness": "status/a_confirmation_names_its_intent",
       "model_case": null,
       "file": "src/status.rs",
       "find": "(\"gate\", gate.map_or_else(|| criterion.get(\"gate\").clone(), json::string)),",
@@ -1190,6 +1280,7 @@
     },
     {
       "name": "acts: a top-level field present but not covered is still vouched",
+      "witness": "acts/only_covered_facts_are_vouched_for",
       "model_case": null,
       "file": "src/acts.rs",
       "find": "if !vouched(BOUND) || !whole {",
@@ -1197,6 +1288,7 @@
     },
     {
       "name": "acts: an extra field inside the attestation is ignored",
+      "witness": "acts/a_vouched_act_is_bound_to_what_it_judged",
       "model_case": null,
       "file": "src/acts.rs",
       "find": "fields.iter().all(|(k, _)| known.contains(&k.as_str())))",
@@ -1204,6 +1296,7 @@
     },
     {
       "name": "acts: an attempt of the wrong type is not malformed",
+      "witness": "acts/a_vouched_act_is_bound_to_what_it_judged",
       "model_case": null,
       "file": "src/acts.rs",
       "find": "object(a) && integer(\"number\") && integer(\"prior\")",
@@ -1211,6 +1304,7 @@
     },
     {
       "name": "status: the baseline leaves out the words",
+      "witness": "status/a_confirmation_is_of_the_words_too",
       "model_case": null,
       "file": "src/status.rs",
       "find": "text(criterion, \"words\").unwrap_or(\"\")",
@@ -1218,6 +1312,7 @@
     },
     {
       "name": "acts: the five binding fields are not required of a record that lacks them",
+      "witness": "acts/a_vouched_act_is_bound_to_what_it_judged",
       "model_case": null,
       "file": "src/acts.rs",
       "find": "if !vouched(BOUND) || !whole {",
@@ -1225,6 +1320,7 @@
     },
     {
       "name": "status: the baseline leaves out the intent's own words",
+      "witness": "status/a_confirmation_is_of_the_words_too",
       "model_case": null,
       "file": "src/status.rs",
       "find": "text(i, \"words\").unwrap_or(\"\")",
@@ -1232,6 +1328,7 @@
     },
     {
       "name": "status: an unknown gate is not counted as hard",
+      "witness": "status/a_gate_nobody_can_read_is_hard",
       "model_case": null,
       "file": "src/intent.rs",
       "find": "GATES.iter().find(|x| *x == g).copied().unwrap_or(\"hard\")",
@@ -1239,6 +1336,7 @@
     },
     {
       "name": "acts: a ticket that is not a string is not malformed",
+      "witness": "acts/a_vouched_act_is_bound_to_what_it_judged",
       "model_case": null,
       "file": "src/acts.rs",
       "find": "|| [\"ticket\", \"kind\", \"target\", \"result\"]",
@@ -1246,6 +1344,7 @@
     },
     {
       "name": "acts: a started_by that is not a string is not malformed",
+      "witness": "acts/a_vouched_act_is_bound_to_what_it_judged",
       "model_case": null,
       "file": "src/acts.rs",
       "find": ".is_some_and(|s| !string(s))",
@@ -1253,6 +1352,7 @@
     },
     {
       "name": "status: a preimage that is not an object is counted as rejected",
+      "witness": "status/what_is_not_a_record_counts_for_nothing",
       "model_case": null,
       "file": "src/status.rs",
       "find": "&& matches!(body.opt(\"preimage\"), Some(Value::Object(_)))",
@@ -1276,6 +1376,7 @@
     },
     {
       "name": "refusal limit not read",
+      "witness": "attempts/a_limit_of_one_caps_every_retry",
       "model_case": null,
       "file": "src/attempts.rs",
       "find": "Some(Value::Number(n)) if *n >= 1 => *n,",
@@ -1363,6 +1464,7 @@
     },
     {
       "name": "unreadable tree gate read as soft",
+      "witness": "tree/a_starting_gate_nobody_can_read_counts_as_hard",
       "model_case": null,
       "file": "src/tree.rs",
       "find": "    if g == \"soft\" {",
@@ -1370,6 +1472,7 @@
     },
     {
       "name": "unreadable tree gate changes nothing",
+      "witness": "tree/an_unreadable_gate_counts_as_hard",
       "model_case": null,
       "file": "src/tree.rs",
       "find": "step.text(field).map(counts_as)",
@@ -1377,6 +1480,7 @@
     },
     {
       "name": "host rule 1: a ninth run allowed",
+      "witness": "host-check-judge: runs-without-end (exited) [012eaaf187099690]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if runs >= MAX_RUNS {",
@@ -1400,6 +1504,7 @@
     },
     {
       "name": "host rule 3: platform of a run not compared",
+      "witness": "host-check-judge: another-platform (exited) [693ada4256b0d8e9]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if !same(run.opt(\"platform\"), Some(&g.platform)) {",
@@ -1407,6 +1512,7 @@
     },
     {
       "name": "host rule 4: undeclared tool not refused",
+      "witness": "host-check-judge: second-undeclared-tool-in-one-argument (exited) [443879bea7f76132]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if named.iter().any(|t| !g.declared.iter().any(|d| d == t)) {",
@@ -1414,6 +1520,7 @@
     },
     {
       "name": "host rule 4: tool named but not given not refused",
+      "witness": "host-check-judge: declared-tool-not-given (exited) [5e6fc4b07f8c1f17]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if named.iter().any(|t| !g.tools.iter().any(|(n, _)| n == t)) {",
@@ -1421,6 +1528,7 @@
     },
     {
       "name": "host rule 4: run lists a tool not given",
+      "witness": "host-check-judge: tool-list-names-another-tool (exited) [f505b5d2a9a438a0]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if run_tools.iter().any(|e| given(e).is_none()) {",
@@ -1428,6 +1536,7 @@
     },
     {
       "name": "host rule 4: tool digest not compared",
+      "witness": "host-check-judge: another-tool-digest (exited) [cfebf766cc9994ec]",
       "model_case": null,
       "file": "src/host.rs",
       "find": ".any(|e| given(e).map(|(_, d)| d.as_str()) != e.text(\"digest\"))",
@@ -1435,6 +1544,7 @@
     },
     {
       "name": "host rule 5: paths of a run not checked",
+      "witness": "host-check-judge: output-outside (exited) [439d5a862b732078]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if !paths.iter().all(|p| passes(p)) {",
@@ -1442,6 +1552,7 @@
     },
     {
       "name": "host rule 5: an argument holding NUL is checked as a path",
+      "witness": "host-check-judge: nul-in-argument (exited) [7b0a64117375d058]",
       "model_case": null,
       "file": "src/host.rs",
       "find": ".filter(|a| !a.contains('\\0'))",
@@ -1449,6 +1560,7 @@
     },
     {
       "name": "host rule 6: arguments not held to the allowlist",
+      "witness": "host-check-judge: a-url (exited) [27d421b60a934c90]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if words.iter().any(|a| needs_to_be_a_file(a) && !file_arg(a)) {",
@@ -1456,6 +1568,7 @@
     },
     {
       "name": "host rule 5: a tool file may have anything appended",
+      "witness": "host-check-judge: tool-file-with-a-tail (exited) [5cf8404381409aeb]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "        && file.split('/').all(|s| {\n            s.chars()\n                .all(|c| c.is_ascii_alphanumeric() || \"._-\".contains(c))\n        })\n",
@@ -1463,6 +1576,7 @@
     },
     {
       "name": "host rule 7: an environment allowed",
+      "witness": "host-check-judge: an-environment (exited) [28b4d90687881489]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if run.opt(\"env\").is_some() {",
@@ -1470,6 +1584,7 @@
     },
     {
       "name": "host rule 7: an env of null allowed",
+      "witness": "host-check-judge: env-null (exited) [1fc69a96d46078c1]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if run.opt(\"env\").is_some() {",
@@ -1477,6 +1592,7 @@
     },
     {
       "name": "host rule 8: output over an input allowed",
+      "witness": "host-check-judge: output-over-an-input (exited) [dbd96c9598d38adb]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if outputs.iter().any(over) {",
@@ -1484,6 +1600,7 @@
     },
     {
       "name": "host rule 8: output compared with the case of letters",
+      "witness": "host-check-judge: output-differs-in-case (exited) [2d496d53b8599801]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "let o = o.to_ascii_lowercase();",
@@ -1491,6 +1608,7 @@
     },
     {
       "name": "host rule 8: output compared with the run's inputs only",
+      "witness": "host-check-judge: output-over-another-input (exited) [70303fe9a5f31bc9]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "\n            || g.inputs.iter().any(|(i, _)| i.to_ascii_lowercase() == o)",
@@ -1498,6 +1616,7 @@
     },
     {
       "name": "host rule 9: input not in the key allowed",
+      "witness": "host-check-judge: input-not-in-key (exited) [f32ff3dbfe387cc1]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if entries.iter().any(|e| keyed(e).is_none()) {",
@@ -1505,6 +1624,7 @@
     },
     {
       "name": "host rule 9: identity of an input not compared",
+      "witness": "host-check-judge: lies-about-an-input (exited) [af806ce5fbb3538e]",
       "model_case": null,
       "file": "src/host.rs",
       "find": ".any(|e| keyed(e).map(|(_, i)| i.as_str()) != e.text(\"identity\"))",
@@ -1512,6 +1632,7 @@
     },
     {
       "name": "host rule 10: arguments not checked for NUL or type",
+      "witness": "host-check-judge: nul-in-argument (exited) [7b0a64117375d058]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if !all_strings(run.opt(\"args\")) || args.iter().any(|a| a.contains('\\0')) {",
@@ -1519,6 +1640,7 @@
     },
     {
       "name": "host rule 11: run need not read what its obligation names",
+      "witness": "host-check-judge: reads-nothing-it-was-given (exited) [7a748080f783ad45]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if g.named().iter().any(|n| !inputs.contains(&n.as_str())) {",
@@ -1534,6 +1656,7 @@
     },
     {
       "name": "host final: attachment path not checked",
+      "witness": "host-check-judge: attachment-too-big (exited) [ff9d800501f8bffe]",
       "model_case": null,
       "file": "src/host.rs",
       "find": ".all(|a| passes(&path_of(a)) && attachment(root, &path_of(a)).is_some())",
@@ -1541,6 +1664,7 @@
     },
     {
       "name": "host final: an attachment reached through a link",
+      "witness": "host-check-judge: attachment-is-a-link-outside (exited) [7421774d3d576381]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "        if std::fs::symlink_metadata(&at)\n            .ok()?\n            .file_type()\n            .is_symlink()\n        {",
@@ -1556,6 +1680,7 @@
     },
     {
       "name": "host final: attachment not hashed again",
+      "witness": "host-check-judge: lies-about-an-attachment (exited) [197e357cde65b9c7]",
       "model_case": null,
       "file": "src/host.rs",
       "find": ".any(|a| rehashed(a).as_deref() != a.text(\"identity\"))",
@@ -1563,6 +1688,7 @@
     },
     {
       "name": "host final: invented verdict accepted",
+      "witness": "host-check-judge: invented-verdict (exited) [c93eefbdf8c1c813]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if !VERDICTS.contains(&verdict) {",
@@ -1570,6 +1696,7 @@
     },
     {
       "name": "host final: verdict without a run accepted",
+      "witness": "host-check-judge: failed-without-run (exited) [4a53d6838417f5d5]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if runs == 0 {",
@@ -1577,6 +1704,7 @@
     },
     {
       "name": "host final: strength above the ceiling accepted",
+      "witness": "host-check-judge: failed-stronger-than-declared (exited) [0937be90ba4d1c7c]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if stated.is_none() || ceiling.is_none() || stated > ceiling {",
@@ -1584,6 +1712,7 @@
     },
     {
       "name": "host final: strength class not compared",
+      "witness": "host-check-judge: another-strength-class (exited) [537a6de819bbdfcf]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if strength.and_then(|s| s.text(\"class\")) != Some(class) {",
@@ -1591,6 +1720,7 @@
     },
     {
       "name": "host input: an obligation without specified_by taken",
+      "witness": "host-check-judge: well-behaved (exited) [b83bb7970e973d5c]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if !all_strings(obligation.opt(\"specified_by\")) || !all_strings(obligation.opt(\"targets\")) {",
@@ -1598,6 +1728,7 @@
     },
     {
       "name": "host input: an obligation may name a file not among the inputs",
+      "witness": "host-check-judge: well-behaved (exited) [047501b4f94d08f9]",
       "model_case": null,
       "file": "src/host.rs",
       "find": ".any(|n| !g.inputs.iter().any(|(p, _)| p == n))\n            {\n                Outcome::Refused(\"unknown-file\")",
@@ -1605,6 +1736,7 @@
     },
     {
       "name": "host manifest: a capability named twice",
+      "witness": "host-check-judge: two-check-capabilities (exited) [9ce822aae7a914f0]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if (1..names.len()).any(|i| names[..i].contains(&names[i])) {",
@@ -1612,6 +1744,7 @@
     },
     {
       "name": "host manifest: a ceiling off the scale",
+      "witness": "host-check-judge: unknown-ceiling (exited) [d46457a9609e041a]",
       "model_case": null,
       "file": "src/host.rs",
       "find": ".filter(|r| RANKS.contains(r))",
@@ -1619,6 +1752,7 @@
     },
     {
       "name": "host manifest: a tool name that holds a path",
+      "witness": "host-check-judge: tool-name-with-a-slash (exited) [a0e606afc54efcc2]",
       "model_case": null,
       "file": "src/host.rs",
       "find": ".all(tool_name)",
@@ -1626,6 +1760,7 @@
     },
     {
       "name": "host answer: a result without an object body",
+      "witness": "host-check-judge: result-without-a-body (exited) [9b61317acbea7cfc]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if !is_object(body) {",
@@ -1633,6 +1768,7 @@
     },
     {
       "name": "host run key leaves out the run's number",
+      "witness": "host-check-judge: replays-a-continuation-id (exited) [38debd36676eeefd]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "(\"run\", Value::Number(number as i64)),",
@@ -1640,6 +1776,7 @@
     },
     {
       "name": "host passes a run that did not exit to the provider",
+      "witness": "host-check-judge: well-behaved (timed-out) [d3f9eab0f80b830f]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "    if let Some(cut) = CUT_SHORT.into_iter().find(|cut| end == Some(cut)) {\n        return Some((\"error\", cut));\n    }\n    if end != Some(\"exited\") {\n        return Some((\"error\", \"run-report-mismatch\"));\n    }\n",
@@ -1647,6 +1784,7 @@
     },
     {
       "name": "host does not compare the report's platform",
+      "witness": "host-check-judge: well-behaved (other-platform) [e23f428243c2d559]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if !same(report.opt(\"platform\"), run.opt(\"platform\")) {",
@@ -1654,6 +1792,7 @@
     },
     {
       "name": "host does not compare the report's tools",
+      "witness": "host-check-judge: well-behaved (other-tool) [6e51e124b4f08cf6]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "tool_pairs(report.opt(\"tools_ran\")) != tool_pairs(run.opt(\"tools\"))",
@@ -1661,6 +1800,7 @@
     },
     {
       "name": "host reads an executor's report loosely",
+      "witness": "host-check-judge: well-behaved (report-with-a-fraction) [8634312cbb4546d0]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "match wire::strict(std::str::from_utf8(report_line(&out)?).ok()?) {",
@@ -1668,6 +1808,7 @@
     },
     {
       "name": "host waits for an executor no longer than its wall_ms",
+      "witness": "host-check-judge: waits-for-wall-ms (slow) [fb420a6fc083fa4b]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "(*n).max(0) as u64 + EXECUTOR_GRACE_MS,",
@@ -1675,6 +1816,7 @@
     },
     {
       "name": "host ends only the provider, not what it started",
+      "witness": "session-judge: leaves-a-process-behind",
       "model_case": null,
       "file": "src/proc.rs",
       "find": "kill(-pid, SIGKILL);",
@@ -1682,6 +1824,7 @@
     },
     {
       "name": "check: repeated key and fraction read as malformed",
+      "witness": "host-check-judge: deep-and-duplicate (exited) [0c0dbf73bfef81f3]",
       "model_case": null,
       "file": "src/wire.rs",
       "find": "        Err(reason @ (\"duplicate-key\" | \"not-an-integer\")) => return Err(reason),\n",
@@ -1689,6 +1832,7 @@
     },
     {
       "name": "check: half a UTF-16 pair read as malformed",
+      "witness": "host-check-judge: lone-surrogate (exited) [12ce6ff871dddff7]",
       "model_case": null,
       "file": "src/wire.rs",
       "find": "        Err(\"invalid-string\") => return Err(\"encoding\"),\n",
@@ -1696,6 +1840,7 @@
     },
     {
       "name": "check: an integer beyond 2^53 - 1 accepted",
+      "witness": "host-check-judge: integer-too-large (exited) [111f689dd189cf65]",
       "model_case": null,
       "file": "src/jsonread.rs",
       "find": ".filter(|n| integer && n.unsigned_abs() <= 9007199254740991);",
@@ -1703,6 +1848,7 @@
     },
     {
       "name": "check: sending has no deadline",
+      "witness": "host-check-judge: stops-reading (exited) [4c1a3a8c18ae212e]",
       "model_case": null,
       "file": "src/wire.rs",
       "find": "            match w\n                .written\n                .recv_timeout(until.saturating_duration_since(Instant::now()))\n",
@@ -1710,6 +1856,7 @@
     },
     {
       "name": "session: valid JSON read strictly",
+      "witness": "session-judge: loose-but-valid-json",
       "model_case": null,
       "file": "src/wire.rs",
       "find": "jsonread::parse(text, false).map_err(|_| \"malformed\")?.0",
@@ -1717,6 +1864,7 @@
     },
     {
       "name": "session: carriage return before the line feed accepted",
+      "witness": "session-judge: carriage-return",
       "model_case": null,
       "file": "src/wire.rs",
       "find": "line.starts_with(b\"\\xef\\xbb\\xbf\") || line.ends_with(b\"\\r\")",
@@ -1724,6 +1872,7 @@
     },
     {
       "name": "session: over-long line held whole",
+      "witness": "session-judge: over-long-line",
       "model_case": null,
       "file": "src/wire.rs",
       "find": "if line.len() + part.len() > max {",
@@ -1731,6 +1880,7 @@
     },
     {
       "name": "session: log never marked as cut short",
+      "witness": "session-judge: flood-on-standard-error",
       "model_case": null,
       "file": "src/session.rs",
       "find": "Ok(outcome(result, bytes, bytes > limits.max_log as u64))",
@@ -1738,6 +1888,7 @@
     },
     {
       "name": "host final: attachment path check removed",
+      "witness": "host-check-judge: attachment-outside (exited) [c90ee9f85d0b8f00]",
       "model_case": null,
       "file": "src/host.rs",
       "find": ".all(|a| passes(&path_of(a)) && attachment(root, &path_of(a)).is_some())",
@@ -1745,6 +1896,7 @@
     },
     {
       "name": "host final: a link at an inner step followed",
+      "witness": "host-check-judge: attachment-through-a-link (exited) [b41cd7f446a57bb0]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "        if std::fs::symlink_metadata(&at)\n",
@@ -1752,6 +1904,7 @@
     },
     {
       "name": "host executor: its process tree is not ended",
+      "witness": "host-check-judge: well-behaved (leaves-a-child) [36f8887ccec15786]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "    tree.end();\n    let ended = tree.ending();\n    let out = rx",
@@ -1759,6 +1912,7 @@
     },
     {
       "name": "host executor: its exit status ignored",
+      "witness": "host-check-judge: well-behaved (exits-1-with-report) [1950d0e0a4658ba6]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if !status.success() {",
@@ -1766,6 +1920,7 @@
     },
     {
       "name": "host rule 4: a tool not in the run's own tools",
+      "witness": "host-check-judge: argument-tool-not-in-run-tools (exited) [f59985b6a67c0d83]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "        .any(|t| !run_tools.iter().any(|e| e.text(\"name\") == Some(t)))\n    {\n        return Some(\"tool-not-in-run\");",
@@ -1773,6 +1928,7 @@
     },
     {
       "name": "host rule 4: tools read entry by entry, not rule by rule",
+      "witness": "host-check-judge: tool-list-names-another-tool (exited) [f505b5d2a9a438a0]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if run_tools.iter().any(|e| given(e).is_none()) {",
@@ -1780,6 +1936,7 @@
     },
     {
       "name": "host rule 9: inputs read entry by entry, not rule by rule",
+      "witness": "host-check-judge: two-faults-input-identity-and-unknown (exited) [a3784c429abba113]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if entries.iter().any(|e| keyed(e).is_none()) {",
@@ -1787,6 +1944,7 @@
     },
     {
       "name": "host final: attachments read entry by entry, not rule by rule",
+      "witness": "host-check-judge: two-faults-attachment-identity-and-path (exited) [a1d46ed125de345f]",
       "model_case": null,
       "file": "src/host.rs",
       "find": ".all(|a| passes(&path_of(a)) && attachment(root, &path_of(a)).is_some())",
@@ -1794,6 +1952,7 @@
     },
     {
       "name": "host final: a provider may give unavailable",
+      "witness": "host-check-judge: final-unavailable (exited) [18d6ee71a0b24c34]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "pub const VERDICTS: [&str; 4] = [\"passed\", \"failed\", \"error\", \"unsupported\"];",
@@ -1801,6 +1960,7 @@
     },
     {
       "name": "host manifest: a strength of null read as none",
+      "witness": "host-check-judge: strength-null (exited) [46af9b6ba02d758d]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "let ceiling = match check.and_then(|c| c.opt(\"strength\")) {",
@@ -1808,6 +1968,7 @@
     },
     {
       "name": "host manifest: tools not required",
+      "witness": "host-check-judge: manifest-without-tools (exited) [a7515b6c56545e58]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "if !objects_with(manifest.opt(\"tools\"), &[\"name\"])",
@@ -1815,6 +1976,7 @@
     },
     {
       "name": "host executor: a report ended by CR LF taken",
+      "witness": "host-check-judge: well-behaved (report-crlf) [a3ea1b6c53630d4e]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "(!line.is_empty() && !line.ends_with(b\"\\r\")).then_some(line)",
@@ -1822,6 +1984,7 @@
     },
     {
       "name": "host executor: an empty first line skipped",
+      "witness": "host-check-judge: well-behaved (report-after-blank-line) [650accd27098b842]",
       "model_case": null,
       "file": "src/host.rs",
       "find": "                found = end.is_some();\n",
@@ -1829,6 +1992,7 @@
     },
     {
       "name": "session: a provider that ignores shutdown is a deadline",
+      "witness": "session-judge: ignores-shutdown",
       "model_case": null,
       "file": "src/wire.rs",
       "find": "        self.end();\n        // Every process is gone",
@@ -1836,6 +2000,7 @@
     },
     {
       "name": "session: an answer with another id taken",
+      "witness": "session-judge: wrong-id",
       "model_case": null,
       "file": "src/session.rs",
       "find": "if a.text(\"id\") != Some(id) {",
@@ -1843,6 +2008,7 @@
     },
     {
       "name": "session: the echo not compared",
+      "witness": "session-judge: wrong-echo",
       "model_case": null,
       "file": "src/session.rs",
       "find": "        && m.text(\"echo\") == Some(wire::ECHO)\n",
@@ -1850,6 +2016,7 @@
     },
     {
       "name": "session: an error taken as a result",
+      "witness": "session-judge: answers-with-an-error",
       "model_case": null,
       "file": "src/session.rs",
       "find": "Some(\"error\") => return Some(\"provider-error\"),",
@@ -1857,6 +2024,7 @@
     },
     {
       "name": "process tree: no group of its own",
+      "witness": "session-judge: leaves-a-process-behind",
       "model_case": null,
       "file": "src/proc.rs",
       "find": "            command.process_group(0);\n",
@@ -1864,6 +2032,7 @@
     },
     {
       "name": "strict reading: a repeated key accepted",
+      "witness": "host-check-judge: deep-and-duplicate (exited) [0c0dbf73bfef81f3]",
       "model_case": null,
       "file": "src/jsonread.rs",
       "find": "if !keys.insert(key.clone()) && self.strict {",
@@ -1871,6 +2040,7 @@
     },
     {
       "name": "strict reading: half a UTF-16 pair accepted",
+      "witness": "host-check-judge: lone-surrogate (exited) [12ce6ff871dddff7]",
       "model_case": null,
       "file": "src/jsonread.rs",
       "find": "        if self.strict {\n",
@@ -1878,6 +2048,7 @@
     },
     {
       "name": "strict reading: depth not measured",
+      "witness": "host-check-judge: too-deep (exited) [3ecba11ca648ebb9]",
       "model_case": null,
       "file": "src/jsonread.rs",
       "find": "                deepest = deepest.max(stack.len() + 1);\n",
@@ -1885,13 +2056,15 @@
     },
     {
       "name": "strict reading: a fraction accepted",
+      "witness": "host-check-judge: fraction-in-a-body (exited) [9168eff37bc39d2a]",
       "model_case": null,
       "file": "src/jsonread.rs",
-      "find": "            integer = false;\n",
-      "replace": "            integer = true;\n"
+      "find": "        if self.take(b'.') {\n            integer = false;\n",
+      "replace": "        if self.take(b'.') {\n            integer = true;\n"
     },
     {
       "name": "status step 1: input followed by a carriage return and a line feed is read",
+      "witness": "status-judge: standard input followed by a carriage return and a line feed",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "    let body = input.strip_suffix(b\"\\n\").unwrap_or(input);\n",
@@ -1899,6 +2072,7 @@
     },
     {
       "name": "status step 1: a deadline longer than a day is taken",
+      "witness": "status-judge: a deadline longer than a day",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        Some(Value::Number(n)) if (1..=MAX_DEADLINE_MS).contains(n) => *n as u64,\n",
@@ -1906,6 +2080,7 @@
     },
     {
       "name": "status step 1: not_applied out of order is taken",
+      "witness": "status-judge: not_applied out of order",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        Some(n) if sorted_once(&n) => None,\n",
@@ -1913,6 +2088,7 @@
     },
     {
       "name": "status step 1: a policy with a field more is taken",
+      "witness": "status-judge: a policy with a field more",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "    if fields.len() != expected.len() + optional || !expected.iter().all(|k| p.opt(k).is_some()) {\n",
@@ -1920,6 +2096,7 @@
     },
     {
       "name": "status step 1: provider code that cannot be read is left out of its digest",
+      "witness": "status-judge: provider code that cannot be read",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                Err(e) => return stop(\"unreadable-file\", format!(\"provider {name}: {rel}: {e}\")),\n",
@@ -1927,6 +2104,7 @@
     },
     {
       "name": "status step 1: a code path listed twice is taken",
+      "witness": "status-judge: a code path listed twice",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        if sort_set(code.clone()).len() != code.len() {\n",
@@ -1934,6 +2112,7 @@
     },
     {
       "name": "status step 1: a provider command holding a NUL is taken",
+      "witness": "status-judge: a provider command holding a NUL",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                    .filter(|c| !c.is_empty() && !c.iter().any(|a| a.contains('\\0')));\n",
@@ -1941,6 +2120,7 @@
     },
     {
       "name": "status step 1: a path holding a NUL is relative",
+      "witness": "status-judge: a ledger path holding a NUL",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        && !p.contains('\\0')\n",
@@ -1948,6 +2128,7 @@
     },
     {
       "name": "status step 2: control characters other than NUL are taken",
+      "witness": "status-judge: a C0 control character in a string",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "    c <= '\\u{1f}' || ('\\u{7f}'..='\\u{9f}').contains(&c)\n",
@@ -1955,6 +2136,7 @@
     },
     {
       "name": "status step 2: a comment needs no space before it",
+      "witness": "status-judge: a comment with no space before it",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "    let ends_well = tail.is_empty() || (tail.starts_with('#') && rest.starts_with(' '));\n",
@@ -1962,6 +2144,7 @@
     },
     {
       "name": "status step 2: two bindings with one name are taken",
+      "witness": "status-judge: two bindings with one name",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        if out[..i].iter().any(|a| a.name == b.name) {\n",
@@ -1969,6 +2152,7 @@
     },
     {
       "name": "status step 2: a range from a later character to an earlier one is taken",
+      "witness": "status-judge: a range whose ends are reversed",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                    && chars[i + 1] <= chars[i + 3];\n",
@@ -1976,6 +2160,7 @@
     },
     {
       "name": "status step 2: a pattern may climb out with ..",
+      "witness": "status-judge: a pattern that climbs out",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "    relative(p) && p.split('/').all(pattern_segment)\n",
@@ -1983,6 +2168,7 @@
     },
     {
       "name": "status step 2: a key may hold a digit",
+      "witness": "status-judge: a digit in a key",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        .find(|c: char| !(c.is_ascii_lowercase() || c == '_'))\n",
@@ -1990,6 +2176,7 @@
     },
     {
       "name": "status step 3: a capability listed twice is named twice as not served",
+      "witness": "status-judge: a capability listed twice is not served once",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "    not_served.dedup();\n",
@@ -1997,6 +2184,7 @@
     },
     {
       "name": "status step 3: a binding that serves intents only is not served",
+      "witness": "status-judge: a provider the site does not have",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        .filter(|b| SERVED.iter().any(|c| b.serves(c)))\n",
@@ -2004,6 +2192,7 @@
     },
     {
       "name": "status step 4: files under .git are claimed",
+      "witness": "status-judge: the owner's ledger behind a folder that cannot be entered",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "            if name == \".git\" {\n",
@@ -2011,6 +2200,7 @@
     },
     {
       "name": "status step 4: a pattern matches a path with more segments",
+      "witness": "status-judge: a star matches within one segment only",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "    reach[parts.len()]\n}\n",
@@ -2018,6 +2208,7 @@
     },
     {
       "name": "status step 4: * matches no empty run",
+      "witness": "status-judge: a child with an empty name",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        seen |= *r;\n        *r = seen;\n",
@@ -2073,6 +2264,7 @@
     },
     {
       "name": "status step 4: a file claimed twice for one capability is not an overlap",
+      "witness": "status-judge: two bindings claiming one file for one capability",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                if let Some((_, other)) = owners.iter().find(|(p, _)| p == path) {\n",
@@ -2080,6 +2272,7 @@
     },
     {
       "name": "status step 4: a folder that cannot be listed is skipped",
+      "witness": "status-judge: an unreadable folder",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "            Err(e) => return unreadable(&here, e),\n        };\n        for entry in entries {\n",
@@ -2087,6 +2280,7 @@
     },
     {
       "name": "status step 5: bindings are taken in the order the project file gives",
+      "witness": "status-judge: bindings are taken in order of name",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "    out.sort_by(|a, b| order(&a.name, &b.name));\n    out\n",
@@ -2094,6 +2288,7 @@
     },
     {
       "name": "status step 5: a provider that is not the one the binding names is taken",
+      "witness": "status-judge: a provider that is not the one the binding names",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        if expected_name.is_some_and(|name| manifest.text(\"name\") != Some(name)) {\n",
@@ -2109,6 +2304,7 @@
     },
     {
       "name": "status step 5: hello carries the deadline rounded to whole seconds",
+      "witness": "status-judge: a deadline that is not a whole second is sent as given",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "            &hello(host::MAX_LINE, self.deadline_ms),\n",
@@ -2116,6 +2312,7 @@
     },
     {
       "name": "status step 5: no shutdown is sent",
+      "witness": "status-judge: a manifest whose echo differs",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        let _ = self.peer.shutdown(Instant::now() + wire::SHUTDOWN_GRACE);\n",
@@ -2123,6 +2320,7 @@
     },
     {
       "name": "status step 5: unsorted inputs are taken",
+      "witness": "status-judge: an input repeated",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                    .filter(|i| sorted_once(i))\n",
@@ -2130,6 +2328,7 @@
     },
     {
       "name": "status step 5: a target outside the inputs is taken",
+      "witness": "status-judge: a specified_by file outside the inputs",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "            if !named.into_iter().all(given) {\n",
@@ -2241,6 +2440,7 @@
     },
     {
       "name": "status step 5: rejected definitions are not named as not checkable",
+      "witness": "status-judge: a rejected definition is listed as not checkable",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "            .extend(rejected.iter().map(|r| r.get(\"name\").str().to_owned()));\n",
@@ -2248,6 +2448,7 @@
     },
     {
       "name": "status step 6: the closure holds identities without their paths",
+      "witness": "status-judge: a current unsupported reason is read from the project ledger",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "            (\"path\", json::string(p)),\n            (\"identity\", json::string(i)),\n        ]))\n    };\n    set_digest(",
@@ -2255,6 +2456,7 @@
     },
     {
       "name": "status step 6: the runner is left out of the provider's version",
+      "witness": "status-judge: a pattern with many stars that matches nothing is answered at once",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "            \"{}+{}+{}\",\n            manifest.get(\"version\").str(),\n            provider,\n            input.runner\n",
@@ -2262,6 +2464,7 @@
     },
     {
       "name": "status step 6: the provider's code is left out of its version",
+      "witness": "status-judge: a pattern with many stars that matches nothing is answered at once",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        let code = digest[\"sha256:\".len()..][..16].to_owned();\n",
@@ -2269,6 +2472,7 @@
     },
     {
       "name": "status step 6: the config is not hashed",
+      "witness": "status-judge: a pattern with many stars that matches nothing is answered at once",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                            json::string(&canonical::identity(o.get(\"config\"))),\n",
@@ -2276,6 +2480,7 @@
     },
     {
       "name": "status step 6: the key holds every site tool, named by the manifest or not",
+      "witness": "status-judge: a passed result under a key that holds a tool",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                .filter(|t| t.text(\"name\").is_some_and(|n| named_tools.contains(&n)))\n",
@@ -2283,6 +2488,7 @@
     },
     {
       "name": "status step 7: a rejected intent file is ignored",
+      "witness": "status-judge: an unreadable intent file",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        if !rejected.is_empty() {\n",
@@ -2290,6 +2496,7 @@
     },
     {
       "name": "status step 7: a link to an obligation nobody listed is taken",
+      "witness": "status-judge: a link to a binding that does not exist",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                if !listed.iter().any(|(lb, lo)| lb == b && lo == o) {\n",
@@ -2305,6 +2512,7 @@
     },
     {
       "name": "status step 7: a child with two parents is taken",
+      "witness": "status-judge: an intent with two parents",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "            if parent.iter().any(|(c, _)| *c == child) {\n",
@@ -2328,6 +2536,7 @@
     },
     {
       "name": "status step 7: a worker that is null is taken",
+      "witness": "status-judge: a worker that is null",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        && (i.opt(\"worker\").is_none() || person(i.opt(\"worker\")))\n",
@@ -2335,6 +2544,7 @@
     },
     {
       "name": "status step 7: runs that must agree are not a doubt",
+      "witness": "status-judge: a stronger sampling policy reopens a previously complete sample",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "matches!(report.get(\"project\").opt(\"varying_unresolved\"), Some(Value::Bool(true))),\n            \"runs that must agree are not complete\"",
@@ -2358,6 +2568,7 @@
     },
     {
       "name": "status step 8: acts are read from every ledger",
+      "witness": "status-judge: an act outside the owner's ledger is not read",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                .filter(|e| matches!(e.text(\"kind\"), Some(\"act\" | \"delivery\")) == is_owner),\n",
@@ -2365,6 +2576,7 @@
     },
     {
       "name": "status step 8: the same file listed twice is read twice",
+      "witness": "status-judge: the owner's ledger given again among the ledgers is read once, as the owner's",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        if present && seen.iter().any(|s| same_file(&path, s)) {\n",
@@ -2372,6 +2584,7 @@
     },
     {
       "name": "status step 8: a link to nothing is read as absent",
+      "witness": "status-judge: a ledger behind a link to nothing",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                    Err(e) if e.kind() == ErrorKind::NotFound => Where::Absent,\n                    _ => Where::Unreadable,\n",
@@ -2379,6 +2592,7 @@
     },
     {
       "name": "status step 8: the owner's ledger may be reached through a link",
+      "witness": "status-judge: the owner's ledger in a folder that is a link",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "    if link_on_the_way(root, owner) {\n",
@@ -2386,6 +2600,7 @@
     },
     {
       "name": "status step 8: a ledger the site names that does not exist is not a doubt",
+      "witness": "status-judge: a missing ledger has no entries",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        out.absent |= read.absent && !is_owner;\n",
@@ -2393,6 +2608,7 @@
     },
     {
       "name": "status step 8: a ledger that is not a file is read as empty",
+      "witness": "status-judge: a ledger that is a folder",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        Ok(_) => return stop(\"corrupt-ledger\", format!(\"{rel} is not a file\")),\n",
@@ -2400,6 +2616,7 @@
     },
     {
       "name": "status step 9: a minimum of hard gates below 1 is handed over as it is",
+      "witness": "status-judge: a gate written otherwise counts as hard in coverage, and a floor of 0 counts as 1",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        (\"min_hard_gates\", Value::Number(input.min_hard_gates.max(1))),\n",
@@ -2415,6 +2632,7 @@
     },
     {
       "name": "status step 10: the platform joined with a dash",
+      "witness": "status-judge: the judged policy matches its reference identity by canonical content",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        platform: format!(\"{os}/{arch}\"),\n",
@@ -2422,6 +2640,7 @@
     },
     {
       "name": "status step 11: a deferred gate counts as hard",
+      "witness": "status-judge: a current owner delivery makes an open deferred gate overdue",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "|intent| intent.get(\"gates\").get(\"hard\").number()",
@@ -2429,6 +2648,7 @@
     },
     {
       "name": "status step 11: the thinnest intent on a tie is the last",
+      "witness": "status-judge: the thinnest intent on a tie is the first as the canonical encoding sorts",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "            Some((_, best)) if own(name) < best.1 => *best = (name.clone(), own(name)),\n",
@@ -2436,6 +2656,7 @@
     },
     {
       "name": "status step 11: a root is said to meet the floor only over its tree",
+      "witness": "status-judge: a floor of two hard gates",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                    Value::Bool(*name != root && subtree < floor && tree >= floor),\n",
@@ -2443,6 +2664,7 @@
     },
     {
       "name": "status: the headline ignores the doubts",
+      "witness": "status-judge: an explicit unavailable policy reference has no identity",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        if !doubts.is_empty() && matches!(stated.as_str(), \"passed\" | \"nothing-required\") {\n",
@@ -2450,6 +2672,7 @@
     },
     {
       "name": "ledger: a line nested deeper than 64 is read",
+      "witness": "ledger-judge: an entry nested 65 levels deep",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "    let entry = json::parse_within(payload.as_bytes(), json::DEPTH).ok()?;\n",
@@ -2457,6 +2680,7 @@
     },
     {
       "name": "ledger: an append nested deeper than 64 is written",
+      "witness": "ledger-judge: a request to append with a body nested 5000 levels deep is refused, corrupt ledger",
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "    if depth > crate::wire::MAX_DEPTH {\n        return Ok(refused(\"bad-request\"));\n",
@@ -2512,6 +2736,7 @@
     },
     {
       "name": "status: a child must meet the policy floor on its own",
+      "witness": "status/a_required_root_reads_its_grandchild_checks",
       "model_case": null,
       "file": "src/status.rs",
       "find": "let minimum = if parents.contains_key(name.as_str()) {\n                1\n            } else {\n                min\n            };",
@@ -2519,6 +2744,7 @@
     },
     {
       "name": "status: a failed descendant is ignored by the project",
+      "witness": "status/a_required_root_reads_its_grandchild_checks",
       "model_case": null,
       "file": "src/status.rs",
       "find": "        self.failed |= child.failed;\n",
@@ -3519,6 +3745,7 @@
     },
     {
       "name": "session: the probe omits its binding",
+      "witness": "session-judge: answers-another-capability",
       "model_case": null,
       "file": "src/session.rs",
       "find": "                    (\"binding\", json::string(\"decisions\")),\n",
@@ -3625,24 +3852,24 @@
       "witness": "status-judge: a policy that differs from its reference with no change of policy is not passed",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "    !entries.iter().any(|entry| {",
-      "replace": "    false && !entries.iter().any(|entry| {"
+      "find": "    !approved\n",
+      "replace": "    false && !approved\n"
     },
     {
       "name": "status: no change of policy is read as one at self",
       "witness": "status-judge: a policy that differs from its reference needs an act even at a floor of self",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "    !entries.iter().any(|entry| {",
-      "replace": "    floor > 0 && !entries.iter().any(|entry| {"
+      "find": "    let mut approved = false;\n",
+      "replace": "    let mut approved = floor == 0;\n"
     },
     {
       "name": "status: a change of policy counts below its floor",
       "witness": "status-judge: a change of policy below its floor does not count",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "            && crate::acts::grade(body, reference).level >= floor\n",
-      "replace": "            && { let _ = (reference, floor); true }\n"
+      "find": "(approved || crate::acts::grade(body, reference).level >= floor)",
+      "replace": "{ let _ = (reference, floor); true }"
     },
     {
       "name": "status: a change of policy is judged by the floor it sets itself",
@@ -3753,8 +3980,168 @@
       "witness": "status-judge: a change of policy for another policy does not count",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "            && body.text(\"target\") == target\n",
-      "replace": "            && { let _ = target; true }\n"
+      "find": "        let this_change = body.text(\"target\") == comparison.text(\"change_identity\");\n",
+      "replace": "        let this_change = { let _ = comparison; body.text(\"target\").is_some() };\n"
+    },
+    {
+      "name": "status: a refusal of a change of policy approves it",
+      "witness": "status-judge: a refusal of the change of policy does not approve it",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            Some(\"agreed\") => approved",
+      "replace": "            Some(said) if [\"agreed\", \"refused\"].contains(&said) => approved"
+    },
+    {
+      "name": "status: an act that names only the policy approves it",
+      "witness": "status-judge: an act that names only the policy approves no change of policy",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        let this_change = body.text(\"target\") == comparison.text(\"change_identity\");\n",
+      "replace": "        let this_change = [comparison.text(\"change_identity\"), comparison.text(\"judged_identity\")].contains(&body.text(\"target\"));\n"
+    },
+    {
+      "name": "status: the identity of a change of policy leaves out what it replaces",
+      "witness": "status-judge: an approval of a policy does not count against another reference",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "vec![(\"policy\", json::string(&identity)), (\"replaces\", reference.clone())]",
+      "replace": "vec![(\"policy\", json::string(&identity))]"
+    },
+    {
+      "name": "status: a change of policy is named where the policies are the same",
+      "witness": "status-judge: a reference policy that is the judged one asks for no change of policy",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    if comparison == \"differs\" {\n",
+      "replace": "    if comparison != \"unavailable\" {\n"
+    },
+    {
+      "name": "status: nothing after the approval of a change of policy is read",
+      "witness": "status-judge: the approved way back ends the approval of the policy it leaves",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "approved = this_change && (approved || crate::acts::grade(body, reference).level >= floor)",
+      "replace": "approved = approved || (this_change && crate::acts::grade(body, reference).level >= floor)"
+    },
+    {
+      "name": "status: a refusal after the approval of a change of policy is passed over",
+      "witness": "status-judge: a refusal after the approval of a change of policy ends it at any level",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            Some(\"refused\") if this_change => approved = false,\n",
+      "replace": ""
+    },
+    {
+      "name": "status: a refusal of another change of policy ends the approval",
+      "witness": "status-judge: a refusal of another change of policy ends no approval",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            Some(\"refused\") if this_change => approved = false,\n",
+      "replace": "            Some(\"refused\") => approved = false,\n"
+    },
+    {
+      "name": "status: a second approval of the same change of policy ends the first",
+      "witness": "status-judge: a second approval below the floor does not end the first",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "(approved || crate::acts::grade(body, reference).level >= floor)",
+      "replace": "crate::acts::grade(body, reference).level >= floor"
+    },
+    {
+      "name": "status: only an act that reaches the floor ends an approval",
+      "witness": "status-judge: a way back approved below the present floor ends the approval too",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        let this_change = body.text(\"target\") == comparison.text(\"change_identity\");\n",
+      "replace": "        let this_change = body.text(\"target\") == comparison.text(\"change_identity\");\n        if crate::acts::grade(body, reference).level < floor {\n            continue;\n        }\n"
+    },
+    {
+      "name": "status: only the first act on a change of policy is read",
+      "witness": "status-judge: an approval that reaches the floor counts after one that does not",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    }\n    !approved\n",
+      "replace": "        if this_change {\n            break;\n        }\n    }\n    !approved\n"
+    },
+    {
+      "name": "status: an approval that names no change of policy is passed over",
+      "witness": "status-judge: an approval that names no change of policy ends the one before it",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        match body.text(\"result\") {\n            // An act that agrees to this change once more takes nothing back.\n",
+      "replace": "        if body.text(\"target\").is_none() {\n            continue;\n        }\n        match body.text(\"result\") {\n            // An act that agrees to this change once more takes nothing back.\n"
+    },
+    {
+      "name": "status: a refusal that names no change of policy ends the approval",
+      "witness": "status-judge: a refusal that names no change of policy ends no approval",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            Some(\"refused\") if this_change => approved = false,\n",
+      "replace": "            Some(\"refused\") if this_change || body.text(\"target\").is_none() => approved = false,\n"
+    },
+    {
+      "name": "status: what an ended approval of a change of policy reached still counts",
+      "witness": "status-judge: after a refusal the author alone cannot approve the change of policy again",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            Some(\"agreed\") => approved = this_change && (approved ||",
+      "replace": "            Some(\"agreed\") => approved = this_change && (approved ||\n                entries.iter().any(|entry| { let act = entry.get(\"body\"); act.text(\"kind\") == Some(\"change-policy\") && act.text(\"target\") == body.text(\"target\")\n                    && act.text(\"result\") == Some(\"agreed\") && crate::acts::grade(act, reference).level >= floor }) ||"
+    },
+    {
+      "name": "status: an approval of another change of policy ends the ones after it too",
+      "witness": "status-judge: a change of policy counts after another one was approved",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    !approved\n",
+      "replace": "    !approved || entries.iter().any(|entry| { let act = entry.get(\"body\"); act.text(\"kind\") == Some(\"change-policy\") && act.text(\"result\") == Some(\"agreed\")\n        && act.text(\"target\") != comparison.text(\"change_identity\") })\n"
+    },
+    {
+      "name": "status: an act of any kind ends the approval of a change of policy",
+      "witness": "status-judge: a confirmation after the approval of a change of policy does not end it",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        if body.text(\"kind\") != Some(\"change-policy\") {",
+      "replace": "        if body.text(\"kind\") != Some(\"change-policy\") && body.text(\"target\") == comparison.text(\"change_identity\") {"
+    },
+    {
+      "name": "status: an act of any kind approves the change of policy it names",
+      "witness": "status-judge: a confirmation that names a change of policy does not approve it",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        if body.text(\"kind\") != Some(\"change-policy\") {",
+      "replace": "        if body.text(\"kind\") != Some(\"change-policy\") && body.text(\"target\") != comparison.text(\"change_identity\") {"
+    },
+    {
+      "name": "status: an entry that is no act approves a change of policy",
+      "witness": "status-judge: an entry that is no act approves no change of policy",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    for entry in entries.iter().filter(|entry| entry.text(\"kind\") == Some(\"act\")) {",
+      "replace": "    for entry in entries {"
+    },
+    {
+      "name": "status: an attempt still open takes the approval of a change of policy back",
+      "witness": "status-judge: an attempt at a change of policy with no result yet takes no approval back",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            Some(\"refused\") if this_change =>",
+      "replace": "            _ if this_change =>"
+    },
+    {
+      "name": "status: a malformed act ends no approval of a change of policy",
+      "witness": "status-judge: a malformed act that agrees to another change of policy ends the approval",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            Some(\"agreed\") => approved = this_change && (approved ||",
+      "replace": "            Some(\"agreed\") => approved = (this_change || (approved && crate::acts::malformed(body))) && (approved ||"
+    },
+    {
+      "name": "run judges a change of policy by the owner's ledger as it was before the checks ran",
+      "witness": "run-receipts-judge: a change of policy refused while its run goes on does not count",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        s.read = read;\n",
+      "replace": "        s.read = Ledgers { entries: std::mem::take(&mut s.read.entries), ..read };\n"
     },
     {
       "name": "status: both reference doubts are raised at once",
@@ -3774,6 +4161,7 @@
     },
     {
       "name": "session: the manifest's protocol version is not compared with the one offered",
+      "witness": "session-judge: unoffered-protocol-version",
       "model_case": null,
       "file": "src/session.rs",
       "find": "        && m.get(\"manifest\").text(\"protocol\") == Some(\"0.2\")\n",

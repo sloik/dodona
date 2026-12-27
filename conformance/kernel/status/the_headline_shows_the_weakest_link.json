@@ -165,7 +165,7 @@
           "i1": {
             "shown": {
               "level": "none",
-              "criterion": "c2"
+              "weakest_criterion": "c2"
             },
             "criterion_levels": {
               "c1": "bounded",
@@ -223,7 +223,7 @@
           "i1": {
             "shown": {
               "level": "sampled",
-              "criterion": "c2"
+              "weakest_criterion": "c2"
             },
             "criterion_levels": {
               "c1": "bounded",
@@ -281,7 +281,7 @@
           "i1": {
             "shown": {
               "level": "bounded",
-              "criterion": "c1"
+              "weakest_criterion": "c1"
             },
             "criterion_levels": {
               "c1": "bounded",
@@ -339,7 +339,7 @@
           "i1": {
             "shown": {
               "level": "bounded",
-              "criterion": "c1"
+              "weakest_criterion": "c1"
             },
             "criterion_levels": {
               "c1": "bounded",
@@ -397,7 +397,7 @@
           "i1": {
             "shown": {
               "level": "proven",
-              "criterion": "c1"
+              "weakest_criterion": "c1"
             },
             "criterion_levels": {
               "c1": "proven",
@@ -455,7 +455,7 @@
           "i1": {
             "shown": {
               "level": "proven",
-              "criterion": "c1"
+              "weakest_criterion": "c1"
             },
             "criterion_levels": {
               "c1": "proven",
@@ -513,7 +513,7 @@
           "i1": {
             "shown": {
               "level": "none",
-              "criterion": "c1"
+              "weakest_criterion": "c1"
             },
             "criterion_levels": {
               "c1": "none",
@@ -563,7 +563,7 @@
           "i1": {
             "shown": {
               "level": "none",
-              "criterion": "c1"
+              "weakest_criterion": "c1"
             },
             "criterion_levels": {
               "c1": "none",
@@ -620,7 +620,7 @@
           "i1": {
             "shown": {
               "level": "asserted",
-              "criterion": "c1"
+              "weakest_criterion": "c1"
             },
             "criterion_levels": {
               "c1": "asserted",
@@ -678,7 +678,7 @@
           "i1": {
             "shown": {
               "level": "asserted",
-              "criterion": "c1"
+              "weakest_criterion": "c1"
             },
             "criterion_levels": {
               "c1": "asserted",

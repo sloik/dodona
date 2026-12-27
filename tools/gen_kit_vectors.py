@@ -653,7 +653,7 @@ def status() -> None:
     bare = {"owner": "owner-1", "worker": "worker-1", "children": [], "criteria": {"c1": {"gate": "hard", "checked_by": []}}}
     soft = {"owner": "owner-1", "worker": "worker-1", "children": [], "criteria": {"c1": {"gate": "soft", "checked_by": ["ob-a"]}}}
     def shown(level, criterion, c1, c2):
-        return {"intents": {"i1": {"shown": {"level": level, "criterion": criterion},
+        return {"intents": {"i1": {"shown": {"level": level, "weakest_criterion": criterion},
                                     "criterion_levels": {"c1": c1, "c2": c2}}}}
     scenario("the_headline_shows_the_weakest_link", "C24", "The level shown for an intent is the weakest of its criteria, and the report names which. A criterion with nothing passed behind it is none. A record that states no level is only asserted. Two passing records for the same inputs show the stronger. A soft criterion counts here too.",
              [(evidence("ob-a", A, level="bounded"), shown("none", "c2", "bounded", "none")),
@@ -725,7 +725,7 @@ def status() -> None:
               (evidence("ob-b", B, level="bounded"), {}),
               (authored_grant(delta, vouched=True),
                {"project": {"status": "passed", "amendments_pending": 0},
-                "intents": {"i1": {"status": "fulfilled", "baseline": base, "shown": {"criterion": "c2", "level": "asserted"},
+                "intents": {"i1": {"status": "fulfilled", "baseline": base, "shown": {"weakest_criterion": "c2", "level": "asserted"},
                                    "gates": {"hard": 1, "soft": 1}, "exceptions": {"counted": 1}}}}),
               ({"set_gate": {"intent": "i1", "criterion": "c1", "to": "soft"}},
                {"project": {"status": "unknown", "amendments_pending": 1}, "intents": {"i1": {"status": "draft"}}})],
@@ -1002,7 +1002,7 @@ def status() -> None:
               (evidence("ob-a", A, level="bounded"), shown("none", "c2", "asserted", "none")),
               (evidence("ob-b", B, level="bounded"), shown("asserted", "c1", "asserted", "asserted")),
               (mcheck("c1", signed=False), shown("asserted", "c1", "asserted", "asserted")),
-              (mcheck("c2", signed=False), {"intents": {"i1": {"shown": {"level": "asserted", "criterion": "c1"},
+              (mcheck("c2", signed=False), {"intents": {"i1": {"shown": {"level": "asserted", "weakest_criterion": "c1"},
                                                                 "criterion_levels": {"c1": "asserted", "c2": "asserted"},
                                                                 "separation": sep("helper", "confirm-baseline", 0)}}}),
               (mcheck("c1"), shown("asserted", "c2", "bounded", "asserted")),
@@ -1011,7 +1011,7 @@ def status() -> None:
     scenario("a_pairing_at_self_is_capped_only_below_the_floor", "C36", "Decision 0063, ruling issue 250: the cap applies below the policy match-check floor, not at self whatever the floor. With the floor at self, a passed bounded check with no match-check act shows bounded, and the pairing is still reported at self in separation; a project that wants the wider cap sets the floor at helper or above, as the scenario above shows at apart.",
              [(act_soft, i1(separation=sep("self", "match-check", 0))),
               (evidence("ob-a", A, level="bounded"), shown("none", "c2", "bounded", "none")),
-              (evidence("ob-b", B, level="bounded"), {"intents": {"i1": {"shown": {"level": "bounded", "criterion": "c1"},
+              (evidence("ob-b", B, level="bounded"), {"intents": {"i1": {"shown": {"level": "bounded", "weakest_criterion": "c1"},
                                                                 "criterion_levels": {"c1": "bounded", "c2": "bounded"},
                                                                 "separation": sep("self", "match-check", 0)}}})],
              intents={"i1": softened})
@@ -1107,7 +1107,7 @@ def status() -> None:
     empty = {"owner": "owner-1", "worker": "worker-1", "children": [], "criteria": {}}
 
     def levels(level, criterion):
-        return {"intents": {"i1": {"shown": {"level": level, "criterion": criterion}}, "i2": {"shown": {"level": "none", "criterion": None}}}}
+        return {"intents": {"i1": {"shown": {"level": level, "weakest_criterion": criterion}}, "i2": {"shown": {"level": "none", "weakest_criterion": None}}}}
     scenario("a_stated_none_is_none_and_no_criteria_show_nothing", "C24", "A record that states the level none is taken at none: it is on the scale, so it is not raised to asserted. A stronger record for the same inputs then decides. An intent with no criteria shows none and names no criterion.",
              [(evidence("ob-a", A, level="none"), dict(levels("none", "c1"), obligations={"ob-a": P})),
               (evidence("ob-a", A, level="sampled"), levels("sampled", "c1"))],

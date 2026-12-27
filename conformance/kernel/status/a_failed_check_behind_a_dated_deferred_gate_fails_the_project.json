@@ -300,7 +300,7 @@
       },
       "shown": {
        "level": "none",
-       "criterion": "c2"
+       "weakest_criterion": "c2"
       }
      }
     },

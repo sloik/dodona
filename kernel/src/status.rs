@@ -1136,7 +1136,7 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                         json::object(vec![
                             ("level", json::string(assurance::SCALE[shown_level])),
                             (
-                                "criterion",
+                                "weakest_criterion",
                                 shown_criterion.map_or(Value::Null, json::string),
                             ),
                         ]),

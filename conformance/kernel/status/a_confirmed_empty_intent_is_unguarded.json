@@ -83,7 +83,7 @@
             "status": "unguarded",
             "shown": {
               "level": "none",
-              "criterion": null
+              "weakest_criterion": null
             }
           }
         }

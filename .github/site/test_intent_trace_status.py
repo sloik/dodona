@@ -598,14 +598,14 @@ class MutationEvidenceReceipt(unittest.TestCase):
                     self.assertEqual(staged_bytes, trace.git("show", f"{commit}:{checkout.get(rel, rel)}"))
 
     def test_the_trace_shows_the_run_its_shards_were_cited_from_and_refuses_any_other(self):
-        said = {"inputs": "sha256:" + "3" * 64, "run_id": 7, "run_attempt": 1, "commit": "c" * 40}
-        cited = {"run_id": 7, "run_attempt": 1, "head_sha": "c" * 40, "inputs": said["inputs"], "workflow": "checks.yml"}
+        said = {"inputs": "sha256:" + "3" * 64, "run_id": 7, "run_attempt": 1, "commit": "c" * 40, "head": "e" * 40}
+        cited = {"run_id": 7, "run_attempt": 1, "commit": "c" * 40, "head_sha": "e" * 40, "inputs": said["inputs"], "workflow": "checks.yml"}
         source = json.dumps({"citation": said}).encode()
         trace.require_same_citation(source, {"cited": cited})
         trace.require_same_citation(b'{"citation": null}', {})
         for staged, producers in ((source, {}), (b'{"citation": null}', {"cited": cited}),
                                   *((source, {"cited": cited | change}) for change in (
-                                      {"run_id": 8}, {"run_attempt": 2}, {"head_sha": "d" * 40}, {"inputs": "sha256:" + "4" * 64}))):
+                                      {"run_id": 8}, {"run_attempt": 2}, {"commit": "d" * 40}, {"head_sha": "d" * 40}, {"inputs": "sha256:" + "4" * 64}))):
             with self.subTest(producers=producers), self.assertRaisesRegex(ValueError, "the same cited run"):
                 trace.require_same_citation(staged, producers)
 

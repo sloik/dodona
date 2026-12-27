@@ -1,13 +1,18 @@
 """The tree a planted-defect shard runs in, and one digest for all that went into it (decision 0067).
 
-    python .github/site/shard_tree.py build DIRECTORY --record FILE
+    python .github/site/shard_tree.py build DIRECTORY [--record FILE] [--checkout FOLDER]
     python .github/site/shard_tree.py log RECORD CATCHES FILE
-    python .github/site/shard_tree.py compare JUDGED OUTCOMES KERNEL COUNT
+    python .github/site/shard_tree.py compare JUDGED OUTCOMES KERNEL COUNT [--checkout FOLDER]
 
 `build` copies the files that shard-inputs.json lists, as they are in the commit checked out, into a new directory, and
 writes FILE: the commit, the digest of the files written, what this machine runs them with, and `inputs`, one digest of the
 last two. A listed directory stands for every tracked file under it. The shard then runs in DIRECTORY with the checkout
-removed, so a file nobody listed is missing there and cannot change a result unnoticed.
+removed, so a file nobody listed is missing there and cannot change a result unnoticed. Before that, this script runs, and it
+imports canonical.py. In the checkout another file could stand in for either, or for a module of Python's. So a shard copies the
+two out of the commit into a folder of their own, starts this one there, and names the checkout with --checkout.
+
+The job that looks for a run to cite and the two summaries do the same, and then start every script in DIRECTORY. The summaries
+measure no machine, so they ask for no record.
 
 `log` writes a shard's log: the commit and `inputs` from RECORD, then the named catches.
 
@@ -56,17 +61,17 @@ def tracked(root: pathlib.Path, commit: str = "HEAD") -> dict[str, tuple[str, st
     for entry in git(root, "ls-tree", "-r", "-z", "--full-tree", commit).split(b"\0")[:-1]:
         head, path = entry.split(b"\t", 1)
         mode, _, name = head.decode("ascii").split(" ")
-        found[path.decode("utf-8")] = (mode, name)
+        found[path.decode("utf-8", "surrogateescape")] = (mode, name)  # git takes any bytes for a name, and most files aren't listed
     return found
 
 
-def listed(root: pathlib.Path, commit: str = "HEAD") -> list[str]:
+def listed(root: pathlib.Path, commit: str = "HEAD", here: dict[str, tuple[str, str]] | None = None) -> list[str]:
     """The files to copy, in order. An entry that names nothing is refused: it would say more than the tree holds."""
-    here = tracked(root, commit)
+    here = here or tracked(root, commit)
     if LIST not in here:
         raise Refused(f"{LIST} is not tracked")
     said = json.loads(git(root, "cat-file", "blob", here[LIST][1]).decode("utf-8"))
-    if set(said) != {"directories", "files"} or not all(isinstance(each, str) for part in said.values() for each in part):
+    if not isinstance(said, dict) or set(said) != {"directories", "files"} or not all(isinstance(each, str) for part in said.values() for each in part):
         raise Refused(f"{LIST} needs exactly the lists `directories` and `files`")
     chosen: list[str] = []
     for folder in said["directories"]:
@@ -112,10 +117,12 @@ def of_commit(root: pathlib.Path, commit: str = "HEAD") -> str:
     return digest([[path, mode, hashlib.sha256(data).hexdigest()] for path, mode, data in contents(root, commit)])
 
 
-def objects(root: pathlib.Path, commit: str) -> str | None:
-    """What tells two commits with the same listed files from others, without reading the files. None when there is no list."""
+def objects(root: pathlib.Path, commit: str, under: str = "") -> str | None:
+    """What tells two commits with the same listed files from others, without reading the files. None when there is no list.
+
+    With `under`, only the listed files in that folder count."""
     here = tracked(root, commit)
-    return canonical.identity([[path, *here[path]] for path in listed(root, commit)]) if LIST in here else None
+    return canonical.identity([[path, *here[path]] for path in listed(root, commit, here) if path.startswith(under)]) if LIST in here else None
 
 
 def of_tree(tree: pathlib.Path) -> str:
@@ -158,15 +165,17 @@ def inputs(files: str, machine: dict[str, str]) -> str:
     return canonical.identity({"files": files, "toolchain": machine})
 
 
-def build(root: pathlib.Path, to: pathlib.Path) -> dict:
+def build(root: pathlib.Path, to: pathlib.Path, measured: bool = True) -> dict:
     if to.resolve().is_relative_to(root.resolve()):
         raise Refused("the tree would lie inside the checkout, which is removed")
     copy(root, to)
     files = of_tree(to)
     if files != of_commit(root):
         raise Refused("the files written are not the files of the commit")
-    machine = toolchain(to)
-    return {"commit": git(root, "rev-parse", "HEAD").decode("ascii").strip(), "files": files, "toolchain": machine, "inputs": inputs(files, machine)}
+    said = {"commit": git(root, "rev-parse", "HEAD").decode("ascii").strip(), "files": files}
+    if measured:
+        said |= {"toolchain": (machine := toolchain(to)), "inputs": inputs(files, machine)}
+    return said
 
 
 def log(record: dict, catches: str) -> str:
@@ -210,7 +219,8 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     making = commands.add_parser("build")
     making.add_argument("directory", type=pathlib.Path)
-    making.add_argument("--record", type=pathlib.Path, required=True)
+    making.add_argument("--record", type=pathlib.Path, help="measure this machine too, and write the digests here")
+    making.add_argument("--checkout", type=pathlib.Path, default=ROOT, help="the checkout to copy from, when this script runs outside it")
     logging = commands.add_parser("log")
     for name in ("shard_record", "catches", "file"):
         logging.add_argument(name, type=pathlib.Path)
@@ -219,17 +229,19 @@ def main() -> int:
     comparing.add_argument("outcomes", type=pathlib.Path)
     comparing.add_argument("kernel", help="rust or javascript, as in the names of the outcomes")
     comparing.add_argument("count", type=int)
+    comparing.add_argument("--checkout", type=pathlib.Path, default=ROOT, help="the checkout whose commit the shards ran, when this script runs outside it")
     args = parser.parse_args()
     try:
         if args.command == "build":
-            said = build(ROOT, args.directory)
-            args.record.write_text(json.dumps(said, indent=2) + "\n", encoding="utf-8")
+            said = build(args.checkout, args.directory, measured=args.record is not None)
+            if args.record is not None:
+                args.record.write_text(json.dumps(said, indent=2) + "\n", encoding="utf-8")
         elif args.command == "log":
             record = load(args.shard_record)
             args.file.write_text(log(record, args.catches.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
             said = {"inputs": record["inputs"]}
         else:
-            said = compare(ROOT, args.judged, args.outcomes, args.kernel, args.count)
+            said = compare(args.checkout, args.judged, args.outcomes, args.kernel, args.count)
     except (Refused, OSError, ValueError, KeyError, subprocess.CalledProcessError) as err:
         print(f"shard_tree: {type(err).__name__}: {err}", file=sys.stderr)
         return 1

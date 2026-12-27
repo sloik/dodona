@@ -662,7 +662,7 @@ The exit status is 0 when every rule held and 1 when one was broken. A complete 
 $ python3 ../dodona/tools/use.py site --tool python=/opt/python --tool ruler=/opt/ruler --tool ruler-runner=providers/ruler/runner --tool-version ruler-runner=1.0
 ```
 
-A tool counts only if it can be measured whole. Homebrew's Python and a virtual environment load the rest of themselves from other folders. A build that stands alone does not, such as the folder that `uv python install` makes. On Linux that folder holds names that differ only in upper and lower case, and a tool's folder may not ([issue 524](https://github.com/sloik/dodona/issues/524)). So name a copy of it without `share/terminfo` there.
+A tool counts only if it can be measured whole. Homebrew's Python and a virtual environment load the rest of themselves from other folders. A build that stands alone does not, such as the folder that `uv python install` makes.
 
 **A test tool that the project installs,** such as Vitest, stands in `node_modules`, and a run starts in a folder of its own that has none. The shipped [Node test provider](../providers/node-test/provider.py) shows a way:
 

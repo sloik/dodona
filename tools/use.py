@@ -74,7 +74,7 @@ WHY = {  # what the host's code for a refused provider means, where a provider t
 IN_WORDS = {"never-run": "never-run: no result yet for these exact files, tools and provider"}  # it may have run often, with others
 A_DAY = 86_400_000  # ms, the longest a kernel can be asked to wait for one batch (decision 0038)
 # A policy that differs and has neither of these doubts was let in by an approval (decision 0055 rules 1 and 2).
-HELD_BACK = {"the policy was not compared with the reference it names", "the policy differs from its reference and no change of policy counts"}
+NOT_COMPARED, NOT_APPROVED = "the policy was not compared with the reference it names", "the policy differs from its reference and no change of policy counts"
 
 
 class Refused(Exception):
@@ -121,34 +121,23 @@ def providers_here(project: pathlib.Path) -> dict[str, dict]:
 
 
 def fault(items: list[dict], place: str) -> str | None:
-    """What keeps the files at `place` from being measured as one tool, or None. tools/tooltree.py says only which rule is broken,
-    so the part to change is looked up here: for a name that is too long that is a folder, and not the many files below it."""
-    def refused(some: list[dict]) -> str | None:
-        try:
-            tooltree.digest(some)
-        except tooltree.Unusable as err:
-            return str(err)
-        return None
-
+    """What keeps the files at `place` from being measured as one tool, or None. tools/tooltree.py decides and says at which file.
+    For a name it doesn't take, the part to change is named here: that can be a folder far above the file."""
     def broken(path: str) -> str | None:
-        return pathcheck.check(path.encode("utf-8", "surrogatepass"))
+        return pathcheck.check(path.encode("utf-8", "surrogatepass"), in_a_tool=True)
 
-    reason, paths = refused(items), sorted(item["path"] for item in items)
-    if reason == "empty":
-        return f"{place} has no file"
-    if reason == "bad-path":
-        parts = [path.split("/")[:end] for path in paths for end in range(1, path.count("/") + 2)]
-        at, rule = next((("/".join(part), rule) for part in parts if (rule := broken(part[-1]))), (next(filter(broken, paths)), None))
-        if rule in (None, "too-long", "segment-too-long"):
-            return f"{place}/{at} has a {'name of more than 100' if rule else 'path of more than 200'} bytes"
-        return f"{place}/{at} is not a name that every platform can store ({rule})"
-    if reason == "colliding-paths":
-        one, other = pathcheck.collisions(paths)[0]
-        return f"{place}/{one} and {place}/{other} are one name where upper and lower case don't count"
-    if reason is None:
-        return None
-    at = min(item["path"] for item in items if refused([item]) == reason)
-    return f"the link {place}/{at} leads out of it" if reason == "link-leaves-the-tree" else f"{place}/{at} is neither a file nor a link"
+    try:
+        tooltree.digest(items)
+    except tooltree.Unusable as err:
+        if err.at is None:
+            return f"{place} has no file"
+        above = [err.at[:end] for end, char in enumerate(err.at) if char == "/"]
+        named = next(filter(broken, above), err.at)
+        return {"bad-path": f"{place}/{named} is not a name that every platform can store ({broken(named)})",
+                "colliding-paths": f"{place}/{err.at} is there twice",
+                "link-not-utf8": f"the text of the link {place}/{err.at} is not UTF-8",
+                "link-leaves-the-tree": f"the link {place}/{err.at} leads out of it"}.get(str(err), f"{place}/{err.at} is neither a file nor a link")
+    return None
 
 
 def listed(path: pathlib.Path, place: str) -> str | None:
@@ -304,16 +293,24 @@ def ended(answer: dict) -> int:
     return 2 if "refused" in answer else 0
 
 
-def compared(answer: dict, where: str) -> str:
-    """The report's last line: which policy this one was compared with, and whether it is the same."""
-    where = one_line(where)
-    match answer.get("policy_comparison", {}).get("comparison"):
+def compared(answer: dict, where: str, there: dict | None) -> str:
+    """The report's last line: which policy this one was compared with, and whether it is the same. `there` is the one it was compared with."""
+    where, comparison = one_line(where), answer.get("policy_comparison", {})
+    match comparison.get("comparison"):
         case "same":
             return f"policy the same as on {where}"
         case "differs":
-            return f"policy not the same as on {where}" + ("" if HELD_BACK & set(answer["project_doubts"]) else
-                   ". An approval in the owner's ledger lets it count. The policy there says how far apart from the work that has to be, "
-                   "and nothing but the approval says that it was (decision 0074)")
+            differs, doubts = f"policy not the same as on {where}", set(answer["project_doubts"])
+            if NOT_APPROVED in doubts:
+                floor = there["floors"].get("change-policy", "helper")
+                if floor not in ("self", "helper") or there.get("change_policy_source", "declared") != "declared":  # an act here shows only what it declares
+                    return (f"{differs}. The policy there asks for more than an act in the owner's ledger can show yet, so no act lets this one count (decision 0074). "
+                            "It counts once it stands there too")
+                return (f"{differs}. To let it count, an act of kind change-policy in the owner's ledger has to name {comparison['change_identity']}. "
+                        f"The policy there asks for {floor} or better, and a later act of that kind can take it back (decision 0084)")
+            return differs if NOT_COMPARED in doubts else (
+                f"{differs}. An approval in the owner's ledger lets it count. The policy there says how far apart from the work that has to be, "
+                "and nothing but the approval says that it was (decision 0074)")
         case _:
             return f"policy compared with nothing: {where}"
 
@@ -382,7 +379,7 @@ def output(folders: list[str]) -> str:
     return " and ".join(f"{RUNS}{folder}/{PRINTED}" for folder in folders)
 
 
-def short(answer: dict, where: str, notes: list[str], project: pathlib.Path, before: dict[str, int]) -> list[str]:
+def short(answer: dict, where: str, there: dict | None, notes: list[str], project: pathlib.Path, before: dict[str, int]) -> list[str]:
     """The report as an agent reads it first: every status, for whatever is not passed the reason, and what the model asks of
     each intent's headline: how strong the evidence is and how far apart the work and its judging were (MODEL.md, Separation).
     `before` holds the runs whose output was there when this began."""
@@ -431,7 +428,7 @@ def short(answer: dict, where: str, notes: list[str], project: pathlib.Path, bef
         there, named = kept(project), {folder for each in results for folder in runs_of(each)}
         if folders := sorted((folder for folder, at in there.items() if before.get(folder) != at and folder not in named), key=lambda folder: (there[folder], folder)):
             lines.append(f"  what {'it' if len(answer['not_answered']) == 1 else 'they'} printed is in {output(folders)}")
-    return [*lines, *notes, compared(answer, where)]
+    return [*lines, *notes, compared(answer, where, there)]
 
 
 def main() -> int:
@@ -475,11 +472,12 @@ def main() -> int:
         answer = ask(site, args.verb, json.dumps(asked).encode("utf-8"), project)
         if "refused" in answer:
             raise Refused(f"the kernel refuses this project: {answer['refused']}: {answer['detail']}")
+        there = asked.get("reference_policy")
         if args.json:
             print(json.dumps(answer))
-            print("\n".join([*arrived(project, site), compared(answer, where)]), file=sys.stderr)
+            print("\n".join([*arrived(project, site), compared(answer, where, there)]), file=sys.stderr)
         else:
-            print("\n".join(short(answer, where, arrived(project, site), project, before)))
+            print("\n".join(short(answer, where, there, arrived(project, site), project, before)))
         return ended(answer)
     except (Refused, host.Refused, policy_input.NotValid, ValueError, OSError, subprocess.SubprocessError) as err:
         print(f"refused: {one_line(str(err))}", file=sys.stderr)

@@ -15,6 +15,8 @@ supersedes: []
 
 [Amended by 0074](0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md), once that record is accepted and built: the act that approves a change of policy is judged by the reference policy's floor, not by the floor of the policy it approves.
 
+[Amended by 0084](0084-an-approval-of-a-policy-names-the-one-it-replaces-and-a-later-word-ends-it.md), once that record is accepted and built: the act names the change, with the policy it replaces, and a later act can end it.
+
 ## Context
 
 The native `status` of both kernels reports `project_status: unknown` for dodona's own project. In the published trace of `main` at `90e7c63f` it gives two doubts:

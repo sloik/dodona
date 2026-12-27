@@ -268,7 +268,7 @@ def stage_mutation_evidence(root: Path, commit: str, artifacts: Path) -> str:
 def require_same_citation(source: bytes, producers: dict) -> None:
     """The staged shards and the producer binding name the same cited run, or neither names one (decision 0067)."""
     citation, cited = json.loads(source)["citation"], producers.get("cited")
-    bound = cited and {"inputs": cited["inputs"], "run_id": cited["run_id"], "run_attempt": cited["run_attempt"], "commit": cited["head_sha"]}
+    bound = cited and {**{name: cited[name] for name in ("inputs", "run_id", "run_attempt", "commit")}, "head": cited["head_sha"]}
     if citation != bound:
         raise ValueError("the staged shards and the producer binding do not name the same cited run")
 
