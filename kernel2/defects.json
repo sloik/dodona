@@ -5742,6 +5742,14 @@
       "replace": "tools.every((tool) => isString(tool.constraint))"
     },
     {
+      "name": "version constraints: a [[tool]] may say nothing but its name and its constraint",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a [[tool]] may say more than its name and its constraint",
+      "file": "project-status.js",
+      "find": "arrays.tool.map((table) => ({ name: table.get('name'),",
+      "replace": "arrays.tool.map((table) => ({ name: table.size === 2 ? table.get('name') : null,"
+    },
+    {
       "name": "version constraints: a [[tool]] may lack a constraint",
       "model_case": "(project status)",
       "witness": "run_status_cases: a [[tool]] without a constraint",

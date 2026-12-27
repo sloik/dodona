@@ -5388,6 +5388,14 @@
       "replace": "(constraint.as_str(), \"provider\")"
     },
     {
+      "name": "version constraints: a [[tool]] may say nothing but its name and its constraint",
+      "model_case": null,
+      "witness": "status-judge: a [[tool]] may say more than its name and its constraint",
+      "file": "src/project_status.rs",
+      "find": "            (Some(Toml::Text(name)), Some(Toml::Text(constraint))) => {\n",
+      "replace": "            (Some(Toml::Text(name)), Some(Toml::Text(constraint))) if get(\"requires\").is_none() => {\n"
+    },
+    {
       "name": "version constraints: a [[tool]] may lack a constraint",
       "model_case": null,
       "witness": "status-judge: a [[tool]] without a constraint",
