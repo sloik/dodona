@@ -6664,20 +6664,20 @@
       "replace": ""
     },
     {
-      "name": "isolation: a minimum that is another word is accepted",
+      "name": "isolation: a minimum that is another word is taken for none",
       "model_case": null,
       "witness": "run_status_cases: an isolation minimum that is another word is refused",
       "file": "project-status.js",
-      "find": "if (Object.hasOwn(policy, 'min_isolation') && !ISOLATION.includes(policy.min_isolation))",
-      "replace": "if (Object.hasOwn(policy, 'min_isolation') && !isString(policy.min_isolation))"
+      "find": "if (Object.hasOwn(policy, 'min_isolation') && !ISOLATION.includes(policy.min_isolation)) return",
+      "replace": "if (isString(policy.min_isolation) && !ISOLATION.includes(policy.min_isolation)) policy.min_isolation = 'none';\n  if (Object.hasOwn(policy, 'min_isolation') && !ISOLATION.includes(policy.min_isolation)) return"
     },
     {
-      "name": "isolation: a minimum that is no text is accepted",
+      "name": "isolation: a minimum that is no text is taken for none",
       "model_case": null,
       "witness": "run_status_cases: an isolation minimum that is true is refused",
       "file": "project-status.js",
-      "find": "if (Object.hasOwn(policy, 'min_isolation') && !ISOLATION.includes(policy.min_isolation))",
-      "replace": "if (isString(policy.min_isolation) && !ISOLATION.includes(policy.min_isolation))"
+      "find": "if (Object.hasOwn(policy, 'min_isolation') && !ISOLATION.includes(policy.min_isolation)) return",
+      "replace": "if (Object.hasOwn(policy, 'min_isolation') && !isString(policy.min_isolation)) policy.min_isolation = 'none';\n  if (Object.hasOwn(policy, 'min_isolation') && !ISOLATION.includes(policy.min_isolation)) return"
     },
     {
       "name": "isolation: the evidence leaves the word out",
