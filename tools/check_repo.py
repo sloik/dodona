@@ -13055,6 +13055,52 @@ def gap_every_expectation_of_a_case_is_compared() -> None:
                         problems.append(f"tools/{name}.py does not notice that the case {case['name']!r} expects another {field}: {json.dumps(other)[:200]}")
 
 
+EXECUTOR_KIT_PLANTS = {  # a mistake in the kit's judge, and the planted executor whose verdict has to show it
+    "it does not look at the files of a run": ('    if said["files"] != want:', "    if False:", "adds a file"),
+    "it does not look above the run's folder": ('    if said["marks_above"]:', "    if False:", "starts below the project"),
+    "it does not look at the variables": ("""    if stray := sorted(set(said["variables"]) - set(INHERITED) - system):""", "    if stray := []:", "hands on every variable"),
+    "it takes a run with other bytes": ('{"named-bytes": "a run was given an input of other bytes"} if run is other', "{} if run is other", "gives a run other bytes"),
+    "it believes a run that says enforced": ("        if said[able]:", "        if False:", "says enforced and holds nothing back"),
+    "it judges what was not promised": ("if WORDS.index(promised(report)) < WORDS.index(least) or ", "if ", "says none and starts in the project"),
+    "it takes a missing word for a promise": ("""in WORDS else "none\"""", """in WORDS else "best-effort\"""", "says no word"),
+    "it tries one place for temporary files only": ("""{**os.environ, **STRAY, **inside})):""", """{**os.environ, **STRAY})):""",
+                                                     "does not notice that its folder lies in the project"),
+    "it gives each run a project of its own": ("[plain, plain, other], env)", "[plain, other, other], env)", "keeps one folder for all runs"),
+}
+
+
+def gap_an_executor_keeps_the_word_it_gives() -> None:
+    """An executor says how well it shuts a run off, and nothing said what that means or tried it (decision 0094). Two of this
+    repository's executors promised `best-effort` also where the project stood above the run, and one handed on every variable."""
+    kit = ROOT / "conformance" / "provider" / "run_executor_kit.py"
+    source = kit.read_text(encoding="utf-8")
+
+    def loaded(text: str) -> types.ModuleType:
+        module = types.ModuleType("run_executor_kit_tried")
+        module.__file__ = str(kit)
+        exec(compile(text, str(kit), "exec"), module.__dict__)
+        return module
+
+    def self_test(text: str, names: list[str]) -> str:
+        """What the self-test found wrong, or nothing."""
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            status = loaded(text).self_test(names)
+        return said.getvalue().strip() if status else ""
+
+    if said := self_test(source, []):
+        problems.append(f"the executor kit judges a planted executor wrongly: {said[:600]}")
+    for plant, (find, replace, name) in EXECUTOR_KIT_PLANTS.items():
+        if source.count(find) != 1:
+            problems.append(f"executor kit: the planted mistake no longer applies: {plant}")
+        elif not self_test(source.replace(find, replace), [name]):
+            problems.append(f"executor kit: no planted executor shows this mistake: {plant}")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        ended, words = loaded(source).judged([sys.executable, str(kit.with_name("pinned_executor.py")), "{site}"], pathlib.Path(folder).resolve())
+    if set(ended.values()) != {"held", "not promised"} or list(words.values()) != ["best-effort", "none"]:
+        problems.append(f"conformance/provider/pinned_executor.py does not keep the word it gives: {ended}, {words}")
+
+
 def variables_of_a_case(driver: str) -> list[str]:
     """The names of the variables that a case gets from `driver`, the text of the queue's driver, in a job with two stray ones."""
     module = types.ModuleType("batch_driver_probed")
@@ -13289,7 +13335,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_a_record_says_when_it_is_built,
               gap_the_short_report_says_why_a_project_is_not_passed, gap_a_changed_status_rule_is_listed, gap_the_first_run_page_explains_every_word_of_a_report,
               gap_every_expectation_of_a_case_is_compared, gap_dodonas_own_checks_get_their_tools,
-              gap_a_model_check_gets_only_the_variables_its_driver_names]
+              gap_a_model_check_gets_only_the_variables_its_driver_names, gap_an_executor_keeps_the_word_it_gives]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):

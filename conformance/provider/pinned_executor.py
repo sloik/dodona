@@ -31,6 +31,7 @@ standard input. It answers on one line `{"ended": true, "reports": [{"run_key", 
 A run that did not take place has the reason in its captured output. A run that keeps a folder, sets a memory limit or is
 for another platform ends `unavailable`, because this cannot do it. It is no sandbox and reports `best-effort`: a tool can
 still read other files and reach the network. It inherits few variables of the environment, `PATH` and `HOME` among them.
+Where the folder for temporary files lies inside the project, it reports `none` (decision 0094).
 """
 from __future__ import annotations
 
@@ -61,7 +62,7 @@ for line in sys.stdin:
 if group:
     os.killpg(group, signal.SIGKILL)
 """
-INHERITED = ("PATH", "HOME", "LANG", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT")
+INHERITED = ("PATH", "HOME", "LANG", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT")  # what `best-effort` allows (decision 0094)
 
 
 class NotRun(Exception):
@@ -299,13 +300,20 @@ def perform(run: dict, tools: Tools, ran: list[dict], kept: pathlib.Path) -> tup
     return status, printed, outputs
 
 
+def isolation() -> str:
+    """The word for a run in the folder for temporary files. If the project stands above that, a tool that looks upwards for its
+    settings finds the project's, so nothing is promised (decision 0094)."""
+    place = pathlib.Path(tempfile.gettempdir()).resolve()
+    return "none" if any(above.samefile(pathlib.Path.cwd()) for above in (place, *place.parents)) else "best-effort"
+
+
 def reported(item: dict, ran: list[dict], work: Callable[[pathlib.Path], tuple[int, bytes, list[dict]]]) -> dict:
     """The report on one run, with what it printed or why it gave nothing kept beside it. `work` does it, given that folder."""
     name = f"r{item['number']}-{item['run_key'].removeprefix('sha256:')[:16]}"
     kept = KEPT / name
     shutil.rmtree(kept, ignore_errors=True)
     kept.mkdir(parents=True)
-    report = {"handle": name, "platform": this_platform(), "tools_ran": ran, "isolation": "best-effort", "outputs": []}
+    report = {"handle": name, "platform": this_platform(), "tools_ran": ran, "isolation": isolation(), "outputs": []}
     try:
         status, printed, outputs = work(kept)
         report.update(end="exited", exit_status=status, outputs=outputs)
