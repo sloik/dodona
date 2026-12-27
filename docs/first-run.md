@@ -356,11 +356,11 @@ policy the same as on refs/heads/main
 | check `unknown` | There is no such result. In brackets is why: nothing has run yet with exactly these files, tools and provider (`never-run`), or their last run gave no answer (`error`, `unavailable` or `unsupported`) |
 | check `conflict` | It has results that disagree, though they are for exactly the same files, tool and provider. It holds the project back as `failed` does |
 | intent `draft` | Nobody has agreed to it and its checks as they are now, or what they wrote doesn't count (step 5). Its criteria are judged all the same, and one that isn't shown is named |
-| intent `uncovered` | Agreed, but at least one criterion has no check at all. A soft one is enough for this. The lines below say which one, and what name it asks for |
+| intent `uncovered` | Agreed, but at least one criterion lacks a check it needs. Even a soft criterion needs one. A deferred criterion needs no check if an observation can meet its schedule. The lines below say which criterion is uncovered and what name it asks for |
 | intent `unguarded` | Agreed, but nothing in it has to hold: neither it nor an intent below it has a criterion with the gate `hard`, or `policy.toml` asks for more of them |
 | intent `open` | Agreed, and at least one criterion that must hold isn't shown |
 | intent `overdue`, `delivered` | Every criterion that must hold is shown, but one that is judged only after delivery (gate `deferred`) hasn't been observed yet. `overdue` means that its time is up |
-| intent `fulfilled` | Agreed, every criterion has a check, and every one that must hold is shown. A soft one whose check hasn't passed is named after `not shown` |
+| intent `fulfilled` | Agreed, every criterion is covered and every hard criterion is shown. Each deferred criterion has been closed by an observation. A soft criterion whose check hasn't passed is named after `not shown` |
 | `evidence: sampled` | What the weakest criterion rests on. A test tries examples, so it samples. `none` is less, and a proof is more |
 | `separation: self` | How far from the builder the judging was, at its weakest, and in which act. One act is agreeing to the criteria (`confirm-baseline`). Each check that a criterion rests on adds one more: saying that it shows the criterion (`match-check`), a planted mistake's check included. Nobody has put those on record here, so they count as the builder's own word |
 | `0 of 3 acts apart or better` | How many of those acts a fresh session did that somebody other than the builder had briefed. Nothing can prove that yet, so today it is always 0 |
