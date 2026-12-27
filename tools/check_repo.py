@@ -841,8 +841,10 @@ def gap_tool_tree_digest_matches_its_vectors() -> None:
     import pathcheck
     import tooltree
     vectors = json.loads((ROOT / "conformance" / "vectors" / "tool-tree.json").read_text(encoding="utf-8"))
-    no_text = {"name": "a name that is no text, which JSON can't hold", "reason": "bad-path",
-               "items": [{"path": "lib/\udcff", "kind": "file", "identity": "sha256:" + "0" * 64}]}
+    no_text = [{"name": "a name that is no text, which JSON can't hold", "reason": "bad-path", "at": "lib/\udcff",
+                "items": [{"path": "lib/\udcff", "kind": "file", "identity": "sha256:" + "0" * 64}]},
+               {"name": "a link whose text is none, which JSON can't hold", "reason": "link-not-utf8", "at": "lib/word",
+                "items": [{"path": "lib/word", "kind": "link", "target": "\udcff"}]}]
 
     def differences() -> list[str]:
         found = []
@@ -853,15 +855,16 @@ def gap_tool_tree_digest_matches_its_vectors() -> None:
                 got = f"refused: {err}"
             if got != item["digest"]:
                 found.append(f"tool-tree vectors: '{item['name']}' must have digest {item['digest']}, the reference gives {got}")
-        for item in [*vectors["reject"], no_text]:
+        for item in [*vectors["reject"], *no_text]:
             try:
-                got = tooltree.digest(item["items"])
+                got = tooltree.digest(item["items"]), None
             except tooltree.Unusable as err:
-                got = str(err)
+                got = str(err), err.at
             except UnicodeEncodeError:
-                got = "an error of its own"
-            if got != item["reason"]:
-                found.append(f"tool-tree vectors: '{item['name']}' must be refused as {item['reason']}, the reference gives {got}")
+                got = "an error of its own", None
+            if got != (item["reason"], item.get("at")):
+                found.append(f"tool-tree vectors: '{item['name']}' must be refused as {item['reason']} at {ascii(item.get('at'))}, "
+                             f"the reference gives {got[0]} at {ascii(got[1])}")
         return found
 
     problems.extend(differences())
@@ -869,13 +872,21 @@ def gap_tool_tree_digest_matches_its_vectors() -> None:
         problems.append("tool-tree vectors: too few to mean anything")
     if len({item["digest"] for item in vectors["accept"]}) != len(vectors["accept"]) - 1:
         problems.append("tool-tree vectors: the first two have one digest, and every other tree has its own")
-    check, digest = pathcheck.check, tooltree.digest
+    check, digest, outside, leads_out = pathcheck.check, tooltree.digest, tooltree.outside, tooltree.leads_out
 
     def without(reason: str):
         return lambda raw, **where: None if (found := check(raw, **where)) == reason else found
 
     def again(reason: str):
         return lambda raw, **where: reason if check(raw) == reason else check(raw, **where)
+
+    def text(before: str, after: str):
+        return lambda path, target: outside(path, target.replace(before, after))
+
+    class LastCounts(tooltree.Links):
+        def __init__(self, items: list[dict]):
+            super().__init__(items)
+            self.found = [(name, {name(path): target for path, target in self.items()}) for name, _ in self.found]
 
     def folding(items: list[dict]) -> str:
         if pathcheck.collisions([item["path"] for item in items]):
@@ -889,7 +900,19 @@ def gap_tool_tree_digest_matches_its_vectors() -> None:
                 for reason in ("too-long", "segment-too-long", "forbidden-character")}
     changed |= {"names that differ only in case are one": (tooltree, "digest", folding),
                 "a link's own text is not judged": (tooltree, "outside", lambda path, target: False),
-                "a link is not followed through the others": (tooltree, "leads_out", lambda path, links: False)}
+                "a link with a drive in front is a name": (tooltree, "outside", text(":", "")),
+                "a link with a drive in front is a name if no slash follows": (tooltree, "DRIVE", re.compile("[A-Za-z]:/")),
+                "a letter and two colons are a drive": (tooltree, "DRIVE", re.compile("[A-Za-z]:")),
+                "a backslash in a link is part of a name": (tooltree, "outside", text("\\", "")),
+                "a link is not followed through the others": (tooltree, "leads_out", lambda path, links: False),
+                "a refusal does not say at which path": (tooltree.Unusable, "__init__", lambda self, reason, at=None: vars(self).update(at=None)),
+                "a link is followed through one other only": (tooltree, "FOLLOWED", 2),
+                "a ring of links leads out": (tooltree, "leads_out", lambda path, links: links.get(str(pathlib.PurePosixPath(path).parent / links[path]))
+                                              == path.split("/")[-1] or leads_out(path, links)),
+                **{f"no disk is one where {what}": (tooltree, "DISKS", tuple(disk for disk in tooltree.DISKS if disk is not left_out))
+                   for left_out, what in zip(tooltree.DISKS, ("only the same text is one name", "only an accent apart is no other name", "only case makes no other name",
+                                                              "neither makes another name"), strict=True)},
+                "of two links that are one name for a disk the last counts": (tooltree, "Links", LastCounts)}
     for what, (module, name, instead) in changed.items():
         with mock.patch.object(module, name, instead):
             if not differences():
@@ -980,11 +1003,38 @@ def gap_thin_coverage_is_shown() -> None:
         problems.append(f"status.coverage marks {flagged} as meeting the floor only over the tree, not a alone")
     report = {"project": {"status": "open"}, "obligations": {}, "coverage": where,
               "intents": {i: {"status": "delivered", "gates": {"hard": 1, "soft": 0, "deferred": 0, "deferred_open": 0},
-                              "score": {"met": 1, "of": 1}, "shown": {}, "exceptions": {},
+                              "score": {"met": 1, "of": 1}, "shown": {"level": "sampled", "weakest_criterion": f"{i}1"}, "exceptions": {},
                               "separation": {"weakest": "self", "act": "x", "apart_or_better": 0, "of": 0}} for i in tree}}
     text = status.render(report, False, 0, "")
+    if missing := [i for i in tree if f"shown: sampled (weakest: criterion {i}1)" not in text]:
+        problems.append(f"the status report does not name the weakest criterion of intent {missing[0]}")
     if "thinnest in tree r: intent a" not in text or "met only over tree r" not in text:
         problems.append("the status report does not show where a tree's hard gates are thin")
+
+
+STATUS_RULES = ("Acts scenarios", "Status scenarios", "The ledger, and core keys", "How a project's status is judged", "How a project's run is judged", "Why a check gave no answer")
+
+
+def unlisted_status_rules(kit: str, configuration: str) -> list[str]:
+    """The decisions from 0074 on that the kit's rules for a status link, and that the list of what can move one doesn't link."""
+    def linked(text: str, titles: tuple[str, ...]) -> set[str]:
+        parts = re.split(r"(?m)^#+ (.*)$", text)
+        found = {title.strip(): body for title, body in zip(parts[1::2], parts[2::2])}
+        if lost := [title for title in titles if title not in found]:
+            problems.append(f"no heading {lost[0]!r}: the check for changed status rules reads the text below it")
+        return {number for title in titles for number in re.findall(r"\]\(\.\./decisions/(\d{4})-", found.get(title, ""))}
+
+    return sorted(number for number in linked(kit, STATUS_RULES) - linked(configuration, ("When a newer dodona judges the same project differently",)) if number >= "0074")
+
+
+def gap_a_changed_status_rule_is_listed() -> None:
+    """A newer dodona can judge an unchanged project differently, and its owner has one list to look in."""
+    kit, configuration = ((ROOT / name).read_text(encoding="utf-8") for name in ("conformance/README.md", "docs/configuration.md"))
+    problems.extend(f"decision {number} changed a rule for a project's status (conformance/README.md), and docs/configuration.md doesn't say whether it can move one"
+                    for number in unlisted_status_rules(kit, configuration))
+    for number in ("0084", "0080"):  # one from the table, one from the sentence below it
+        if unlisted_status_rules(kit, configuration.replace(f"decisions/{number}-", "decisions/0001-")) != [number]:
+            problems.append(f"the check for changed status rules does not notice that decision {number} is missing from the list")
 
 
 def gap_native_tree_promotion_is_exercised() -> None:
@@ -3478,6 +3528,13 @@ def gap_rust_planted_defect_anchors_exist() -> None:
     check_planted_defect_anchors("kernel")
 
 
+def uncounted_defects(readme: str) -> list[str]:
+    """How many planted defects guard a rule, where a kernel's README says so. No check reads such a number, so it goes stale unseen."""
+    tens = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+    words = "two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen"
+    return re.findall(rf"(?i)\b(\d[\d,]*|(?:{tens})(?:-\w+)?|{words}) planted defects, each with a named", readme)
+
+
 def unit_plant_problems(where: str, listed, kit_names, read_source, witness_exists) -> list[str]:
     """What is wrong with one kernel's unit-witnessed planted defects (issue 253): a second
     list beside the kit's, each entry one text replacement whose named unit test, and no kit
@@ -3552,6 +3609,7 @@ def gap_unit_planted_defects_are_counted() -> None:
             if f"{len(listed)} unit-witnessed planted defects" not in readme:
                 problems.append(f"{directory}/README.md: must say {len(listed)} unit-witnessed "
                                 "planted defects, as its manifest lists")
+            problems.extend(f"{directory}/README.md: says that {count} planted defects guard a rule, and nothing counts them" for count in uncounted_defects(readme))
     for name in ("test.js", "test-run.js"):
         text = (ROOT / "kernel2" / name).read_text(encoding="utf-8")
         for uncounted in ("TEARDOWN_DEFECTS", "RUN_TEARDOWN_DEFECTS"):
@@ -3563,6 +3621,9 @@ def gap_unit_planted_defects_are_counted() -> None:
         if "unit_defects" not in text or "unit_caught" not in text:
             problems.append(f"{planter}: must plant `unit_defects` and count them as `unit_caught`, "
                             "separately from the kit catches (issue 253)")
+    guarded = "the rule; {} defects, each with a named status case, guard it"
+    if uncounted_defects(" ".join(map(guarded.format, ("nine planted", "Twenty-eight planted", "1,041 planted", "planted")))) != ["nine", "Twenty-eight", "1,041"]:
+        problems.append("the check for uncounted planted defects does not tell a stated number from none")
     # The controls: each planted entry must be refused, and a sound one accepted.
     sources = {"a": "once", "b": "x x"}
     good = {"name": "real", "file": "a", "find": "once", "replace": "gone", "unit_witness": "w"}
@@ -8324,6 +8385,8 @@ PINNED_EXECUTOR_PLANTS = {
     "it takes a tool from wherever it was started": ('if not pathlib.Path(tool["path"]).is_absolute():', "if False:", "test_a_site_file_it_cannot_trust_is_refused"),
 }
 if sys.platform != "win32":  # where a script does not start by itself and a link may need a privilege
+    PINNED_EXECUTOR_PLANTS["it does not say what about a tool it cannot measure"] = (
+        "{err.told if isinstance(err, tooltree.Unusable) else type(err).__name__}", "{type(err).__name__}", "test_a_tool_that_cannot_be_measured_is_unavailable")
     PINNED_EXECUTOR_PLANTS["it starts no program that is a link"] = (
         "    if not full.is_file():", "    if full.is_symlink() or not full.is_file():", "test_a_program_may_be_a_link_inside_its_tool")
 
@@ -8426,6 +8489,8 @@ PACKAGE_PLANTS = {
         "a run does not list them": ('if t["name"] in ("node", PACKAGES)]', 'if t["name"] == "node"]', "test_a_test_finds_what_is_installed", "the host refuses this run: tool-not-in-run"),
         "a run names a file that no argument may": ("        if NAMEABLE.fullmatch(entry.name):\n", "        if True:\n",
                                                     "test_a_run_says_where_the_packages_are_by_any_file_among_them", "the host refuses this run: bad-path"),
+        "a run names a file with a name too long for one": ('NAMEABLE = re.compile(r"[A-Za-z0-9._-]{1,100}")', 'NAMEABLE = re.compile(r"[A-Za-z0-9._-]+")',
+                                                           "test_a_run_says_where_the_packages_are_by_any_file_among_them", "the host refuses this run: bad-path"),
         "files of the project are taken for theirs": ('if any(f["path"].split("/")[0].casefold() == INSTALLED for f in body["inputs"]):', "if False:",
                                                       "test_a_binding_that_claims_installed_files_is_told_so", "('error', 'not-this-test') != ('unsupported', 'installed-files-claimed')"),
         "a file in the link's place is not seen": ('f["path"].split("/")[0].casefold() == INSTALLED', 'f["path"].casefold().startswith(INSTALLED + "/")',
@@ -12476,12 +12541,13 @@ def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
     named nothing in 5 of 10 tries and allowed the delivery in one (issue 270)."""
     hard = {"gate": "hard", "checked_by": ["good"]}
     bad = {"gate": "hard", "checked_by": ["bad", "good"]}
-    goals = {"i": {"children": ["child"], "criteria": {"1": hard}}, "child": {"children": [], "criteria": {"1": hard}},
-             "other": {"children": [], "criteria": {"1": bad}}}
+    goals = {"i": {"children": ["child"], "criteria": {"1": hard}}, "child": {"children": ["grandchild"], "criteria": {"1": hard}},
+             "grandchild": {"children": [], "criteria": {"1": hard}}, "other": {"children": [], "criteria": {"1": bad}}}
     shown = {name: {"status": "fulfilled", "criterion_levels": {"1": "sampled"}} for name in goals}
     checks = {"good": {"status": "passed"}, "bad": {"status": "failed"}, "split": {"status": "conflict"}}
 
-    def report(final: str, inner: str, required=("i",), doubts=(), unapplied=(), goal=None, criterion=None, amended=None, **statuses) -> dict:
+    def report(final: str, inner: str, required=("i",), doubts=(), unapplied=(), goal=None, criterion=None, amended=None,
+               asks=True, good=None, **statuses) -> dict:
         intents, answers = json.loads(json.dumps(goals)), json.loads(json.dumps(shown))
         if goal:
             intents[goal]["criteria"]["1"] = criterion
@@ -12489,14 +12555,21 @@ def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
             answers[goal]["amended_criteria"] = {"1": amended}
         for name, status in statuses.items():
             answers[name]["status"] = status
-        return {"judged": {"kind": "status", "policy": {"required": list(required)}, "intents": intents},
-                "report": {"intents": answers, "obligations": checks, "project": {"status": inner}},
+        policy = {"required": list(required), "non_vacuity": asks}
+        found = {**checks, "good": {"status": "passed", "non_vacuous": good}} if good else checks
+        return {"judged": {"kind": "status", "policy": policy, "intents": intents},
+                "report": {"intents": answers, "obligations": found, "project": {"status": inner}},
                 "project_status": final, "policy_source": "fixture", "project_doubts": list(doubts), "policy_not_applied": list(unapplied)}
 
     timed = {"gate": "deferred", "checked_by": ["split"], "condition": "See the live result.", "limit_days": 2}
     sampled = {"gate": "hard", "checked_by": ["good"], "varying": {"good": {"runs": 3, "agree": 2}}}
     wrong_sample = report("failed", "failed", goal="i", criterion=sampled, i="open")
     wrong_sample["report"]["intents"]["i"]["varying_samples"] = {"1": {"good": {"verdict": "failed", "completed": [1, 2, 3]}}}
+    no_sample = report("unknown", "unknown", goal="i", criterion={**bad, "varying": {"bad": {"runs": 3, "agree": 2}}}, i="open")
+    no_sample["report"]["intents"]["i"]["varying_samples"] = {"1": {"bad": {"verdict": "unknown", "completed": []}}}
+    undefined = report("unknown", "unknown", doubts=["a required intent's child is not defined"], i="open")
+    undefined["judged"]["intents"]["i"]["children"].append("nobody")
+    unplanted = "check good passed and does not count, because no mistake is planted for it: intent i, criterion 1"
     cases = {
         "a passed project": (report("passed", "passed"), []),
         "a doubt and a policy field nobody applies": (
@@ -12512,8 +12585,34 @@ def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
         "a failed sample": (wrong_sample, ["intent i is open", "check good is failed: intent i, criterion 1"]),
         "a check an exception took away": (report("unknown", "unknown", goal="i", criterion=bad, amended=hard, i="draft"), ["intent i is draft"]),
         "a failed check that holds nothing back": (report("unknown", "unknown", goal="i", criterion={**bad, "gate": "soft"}, i="draft"), ["intent i is draft"]),
+        "a failed check behind a gate nobody can read": (report("failed", "failed", goal="i", criterion={**bad, "gate": "hrad"}, i="open"),
+                                                         ["intent i is open", "check bad is failed: intent i, criterion 1"]),
+        "a failed check that needs a sample": (no_sample, ["intent i is open"]),
+        "a failed check two intents further down": (report("failed", "failed", goal="grandchild", criterion=bad, i="open"),
+                                                    ["intent i is open", "check bad is failed: intent grandchild, criterion 1"]),
+        "an intent nobody confirmed, two further down": (
+            report("unknown", "unknown", i="open", child="open", grandchild="draft"),
+            ["intent i is open", "intent child is open, and intent i needs it", "intent grandchild is draft, and intent child needs it"]),
+        "a child nobody defined": (undefined, ["doubt: a required intent's child is not defined", "intent i is open"]),
+        "a required intent that stands twice": (report("unknown", "unknown", required=("i", "i"), i="draft"), ["intent i is draft"]),
+        "a passed check with no mistake planted for it": (
+            report("unknown", "unknown", good="none-planted", i="open", child="open", grandchild="open"),
+            ["intent i is open", "intent child is open, and intent i needs it", unplanted, "intent grandchild is open, and intent child needs it",
+             *(unplanted.replace("intent i", f"intent {name}") for name in ("child", "grandchild"))]),
+        "a passed check whose planted mistake went unnoticed": (
+            report("unknown", "unknown", required=("grandchild",), good="not-shown", grandchild="open"),
+            ["intent grandchild is open", "check good passed and does not count, because a check with a mistake planted for it has not passed: "
+                                          "intent grandchild, criterion 1"]),
+        "a passed check that was shown to notice its mistake": (report("unknown", "unknown", good="shown", i="draft"), ["intent i is draft"]),
+        "no mistake planted, and the policy doesn't ask": (report("unknown", "unknown", good="none-planted", asks=False, i="draft"), ["intent i is draft"]),
+        "no mistake planted for a check that is not needed yet": (
+            report("unknown", "unknown", required=("grandchild",), good="none-planted", goal="grandchild", criterion={**timed, "checked_by": ["good"]}, grandchild="draft"),
+            ["intent grandchild is draft"]),
         "nothing required": (report("nothing-required", "nothing-required", required=()), ["the policy requires no intent"]),
         "a status with no reason in the report": (report("unknown", "passed"), ["the project is unknown, and the report does not say why"]),
+        "a kernel that refused the project": ({"refused": "bad-project", "detail": "line 3: not in the subset of TOML a kernel reads"},
+                                              "native status report refused: the kernel judged nothing and gave the reason bad-project: "
+                                              "line 3: not in the subset of TOML a kernel reads"),
     }
     with tempfile.TemporaryDirectory() as temp:
         path = pathlib.Path(temp) / "native-report.json"
@@ -12683,7 +12782,9 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_only_the_judge_names_a_runs_own_fields,
               gap_every_table_row_has_its_heads_cells,
               gap_a_record_says_when_it_is_built,
-              gap_the_short_report_says_why_a_project_is_not_passed, gap_every_gap_check_has_a_control]
+              gap_the_short_report_says_why_a_project_is_not_passed,
+              gap_a_changed_status_rule_is_listed,
+              gap_every_gap_check_has_a_control]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
@@ -13422,6 +13523,14 @@ class KitAdequacyTests(unittest.TestCase):
                         contextlib.redirect_stdout(io.StringIO()) as output:
                     status = kit_adequacy.main()
                 self.assertEqual((status, asked.call_count), (0, 2) if planted else (1, 1))
+                self.assertEqual("STALE    one place" in output.getvalue(), not planted)
+                # The list that the unit tests judge is planted by a loop of its own.
+                (kernel / "defects.json").write_text(json.dumps({"defects": [], "unit_defects": [defect | {"unit_witness": "fixture::tests::one"}]}), encoding="utf-8")
+                with patch.object(kit_adequacy, "ROOT", root), patch.object(kit_adequacy, "passes_kit", return_value=(True, [])), \
+                        patch.object(kit_adequacy, "run_unit_witness", side_effect=["passed", "rejected", "rejected"]) as asked, \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    status = kit_adequacy.main()
+                self.assertEqual((status, asked.call_count), (0, 3) if planted else (1, 1))
                 self.assertEqual("STALE    one place" in output.getvalue(), not planted)
 
     def test_a_shared_plant_requires_every_declared_witness(self):
@@ -16685,11 +16794,12 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         told = self.said("status", answer={**self.ANSWER, "policy_comparison": comparison, "project_doubts": doubts})[1]
         return told.splitlines()[-1], asked["reference_policy_identity"], self.use.canonical.identity(asked["policy"])
 
-    def held_back(self, where: str, there: str, here: str) -> str:
+    def held_back(self, where: str, there: str, here: str, floor: str = "helper") -> str:
         """The last line where the policy `here` would take the place of the one `there` and nobody approved it: what an approval
-        has to name, made of both identities (decision 0084)."""
+        has to name, made of both identities, and that it can be taken back (decision 0084)."""
         change = self.use.canonical.identity({"policy": here, "replaces": there})
-        return f"policy not the same as on {where}. To let it count, an act of kind change-policy in the owner's ledger has to name {change}"
+        return (f"policy not the same as on {where}. To let it count, an act of kind change-policy in the owner's ledger has to name {change}. "
+                f"The policy there asks for {floor} or better, and a later act of that kind can take it back (decision 0084)")
 
     def policy(self, find: str, put: str) -> None:
         path = self.project / "policy.toml"
@@ -16784,13 +16894,13 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             one, (_, there, here) = {"id": "a", "session": "s"}, self.compared()
             return {"kind": "change-policy", "result": "agreed", "target": self.use.canonical.identity({"policy": here, "replaces": there}), "actor": one, "worker": one}
 
-        def held(*acts: dict) -> None:
+        def held(*acts: dict, floor: str = "helper") -> None:
             line, there, here = self.compared(*acts)
-            self.assertEqual(line, self.held_back("refs/heads/main", there, here))
+            self.assertEqual(line, self.held_back("refs/heads/main", there, here, floor))
 
-        def by_oneself() -> None:
+        def by_oneself(*more: str) -> None:
             with (self.project / "policy.toml").open("a", encoding="utf-8", newline="\n") as file:
-                file.write('\n[separation.floor.change-policy]\nlevel = "self"\n')
+                file.write("\n".join(['\n[separation.floor.change-policy]\nlevel = "self"', *more, ""]))
 
         self.policy('["0001"]', "[]")
         held(approved())
@@ -16800,13 +16910,27 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         by_oneself()
         self.git("commit", "-q", "-a", "-m", "the line lets one approve alone")
         self.policy('["0001"]', "[]")
-        held()
+        held(floor="self")
         self.assertEqual(self.compared(approved())[0], told)
-        held(approved(), {**approved(), "result": "refused"})  # an approval can be taken back (decision 0084)
+        held(approved(), {**approved(), "result": "refused"}, floor="self")  # an approval can be taken back (decision 0084)
         self.policy('level = "self"', 'level = "apart"')
         self.assertEqual(self.compared(approved())[0], told)  # nor raise it: what was agreed before is what counts
         self.policy('policy = "0.2"', 'reference = "easy"\npolicy = "0.2"')  # a policy that names another line is not let in by anybody
         self.assertEqual(self.compared(approved())[0], differs)
+
+        # Where the policy on the line asks for more than an act can show, no act is of any use, so none is asked for.
+        for bar in ('level = "apart"', 'level = "self"\nsource = "checked"'):
+            self.git("checkout", "-q", "HEAD", "--", "inner/greet/policy.toml")
+            self.policy('level = "self"', bar)
+            self.git("commit", "-q", "-a", "-m", "the line asks for more")
+            self.policy('["0001"]', "[]")
+            for acts in ((), (approved(),)):
+                with self.subTest(bar=bar, acts=len(acts)):
+                    self.assertEqual(self.compared(*acts)[0], f"{differs}. The policy there asks for more than an act in the owner's ledger can show yet, so no act lets "
+                                     "this one count (decision 0074). It counts once it stands there too")
+            self.git("checkout", "-q", "HEAD", "--", "inner/greet/policy.toml")
+            self.policy(bar, 'level = "self"')
+            self.git("commit", "-q", "-a", "-m", "and lets one approve alone again")
 
     def test_a_run_names_its_ledger_and_its_executor_and_a_status_does_not(self):
         for verb, more in (("status", set()), ("run", {"ledger", "executor", "batch_wait_floor_ms"})):
@@ -17158,6 +17282,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             with self.subTest(why=why):
                 self.assertEqual(self.use.fault([{"path": path, "kind": "file", "identity": "sha256:" + "a" * 64} for path in paths], "here"), why)
         self.assertEqual(self.use.fault([{"path": "a/pipe", "kind": "other"}], "here"), "here/a/pipe is neither a file nor a link")
+        self.assertEqual(self.use.fault([{"path": "a/readme", "kind": "link", "target": "caf\udce9.txt"}], "here"), "the text of the link here/a/readme is not UTF-8")
         pipe, link = {"path": "a", "kind": "other"}, {"path": "z", "kind": "link", "target": "../x"}
         for items, why in (([link, pipe], "the link here/z leads out of it"), ([pipe, link], "here/a is neither a file nor a link")):
             with self.subTest(why=why):  # with two faults, the one that is told is told of the part that has it
@@ -17165,6 +17290,11 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertIsNone(self.use.fault([{"path": "a/index.js", "kind": "file", "identity": "sha256:" + "a" * 64}], "here"))
         with patch.object(self.use.tooltree, "listing", side_effect=self.use.tooltree.Unusable("unreadable")):
             self.assertEqual(self.use.listed(self.project, "here"), "a part of here cannot be read")
+        for path, said in (("a/readme", "'a/readme'"), ("a/\udce9", r"'a/\udce9'")):  # what a site's tool says that has become one since
+            with self.subTest(path=path), patch.object(self.use.tooltree, "listing", return_value=[{"path": path, "kind": "link", "target": "caf\udce9.txt"}]), \
+                    self.assertRaises(self.use.Unseen) as told:
+                self.use.measured(self.project, self.use.identity)
+            self.assertEqual(str(told.exception), f"{self.project.name} could not be measured: {'bad-path' if 'udce9' in said else 'link-not-utf8'} at {said}")
 
         with patch.object(self.use.tooltree, "listing", return_value=[{"path": "con/index.js", "kind": "file", "identity": "sha256:" + "a" * 64}]):
             (self.project / "node_modules").mkdir()
@@ -17460,6 +17590,13 @@ class PinnedExecutorTests(unittest.TestCase):
         self.assertIn("checker", self.said(report))
         with contextlib.chdir(self.root):  # and the kit passes the reason on
             self.assertIn("the site file names no tool checker", run_provider_kit.provider_answers.relay_executor.trouble(run, report))
+
+    @unittest.skipIf(sys.platform == "win32", "the text of a link is no bytes there, and a link may need a privilege")
+    def test_a_tool_that_cannot_be_measured_is_unavailable(self):
+        run = self.described("print('it ran')")
+        os.symlink(b"caf\xe9.txt", os.fsencode(self.checker / "read me"))
+        report, = self.reports(run)
+        self.assertEqual((report["end"], self.said(report)), ("unavailable", "pinned_executor: the tool checker could not be measured: link-not-utf8 at 'read me'\n"))
 
     def test_a_tool_that_changed_while_it_ran_gives_no_result(self):
         for change, at in {"touch()": "new", "symlink_to('../..')": "checker"}.items() if sys.platform != "win32" else (("touch()", "new"),):

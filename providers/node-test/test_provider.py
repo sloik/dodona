@@ -883,7 +883,8 @@ class Packages(unittest.TestCase):
     def test_a_run_says_where_the_packages_are_by_any_file_among_them(self):
         # Not every installer leaves a file of its own at the top, and a scope's @ may not stand in a run's argument.
         self.files["tests/a.test.js"] = self.written("require")
-        self.write(self.installed, {"@a/package.json": "{}\n", ".bin/run": "\n"})
+        # A tool may hold a name of more than 100 bytes (decision 0090), and a run can't name one.
+        self.write(self.installed, {"@a/package.json": "{}\n", ".bin/run": "\n", "." + "a" * 100: "\n", "a" * 101 + "/package.json": "{}\n"})
         for left in (".modules.yaml", None):
             (self.installed / ".package-lock.json").unlink(missing_ok=True)
             if left is not None:

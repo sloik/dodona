@@ -96,7 +96,7 @@ def measured(name: str, tool: pathlib.Path) -> tuple[str, dict[str, dict]]:
         items = tooltree.listing(tool)
         return tooltree.digest(items), {item["path"]: item for item in items}
     except (OSError, tooltree.Unusable) as err:
-        raise NotRun("unavailable", f"the tool {name} could not be measured: {err if isinstance(err, tooltree.Unusable) else type(err).__name__}") from err
+        raise NotRun("unavailable", f"the tool {name} could not be measured: {err.told if isinstance(err, tooltree.Unusable) else type(err).__name__}") from err
 
 
 class Tools:
