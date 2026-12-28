@@ -525,8 +525,8 @@ def criteria_of_the_intents() -> dict[str, list[dict]]:
 
 
 def checks_as_enumerated(project: str) -> dict[str, dict]:
-    """The checks that `project` has for dodona's own intents, worked out from the files alone: under its name each has `defect_of`,
-    the check it is planted in, if it is a planted defect.
+    """The checks that `project` has for dodona's own intents, worked out from the files alone: under its name each has a `preimage`
+    with its kind and nothing else, and `defect_of`, the check it is planted in, if it is a planted defect.
 
     A model case is named by its folder and configuration, and the model provider says which case is planted in which. A test
     is named by the path in the criterion's pattern, its title and its planted defects: the combined trace stages the file at that path."""
@@ -534,16 +534,17 @@ def checks_as_enumerated(project: str) -> dict[str, dict]:
               for path in sorted(expected.parent.iterdir()) if path.is_file()]
     with contextlib.chdir(ROOT):
         listed = load_tlc_provider().enumerate_obligations({"files": models})["obligations"]
-    checks = {item["name"]: {"defect_of": item["defect_of"]} if "defect_of" in item else {} for item in listed}
+    checks = {item["name"]: {"preimage": {"kind": item["kind"]}, **({"defect_of": item["defect_of"]} if "defect_of" in item else {})} for item in listed}
+    test = {"preimage": {"kind": "check"}}  # the only kind that providers/node-test gives
     files = {path.name: path for folder in ("conformance/project", "kernel2") for path in (ROOT / folder).glob("*.test.*")}
     for item in (item for items in criteria_of_the_intents().values() for item in items):
         for pattern in item["scopes"].get(project, []) if "scopes" in item else item.get("checks", []):
             shown = pattern.removesuffix("*")
             file = shown.rsplit("/", 1)[-1]
             if file.endswith(".test.js") and file in files:
-                checks.update((f"{shown}::{title}", {}) for title in re.findall(r"^test\('([^'\\]+)'", files[file].read_text(encoding="utf-8"), re.M))
+                checks.update((f"{shown}::{title}", test) for title in re.findall(r"^test\('([^'\\]+)'", files[file].read_text(encoding="utf-8"), re.M))
                 planted = json.loads(files[file.removesuffix("js") + "defects.json"].read_text(encoding="utf-8"))
-                checks.update((f"{shown}::{entry['test']}::defect:{entry['name']}", {"defect_of": f"{shown}::{entry['test']}"}) for entry in planted)
+                checks.update((f"{shown}::{entry['test']}::defect:{entry['name']}", {**test, "defect_of": f"{shown}::{entry['test']}"}) for entry in planted)
     return checks
 
 
@@ -559,10 +560,9 @@ def intents_as_resolved(project: str) -> dict[str, dict]:
             if "scopes" in item:
                 intent["criteria"][item["id"]].update(
                     configuration=project, scopes={key: project_status.canonical_sorted(found) for key, found in item["scopes"].items()})
-        unsaid = project_status.defects_unsaid([check for item in intent["criteria"].values() for check in item["checked_by"]], checks)
+        unsaid = project_status.checks_unsaid([check for item in intent["criteria"].values() for check in item["checked_by"]], checks)
         intent["baseline"] = canonical.identity({"owner": intent["owner"], "words": intent["words"], "criteria": intent["criteria"],
-                                                 "children": project_status.canonical_sorted(intent["children"]),
-                                                 **({"defects": unsaid} if unsaid else {})})
+                                                 "children": project_status.canonical_sorted(intent["children"]), **unsaid})
     return intents
 
 
@@ -677,14 +677,14 @@ def own_report_when_every_check_passes() -> dict:
     import policy_input
     intents, checks = intents_as_resolved("dodona"), checks_as_enumerated("dodona")
     provider = {"name": "p", "version": "1", "protocol": "0.2"}
-    preimages = {name: {"obligation": canonical.identity(name), "kind": "check", "inputs": {}, "provider": provider} for name in sorted(checks)}
+    preimages = {name: {"obligation": canonical.identity(name), **checks[name]["preimage"], "inputs": {}, "provider": provider} for name in sorted(checks)}
     entries = [{"kind": entry["kind"], "body": entry["body"]} for entry in ledger.read(ROOT / "records/owner.ledger")["entries"]]
     entries += [{"kind": "evidence", "body": {"obligation": name, "preimage": preimage, "core_key": canonical.identity(preimage),
                                               "platform": "p", "writer": "w", "verdict": "passed",
                                               "level": "sampled" if ".test.js::" in name else "bounded"}} for name, preimage in preimages.items()]
     asked = {"kind": "status", "as_of": int(time.time()), "self": {"writer": "w", "platform": "p"},
              "policy": {**policy_input.from_bytes((ROOT / "policy.toml").read_bytes(), check_schema=False), "non_vacuity": False},
-             "obligations": {name: {"preimage": preimage, **checks[name]} for name, preimage in preimages.items()},
+             "obligations": {name: {**checks[name], "preimage": preimage} for name, preimage in preimages.items()},
              "intents": {name: {key: value for key, value in intent.items() if key != "baseline"} for name, intent in intents.items()},
              "steps": [{"do": {"append": entry}} for entry in entries]}
     # Only the last report is read. The `scenario` command would give one for each of some 280 entries.
@@ -12599,14 +12599,15 @@ def gap_project_doubts_agree_everywhere() -> None:
             listed.append(item.group(1))
     import project_status as reference  # noqa: PLC0415 - read only by this check
     out = {"policy_not_applied": ["x"], "not_checkable": ["o"],
-           "judged": {"policy": {"required": ["a"], "min_hard_gates": 1}, "intents": {"a": {"children": ["b"]}}}}
-    out["project_doubts"] = reference.doubts(out, True, True, [reference.UNKNOWN_SCOPE_DOUBT, reference.UNRESOLVED_SCOPE_DOUBT, reference.UNMATCHED_DOUBT],
-                                             [reference.DEFERRED_UNJUDGED, reference.VARYING_UNJUDGED]) \
+           "judged": {"policy": {"required": ["a"], "min_hard_gates": 1},
+                      "intents": {"a": {"children": ["b"], "criteria": {"1": {"gate": "hard", "checked_by": [], "not_applicable": ["runs-world"]}}}}}}
+    out["project_doubts"] = reference.doubts(out, True, [reference.UNKNOWN_SCOPE_DOUBT, reference.UNRESOLVED_SCOPE_DOUBT, reference.UNMATCHED_DOUBT],
+                                             [reference.DEFERRED_UNJUDGED, reference.VARYING_UNJUDGED, reference.CRITERIA_UNJUDGED]) \
         + reference.ledger_doubts({"torn": True}, ["l"])
     # Decision 0055 rules 1 and 2 give at most one of their two doubts to one request; both are put in place here
     # only so that each one's position is compared with the contract's.
     reference.set_policy_doubts(out["project_doubts"], [reference.REFERENCE_DOUBT, reference.CHANGE_POLICY_DOUBT])
-    # The clock and the runs doubts are read from the status report (decision 0055, rule 5): one that raises both.
+    # The doubts on the clock, the runs and the criteria are read beside the status report (decisions 0055 and 0099): one that raises all three.
     reference.reconcile_report(out, {"intents": {"a": {"gates": {"hard": 1}, "deferred_schedule": {"1": {"state": "unrecorded"}}}},
                                      "project": {"status": "passed", "deferred_unresolved": True, "varying_unresolved": True,
                                                  "amendments_pending": 1}})
@@ -18310,14 +18311,15 @@ class StatusJudgeTests(unittest.TestCase):
         such a name, and then its preimage was gone and the baseline of its goal was another one."""
         identity = run_status_cases.canonical.identity
         for one, two in (("a", "b"), ("$intents", "$obligations"), ("$obligations", "$intents"), ("intents", "obligations")):
-            view = {"obligations": {one: {"preimage": {"is": 1}}, two: {"preimage": {"is": 2}, "defect_of": one}},
+            is_one, is_two = {"is": 1, "kind": "check"}, {"is": 2, "kind": "specification"}
+            view = {"obligations": {one: {"preimage": is_one}, two: {"preimage": is_two, "defect_of": one}},
                     "intents": {"i": {"owner": "o", "criteria": {"1": {"gate": "hard", "checked_by": [one, two]}}}}}
             with self.subTest(one=one, two=two), patch.object(run_status_cases, "reference_status", return_value=({"judged": view}, None)):
                 found = run_status_cases._preimages(self.case, {})
-                self.assertEqual([run_status_cases.fill(f"$preimage:{name}", found) for name in (one, two)], [{"is": 1}, {"is": 2}])
-                self.assertEqual(run_status_cases.fill(f"$key:{one}", found), identity({"is": 1}))
+                self.assertEqual([run_status_cases.fill(f"$preimage:{name}", found) for name in (one, two)], [is_one, is_two])
+                self.assertEqual(run_status_cases.fill(f"$key:{one}", found), identity(is_one))
                 self.assertEqual(run_status_cases.fill("$baseline:i", found), identity(
-                    {"owner": "o", "words": "", "children": [], "defects": {two: one},
+                    {"owner": "o", "words": "", "children": [], "defects": {two: one}, "kinds": {two: "specification"},
                      "criteria": {"1": {"words": "", "gate": "hard", "checked_by": sorted((one, two))}}}))
 
     case = {"name": "an empty ledger has a report", "files": {}, "providers": {}, "ledgers": [], "policy": {}, "expect": {}}
@@ -18504,6 +18506,23 @@ class StatusJudgeTests(unittest.TestCase):
         report["project"]["amendments_pending"] = 0
         run_status_cases.reconcile_report(out, report)
         self.assertEqual(out["project_doubts"], [prior, ledger])
+
+    def test_a_doubt_that_only_a_later_report_raises_stands_in_its_place(self):
+        """A run judges its report again once its results are written, and a doubt that the first report did not raise left no marker there."""
+        import project_status as ps
+        prior, three = "policy no status rule applies", [ps.CLOCK_DOUBT, ps.RUNS_DOUBT, ps.CRITERIA_DOUBT]
+        criteria = {"1": {"gate": "hard", "checked_by": ["o"], "not_applicable": ["specification-code"]}}
+        judged = dict(self.reference["judged"], intents={"i": {"children": [], "criteria": criteria}})
+        quiet = {"intents": {"i": {"gates": {"hard": 1}, "no_code_checked": {"1": {"level": "bounded", "declared": True}}}},
+                 "project": {"status": "passed", "deferred_unresolved": False, "varying_unresolved": False}}
+        loud = {"intents": {"i": {"gates": {"hard": 1}, "deferred_schedule": {"1": {"state": "unrecorded"}}}},
+                "project": {"status": "passed", "deferred_unresolved": True, "varying_unresolved": True}}
+        for later in (ps.REFERENCE_DOUBT, ps.CHANGE_POLICY_DOUBT, ps.AMENDMENT_DOUBT, ps.TORN_LEDGER_DOUBT, ps.MISSING_LEDGER_DOUBT):
+            out = dict(self.reference, judged=judged, project_doubts=[prior, ps.DEFERRED_UNJUDGED, ps.VARYING_UNJUDGED, ps.CRITERIA_UNJUDGED, later])
+            for number, (report, doubts) in enumerate(((quiet, [prior, later]), (loud, [prior, *three, later]), (loud, [prior, *three, later]), (quiet, [prior, later]))):
+                with self.subTest(later=later, report=number):
+                    run_status_cases.reconcile_report(out, report)
+                    self.assertEqual(out["project_doubts"], doubts)
 
     def test_completed_wrong_status_is_named(self):
         answers = self.replies()
@@ -20873,6 +20892,12 @@ class Stage0EvidenceTests(unittest.TestCase):
             host.list_project(types.SimpleNamespace(ask=lambda capability, body: copy.deepcopy(answer)), ROOT)
         self.assertEqual(refusal.exception.detail, "obligation.enumerate holds `rejectd`, a field that the protocol does not name")
 
+    def test_a_key_says_the_kind_that_the_provider_gave(self):
+        import host
+        obligation = {"binding": "b", "name": "m/c", "specified_by": [], "targets": [], "config": {}, "expect": "holds"}
+        for kind in ("check", "specification"):
+            self.assertEqual(host.preimage(dict(obligation, kind=kind), [], [], {"name": "p", "version": "1", "protocol": "0.2"})["kind"], kind)
+
     def test_a_report_names_the_platform_that_the_job_measured(self):
         from contextlib import redirect_stdout
         import canonical
@@ -22849,8 +22874,9 @@ class MatchActTests(unittest.TestCase):
         entries = self.real_kernel(self.command, "ledger-read", {"ledger": str(self.ledger)})["entries"]
         return [entry["body"] for entry in entries]
 
-    def target(self, pairing, defects=None):
-        return self.confirm.canonical.identity({"intent": "0001", "criterion": pairing[0], "obligation": pairing[1], **({"defects": defects} if defects else {})})
+    def target(self, pairing, defects=None, kinds=None):
+        return self.confirm.canonical.identity({"intent": "0001", "criterion": pairing[0], "obligation": pairing[1],
+                                                **({"defects": defects} if defects else {}), **({"kinds": kinds} if kinds else {})})
 
     def roles(self, of: dict):
         """The provider now says that each of these checks is planted in the one beside it, or in none, and a new trace is published."""
@@ -22858,6 +22884,12 @@ class MatchActTests(unittest.TestCase):
             self.obligations.setdefault(name, {**self.obligations[self.ONE[1]]}).pop("defect_of", None)
             if parent is not None:
                 self.obligations[name]["defect_of"] = parent
+        self.publish()
+
+    def about(self, kinds: dict):
+        """The provider now says that each of these checks is of the kind beside it, and a new trace is published."""
+        for name, kind in kinds.items():
+            self.obligations[name] = {**self.obligations[name], "preimage": {**self.obligations[name]["preimage"], "kind": kind}}
         self.publish()
 
     def refused(self, reason, *argv, **given):
@@ -22923,6 +22955,24 @@ class MatchActTests(unittest.TestCase):
         self.recorded(*self.both(), pairings=[self.ONE])
         self.assertEqual([act["target"] for act in self.acts()[1:]], [self.target(self.ONE, {self.ONE[1]: four, four: five})])
 
+    def test_an_act_says_the_kind_of_its_check_where_that_is_not_check(self):
+        # Decision 0099. TWO is planted in ONE, and both are about a specification, so the act for TWO says it of both.
+        self.roles({self.TWO[1]: self.ONE[1]})
+        of_model = {self.ONE[1]: "specification", self.TWO[1]: "specification"}
+        self.about(of_model)
+        self.recorded(*self.both(), pairings=[self.ONE, self.TWO, self.THREE])
+        self.assertEqual([act["target"] for act in self.acts()[1:]],
+                         [self.target(self.ONE, kinds={self.ONE[1]: "specification"}), self.target(self.TWO, {self.TWO[1]: self.ONE[1]}, of_model), self.target(self.THREE)])
+        separation = self.judge(self.ledger)["report"]["intents"]["0001"]["separation"]
+        self.assertEqual((separation["weakest"], separation["of"]), ("helper", 4))
+
+    def test_an_act_stops_counting_when_its_check_is_about_something_else(self):
+        self.recorded(*self.both(), pairings=[self.TWO])
+        self.about({self.TWO[1]: "specification"})
+        self.recorded(*self.both(), pairings=[self.TWO])  # the same reviewer, because the first act counts for nothing now
+        self.assertEqual([act["target"] for act in self.acts() if act["kind"] == "match-check"],
+                         [self.target(self.TWO), self.target(self.TWO, kinds={self.TWO[1]: "specification"})])
+
     def test_an_act_stops_counting_when_its_check_becomes_something_else(self):
         self.recorded(*self.both(), pairings=[self.ONE, self.TWO])
         self.roles({self.TWO[1]: self.ONE[1]})
@@ -22938,10 +22988,16 @@ class MatchActTests(unittest.TestCase):
                          [self.target(self.TWO), self.target(self.TWO, {self.TWO[1]: self.ONE[1]})])
 
     def test_a_reviewer_is_shown_what_a_check_is_where_the_name_does_not_say_it(self):
-        shown = lambda output: json.loads(output[output.index("{"):output.rindex("\n}") + 2])["scope"]
-        self.assertNotIn("defects", shown(self.recorded(*self.both(), "--check-only")))
+        def shown():
+            output = self.recorded(*self.both(), "--check-only")
+            scope = json.loads(output[output.index("{"):output.rindex("\n}") + 2])["scope"]
+            return scope.get("defects"), scope.get("kinds")
+
+        self.assertEqual(shown(), (None, None))
         self.roles({self.TWO[1]: self.ONE[1]})
-        self.assertEqual(shown(self.recorded(*self.both(), "--check-only"))["defects"], {self.TWO[1]: self.ONE[1]})
+        self.assertEqual(shown(), ({self.TWO[1]: self.ONE[1]}, None))
+        self.about({self.THREE[1]: "specification"})
+        self.assertEqual(shown(), ({self.TWO[1]: self.ONE[1]}, {self.THREE[1]: "specification"}))
 
     def test_check_only_shows_everything_and_writes_nothing(self):
         output = self.recorded(*self.both(), "--check-only", pairings=[self.ONE])
@@ -23083,7 +23139,11 @@ class MatchActTests(unittest.TestCase):
 
     def test_planted_defect_a_target_that_does_not_say_what_its_check_is_is_refused(self):
         self.roles({self.TWO[1]: self.ONE[1]})
-        self.plant(("**unsaid([obligation], obligations)})", "})"))
+        self.plant(("**project_status.checks_unsaid([obligation], obligations)})", "})"))
+        self.refused("would not count as reviewed", *self.both(), pairings=[self.ONE, self.TWO])
+        self.roles({self.TWO[1]: None})
+        self.recorded(*self.both(), "--check-only", pairings=[self.ONE, self.TWO])  # a name that says all needs no more
+        self.about({self.TWO[1]: "specification"})
         self.refused("would not count as reviewed", *self.both(), pairings=[self.ONE, self.TWO])
 
     def test_planted_defect_without_the_refusal_about_earlier_acts_the_intent_is_confirmed_again(self):
@@ -23251,11 +23311,12 @@ class AttemptListTests(unittest.TestCase):
                                                       MatchActTests.judge, MatchActTests.put_files)
     run_tool, both, alone, acts = MatchActTests.run_tool, MatchActTests.both, MatchActTests.alone, MatchActTests.acts
     refused, recorded, plant, roles = MatchActTests.refused, MatchActTests.recorded, MatchActTests.plant, MatchActTests.roles
+    about = MatchActTests.about
 
-    def as_written(self, name, defects=None, **changed):
+    def as_written(self, name, defects=None, kinds=None, **changed):
         criterion = {**self.criteria[name], **changed}
-        return self.confirm.canonical.identity({"words": criterion["words"], "gate": criterion["gate"],
-                                                "checked_by": sorted(criterion["checked_by"]), **({"defects": defects} if defects else {})})
+        return self.confirm.canonical.identity({"words": criterion["words"], "gate": criterion["gate"], "checked_by": sorted(criterion["checked_by"]),
+                                                **({"defects": defects} if defects else {}), **({"kinds": kinds} if kinds else {})})
 
     def attempt(self, role, session, judged=None, ended="valid", report=""):
         return {"role": role, "session": session, "ended": ended,
@@ -23329,6 +23390,16 @@ class AttemptListTests(unittest.TestCase):
                 self.assertEqual(shown["criteria_as_written"], now)
                 self.assertNotIn("as it is written now", output, "both listed reviews judged both criteria as they are now")
         self.refused("second valid review", *self.both(), *self.listing(self.attempt("checks", "local-First", {"2": now["2"]}), named=self.named(now)))
+
+    def test_a_check_that_is_about_something_else_now_is_a_change_too(self):
+        # Decision 0099. THREE is about a specification now. Only criterion 2 names it, so the first review of criterion 1 still stands.
+        self.about({self.THREE[1]: "specification"})
+        then, now = self.as_written("2"), self.as_written("2", kinds={self.THREE[1]: "specification"})
+        named = [self.attempt("purpose", self.REVIEWERS[0], {"1": self.as_written("1"), "2": now}, report=self.REPORTS[0]),
+                 self.attempt("checks", self.REVIEWERS[1], {"2": now}, report=self.REPORTS[1])]
+        first = self.attempt("checks", "local-First", {"1": self.as_written("1"), "2": then})
+        self.assertNotIn("as it is written now", self.recorded(*self.both(), *self.listing(first, named=named), "--check-only"))
+        self.refused("second valid review", *self.both(), *self.listing(dict(first, judged={"2": now}), named=named))
 
     def test_a_review_of_the_pairings_alone_is_no_second_review(self):
         self.recorded(*self.both(), *self.listing(self.attempt("pairings", "local-Pairs")))
@@ -23422,7 +23493,7 @@ class NativeConfirmationTests(unittest.TestCase):
         self.written = [{"id": "2", "checks": ["project/protected-status.test.js*"]}]
         intent = {"owner": "owner", "worker": "worker", "criteria": {
             "2": {"gate": "hard", "words": "Derive repository status", "checked_by": [self.check]}}}
-        self.view = {"judged": {"intents": {"0001": intent}, "obligations": {self.check: {}}, "steps": []}, "report": {"intents": {
+        self.view = {"judged": {"intents": {"0001": intent}, "obligations": {self.check: {"preimage": {"kind": "check"}}}, "steps": []}, "report": {"intents": {
             "0001": {"baseline": self.baseline, "status": "draft"}}}, "policy_source": source,
             "policy_comparison": {"judged_identity": identity, "reference_identity": identity, "comparison": "same"}}
 
@@ -23441,14 +23512,16 @@ class NativeConfirmationTests(unittest.TestCase):
         return value, output.getvalue(), judge.call_args_list
 
     def test_native_confirmation_refuses_a_kernel_that_does_not_say_what_a_check_is(self):
-        # Decision 0104: the owner confirms what each check is. If the kernel leaves one out, nobody would be told that.
-        other, planted_in = self.check + ", again", {"defect_of": "a check"}
-        for changed, missed in (({}, self.check), ({"obligations": {}}, self.check), ({"obligations": {other: {}}}, self.check),
+        # Decisions 0104 and 0099: the owner confirms what each check is, and what it is about. If the kernel leaves one out, nobody would be told that.
+        whole = {"preimage": {"kind": "check"}}
+        other, planted_in = self.check + ", again", {**whole, "defect_of": "a check"}
+        for changed, missed in (({}, self.check), ({"obligations": {}}, self.check), ({"obligations": {other: whole}}, self.check),
                                 ({"obligations": None}, self.check), ({"obligations": [self.check, other]}, self.check),
-                                *(({"obligations": {self.check: said, other: {}}}, self.check)
-                                  for said in (None, 42, *({"defect_of": of} for of in (None, False, 1, [])))),
-                                ({"obligations": {self.check: planted_in, other: {}, "a check": 42}}, "a check"),
-                                ({"obligations": {self.check: planted_in, other: {}, "a check": {"defect_of": 1}}}, "a check")):
+                                *(({"obligations": {self.check: said, other: whole}}, self.check)
+                                  for said in (None, 42, {}, {"preimage": None}, {"preimage": {}}, *({"preimage": {"kind": kind}} for kind in (None, 1, ["check"])),
+                                               *({**whole, "defect_of": of} for of in (None, False, 1, [])))),
+                                *(({"obligations": {self.check: planted_in, other: whole, "a check": said}}, "a check")
+                                  for said in (42, {}, {**whole, "defect_of": 1}))):
             with self.subTest(changed=changed):
                 view = copy.deepcopy(self.view)
                 view["judged"]["intents"]["0001"]["criteria"]["2"]["checked_by"].append(other)
@@ -23462,7 +23535,7 @@ class NativeConfirmationTests(unittest.TestCase):
 
     def test_native_confirmation_takes_a_check_that_is_planted_in_a_rejected_one(self):
         # Rule 4 of decision 0104: the project may not have the check that another one is planted in. Its provider rejected it.
-        self.view["judged"]["obligations"][self.check] = {"defect_of": "a rejected check"}
+        self.view["judged"]["obligations"][self.check]["defect_of"] = "a rejected check"
         code, output, _ = self.terminal([self.view, self.view, {"appended": self.baseline}], ["0001"])
         self.assertEqual(code, 0, output)
         self.assertEqual(json.loads(output[output.index("{"):output.rindex("}") + 1])["scope"]["defects"], {self.check: "a rejected check"})
@@ -23552,7 +23625,7 @@ class NativeConfirmationTests(unittest.TestCase):
         self.written[0]["scopes"]["dodona"] = both
         view["judged"]["intents"]["0001"]["criteria"]["2"]["scopes"]["dodona"] = sorted(both)
         view["judged"]["intents"]["0001"]["criteria"]["2"]["checked_by"].append("project/a.test.js::a")
-        view["judged"]["obligations"]["project/a.test.js::a"] = {}
+        view["judged"]["obligations"]["project/a.test.js::a"] = {"preimage": {"kind": "check"}}
         code, output, calls = self.terminal([view, view, {"appended": self.baseline}], ["0001"])
         self.assertEqual(code, 0, output)
 

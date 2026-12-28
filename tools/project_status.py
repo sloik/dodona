@@ -33,6 +33,10 @@ GRANTED: list = []  # what each provider that was asked takes for granted in all
 TRANSCRIPT: list = []  # every message sent to and read from a provider, in order, for a run command that keeps one
 KEEP_OPEN: dict | None = None  # a run command sets this: step 5's sessions of bindings that check are kept open
 DEFECT_MARK = "::defect:"  # in a check's name: what stands before the last one is the check that it is planted in (decision 0104 rule 2)
+# Decision 0099: what an obligation is about, the kinds that `obligation.check` is asked about, and the links that a criterion can declare not applicable.
+KINDS = ("check", "specification", "build", "conformance")
+CHECKED_KINDS = ("check", "specification")
+LINKS = ("specification-code", "code-runs", "runs-world")
 NOTHING = {"do": {"set_gate": {"intent": "", "criterion": "", "to": "hard"}}}
 
 
@@ -63,7 +67,7 @@ def canonical_sorted(items) -> list[str]:
 
 def canonical_set(values: list) -> list:
     """A list of JSON values as a set: each distinct value (by its canonical text) once, sorted by that text as the
-    canonical encoding sorts keys. How a criterion's `not_applicable` is carried into what is judged (issue 249)."""
+    canonical encoding sorts keys."""
     distinct = {canonical.encode(value): value for value in values}
     return [distinct[text] for text in sorted(distinct, key=sort_key)]
 
@@ -329,7 +333,7 @@ def code_digest(root: pathlib.Path, paths: list[str]) -> str:
 
 
 def obligation_shape(item) -> bool:
-    return isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"] != "" and isinstance(item.get("kind"), str) \
+    return isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"] != "" and item.get("kind") in KINDS \
         and strings(item.get("specified_by")) and strings(item.get("targets", [])) and isinstance(item.get("expect"), str) \
         and isinstance(item.get("config"), dict) and isinstance(item.get("defect_of", ""), str)
 
@@ -456,7 +460,7 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
             specified_by, targets = set(item["specified_by"]), set(item["targets"])
             version = f"{sess.manifest['version']}+{site['providers'][binding['provider']]['digest']}+{site['runner']}"
             found[item["name"]] = {"preimage": {
-                "obligation": host.question(binding["name"], item), "kind": "check",
+                "obligation": host.question(binding["name"], item), "kind": item["kind"],
                 "inputs": {"specified_by": host.set_digest(f["identity"] for f in given if f["path"] in specified_by),
                            "targets": host.set_digest(f["identity"] for f in given if f["path"] in targets),
                            "closure": host.set_digest(canonical.identity({"path": f["path"], "identity": f["identity"]}) for f in given),
@@ -482,16 +486,30 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
             walk[name] = None
             name = found[name]["defect_of"]
         settled |= walk.keys()
+    # Decision 0099: a planted defect is about the same thing as the check it is planted in. Nobody knows what one is about that its provider rejects.
+    for name, planted in found.items():
+        of = planted.get("defect_of")
+        if of in found and found[of]["preimage"]["kind"] != planted["preimage"]["kind"]:
+            raise Stop("bad-answer", f"{name} is of the kind `{planted['preimage']['kind']}`, and {of}, in which it is planted, is of the kind `{found[of]['preimage']['kind']}`")
     listed.sort(key=lambda o: (sort_key(o["binding"]), sort_key(o["name"])))
     return found, listed, canonical_set(unchecked), canonical_set(not_given)
 
 
-def defects_unsaid(names, obligations: dict) -> dict:
-    """Decision 0104: what these checks are, and the ones that they are planted in, wherever a name doesn't say it. For each it
-    gives the check it is planted in, or None for no planted defect. Of a check that the project doesn't have it says nothing.
+def kind_of(obligation: dict) -> str | None:
+    """What this obligation is about, in the word of its key, or None where that gives none that is a text (decision 0099)."""
+    preimage = obligation.get("preimage")
+    kind = preimage.get("kind") if isinstance(preimage, dict) else None
+    return kind if isinstance(kind, str) else None
 
-    Whoever makes a confirmation or a match-check act puts the result into its target as `defects`, unless it is empty."""
-    defects, seen, left = {}, set(), list(names)
+
+def checks_unsaid(names, obligations: dict) -> dict:
+    """What a confirmation covers of these checks beside their names, and of the ones that they are planted in. `defects`
+    (decision 0104) gives, wherever a name doesn't say it, the check that one is planted in, or None for no planted defect.
+    `kinds` (decision 0099) gives the kind of each that isn't `check`. An empty field is left out, and of a check that the
+    project doesn't have neither says anything.
+
+    Whoever makes a confirmation or a match-check act puts these fields into its target."""
+    defects, kinds, seen, left = {}, {}, set(), list(names)
     while left:
         name = left.pop()
         if name in seen or name not in obligations:
@@ -501,9 +519,11 @@ def defects_unsaid(names, obligations: dict) -> dict:
         told, mark, _ = name.rpartition(DEFECT_MARK)
         if of != (told if mark else None):
             defects[name] = of
+        if (kind := kind_of(obligations[name])) != "check":
+            kinds[name] = kind
         if of is not None:
             left.append(of)
-    return defects
+    return {field: told for field, told in (("defects", defects), ("kinds", kinds)) if told}
 
 
 # Step 7. Intents.
@@ -558,6 +578,11 @@ def scoped_links_shaped(criterion: dict) -> bool:
                for link in criterion["links"])
 
 
+def is_declaration(links) -> bool:
+    """The links that a criterion declares not applicable (decision 0099): at least one, each of them known and there once."""
+    return strings(links) and bool(links) and set(links) <= set(LINKS) and len(set(links)) == len(links)
+
+
 def intent_shape(it) -> bool:
     def person(p):
         return isinstance(p, dict) and isinstance(p.get("id"), str)
@@ -568,7 +593,7 @@ def intent_shape(it) -> bool:
             isinstance(c, dict) and isinstance(c.get("id"), str) and c["id"] != "" and isinstance(c.get("statement"), str)
             and isinstance(c.get("gate"), str) and isinstance(c.get("links"), list)
             and varying_links(c["links"]) is not None and scoped_links_shaped(c)
-            and ("not_applicable" not in c or isinstance(c["not_applicable"], list))
+            and ("not_applicable" not in c or is_declaration(c["not_applicable"]))
             for c in it["criteria"])
 
 
@@ -579,7 +604,7 @@ def refused_file(entry: dict) -> str:
 
 
 def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: list, claims: dict,
-               *, require_touches: bool, project_name: str | None = None) -> tuple[dict, dict, bool, list, list, list]:
+               *, require_touches: bool, project_name: str | None = None) -> tuple[dict, dict, list, list, list]:
     answers = []
     authored = []
     for binding in sorted((b for b in bindings if "intent.index" in b["capabilities"]), key=lambda b: sort_key(b["name"])):
@@ -599,8 +624,6 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
             raise Stop("intent-unreadable", ", ".join(map(refused_file, rejected)))
         answers += items
         authored.extend(amendments)
-    unread_criteria = any("not_applicable" in c or (c["gate"] != "deferred" and ("condition" in c or "limit_days" in c))
-                          for it in answers for c in it["criteria"])
     known = {(o["binding"], o["name"]) for o in listed}
     for it in answers:
         ids = [c["id"] for c in it["criteria"]]
@@ -643,9 +666,8 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
                 item["scopes"] = {name: canonical_sorted(patterns) for name, patterns in scopes.items()}
             item.update({key: criterion[key] for key in ("condition", "limit_days") if key in criterion})
             if "not_applicable" in criterion:
-                # Carried into the baseline the owner confirms, so a confirmation covers it and a change to it voids
-                # the confirmation. No status rule honours it yet: its doubt stays (issue 249).
-                item["not_applicable"] = canonical_set(criterion["not_applicable"])
+                # It stands in the baseline, so it counts only once the owner has confirmed it (issue 249, decision 0099).
+                item["not_applicable"] = canonical_sorted(criterion["not_applicable"])
             varying = varying_links(links)
             if varying:
                 item["varying"] = varying
@@ -667,7 +689,7 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
             seen.add(here)
     touches = {intent["name"]: intent.get("touches", []) for intent in answers}
     ordered = [doubt for doubt in (UNKNOWN_SCOPE_DOUBT, UNRESOLVED_SCOPE_DOUBT, UNMATCHED_DOUBT) if doubt in scope_doubts]
-    return intents, touches, unread_criteria, authored, ordered, canonical_set(missing)
+    return intents, touches, authored, ordered, canonical_set(missing)
 
 
 # Step 8. Ledgers.
@@ -828,6 +850,7 @@ CHANGE_POLICY_DOUBT = "the policy differs from its reference and no change of po
 DEFAULT_REFERENCE = "main"
 VARYING_UNJUDGED = "varying sample results have no status judgement yet"
 DEFERRED_UNJUDGED = "dated observations have no status judgement yet"
+CRITERIA_UNJUDGED = "what criteria declare has no status judgement yet"
 TORN_LEDGER_DOUBT = "a ledger ends in an entry cut short"
 MISSING_LEDGER_DOUBT = "a ledger the site names does not exist"
 # The schedule states in which a deferred gate can neither close nor become overdue (decision 0055, rule 5).
@@ -840,6 +863,21 @@ def clock_unresolved(report: dict) -> bool:
     return any(isinstance(schedule, dict) and schedule.get("state") in CLOCK_STATES
                for intent in report.get("intents", {}).values() if isinstance(intent, dict)
                for schedule in (intent.get("deferred_schedule") or {}).values())
+
+
+def declares_unread(criterion: dict, named: bool) -> bool:
+    """Whether a criterion declares what no status rule reads: a schedule although its gate isn't deferred, or links that don't
+    apply. The rules read one such declaration: the first link alone, on a criterion that the report names because nobody
+    looked at code for it (decision 0099 rule 8)."""
+    if criterion["gate"] != "deferred" and ("condition" in criterion or "limit_days" in criterion):
+        return True
+    return "not_applicable" in criterion and not (named and criterion["not_applicable"] == [LINKS[0]])
+
+
+def any_unread(intents: dict, report: dict) -> bool:
+    """Whether any criterion declares what no status rule reads, seen beside the report."""
+    named = {name: intent.get("no_code_checked") or {} for name, intent in report.get("intents", {}).items() if isinstance(intent, dict)}
+    return any(declares_unread(criterion, key in named.get(name, {})) for name, it in intents.items() for key, criterion in it["criteria"].items())
 
 
 ACT_FIELDS = {"ticket", "kind", "target", "result", "lineage", "actor", "worker", "brief", "given", "fresh_context",
@@ -932,10 +970,9 @@ def has_authored_amendments(proposals: list | None, entries: list) -> bool:
                                   for entry in entries)
 
 
-def doubts(out: dict, unread_criteria: bool, unread_amendments: bool, scope_doubts: list[str] = (),
-           report_doubts: list[str] = ()) -> list[str]:
+def doubts(out: dict, unread_amendments: bool, scope_doubts: list[str] = (), report_doubts: list[str] = ()) -> list[str]:
     """What keeps the report's passed or nothing-required from being the project's: each could hide a failure.
-    `report_doubts` are the doubts read from the status report (the clock and the runs), or their markers until it is."""
+    `report_doubts` are the doubts read from the status report (the clock, the runs and the criteria), or their markers until it is."""
     found = []
     if out["policy_not_applied"]:
         found.append("policy no status rule applies")
@@ -945,8 +982,6 @@ def doubts(out: dict, unread_criteria: bool, unread_amendments: bool, scope_doub
         found.append("obligations the provider could not make into checks")
     found.extend(scope_doubts)
     found.extend(report_doubts)
-    if unread_criteria:
-        found.append(CRITERIA_DOUBT)
     if unread_amendments:
         found.append(AMENDMENT_DOUBT)
     return found
@@ -973,14 +1008,17 @@ def reconcile_report(out: dict, report: dict) -> None:
     judged = out["judged"]
     out["coverage"] = coverage(judged["intents"], judged["policy"]["min_hard_gates"], report)
     doubts = out["project_doubts"]
-    later = (CRITERIA_DOUBT, REFERENCE_DOUBT, CHANGE_POLICY_DOUBT, AMENDMENT_DOUBT, TORN_LEDGER_DOUBT, MISSING_LEDGER_DOUBT)
-    # In the contract's order: the clock, then the runs. Each is read from the report alone, so it is set afresh.
-    for field, marker, reason, holds, after in (
-        ("deferred_unresolved", DEFERRED_UNJUDGED, CLOCK_DOUBT, clock_unresolved(report),
-         (VARYING_UNJUDGED, RUNS_DOUBT) + later),
-        ("varying_unresolved", VARYING_UNJUDGED, RUNS_DOUBT, report["project"].get("varying_unresolved") is True, later),
+    later = (REFERENCE_DOUBT, CHANGE_POLICY_DOUBT, AMENDMENT_DOUBT, TORN_LEDGER_DOUBT, MISSING_LEDGER_DOUBT)
+    criteria = (CRITERIA_UNJUDGED, CRITERIA_DOUBT)
+    # In the contract's order: the clock, the runs, then the criteria. Each is read from the report, so it is set afresh.
+    for judged_there, marker, reason, holds, after in (
+        (type(report["project"].get("deferred_unresolved")) is bool, DEFERRED_UNJUDGED, CLOCK_DOUBT, clock_unresolved(report),
+         (VARYING_UNJUDGED, RUNS_DOUBT, *criteria, *later)),
+        (type(report["project"].get("varying_unresolved")) is bool, VARYING_UNJUDGED, RUNS_DOUBT,
+         report["project"].get("varying_unresolved") is True, (*criteria, *later)),
+        (True, CRITERIA_UNJUDGED, CRITERIA_DOUBT, any_unread(judged["intents"], report), later),
     ):
-        if type(report["project"].get(field)) is not bool:
+        if not judged_there:
             continue
         if marker in doubts or reason in doubts:
             index = doubts.index(marker if marker in doubts else reason)
@@ -1032,7 +1070,7 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
     GRANTED.clear()
     definitions = definitions_of(root, site, bindings, claims)
     obligations, listed, unchecked, not_given = obligations_of(root, site, bindings, claims, project["tool"])
-    intents, touches, unread_criteria, authored, scope_doubts, missing = intents_of(
+    intents, touches, authored, scope_doubts, missing = intents_of(
         root, site, bindings, listed, claims, require_touches=definitions is not None,
         project_name=project_name_of(project))
     entries, ledger_note, absent = entries_of(root, asked)
@@ -1056,9 +1094,9 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
     markers = (
         (DEFERRED_UNJUDGED, any(item["gate"] == "deferred" for item in criteria)),
         (VARYING_UNJUDGED, any("varying" in item for item in criteria)),
+        (CRITERIA_UNJUDGED, any(declares_unread(item, named=False) for item in criteria)),
     )
-    out["project_doubts"] = doubts(out, unread_criteria, has_authored_amendments(authored, entries), scope_doubts,
-                                   [marker for marker, present in markers if present])
+    out["project_doubts"] = doubts(out, has_authored_amendments(authored, entries), scope_doubts, [marker for marker, present in markers if present])
     set_policy_doubts(out["project_doubts"], policy_doubts(asked, comparison, entries))
     if include_ledger_doubts:
         out["project_doubts"].extend(ledger_doubts(ledger_note, absent))

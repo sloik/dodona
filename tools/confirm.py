@@ -133,9 +133,11 @@ confirmation command, listing every attempt, the two reviews included:
 `judged` names each criterion the attempt was given, as it was written then.
 The preview prints that identity as `criteria_as_written`. Whether a check is a
 planted defect, and of which check, belongs to it wherever the check's name does
-not say it (decision 0104); the preview shows that as `defects`. The command refuses
-a second valid review for one role and an unchanged criterion. It takes from
-the file how each attempt ended, and cannot tell whether the list is complete.
+not say it (decision 0104); the preview shows that as `defects`. So does the kind
+of each check that is not of the kind `check` (decision 0099), shown as `kinds`.
+The command refuses a second valid review for one role and an unchanged
+criterion. It takes from the file how each attempt ended, and cannot tell
+whether the list is complete.
 """
 from __future__ import annotations
 
@@ -599,11 +601,13 @@ def preview_confirmation(intent_id: str, kernel: list[str], request: dict,
 
 
 def what_the_checks_are(view: dict, names: set[str]) -> dict:
-    """The kernel's word on each check of the project. The owner confirms what the goal's checks are (decision 0104), so none may be missing."""
+    """The kernel's word on each check of the project: its kind, and the check it is planted in, if any. The owner confirms both
+    for the goal's checks (decisions 0099 and 0104), so neither may be missing."""
     told = view["judged"].get("obligations")
     told = told if isinstance(told, dict) else {}
     for name in sorted({*names, *told}):
-        if not isinstance(told.get(name), dict) or not isinstance(told[name].get("defect_of", ""), str):
+        said = told.get(name)
+        if not isinstance(said, dict) or not isinstance(said.get("defect_of", ""), str) or project_status.kind_of(said) is None:
             raise DeliveryRefused(f"native status did not say what check {name!r} is")
     return told
 
@@ -648,7 +652,7 @@ def judged_confirmation(intent_id: str, kernel: list[str], request: dict,
     entry = {"kind": "act", "body": record(intent_id, intent, report["baseline"], worked, identity)}
     details = {"owner": intent["owner"], "worker": intent["worker"], "policy": view["policy_source"],
                "criteria": criteria, "children": intent.get("children", []), "status": report["status"],
-               **unsaid(checks, what_the_checks_are(view, checks))}
+               **project_status.checks_unsaid(checks, what_the_checks_are(view, checks))}
     if scoped:
         details["scopes"] = scoped
     return view, entry, details
@@ -660,16 +664,10 @@ ATTEMPT_ROLES = (*REVIEWER_ROLES, "pairings")  # 0073: a review of the pairings 
 ATTEMPT_ENDS = ("valid", "discarded", "control missed", "incomplete", "unfinished")
 
 
-def unsaid(names, obligations: dict) -> dict:
-    """Decision 0104: the field `defects` with what these checks are, and no field at all where every name says it."""
-    defects = project_status.defects_unsaid(names, obligations)
-    return {"defects": defects} if defects else {}
-
-
 def criteria_as_written(intent: dict, obligations: dict) -> dict[str, str]:
     """What a review of a criterion stands for: its words, its gate, its bound checks and what each of them is."""
-    return {name: canonical.identity({"words": criterion.get("words", ""), "gate": criterion["gate"],
-                                      "checked_by": sorted(criterion["checked_by"]), **unsaid(criterion["checked_by"], obligations)})
+    return {name: canonical.identity({"words": criterion.get("words", ""), "gate": criterion["gate"], "checked_by": sorted(criterion["checked_by"]),
+                                      **project_status.checks_unsaid(criterion["checked_by"], obligations)})
             for name, criterion in sorted(intent["criteria"].items())}
 
 
@@ -784,7 +782,7 @@ def intent_pairings(intent: dict) -> list[Pairing]:
 
 
 def pairing_target(intent_id: str, criterion: str, obligation: str, obligations: dict) -> str:
-    return canonical.identity({"intent": intent_id, "criterion": criterion, "obligation": obligation, **unsaid([obligation], obligations)})
+    return canonical.identity({"intent": intent_id, "criterion": criterion, "obligation": obligation, **project_status.checks_unsaid([obligation], obligations)})
 
 
 def match_act(intent_id: str, intent: dict, pairing: Pairing, session: str, worked: str, obligations: dict) -> dict:
