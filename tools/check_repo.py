@@ -869,9 +869,9 @@ def gap_an_unfinished_job_proves_nothing() -> None:
     cases = [({"reachable": False, "complete": False}, [], [], "unavailable"),
              ({"reachable": True, "complete": False}, [], [], "job-incomplete"),
              ({"reachable": True}, [], [], "job-incomplete"),
-             ({"reachable": True, "complete": True}, ["java"], [], "tool-unmeasured"),
-             ({"reachable": True, "complete": True}, [], ["java"], "tool-mismatch"),
-             ({"reachable": True, "complete": True}, [], [], None)]
+             ({"reachable": True, "complete": True, "platform": host.PLATFORM}, ["java"], [], "tool-unmeasured"),
+             ({"reachable": True, "complete": True, "platform": host.PLATFORM}, [], ["java"], "tool-mismatch"),
+             ({"reachable": True, "complete": True, "platform": host.PLATFORM}, [], [], None)]
     for runs, unmeasured, mismatched, want in cases:
         if host.proves_nothing(runs, unmeasured, mismatched) != want:
             problems.append(f"tools/host.py: a job with {runs}, unmeasured {unmeasured}, mismatched {mismatched} must give {want}")
@@ -881,6 +881,7 @@ def gap_an_unfinished_job_proves_nothing() -> None:
             "(dest / 'm').mkdir(parents=True)\n"
             "(dest / 'm' / 'c.txt').write_text('x'); (dest / 'm' / 'c.exit').write_text('0')\n"
             "(dest / 'measured.json').write_text(json.dumps({'/j': 'aa', '/t': 'bb'}))\n"
+            f"(dest / 'platform.json').write_text({json.dumps(host.PLATFORM)!r})\n"
             "if marker: (dest / 'complete.json').write_text(json.dumps({'cases': ['m/c']}))\n"
             "sys.exit(code)\n")
     for code, marker, want in ((0, "marker", True), (75, "marker", False), (0, "none", False)):
@@ -906,6 +907,25 @@ def gap_an_unfinished_job_proves_nothing() -> None:
         problems.append(".github/site/batch_driver.py must measure its tools before the first case and write its marker after the last")
 
 
+def gap_a_job_says_where_it_ran() -> None:
+    """The evidence for 240 model checks said `linux/aarch64`, the platform in the site's file. They had run on an x86-64 machine that the queue had got
+    in the meantime (issue 544). Nobody had measured it, and nothing could notice: each report named the very value that it was then compared with."""
+    import host
+    here = host.PLATFORM
+    elsewhere = dict(here, arch="x86_64" if here["arch"] == "aarch64" else "aarch64")
+    for ran_on, want in ((here, None), (elsewhere, "platform-mismatch"), (None, "platform-mismatch")):
+        said = host.proves_nothing({"reachable": True, "complete": True, "platform": ran_on}, [], [])
+        if said != want:
+            problems.append(f"tools/host.py: a finished job that says it ran on {ran_on} must give {want}, not {said}")
+    command = json.loads((ROOT / ".github" / "site" / "executor.json").read_text(encoding="utf-8")).get("batch_command", [])
+    if "{platform}" not in command:
+        problems.append(".github/site/executor.json: batch_command must pass {platform}, so that the queue and the driver know which kind of machine a job needs")
+    tests = ROOT / ".github" / "site" / "test_kernel_executor.py"
+    done = subprocess.run([sys.executable, str(tests), "WhereAJobRan", "TheDriversMachine"], cwd=ROOT, capture_output=True, text=True)
+    if done.returncode:
+        problems.append("where a job ran is not measured, asked for or told: " + done.stderr.strip())
+
+
 def gap_a_dropped_wait_is_reattached() -> None:
     """A job the queue kept and finished after its client lost the wait was never collected, and its cases ended cancelled (issue 345)."""
     import host
@@ -920,7 +940,8 @@ def gap_a_dropped_wait_is_reattached() -> None:
             "log.write_text(' '.join(seen + [key]))\n"
             "if key not in seen: sys.exit(75)\n"
             "(dest / 'out' / 'm').mkdir(parents=True)\n"
-            "(dest / 'out' / 'm' / 'c.exit').write_text('0')\n"
+            "(dest / 'out' / 'm' / 'c.txt').write_text('ran'); (dest / 'out' / 'm' / 'c.exit').write_text('0')\n"
+            f"(dest / 'out' / 'platform.json').write_text({json.dumps(host.PLATFORM)!r})\n"
             "(dest / 'out' / 'complete.json').write_text(json.dumps({'cases': ['m/c']}))\n")
 
     def attempt() -> tuple[bool, list[str]]:
@@ -1519,6 +1540,9 @@ UNCITED_ROUTE = ("${{ !cancelled() && needs.scope.result == 'success' && needs.s
                  "&& !(needs.cite.result == 'success' && needs.cite.outputs.cited == 'true') }}")
 LOOKUP_ROUTE = "${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' && github.event_name != 'workflow_dispatch' }}"
 MAIN_ROUTE = "${{ needs.scope.outputs.route != 'docs' && github.event_name == 'push' }}"
+COUNT_EVENTS = "(github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))"
+COUNT_ROUTE = ("${{ !cancelled() && needs.checks.result == 'success' && needs.windows-check.result == 'success' && "
+               "needs.planted-defects-rust.result == 'success' && needs.planted-defects-js.result == 'success' && " + COUNT_EVENTS + " }}")
 WORKER_ROUTES = {"first-run-macos": MAIN_ROUTE, "cite": LOOKUP_ROUTE, "unchanged-kernels": UNCITED_ROUTE, "planted-defects-rust-shards": UNCITED_ROUTE,
                  "planted-defects-js-shards": UNCITED_ROUTE}
 PULL_REQUEST_TYPES = ["opened", "synchronize", "reopened", "ready_for_review"]
@@ -1529,6 +1553,87 @@ DRAFT_WORKFLOWS = {
     "metrics-self-test": (("self-test",), ()),
     "first-run": (("first-run", "first-run-macos"), ("first-run-all",)),
 }
+
+
+def direct_needs(job: dict) -> set[str]:
+    needs = job.get("needs") or []
+    return {needs} if isinstance(needs, str) else set(needs)
+
+
+def required_successes(condition: str) -> set[str]:
+    """The jobs whose success the condition requires. Recognise only a conjunction, optionally limited to the two
+    events we count. A mention inside a disjunction, a string or a negation needn't hold for a job to start."""
+    body = condition.removeprefix("${{ ").removesuffix(" }}").removesuffix(" && " + COUNT_EVENTS)
+    status, *tests = body.split(" && ")
+    if status not in ("!cancelled()", "always()"):
+        return set()
+    required = set()
+    for test in tests:
+        match = re.fullmatch(r"needs\.([\w-]+)\.result == 'success'", test)
+        if not match:
+            return set()
+        required.add(match[1])
+    return required
+
+
+def results_after_citation(job: dict) -> set[str]:
+    """The summaries must run even on failure. They read the classifier in their condition, the lookup in CITED and
+    the two jobs that may skip in their gate. Other jobs must require success in their condition."""
+    condition = str(job.get("if", ""))
+    if condition != SUMMARY_ROUTE:
+        return required_successes(condition)
+    results = {"scope"}
+    if (job.get("env") or {}).get("CITED") == CITED:
+        results.add("cite")
+    for step in job.get("steps") or []:
+        if step.get("run") != CITED_GATE or "if" in step or "continue-on-error" in step:
+            continue
+        for key in ("SHARDS_RESULT", "UNCHANGED_RESULT"):
+            value = (step.get("env") or {}).get(key)
+            if match := re.fullmatch(r"\$\{\{ needs\.([\w-]+)\.result \}\}", str(value)):
+                results.add(match[1])
+    return results
+
+
+def citation_route_problems(workflow: dict) -> list[str]:
+    """GitHub's implicit success() looks past a successful summary to a skipped grandparent (decision 0067)."""
+    jobs = workflow_jobs(workflow)
+    waits = {name: direct_needs(job) for name, job in jobs.items()}
+    # Either outcome of the lookup can skip a job whose condition reads its output. Follow both spellings of a field.
+    affected = set()
+    for name, job in jobs.items():
+        condition = re.sub(r"\[\s*'([\w-]+)'\s*\]", r".\1", str(job.get("if", "")))
+        if re.search(r"\.outputs\.cited\b", condition, re.I):
+            affected.add(name)
+    while more := {name for name, needs in waits.items() if needs & affected} - affected:
+        affected.update(more)
+    return [f"{name} must use a status function and check every direct result when a run cites another"
+            for name, needs in waits.items() if needs & affected and results_after_citation(jobs[name]) != needs]
+
+
+def gap_a_citation_does_not_skip_later_jobs() -> None:
+    """A citing run passed without counting conformance evidence, although all four jobs the count needs passed."""
+    for path in repo_files(".github/workflows/*"):
+        if path.suffix in (".yml", ".yaml"):
+            workflow = pinned_workflow_reader()().load(path.read_text(encoding="utf-8"))
+            problems.extend(f"{path.name}: {error}" for error in citation_route_problems(workflow))
+
+    # A new chain, in reverse order, with a second prerequisite off the chain. Either spelling of needs may occur.
+    jobs = {
+        "last": {"needs": ["middle", "other"], "if": "${{ !cancelled() && needs.middle.result == 'success' && needs.other.result == 'success' }}"},
+        "middle": {"needs": "first", "if": "${{ !cancelled() && needs.first.result == 'success' }}"},
+        "first": {"needs": "lookup", "if": "needs.lookup.outputs['cited'] != 'true'"},
+        "lookup": {},
+        "other": {},
+    }
+    if citation_route_problems({"jobs": jobs}):
+        problems.append("the citation guard refuses a job that checks both results")
+    for condition in ("needs.middle.result == 'success' && needs.other.result == 'success'", "!cancelled()",
+                      "!cancelled() && needs.middle.result == 'success'", "!cancelled() && needs.other.result == 'success'",
+                      "always() || needs.middle.result == 'success' && needs.other.result == 'success'"):
+        jobs["last"]["if"] = condition
+        if not citation_route_problems({"jobs": jobs}):
+            problems.append(f"the citation guard missed a job two steps on with {condition!r}")
 
 
 def draft_route_problems(filename: str, workflow: dict) -> list[str]:
@@ -1553,10 +1658,11 @@ def draft_route_problems(filename: str, workflow: dict) -> list[str]:
             found.append(f"{job_id} takes a required name with no summary that fails on a draft")
         if job_id in ("scope", *workers, *summaries):
             continue
-        # Any other job must wait, without a status function, for one that a draft skips or fails, or name the route.
-        condition, needs = str(job.get("if", "")), job.get("needs") or []
-        waits = {needs} if isinstance(needs, str) else set(needs)
-        held = waits & {*workers, *summaries} and not re.search(r"\b(?:always|failure|cancelled)\s*\(", condition)
+        # A status function overrides the implicit success(). Require the success of a job a draft skips or fails.
+        condition, waits = str(job.get("if", "")), direct_needs(job)
+        held = waits & {*workers, *summaries}
+        if re.search(r"\b(?:always|failure|cancelled|success)\s*\(", condition, re.I):
+            held &= required_successes(condition)
         if not held and not (condition == EVIDENCE_ROUTE and "scope" in waits):
             found.append(f"{job_id} must not start on a draft pull request")
     return found
@@ -1595,6 +1701,8 @@ def gap_draft_pull_requests_run_no_heavy_checks() -> None:
             plants[f"{summary} ignoring its failure"] = lambda w, job=summary: w["jobs"][job].update({"continue-on-error": True})
         for job_id in workflow_jobs(loaded[filename]).keys() - {"scope", *workers, *summaries}:
             plants[f"{job_id} starting on a draft"] = lambda w, job=job_id: w["jobs"][job].update({"if": "always()"})
+            plants[f"{job_id} asking only about cancellation"] = lambda w, job=job_id: w["jobs"][job].update(
+                {"if": "${{ !cancelled() && " + COUNT_EVENTS + " }}"})
         plants["another heavy job"] = lambda w: w["jobs"].update(planted={"needs": "scope", "runs-on": "ubuntu-26.04"})
         plants["a required name with no summary"] = lambda w: w["jobs"].update(planted={"name": min(REQUIRED_CHECK_NAMES)})
         for label, change in plants.items():
@@ -4097,6 +4205,7 @@ SPLIT_FAKE_QUEUE = (
     "    (out / (name + '.txt')).write_text('ran\\n', encoding='utf-8')\n"
     "    (out / (name + '.exit')).write_text('0', encoding='ascii')\n"
     "    (out / (name + '.seconds')).write_text('1.5', encoding='ascii')\n"
+    "(out / 'platform.json').write_text(SITE_PLATFORM, encoding='utf-8')\n"
     "(out / 'complete.json').write_text(json.dumps({'cases': names}), encoding='utf-8')\n")
 
 
@@ -4116,7 +4225,7 @@ def gap_site_executor_splits_long_batches() -> None:
         where = pathlib.Path(scratch)
         project, log = where / "project", where / "jobs.log"
         project.mkdir()
-        (where / "queue.py").write_text(SPLIT_FAKE_QUEUE, encoding="utf-8")
+        (where / "queue.py").write_text(SPLIT_FAKE_QUEUE.replace("SITE_PLATFORM", repr(json.dumps(host.PLATFORM))), encoding="utf-8")
         described, table = {}, {}
         for number, took in seconds.items():
             args = ["-cp", "${tool:tla2tools}/tla2tools.jar", "tlc2.TLC", "-config", f"c{number}.cfg", "a.tla"]
@@ -7733,7 +7842,7 @@ def gap_provider_receipts_stay_with_their_producers() -> None:
     counted = jobs.get("mutation-evidence", {})
     if set(counted.get("needs", [])) != {"checks", "windows-check", "planted-defects-rust", "planted-defects-js"}:
         problems.append("checks.yml: counting evidence must wait for all platform and mutation results")
-    if counted.get("if") != "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')":
+    if counted.get("if") != COUNT_ROUTE:
         problems.append("checks.yml: count evidence on the pull request test merge and on protected main")
 
 
@@ -7829,8 +7938,7 @@ def gap_self_grant_evidence_is_bound() -> None:
     command = ('"$RUNNER_TEMP/venv-mutation/bin/python" .github/site/self_grant_status.py '
                '--artifacts "$RUNNER_TEMP/mutation-inputs" --kernel kernel/target/release/dodona-kernel '
                '--output out/self-grant-evidence')
-    qualification = "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
-    if (job.get("if") != qualification or job.get("continue-on-error", False)
+    if (job.get("if") != COUNT_ROUTE or job.get("continue-on-error", False)
             or len(guards) != 1 or len(collectors) != 1 or len(archives) != 1
             or not guards[0] < collectors[0] < archives[0]
             or any("if" in steps[index] or steps[index].get("continue-on-error", False)
@@ -11847,7 +11955,7 @@ def gap_stage0_platform_comes_from_the_site() -> None:
         problems.append("tools/host.py: PLATFORM is not the platform in .github/site/executor.json")
     name = getattr(host, "platform_name", None)
     if name is None or not isinstance(site, dict) or name() != f"{site.get('os')}/{site.get('arch')}":
-        problems.append("tools/host.py: the evidence's platform is not made from the site's platform")
+        problems.append("tools/host.py: the name of the platform that is asked for is not made from the site's file")
 
 
 def gap_trusted_base_names_processes_beyond_the_host():
@@ -13332,6 +13440,10 @@ def whose_work_problems(entries: list[dict], page: str) -> list[str]:
     import check_docs
     import sessions
 
+    def named(act: dict, who: str) -> str:
+        session = act.get(who, {}).get("session", "")
+        return session if isinstance(session, str) else f"no text: {session!r}"
+
     found: list[str] = []
     acts = {entry["body"]["ticket"]: entry["body"] for entry in entries if entry["kind"] == "act"}
     order = list(acts)
@@ -13354,7 +13466,11 @@ def whose_work_problems(entries: list[dict], page: str) -> list[str]:
                 (acts[first]["kind"], cells[1], str(acts[first].get("worker")))}) != 1:
             found.append(f"the row from {first} covers entries of another kind, intent or worker")
     for ticket, act in acts.items():
-        worker, shown = act.get("worker", {}).get("session", ""), said[ticket]
+        worker, shown, by = named(act, "worker"), said[ticket], named(act, "actor")
+        several = sessions.listed(by, "reviewers:") or [] if act["kind"] == "confirm-baseline" else []
+        judges = [by] if sessions.is_name(by) else several if len(several) > 1 else []
+        if not judges:
+            found.append(f"{ticket} is by {by!r}, which is neither a session nor the list of a confirmation's reviewers")
         if worker == "":
             if shown:
                 found.append(f"{ticket} names nobody whose work it judges, so it needs no row")
@@ -13366,11 +13482,6 @@ def whose_work_problems(entries: list[dict], page: str) -> list[str]:
         elif (names := sessions.listed(worker)) is None:
             found.append(f"{ticket} says {worker!r} where the sessions stand that did the work, and that is no list of sessions")
         else:
-            by = act["actor"]["session"]
-            several = sessions.listed(by, "reviewers:") or [] if act["kind"] == "confirm-baseline" else []
-            judges = [by] if sessions.is_name(by) else several if len(several) > 1 else []
-            if not judges:
-                found.append(f"{ticket} is by {by!r}, which is neither a session nor the list of a confirmation's reviewers")
             if own := sorted(set(judges) & set(names)):
                 found.append(f"{ticket} is by {own[0]}, which did some of the work it judges")
             if len(shown) != 1 or not re.fullmatch(r"\d+", shown[0], re.ASCII):
@@ -13414,6 +13525,11 @@ def gap_every_entry_says_whose_work_it_judges() -> None:
             ("a list of one reviewer", "neither a session nor", [act("owner-1", actor="reviewers:c"), *matches], [one, two]),
             ("one reviewer named twice", "neither a session nor", [act("owner-1", actor="reviewers:c+c"), *matches], [one, two]),
             ("a match checked by a list", "neither a session nor", [act("owner-1", actor="reviewers:c+d", kind="match-check")], [one]),
+            ("one reviewer named twice, for nobody's work", "neither a session nor", [act("owner-1"), *matches, act("owner-2", "", "reviewers:c+c")], [one, two]),
+            ("an old entry by a list of one reviewer", "neither a session nor", [*sound, act(old, "not-recorded", "reviewers:c")], [one, two, former]),
+            ("an entry by a number", "neither a session nor", [act("owner-1", actor=5), *matches], [one, two]),
+            ("an entry by nobody", "neither a session nor", [act("owner-1", actor=""), *matches], [one, two]),
+            ("a number where sessions stand", "no list of sessions", [act("owner-1", 5), *matches], [one, two]),
             ("a reviewer among the workers", "is by c", [act("owner-1", "workers:a+c"), *matches], [one, two]),
             ("a checks reviewer alone among the workers", "is by b", [act("owner-1", actor="b", kind="match-check")], [one]),
             ("an entry without a row", "owner-1 needs one row", sound, [two]),
@@ -13503,6 +13619,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
               gap_vocabulary_is_the_same_everywhere, gap_nothing_private_or_unportable,
               gap_workflows_are_safe, gap_pull_request_scope, gap_draft_pull_requests_run_no_heavy_checks,
+              gap_a_citation_does_not_skip_later_jobs,
               gap_lint_aggregate_needs_every_job, gap_required_checks_are_the_ones_github_requires, gap_abandoned_runs_are_rerun_once,
               gap_ruff_f401_stays_enabled,
               gap_eslint_no_redeclare_stays_enabled,
@@ -13579,7 +13696,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_every_check_is_listed,
               gap_kit_shown_claims_are_exercised, gap_kit_judge_hides_the_answers, gap_generated_kit_files_are_current,
               gap_driver_refuses_outside_the_queue, gap_one_reader_of_checker_output,
-              gap_an_unfinished_job_proves_nothing, gap_a_dropped_wait_is_reattached, gap_tool_tree_digest_matches_its_vectors,
+              gap_an_unfinished_job_proves_nothing, gap_a_job_says_where_it_ran, gap_a_dropped_wait_is_reattached, gap_tool_tree_digest_matches_its_vectors,
               gap_vectors_distinguish_extensions_and_repeated_paths, gap_tool_tree_refuses_an_incomplete_listing, gap_every_tool_compiles,
               gap_checkout_requires_paid_reachability, gap_checkout_evidence_is_available,
               gap_an_intent_reads_one_way_only, gap_runner_versions_agree, gap_native_vectors_run_on_every_platform,
@@ -13745,7 +13862,7 @@ class ToolPinTests(unittest.TestCase):
     def test_a_job_on_java_below_the_floor_proves_nothing(self):
         import host
         _, pinned = host.lock_tools()
-        good = {"reachable": True, "complete": True,
+        good = {"reachable": True, "complete": True, "platform": host.PLATFORM,
                 "measured": {t["file"]: (t["sha256"] or "x") for t in pinned.values()},
                 "versions": {t["file"]: t["floor"] for t in pinned.values() if t.get("floor")}}
         self.assertIsNone(host.job_fault(good))
@@ -18833,6 +18950,90 @@ class SiteFileTests(unittest.TestCase):
                 self.assertEqual(misfit(wrong), told)
 
 
+class Stage0EvidenceTests(unittest.TestCase):
+    """`tools/host.py conclude` says where a job ran by the job's own word (issue 544)."""
+
+    def test_the_evidence_names_the_platform_that_the_job_measured(self):
+        from contextlib import redirect_stdout
+        import host
+        written = []
+
+        def kernel(_command, sub, asked):
+            if sub == "ledger-append":
+                written.append(asked["body"])
+            return {"core_key": "k"}
+
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()):
+            root = pathlib.Path(folder).resolve()
+            (root / "outputs").mkdir()
+            (root / "outputs" / "platform.json").write_text(json.dumps({"os": "linux", "arch": "x86_64"}), encoding="utf-8")
+            (root / "runs.json").write_text(json.dumps({"platform": host.PLATFORM, "measured": {}, "pending": [], "executor": "e"}), encoding="utf-8")
+            with patch.multiple(host, ROOT=root, lock_tools=lambda: ([], {}), Session=mock.MagicMock(), kernel=kernel, inputs_of=lambda obligation, files: [], preimage=lambda *given: {},
+                                list_project=lambda session, root: ([{"name": "m/c"}], []),
+                                drive_check=lambda *given: {"final": {"verdict": "passed", "strength": {"rank": 3}}}):
+                host.conclude(argparse.Namespace(runs=root, ledger="l", writer="w", kernel=[]))
+        self.assertEqual([body["platform"] for body in written], ["linux/x86_64"])
+
+    def test_a_report_names_the_platform_that_the_job_measured(self):
+        from contextlib import redirect_stdout
+        import canonical
+        import host
+        obligation, run, here = {"name": "m/c"}, {"args": ["x"]}, host.PLATFORM
+        key = host.run_key(canonical.identity({"obligation": obligation, "inputs": []}), 1, run)
+        for ran_on, told in ((here, here), (dict(here, arch="another"), "platform-mismatch"), (None, "platform-mismatch")):
+            given = []
+
+            def drive_check(session, obligation, inputs, tools, report_for, given=given):
+                given.append(report_for(1, run))
+                return {"final": {"verdict": "error", "reason": "seen"}}
+
+            with self.subTest(ran_on=ran_on), tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()):
+                root = pathlib.Path(folder).resolve()
+                (root / "outputs" / "m").mkdir(parents=True)
+                (root / "outputs" / "m" / "c.txt").write_text("ran", encoding="utf-8")
+                (root / "outputs" / "m" / "c.exit").write_text("0", encoding="utf-8")
+                if ran_on:
+                    (root / "outputs" / "platform.json").write_text(json.dumps(ran_on), encoding="utf-8")
+                # What `collect` wrote beside the job's files says the site's platform: only the job's own file counts.
+                (root / "runs.json").write_text(json.dumps({"reachable": True, "complete": True, "platform": here, "measured": {}, "executor": "e",
+                                                            "pending": [{"obligation": obligation, "run": run, "run_key": key}]}), encoding="utf-8")
+                with patch.multiple(host, ROOT=root, lock_tools=lambda: ([], {}), Session=mock.MagicMock(), kernel=lambda *given: {}, inputs_of=lambda obligation, files: [],
+                                    preimage=lambda *given: {}, list_project=lambda session, root: ([obligation], []), drive_check=drive_check):
+                    host.conclude(argparse.Namespace(runs=root, ledger="l", writer="w", kernel=[]))
+                report, = given
+                self.assertEqual(report.get("platform", report["end"]), told)
+
+    def test_the_saved_dumps_are_judged_by_the_platform_that_their_job_measured(self):
+        from contextlib import redirect_stdout
+        import check_models
+        import host
+        here = host.PLATFORM
+        for ran_on, told in ((here, None), (dict(here, arch="another"), "platform-mismatch"), (None, "platform-mismatch")):
+            with self.subTest(ran_on=ran_on), tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()) as said:
+                root = pathlib.Path(folder)
+                (root / "outputs").mkdir()
+                if ran_on:
+                    (root / "outputs" / "platform.json").write_text(json.dumps(ran_on), encoding="utf-8")
+                (root / "runs.json").write_text(json.dumps({"reachable": True, "complete": True, "platform": here, "sent": 1, "pending": [], "plan": {"run": [], "reuse": []}}), encoding="utf-8")
+                with patch.object(host, "job_tool_faults", return_value=([], [])), patch.object(sys, "argv", ["check_models.py", "--runs", folder]):
+                    check_models.main()
+                self.assertEqual("nothing is judged: " in said.getvalue(), told is not None)
+                self.assertIn(told or "nothing was run", said.getvalue())
+
+    def test_two_collections_never_share_a_folder(self):
+        """Files left by an earlier job beside a fetch that lost some would pass for the new job's."""
+        import host
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            (root / "site.json").write_text(json.dumps({"tool_files": {}}), encoding="utf-8")
+            (root / "runs" / "outputs" / "m").mkdir(parents=True)
+            (root / "runs" / "outputs" / "m" / "c.txt").write_text("earlier", encoding="utf-8")
+            with patch.object(host, "Session") as started, self.assertRaisesRegex(SystemExit, "an earlier collection"):
+                host.collect(argparse.Namespace(site=root / "site.json", out=root / "runs", plan=None, dumps=False))
+            self.assertFalse(started.called)
+            self.assertEqual([path.name for path in (root / "runs").rglob("*") if path.is_file()], ["c.txt"])
+
+
 class PinnedExecutorTests(unittest.TestCase):
     """The provider kit's executor for any pinned tool (issue 475), at its own interface: a batch in, reports out."""
 
@@ -21387,6 +21588,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KitSupervisorTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantRecoveryTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(SomeCasesTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(Stage0EvidenceTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KitAdequacyTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ModelCoverageExceptionsTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(LedgerJudgeTests))

@@ -19,7 +19,8 @@
     "/usr/bin/python3",
     "-I",
     "batch_driver.py",
-    "manifest.json"
+    "manifest.json",
+    "{platform}"
   ],
   "batch_timeout_seconds": 3600,
   "batch_target_seconds": 1800,

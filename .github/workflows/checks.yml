@@ -774,7 +774,11 @@ jobs:
   mutation-evidence:
     name: Count conformance evidence
     needs: [checks, windows-check, planted-defects-rust, planted-defects-js]
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # A citation skips the shards. The default success() would see those skips even after both summaries passed.
+    if: >-
+      ${{ !cancelled() && needs.checks.result == 'success' && needs.windows-check.result == 'success' &&
+      needs.planted-defects-rust.result == 'success' && needs.planted-defects-js.result == 'success' &&
+      (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
