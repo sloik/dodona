@@ -15,6 +15,13 @@
    "says": "decision 0080 changed a rule for a project's status"
   },
   {
+   "check": "gap_a_citation_does_not_skip_later_jobs",
+   "file": ".github/workflows/checks.yml",
+   "find": "!cancelled() && needs.checks.result == 'success'",
+   "replace": "needs.checks.result == 'success'",
+   "says": "mutation-evidence must use a status function and check every direct result when a run cites another"
+  },
+  {
    "check": "gap_a_claim_needs_every_run_it_cites",
    "file": "spec/decisions/Decisions.tla",
    "find": "\nFlagIsExact ==",
@@ -464,9 +471,9 @@
   {
    "check": "gap_dodonas_own_status_is_not_overstated",
    "file": "README.md",
-   "find": "project's own status is `unknown`",
-   "replace": "project's own status is `passed`",
-   "says": "README.md must say once that the project's own status is `unknown`"
+   "find": "project's own status is `",
+   "replace": "project's own status is `delivered`, not `",
+   "says": "README.md must say once that the project's own status is `"
   },
   {
    "check": "gap_draft_pull_requests_run_no_heavy_checks",

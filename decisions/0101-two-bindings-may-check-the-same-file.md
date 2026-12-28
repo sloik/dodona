@@ -1,7 +1,7 @@
 ---
 id: "0101"
 title: Two bindings may check the same file
-status: proposed
+status: accepted
 date: 2026-12-27
 governs:
   - conformance/README.md
@@ -64,3 +64,7 @@ The cases come first and are seen to fail.
 - A check of one binding gets a file, a key or a verdict that belongs to the other one.
 - Two bindings read one file by mistake, and nothing in the report shows it.
 - A rule needs to know which binding a checked file belongs to.
+
+## Acceptance
+
+Accepted as written at `38635a9e06c2bbdf9ba334603202b151a8ca0457` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/536-shared-files` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "The name of a check stays unique in its binding." The key was sealed on #165 before the reviewer started (comment 8142904059, SHA-256 `9bbf72f0ead969c0cc899c6ff24af25526f82eef5db2d70fcfe37916257f5105`) and revealed with the full review after it.
