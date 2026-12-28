@@ -850,17 +850,19 @@ def native_status_problems(validator) -> list[str]:
     why = {"status": "unknown", "reason": "error", "undecided": {"reason": "timed-out", "by": "host"}}
     none = {"items": [], "stated": False}
     kept = {"trusted_base": none, "isolation": "none"}
-    passed, conflict = dict(kept, status="passed", reach="not-stated"), dict(kept, status="conflict")
+    passed, conflict = dict(kept, status="passed", reach="not-stated", strength=[]), dict(kept, status="conflict")
+    failed = dict(kept, status="failed", reach="not-stated")
+    proof, test = {"class": "proof", "rank": "exhaustive"}, {"class": "test", "rank": "sampled"}
     for label, example, valid in (
         ("an undecided check", why, True), ("an unavailable check", dict(why, reason="unavailable"), True),
         ("an undecided check that does not say why", {"status": "unknown", "reason": "error"}, False),
         ("a check never run with a reason", dict(why, reason="never-run"), False),
-        ("a pass that does not say how far it looked", dict(kept, status="passed"), False),
+        ("a pass that does not say how far it looked", dict(kept, status="passed", strength=[]), False),
         ("a pass that says it does not know", passed, True),
-        ("a failure with its reach", dict(passed, status="failed", reach={"finished": False, "stated": {"cases": 17}}), True),
+        ("a failure with its reach", dict(failed, reach={"finished": False, "stated": {"cases": 17}}), True),
         ("a pass with another word for its reach", dict(passed, reach="finished"), False),
         ("a conflict with a reach", dict(conflict, reach="not-stated"), False),
-        ("a pass that does not say what it takes for granted", {"status": "passed", "reach": "not-stated", "isolation": "none"}, False),
+        ("a pass that does not say what it takes for granted", {"status": "passed", "reach": "not-stated", "strength": [], "isolation": "none"}, False),
         ("a conflict that takes something for granted", dict(conflict, trusted_base={"items": ["an axiom"], "stated": True}), True),
         ("a conflict that does not say what it takes for granted", {"status": "conflict", "isolation": "none"}, False),
         ("a conflict that takes an empty text for granted", dict(conflict, trusted_base={"items": [""], "stated": True}), False),
@@ -869,9 +871,19 @@ def native_status_problems(validator) -> list[str]:
         ("an undecided check that takes nothing for granted", dict(why, trusted_base=none), False),
         ("a pass whose runs were kept apart", dict(passed, isolation="enforced"), True),
         ("a pass with another word for its isolation", dict(passed, isolation="strict"), False),
-        ("a pass that does not say how its runs were isolated", {"status": "passed", "reach": "not-stated", "trusted_base": none}, False),
+        ("a pass that does not say how its runs were isolated", {"status": "passed", "reach": "not-stated", "strength": [], "trusted_base": none}, False),
         ("a conflict that does not say how its runs were isolated", {"status": "conflict", "trusted_base": none}, False),
         ("an undecided check that says how its runs were isolated", dict(why, isolation="none"), False),
+        # Only a pass has a strength, and it always has the list (decision 0097).
+        ("a pass with the strengths of two results", dict(passed, strength=[proof, test]), True),
+        ("a pass that does not say how strong it is", dict(kept, status="passed", reach="not-stated"), False),
+        ("a pass with one strength twice", dict(passed, strength=[test, dict(test)]), False),
+        ("a pass with one strength and no list", dict(passed, strength=test), False),
+        ("a pass with another word for its rank", dict(passed, strength=[dict(test, rank="tested")]), False),
+        ("a pass with a strength that has no class", dict(passed, strength=[{"rank": "sampled"}]), False),
+        ("a pass with a strength that says more", dict(passed, strength=[dict(test, note="nightly")]), False),
+        ("a failure with a strength", dict(failed, strength=[test]), False), ("a failure without one", failed, True),
+        ("a conflict with a strength", dict(conflict, strength=[]), False), ("an undecided check with a strength", dict(why, strength=[]), False),
     ):
         if shown.is_valid(example) != valid:
             problems.append(f"native status: {label} is {'refused' if valid else 'accepted'} by project-status.schema.json")
@@ -893,6 +905,18 @@ def native_status_problems(validator) -> list[str]:
     ):
         if intent_status.is_valid(dict(intent, criterion_levels=levels)) != valid:
             problems.append(f"native status schema disagrees on {name}")
+    held = {"level": "sampled", "asked": "bounded", "checks": {"unit": "sampled"}, "capped_by": ["varying"]}
+    for name, below, valid in (  # what keeps a criterion below the level that policy asks for (decision 0097)
+        ("a criterion below its minimum", {"1": held}, True), ("no criterion below its minimum", {}, False),
+        ("a criterion that only a check keeps there", {"1": dict(held, capped_by=[])}, True), ("a criterion that only a rule keeps there", {"1": dict(held, checks={})}, True),
+        ("a criterion that nothing keeps there", {"1": dict(held, checks={}, capped_by=[])}, False),
+        ("a criterion below nothing", {"1": {field: value for field, value in held.items() if field != "asked"}}, False),
+        ("a criterion below a rank", {"1": dict(held, asked="exhaustive")}, False), ("a check without its level", {"1": dict(held, checks=["unit"])}, False),
+        ("another word for a rule", {"1": dict(held, capped_by=["too-weak"])}, False), ("a rule named twice", {"1": dict(held, capped_by=["varying", "varying"])}, False),
+        ("a field that nobody knows", {"1": dict(held, why="the test is a test")}, False),
+    ):
+        if intent_status.is_valid(dict(intent, below_minimum=below)) != valid:
+            problems.append(f"native status: {name} is {'refused' if valid else 'accepted'} by project-status.schema.json")
     for section, field in (("exceptions", "records"), ("separation", "independence_verified")):
         missing = deepcopy(intent)
         del missing[section][field]
@@ -985,7 +1009,7 @@ def status_policy_problems(validator) -> list[str]:
         "status": "0.2", "policy": {"reference": "same", "identity": "sha256:" + "0" * 64},
         "project": {"status": "passed"}, "platforms": [platform], "intents": [], "errors": [],
         "obligations": [{"binding": "widths", "name": "width/docs/intro.txt", "platform": platform,
-                         "status": "passed", "strength": {"class": "fixture", "rank": "sampled"},
+                         "status": "passed", "strength": [{"class": "fixture", "rank": "sampled"}],
                          "non_vacuous": "none-planted", "isolation": "none", "trusted_base": {"items": [], "stated": False}}],
     }
     missing_identity = dict(passing, policy={"reference": "same"})
@@ -1006,9 +1030,10 @@ def status_policy_problems(validator) -> list[str]:
 
 
 def status_strength_problems(validator) -> list[str]:
-    """A status may not lend a build a strength (decision 0050, row 3), and leaving the kind out excuses no check from one."""
+    """A status may not lend a build a strength (decision 0050, row 3), and leaving the kind out excuses no check from one. What
+    hasn't passed has none (decision 0097)."""
     platform = {"os": "linux", "arch": "x86_64"}
-    strength = {"class": "fixture", "rank": "sampled"}
+    strength = [{"class": "fixture", "rank": "sampled"}]
     decided = {"binding": "widths", "name": "one", "platform": platform, "status": "passed",
                "non_vacuous": "none-planted", "isolation": "none", "trusted_base": {"items": [], "stated": False}}
     undecided = {"binding": "widths", "name": "one", "platform": platform, "status": "unknown", "reason": "never-run"}
@@ -1025,8 +1050,8 @@ def status_strength_problems(validator) -> list[str]:
         label = "of no stated kind" if kind is None else f"of kind {kind}"
         for status in ("passed", "failed"):
             bare = dict(decided, **named, status=status)
-            for wrong, obligation, valid in (("without strength", bare, without),
-                                             ("with strength", dict(bare, strength=strength), with_one)):
+            for wrong, obligation, valid in (("without strength", bare, without or status == "failed"),
+                                             ("with strength", dict(bare, strength=strength), with_one and status == "passed")):
                 found = errors(obligation)
                 if valid and found:
                     problems.append(f"status {status} obligation {label} {wrong}: refused ({found[0].message[:120]})")
@@ -1054,7 +1079,7 @@ def status_reach_problems(validator) -> list[str]:
     named = {"binding": "widths", "name": "one", "platform": {"os": "linux", "arch": "x86_64"}}
     why = {"reason": "timed-out", "by": "host"}
     unknown = dict(named, status="unknown", reason="error", undecided=why)
-    decided = dict(named, status="passed", strength={"class": "fixture", "rank": "sampled"}, non_vacuous="none-planted",
+    decided = dict(named, status="passed", strength=[{"class": "fixture", "rank": "sampled"}], non_vacuous="none-planted",
                    isolation="none", trusted_base={"items": [], "stated": False}, reach={"finished": True, "stated": {"cases": 17}})
     problems = []
     for label, example, valid in (
@@ -1066,7 +1091,7 @@ def status_reach_problems(validator) -> list[str]:
         ("a pass with a reason for having no answer", dict(decided, undecided=why), False),
         ("a pass with its reach", decided, True), ("a pass that says it does not know", dict(decided, reach="not-stated"), True),
         ("a pass with another word for its reach", dict(decided, reach="finished"), False),
-        ("a failure that stopped early", dict(decided, status="failed", reach={"finished": False, "stated": {}}), True),
+        ("a failure that stopped early", {**{field: value for field, value in decided.items() if field != "strength"}, "status": "failed", "reach": {"finished": False, "stated": {}}}, True),
         ("an undecided check with a reach", dict(unknown, reach="not-stated"), False),
         ("a conflict with a reach", dict(decided, status="conflict"), False),
     ):

@@ -7981,7 +7981,7 @@ def gap_evidence_strength_follows_kind() -> None:
 
 
 def gap_status_strength_follows_kind() -> None:
-    """The status schema asked a build for a strength, which a build record may not have (decision 0050, row 3)."""
+    """The status schema asked a build for a strength, which a build record may not have (decision 0050, row 3). Only a pass has one (decision 0097)."""
     schema = json.loads((ROOT / "protocol" / "status.schema.json").read_text(encoding="utf-8"))
     obligation = schema["$defs"]["obligation_status"]
     conditions = obligation.get("allOf", [])
@@ -7991,11 +7991,12 @@ def gap_status_strength_follows_kind() -> None:
         problems.append("status.schema.json: every decided obligation must state a strength, builds included")
     # No `required` on kind in the first condition: an obligation that names none is held to what a check must state.
     for name, condition in (
-        ("a decided check", {"if": {"properties": {"status": {"not": {"const": "unknown"}},
-                                                   "kind": {"enum": ["check", "specification", "conformance"]}}},
-                             "then": {"required": ["strength"]}}),
-        ("a build", {"if": {"properties": {"kind": {"const": "build"}}, "required": ["kind"]},
-                     "then": {"not": {"required": ["strength"]}}}),
+        ("a check that has passed", {"if": {"properties": {"status": {"const": "passed"},
+                                                           "kind": {"enum": ["check", "specification", "conformance"]}}},
+                                     "then": {"required": ["strength"]}}),
+        ("a build, or a check that has not passed", {"if": {"anyOf": [{"properties": {"status": {"not": {"const": "passed"}}}},
+                                                                      {"properties": {"kind": {"const": "build"}}, "required": ["kind"]}]},
+                                                     "then": {"not": {"required": ["strength"]}}}),
     ):
         if condition not in conditions:
             problems.append(f"status.schema.json: no strength condition for {name}")

@@ -59,15 +59,15 @@ A report shows the level of each criterion, but not where it comes from. For eac
 
    - **Which passes those are** is settled already: they are the ones that `reach` is taken from. Once some of them reach the policy's minimum for isolation, only they count. A stronger pass that isn't isolated enough would explain a level that the check doesn't have.
    - **Two passes for one key can differ.** A provider may state less than its manifest allows, and the key holds the provider's files, not what the manifest says.
-   - **A pass that states no strength adds nothing,** so the list can be empty. Its level counts as before.
-   - **The level decides, not the rank.** An evidence entry holds both, and a report shows both as they stand there. No kernel compares them with each other.
+   - **A pass that states no strength adds nothing,** and neither does one with a rank that nobody knows. So the list can be empty, and it stands there all the same. The pass and its level count as before.
+   - **The level decides, not the rank.** An evidence entry holds both. The levels of a report come from the first and `strength` from the second, and no kernel compares the two.
    - **A failed check has none.** The class of a failure lends no level, so it explains nothing here.
    - **The draft `status.schema.json`,** which no kernel writes yet, has a field of that name for one class with the weakest rank. It asks for one even of a build, which has none (decision 0050, row 3). It gets the same list.
 
-**6. The report says what keeps a criterion below its minimum.** `below_minimum` names each criterion that lacks nothing but the level. For each it gives the `level`, the level `asked` for, and what lies behind it. At least one of these two holds something:
+**6. The report says what keeps a criterion below its minimum.** An intent has `below_minimum` where it has something to say, and it names each criterion that lacks nothing but the level. For each it gives the `level`, the level `asked` for, and what lies behind it. At least one of these two holds something:
 
 - **`checks`** gives each check that reaches less for this criterion than the policy asks, with the level it reaches. For one on something that varies that is the level of its sample, never that of an ordinary result. For a deferred criterion it is empty, because the level of one never comes from a check.
-- **`capped_by`** lists what allows the criterion no more than a level below the one asked, whatever its checks reach:
+- **`capped_by`** lists what allows the criterion no more than a level below the one asked, whatever its checks reach, in this order:
 
 | Word | What it says | Allows at most |
 |---|---|---|
