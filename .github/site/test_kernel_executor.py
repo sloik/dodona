@@ -752,7 +752,7 @@ class WhereAJobRan(FakeQueueProject, unittest.TestCase):
     """The queue got machines of a second kind, and every report went on naming the platform in the site's file (issue 544)."""
 
     def sent(self, mode: str) -> tuple[dict, list[str]]:
-        """A job of one case that the queue ran in this mode, and the last words of the command that sent it."""
+        """A job of two cases that the queue ran in this mode, and the last words of the command that sent it."""
         asked = self.where / "asked.json"
         client = ("import json, pathlib, runpy, sys\n"
                   f"pathlib.Path({str(asked)!r}).write_text(json.dumps(sys.argv[4:]))\n"
@@ -763,7 +763,7 @@ class WhereAJobRan(FakeQueueProject, unittest.TestCase):
         site = {"batch_command": [sys.executable, str(self.where / "client.py"), "{source}", "{dest}", mode, "{platform}"],
                 "tool_files": {"java/bin/java": "/site/java", "tla2tools/tla2tools.jar": "/site/tla2tools.jar"}}
         with mock.patch("sys.stdout", new=io.StringIO()):
-            job = host.send_job(site, bundle, [{"name": "m/c", "cwd": "spec/m", "argv": ["x"]}])
+            job = host.send_job(site, bundle, [{"name": name, "cwd": "spec/m", "argv": ["x"]} for name in ("m/c", "m/d")])
         return job, json.loads(asked.read_text(encoding="utf-8"))
 
     def test_a_report_names_the_machine_that_its_job_measured(self):
@@ -796,7 +796,7 @@ class WhereAJobRan(FakeQueueProject, unittest.TestCase):
     def test_no_file_of_a_job_may_name_a_thing_twice(self):
         _, pins = host.lock_tools()
         jar = pins["tla2tools"]["sha256"]
-        for name, text, fault in (("complete.json", '{"cases": ["m/other"], "cases": ["m/c"]}', "job-incomplete"),
+        for name, text, fault in (("complete.json", '{"cases": ["m/other"], "cases": ["m/c", "m/d"]}', "job-incomplete"),
                                   ("measured.json", f'{{"/site/java": "a", "/site/tla2tools.jar": "b", "/site/tla2tools.jar": "{jar}"}}', "tool-unmeasured"),
                                   ("versions.json", '{"/site/java": "1.0", "/site/java": "21.0.15"}', "tool-mismatch")):
             with self.subTest(name=name):
