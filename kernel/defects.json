@@ -3265,8 +3265,8 @@
       "witness": "status/an_attested_authored_grant_keeps_the_baseline",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "shown.min(1)",
-      "replace": "shown"
+      "find": "level.min(1)",
+      "replace": "level"
     },
     {
       "name": "status: a missing worker identity authorizes an authored grant",
@@ -3947,8 +3947,8 @@
       "model_case": null,
       "witness": "status-judge: evidence not applicable that is not a list is a bad answer",
       "file": "src/project_status.rs",
-      "find": "        && matches!(c.opt(\"not_applicable\"), None | Some(Value::Array(_)))\n",
-      "replace": ""
+      "find": "        && c.opt(\"not_applicable\").is_none_or(is_declaration)\n",
+      "replace": "        && c.opt(\"not_applicable\").is_none_or(|links| !matches!(links, Value::Array(_)) || is_declaration(links))\n"
     },
     {
       "name": "a lone failure counts as a pass",
@@ -4371,8 +4371,8 @@
       "witness": "status-judge: the reference doubts come after an unread criterion and before a missing ledger",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "        (intents.unread, \"a criterion declares what no status rule reads\"),\n        (not_compared(input), \"the policy was not compared with the reference it names\"),\n",
-      "replace": "        (not_compared(input), \"the policy was not compared with the reference it names\"),\n        (intents.unread, \"a criterion declares what no status rule reads\"),\n"
+      "find": "        (any_unread(&intents.judged, &report), \"a criterion declares what no status rule reads\"),\n        (not_compared(input), \"the policy was not compared with the reference it names\"),\n",
+      "replace": "        (not_compared(input), \"the policy was not compared with the reference it names\"),\n        (any_unread(&intents.judged, &report), \"a criterion declares what no status rule reads\"),\n"
     },
     {
       "name": "session: the manifest's protocol version is not compared with the one offered",
@@ -7290,7 +7290,7 @@
       "model_case": null,
       "witness": "status/a_check_that_became_a_planted_defect_is_confirmed_anew",
       "file": "src/status.rs",
-      "find": "    fields.extend(defects_unsaid(checks, obligations));\n",
+      "find": "    fields.extend(checks_unsaid(checks, obligations));\n",
       "replace": "    let _ = (checks, obligations);\n"
     },
     {
@@ -7298,7 +7298,7 @@
       "model_case": null,
       "witness": "status/a_pairing_says_what_its_check_is",
       "file": "src/status.rs",
-      "find": "    fields.extend(defects_unsaid(std::iter::once(obligation), obligations));\n",
+      "find": "    fields.extend(checks_unsaid(std::iter::once(obligation), obligations));\n",
       "replace": "    let _ = obligations;\n"
     },
     {
@@ -7314,8 +7314,8 @@
       "model_case": null,
       "witness": "status/a_goal_whose_checks_are_what_their_names_say_keeps_its_baseline",
       "file": "src/status.rs",
-      "find": "    (!defects.is_empty()).then_some((\"defects\", Value::Object(defects)))\n",
-      "replace": "    Some((\"defects\", Value::Object(defects)))\n"
+      "find": "    let defects = (!defects.is_empty()).then_some((\"defects\", Value::Object(defects)));\n",
+      "replace": "    let defects = Some((\"defects\", Value::Object(defects)));\n"
     },
     {
       "name": "what checks are: a check that its name calls a planted defect is not mentioned",
@@ -7355,7 +7355,7 @@
       "witness": "status/checks_that_are_planted_in_one_another_come_to_an_end",
       "file": "src/status.rs",
       "find": "        let Some(check) = obligations.opt(name).filter(|_| seen.insert(name)) else { continue };\n",
-      "replace": "        let Some(check) = obligations.opt(name) else { continue };\n        if !seen.insert(name) {\n            return None;\n        }\n"
+      "replace": "        let Some(check) = obligations.opt(name) else { continue };\n        if !seen.insert(name) {\n            return Vec::new();\n        }\n"
     },
     {
       "name": "what checks are: a check that the project does not have counts as no planted defect",
@@ -7394,16 +7394,16 @@
       "model_case": null,
       "witness": "status/a_pairing_says_what_its_check_is",
       "file": "src/status.rs",
-      "find": "defects_unsaid(std::iter::once(obligation), obligations)",
-      "replace": "defects_unsaid(obligations.object().iter().map(|(n, _)| json::string(n)).collect::<Vec<_>>().iter(), obligations)"
+      "find": "checks_unsaid(std::iter::once(obligation), obligations)",
+      "replace": "checks_unsaid(obligations.object().iter().map(|(n, _)| json::string(n)).collect::<Vec<_>>().iter(), obligations)"
     },
     {
       "name": "what checks are: a baseline says it of every check in the project",
       "model_case": null,
       "witness": "status/a_goal_whose_checks_are_what_their_names_say_keeps_its_baseline",
       "file": "src/status.rs",
-      "find": "    fields.extend(defects_unsaid(checks, obligations));\n",
-      "replace": "    let every: Vec<Value> = obligations.object().iter().map(|(n, _)| json::string(n)).collect();\n    drop(checks);\n    fields.extend(defects_unsaid(every.iter(), obligations));\n"
+      "find": "    fields.extend(checks_unsaid(checks, obligations));\n",
+      "replace": "    let every: Vec<Value> = obligations.object().iter().map(|(n, _)| json::string(n)).collect();\n    drop(checks);\n    fields.extend(checks_unsaid(every.iter(), obligations));\n"
     },
     {
       "name": "fields: the platform of a site is not looked at",
@@ -7500,6 +7500,438 @@
       "file": "src/session.rs",
       "find": "    if let Some(fault) = answer_fault(&peer.read(until)?, \"1\", \"decision.index\") {\n        return Err(fault);\n    }\n",
       "replace": "    let answer = peer.read(until)?;\n    if let Some(fault) = answer_fault(&answer, \"1\", \"decision.index\") {\n        return Err(fault);\n    }\n    if answer.get(\"body\").opt(\"rejectd\").is_some() {\n        return Err(\"unexpected\");\n    }\n"
+    },
+    {
+      "name": "no look at code: a model alone gives the code its level",
+      "model_case": null,
+      "witness": "status/a_model_alone_gives_the_code_no_level",
+      "file": "src/status.rs",
+      "find": "                let no_code = !live_schedule && no_look_at_code(checked_by, &obligations);\n",
+      "replace": "                let no_code = false;\n"
+    },
+    {
+      "name": "no look at code: the level stays, and only the list says it",
+      "model_case": null,
+      "witness": "status/a_model_alone_gives_the_code_no_level",
+      "file": "src/status.rs",
+      "find": "if no_code && !declared { 0 } else { reached }",
+      "replace": "reached"
+    },
+    {
+      "name": "no look at code: the list does not give the level that the checks reach",
+      "model_case": null,
+      "witness": "status/a_model_alone_gives_the_code_no_level",
+      "file": "src/status.rs",
+      "find": "                        (\"level\", json::string(assurance::SCALE[reached])),\n",
+      "replace": "                        (\"level\", json::string(assurance::SCALE[if declared { reached } else { 0 }])),\n"
+    },
+    {
+      "name": "no look at code: the list leaves out what its owner has declared",
+      "model_case": null,
+      "witness": "status/an_owner_confirms_that_a_criterion_is_about_the_specification",
+      "file": "src/status.rs",
+      "find": "                if no_code {\n",
+      "replace": "                if no_code && !declared {\n"
+    },
+    {
+      "name": "no look at code: the list does not say that the declaration counts",
+      "model_case": null,
+      "witness": "status/an_owner_confirms_that_a_criterion_is_about_the_specification",
+      "file": "src/status.rs",
+      "find": "(\"declared\", Value::Bool(declared))",
+      "replace": "(\"declared\", Value::Bool(false))"
+    },
+    {
+      "name": "no look at code: an empty list stands in the report",
+      "model_case": null,
+      "witness": "status/an_owner_confirms_that_a_criterion_is_about_the_specification",
+      "file": "src/status.rs",
+      "find": "(!no_code_checked.is_empty()).then_some(",
+      "replace": "true.then_some("
+    },
+    {
+      "name": "no look at code: a declaration that nobody confirmed counts",
+      "model_case": null,
+      "witness": "status/an_owner_confirms_that_a_criterion_is_about_the_specification",
+      "file": "src/status.rs",
+      "find": "                let declared = confirmed && list(c.opt(\"not_applicable\")).iter().any(is_code_link);\n",
+      "replace": "                let declared = list(c.opt(\"not_applicable\")).iter().any(is_code_link);\n"
+    },
+    {
+      "name": "no look at code: a declaration counts although it names another link",
+      "model_case": null,
+      "witness": "status/a_declaration_about_another_link_says_nothing_about_the_code",
+      "file": "src/status.rs",
+      "find": "                let declared = confirmed && list(c.opt(\"not_applicable\")).iter().any(is_code_link);\n",
+      "replace": "                let declared = confirmed && !list(c.opt(\"not_applicable\")).is_empty();\n"
+    },
+    {
+      "name": "no look at code: a declaration does not count beside another link",
+      "model_case": null,
+      "witness": "status/a_declaration_about_another_link_says_nothing_about_the_code",
+      "file": "src/status.rs",
+      "find": "                let declared = confirmed && list(c.opt(\"not_applicable\")).iter().any(is_code_link);\n",
+      "replace": "                let declared = confirmed && matches!(c.opt(\"not_applicable\"), Some(Value::Array(links)) if links.iter().all(is_code_link));\n"
+    },
+    {
+      "name": "no look at code: a criterion that declares it is one, whatever its checks are",
+      "model_case": null,
+      "witness": "status/a_check_of_code_beside_a_model_gives_the_weaker_level",
+      "file": "src/status.rs",
+      "find": "                let no_code = !live_schedule && no_look_at_code(checked_by, &obligations);\n",
+      "replace": "                let no_code = !live_schedule && (no_look_at_code(checked_by, &obligations) || c.opt(\"not_applicable\").is_some());\n"
+    },
+    {
+      "name": "no look at code: one check of a specification is enough",
+      "model_case": null,
+      "witness": "status/a_check_of_code_beside_a_model_gives_the_weaker_level",
+      "file": "src/status.rs",
+      "find": "    checks.iter().any(|check| !of_code(check)) && !checks.iter().any(|check| of_code(check) && text(check, \"defect_of\").is_none())\n",
+      "replace": "    checks.iter().any(|check| !of_code(check))\n"
+    },
+    {
+      "name": "no look at code: a conformance check is none",
+      "model_case": null,
+      "witness": "status/a_check_of_code_beside_a_model_gives_the_weaker_level",
+      "file": "src/status.rs",
+      "find": "kind_of(check).is_some_and(|kind| CODE_KINDS.contains(&kind))",
+      "replace": "kind_of(check) == Some(\"check\")"
+    },
+    {
+      "name": "no look at code: every kind but a specification is one",
+      "model_case": null,
+      "witness": "status/a_build_or_a_kind_that_nobody_can_read_is_no_look_at_code",
+      "file": "src/status.rs",
+      "find": "kind_of(check).is_some_and(|kind| CODE_KINDS.contains(&kind))",
+      "replace": "kind_of(check) != Some(\"specification\")"
+    },
+    {
+      "name": "no look at code: a planted defect of a test is one",
+      "model_case": null,
+      "witness": "status/a_planted_defect_is_no_look_at_code",
+      "file": "src/status.rs",
+      "find": " && text(check, \"defect_of\").is_none())\n",
+      "replace": ")\n"
+    },
+    {
+      "name": "no look at code: a criterion with nothing but planted defects of a test has none",
+      "model_case": null,
+      "witness": "status/a_planted_defect_is_no_look_at_code",
+      "file": "src/status.rs",
+      "find": "    checks.iter().any(|check| !of_code(check)) && !checks.iter().any(|check| of_code(check) && text(check, \"defect_of\").is_none())\n",
+      "replace": "    !checks.is_empty() && !checks.iter().any(|check| of_code(check) && text(check, \"defect_of\").is_none())\n"
+    },
+    {
+      "name": "no look at code: a criterion without checks is about the specification",
+      "model_case": null,
+      "witness": "status/a_criterion_without_a_check_is_not_about_the_specification",
+      "file": "src/status.rs",
+      "find": "    checks.iter().any(|check| !of_code(check)) && !checks.iter().any(|check| of_code(check) && text(check, \"defect_of\").is_none())\n",
+      "replace": "    checks.iter().all(|check| !of_code(check))\n"
+    },
+    {
+      "name": "no look at code: a check that the project does not have is one of a specification",
+      "model_case": null,
+      "witness": "status/a_criterion_without_a_check_is_not_about_the_specification",
+      "file": "src/status.rs",
+      "find": "    let checks: Vec<&Value> = checked_by.iter().filter_map(|name| obligations.opt(name.str())).collect();\n",
+      "replace": "    let nothing = Value::Null;\n    let checks: Vec<&Value> = checked_by.iter().map(|name| obligations.opt(name.str()).unwrap_or(&nothing)).collect();\n"
+    },
+    {
+      "name": "no look at code: a deferred criterion is named",
+      "model_case": null,
+      "witness": "status/a_deferred_criterion_is_judged_by_its_observation_and_not_by_a_kind",
+      "file": "src/status.rs",
+      "find": "                let no_code = !live_schedule && no_look_at_code(checked_by, &obligations);\n",
+      "replace": "                let no_code = no_look_at_code(checked_by, &obligations);\n"
+    },
+    {
+      "name": "no look at code: the authored gate decides, and not the one after an exception",
+      "model_case": null,
+      "witness": "status/an_exception_settles_a_gate_before_anybody_asks_for_code",
+      "file": "src/status.rs",
+      "find": "                let no_code = !live_schedule && no_look_at_code(checked_by, &obligations);\n",
+      "replace": "                let no_code = text(original, \"gate\") != Some(\"deferred\") && no_look_at_code(checked_by, &obligations);\n"
+    },
+    {
+      "name": "no look at code: the list gives the level from before an exception",
+      "model_case": null,
+      "witness": "status/an_exception_settles_a_gate_before_anybody_asks_for_code",
+      "file": "src/status.rs",
+      "find": "                        (\"level\", json::string(assurance::SCALE[reached])),\n",
+      "replace": "                        (\"level\", json::string(assurance::SCALE[level])),\n"
+    },
+    {
+      "name": "what checks are: a baseline does not give their kinds",
+      "model_case": null,
+      "witness": "status/a_confirmation_gives_the_kind_of_each_check_that_is_not_check",
+      "file": "src/status.rs",
+      "find": "    fields.extend(checks_unsaid(checks, obligations));\n",
+      "replace": "    fields.extend(checks_unsaid(checks, obligations).into_iter().filter(|(field, _)| *field != \"kinds\"));\n"
+    },
+    {
+      "name": "what checks are: a pairing's target does not give the kind",
+      "model_case": null,
+      "witness": "status/a_pairing_says_which_kind_its_check_is",
+      "file": "src/status.rs",
+      "find": "    fields.extend(checks_unsaid(std::iter::once(obligation), obligations));\n",
+      "replace": "    fields.extend(checks_unsaid(std::iter::once(obligation), obligations).into_iter().filter(|(field, _)| *field != \"kinds\"));\n"
+    },
+    {
+      "name": "what checks are: an empty field stands where every check is one of code",
+      "model_case": null,
+      "witness": "status/a_goal_whose_checks_are_what_their_names_say_keeps_its_baseline",
+      "file": "src/status.rs",
+      "find": "    let kinds = (!kinds.is_empty()).then_some((\"kinds\", Value::Object(kinds)));\n",
+      "replace": "    let kinds = Some((\"kinds\", Value::Object(kinds)));\n"
+    },
+    {
+      "name": "what checks are: the kind is given of a check of code too",
+      "model_case": null,
+      "witness": "status/a_confirmation_gives_the_kind_of_each_check_that_is_not_check",
+      "file": "src/status.rs",
+      "find": "        if kind != Some(\"check\") {\n",
+      "replace": "        {\n"
+    },
+    {
+      "name": "what checks are: a kind that is no text is left out",
+      "model_case": null,
+      "witness": "status/a_confirmation_gives_the_kind_of_each_check_that_is_not_check",
+      "file": "src/status.rs",
+      "find": "        if kind != Some(\"check\") {\n",
+      "replace": "        if kind.is_some_and(|kind| kind != \"check\") {\n"
+    },
+    {
+      "name": "what checks are: a kind that is no text is given as it stands",
+      "model_case": null,
+      "witness": "status/a_confirmation_gives_the_kind_of_each_check_that_is_not_check",
+      "file": "src/status.rs",
+      "find": "kinds.push((name.to_owned(), kind.map_or(Value::Null, json::string)));",
+      "replace": "kinds.push((name.to_owned(), check.opt(\"preimage\").and_then(|preimage| preimage.opt(\"kind\")).cloned().unwrap_or(Value::Null)));"
+    },
+    {
+      "name": "what checks are: the kind of the check that a planted defect is planted in is not given",
+      "model_case": null,
+      "witness": "status/the_kind_of_the_check_that_a_planted_defect_is_planted_in_counts_too",
+      "file": "src/status.rs",
+      "find": "        if kind != Some(\"check\") {\n",
+      "replace": "        let of_another = seen.iter().any(|by| obligations.opt(by).is_some_and(|by| text(by, \"defect_of\") == Some(name)));\n        if kind != Some(\"check\") && !of_another {\n"
+    },
+    {
+      "name": "what checks are: the kind of a planted defect is not given",
+      "model_case": null,
+      "witness": "status/a_pairing_says_which_kind_its_check_is",
+      "file": "src/status.rs",
+      "find": "        if kind != Some(\"check\") {\n",
+      "replace": "        if kind != Some(\"check\") && of.is_none() {\n"
+    },
+    {
+      "name": "status step 6: a key says `check` for every kind",
+      "model_case": null,
+      "witness": "status-judge: a pass from before the provider changed a check's kind does not count",
+      "file": "src/project_status.rs",
+      "find": "                (\"kind\", o.get(\"kind\").clone()),\n",
+      "replace": "                (\"kind\", json::string(\"check\")),\n"
+    },
+    {
+      "name": "status step 6: a key gives a specification's kind and says `check` for a build",
+      "model_case": null,
+      "witness": "status-judge: obligations of all four kinds are listed, and a confirmation names each that is not a check",
+      "file": "src/project_status.rs",
+      "find": "                (\"kind\", o.get(\"kind\").clone()),\n",
+      "replace": "                (\"kind\", json::string(if o.text(\"kind\") == Some(\"specification\") { \"specification\" } else { \"check\" })),\n"
+    },
+    {
+      "name": "status step 5: a kind that nobody knows is taken",
+      "model_case": null,
+      "witness": "status-judge: a kind that nobody knows",
+      "file": "src/project_status.rs",
+      "find": "o.text(\"kind\").is_some_and(|kind| status::KINDS.contains(&kind))",
+      "replace": "o.text(\"kind\").is_some()"
+    },
+    {
+      "name": "status step 5: a kind that the protocol knows is refused",
+      "model_case": null,
+      "witness": "status-judge: obligations of all four kinds are listed, and a confirmation names each that is not a check",
+      "file": "src/project_status.rs",
+      "find": "o.text(\"kind\").is_some_and(|kind| status::KINDS.contains(&kind))",
+      "replace": "o.text(\"kind\").is_some_and(|kind| status::KINDS[..3].contains(&kind))"
+    },
+    {
+      "name": "status step 5: a planted defect may be of another kind than its check",
+      "model_case": null,
+      "witness": "status-judge: a planted defect of another kind than its check",
+      "file": "src/project_status.rs",
+      "find": "        if its != kind {\n",
+      "replace": "        if its != kind && planted.contains_key(of) {\n"
+    },
+    {
+      "name": "status step 5: a planted defect may be of another kind than the planted defect that it is planted in",
+      "model_case": null,
+      "witness": "status-judge: a planted defect of another kind than the planted defect that it is planted in",
+      "file": "src/project_status.rs",
+      "find": "        if its != kind {\n",
+      "replace": "        if its != kind && !planted.contains_key(of) {\n"
+    },
+    {
+      "name": "status step 5: a planted defect of a rejected check has to be of the kind `check`",
+      "model_case": null,
+      "witness": "status-judge: a planted defect of another kind whose check its provider rejects",
+      "file": "src/project_status.rs",
+      "find": "        let kind = kinds[name.as_str()];\n",
+      "replace": "        let kind = kinds[name.as_str()];\n        if kind != \"check\" && planted.get(name.as_str()).is_some_and(|of| !kinds.contains_key(of)) {\n            return stop(\"bad-answer\", name.clone());\n        }\n"
+    },
+    {
+      "name": "status step 5: a planted defect's kind is judged before the later answers",
+      "model_case": null,
+      "witness": "status-judge: a planted defect of another kind beside a later answer that is refused",
+      "file": "src/project_status.rs",
+      "find": "        let names: BTreeSet<&str> = items.iter().map(|o| o.get(\"name\").str()).collect();\n",
+      "replace": "        let names: BTreeSet<&str> = items.iter().map(|o| o.get(\"name\").str()).collect();\n        if items.iter().any(|o| items.iter().any(|of| of.text(\"name\") == o.text(\"defect_of\") && of.text(\"kind\") != o.text(\"kind\"))) {\n            return bad(\"kinds\");\n        }\n"
+    },
+    {
+      "name": "status step 5: a planted defect's kind is judged before the names are followed",
+      "model_case": null,
+      "witness": "status-judge: a planted defect of another kind beside planted defects in a circle",
+      "file": "src/project_status.rs",
+      "find": "    let mut settled: BTreeSet<&str> = BTreeSet::new();\n",
+      "replace": "    let kind_said = |name: &str| out.found.iter().find(|(given, _)| given == name).and_then(|(_, o)| o.get(\"preimage\").text(\"kind\"));\n    if planted.iter().any(|(name, of)| kind_said(of).is_some() && kind_said(of) != kind_said(name)) {\n        return stop(\"bad-answer\", \"kinds\".to_owned());\n    }\n    let mut settled: BTreeSet<&str> = BTreeSet::new();\n"
+    },
+    {
+      "name": "status step 7: a declaration may be empty",
+      "model_case": null,
+      "witness": "status-judge: a declaration that names no link",
+      "file": "src/project_status.rs",
+      "find": "!links.is_empty() && known(&links) && once(&links)",
+      "replace": "known(&links) && once(&links)"
+    },
+    {
+      "name": "status step 7: a declaration may name a link that nobody knows",
+      "model_case": null,
+      "witness": "status-judge: a declaration that names a link nobody knows",
+      "file": "src/project_status.rs",
+      "find": "!links.is_empty() && known(&links) && once(&links)",
+      "replace": "!links.is_empty() && once(&links)"
+    },
+    {
+      "name": "status step 7: a declaration may name a link twice",
+      "model_case": null,
+      "witness": "status-judge: a declaration that names a link twice",
+      "file": "src/project_status.rs",
+      "find": "!links.is_empty() && known(&links) && once(&links)",
+      "replace": "!links.is_empty() && known(&links)"
+    },
+    {
+      "name": "status step 7: a declaration may name a check instead of a link",
+      "model_case": null,
+      "witness": "status-judge: a declaration that names a check instead of a link",
+      "file": "src/project_status.rs",
+      "find": "        && c.opt(\"not_applicable\").is_none_or(is_declaration)\n",
+      "replace": "        && c.opt(\"not_applicable\").is_none_or(|links| list(Some(links)).is_some_and(|links| links.iter().any(|link| is_object(Some(link)))) || is_declaration(links))\n"
+    },
+    {
+      "name": "doubt on a declaration: it stays although a rule reads it",
+      "model_case": null,
+      "witness": "status-judge: a goal about a specification is met once its owner says so",
+      "file": "src/project_status.rs",
+      "find": "!(named && links.array().iter().all(status::is_code_link))",
+      "replace": "true"
+    },
+    {
+      "name": "doubt on a declaration: it stays until the owner has confirmed it",
+      "model_case": null,
+      "witness": "status-judge: a declaration that nobody has confirmed yet is not in doubt",
+      "file": "src/project_status.rs",
+      "find": "criteria.opt(name).is_some())",
+      "replace": "criteria.opt(name).is_some_and(|said| matches!(said.opt(\"declared\"), Some(Value::Bool(true)))))"
+    },
+    {
+      "name": "doubt on a declaration: it goes beside a check of code",
+      "model_case": null,
+      "witness": "status-judge: a declaration beside a check of code is in doubt",
+      "file": "src/project_status.rs",
+      "find": "!(named && links.array().iter().all(status::is_code_link))",
+      "replace": "!(links.array().iter().all(status::is_code_link))"
+    },
+    {
+      "name": "doubt on a declaration: it goes for any link",
+      "model_case": null,
+      "witness": "status-judge: a declaration of another link is in doubt although nobody looked at code",
+      "file": "src/project_status.rs",
+      "find": "!(named && links.array().iter().all(status::is_code_link))",
+      "replace": "!named"
+    },
+    {
+      "name": "doubt on a declaration: it goes although a second link is named",
+      "model_case": null,
+      "witness": "status-judge: a declaration that names a second link is in doubt",
+      "file": "src/project_status.rs",
+      "find": "!(named && links.array().iter().all(status::is_code_link))",
+      "replace": "!(named && links.array().iter().any(status::is_code_link))"
+    },
+    {
+      "name": "doubt on a declaration: one that a rule reads hides another criterion's",
+      "model_case": null,
+      "witness": "status-judge: a declaration that a rule reads leaves another criterion's doubt",
+      "file": "src/project_status.rs",
+      "find": "        intent.get(\"criteria\").object().iter().any(|(name, criterion)| {\n            declares_unread(",
+      "replace": "        intent.get(\"criteria\").object().iter().all(|(name, criterion)| {\n            declares_unread("
+    },
+    {
+      "name": "doubt on a schedule: a gate that is not deferred may have one",
+      "model_case": null,
+      "witness": "status-judge: a declaration that a rule reads leaves another criterion's doubt",
+      "file": "src/project_status.rs",
+      "find": "    if scheduled && criterion.text(\"gate\") != Some(\"deferred\") {\n        return true;\n    }\n",
+      "replace": ""
+    },
+    {
+      "name": "doubt on a schedule: a deferred gate may not have one",
+      "model_case": null,
+      "witness": "status-judge: a deferred gate within its limit raises no doubt",
+      "file": "src/project_status.rs",
+      "find": "    if scheduled && criterion.text(\"gate\") != Some(\"deferred\") {\n        return true;\n    }\n",
+      "replace": "    if scheduled {\n        return true;\n    }\n"
+    },
+    {
+      "name": "doubt on a declaration: it comes before the clock's",
+      "model_case": null,
+      "witness": "status-judge: a declaration on a deferred criterion is in doubt, after its clock",
+      "file": "src/project_status.rs",
+      "find": "        (clock_unresolved(&report), \"a deferred gate's clock has not started or cannot run\"),\n        (\n            matches!(report.get(\"project\").opt(\"varying_unresolved\"), Some(Value::Bool(true))),\n            \"runs that must agree are not complete\",\n        ),\n        (any_unread(&intents.judged, &report), \"a criterion declares what no status rule reads\"),\n",
+      "replace": "        (any_unread(&intents.judged, &report), \"a criterion declares what no status rule reads\"),\n        (clock_unresolved(&report), \"a deferred gate's clock has not started or cannot run\"),\n        (\n            matches!(report.get(\"project\").opt(\"varying_unresolved\"), Some(Value::Bool(true))),\n            \"runs that must agree are not complete\",\n        ),\n"
+    },
+    {
+      "name": "run: an obligation of any kind is put to a check",
+      "model_case": null,
+      "witness": "run-receipts-judge: a run puts a specification to a check, and no build and no conformance obligation",
+      "file": "src/project_status.rs",
+      "find": "kind.is_some_and(|kind| crate::status::CHECKED_KINDS.contains(&kind))",
+      "replace": "kind.is_some()"
+    },
+    {
+      "name": "run: a specification is not put to a check",
+      "model_case": null,
+      "witness": "run-receipts-judge: a run puts a specification to a check, and no build and no conformance obligation",
+      "file": "src/project_status.rs",
+      "find": "kind.is_some_and(|kind| crate::status::CHECKED_KINDS.contains(&kind))",
+      "replace": "kind == Some(\"check\")"
+    },
+    {
+      "name": "run: a conformance obligation is put to a check",
+      "model_case": null,
+      "witness": "run-receipts-judge: a run puts a specification to a check, and no build and no conformance obligation",
+      "file": "src/project_status.rs",
+      "find": "kind.is_some_and(|kind| crate::status::CHECKED_KINDS.contains(&kind))",
+      "replace": "kind != Some(\"build\")"
+    },
+    {
+      "name": "run: a sample is booked of a build that nobody puts to a check",
+      "model_case": null,
+      "witness": "run-receipts-judge: a run books no sample of a build",
+      "file": "src/project_status.rs",
+      "find": "|check: &Checkable| lanes.iter().any(|lane| &lane.binding == binding && can_check(Some(lane.offers_check), check));",
+      "replace": "|_: &Checkable| lanes.iter().any(|lane| &lane.binding == binding && lane.offers_check);"
     }
   ],
   "unit_defects": [

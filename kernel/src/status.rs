@@ -22,6 +22,13 @@ const SCHEDULE_FIELDS: [&str; 2] = ["condition", "limit_days"];
 const SCOPE_FIELDS: [&str; 2] = ["configuration", "scopes"];
 /// In a check's name: what stands before the last one is the check that it is planted in (decision 0104 rule 2).
 const DEFECT_MARK: &str = "::defect:";
+/// What the answer of an obligation is about (decision 0099). A `check` and a `conformance` looked at code. Only a `check`
+/// and a `specification` are put to `obligation.check`.
+pub(crate) const KINDS: [&str; 4] = ["check", "specification", "build", "conformance"];
+const CODE_KINDS: [&str; 2] = ["check", "conformance"];
+pub(crate) const CHECKED_KINDS: [&str; 2] = ["check", "specification"];
+/// The evidence links that a criterion can declare not applicable. The first is the only one that a status rule reads.
+pub(crate) const LINKS: [&str; 3] = ["specification-code", "code-runs", "runs-world"];
 
 fn criterion_view(criterion: &Value, gate: Option<&str>) -> Value {
     let mut fields = vec![
@@ -40,18 +47,26 @@ fn criterion_view(criterion: &Value, gate: Option<&str>) -> Value {
     }
     fields.extend(SCHEDULE_FIELDS.into_iter().filter_map(|key| criterion.opt(key).map(|value| (key, value.clone()))));
     // Issue 249: the links the owner declares not applicable are part of what the owner
-    // confirms, exactly as given. No rule honours the declaration yet.
+    // confirms, exactly as given. Decision 0099 says what one of them changes.
     if let Some(declared) = criterion.opt("not_applicable") {
         fields.push(("not_applicable", declared.clone()));
     }
     json::object(fields)
 }
 
-/// Decision 0104: what these checks are, and the ones that they are planted in, wherever a name doesn't say it. For each
-/// it gives the check it is planted in, or null for no planted defect. Of a check that the project doesn't have it says
-/// nothing. Where every name says it, there is no field at all, so such a goal keeps the baseline it had before.
-fn defects_unsaid<'a>(names: impl Iterator<Item = &'a Value>, obligations: &'a Value) -> Option<(&'static str, Value)> {
+/// The kind that a check's preimage gives, if it gives one that is text.
+fn kind_of(check: &Value) -> Option<&str> {
+    text(check.opt("preimage")?, "kind")
+}
+
+/// What these checks are, and the ones that they are planted in, wherever their names don't say it. `defects` gives for each
+/// the check it is planted in, or null for no planted defect (decision 0104). `kinds` gives the kind of each that isn't
+/// `check`, or null where its preimage gives none that is text (decision 0099). Of a check that the project doesn't have they
+/// say nothing. A field that would be empty is left out, so a goal with nothing but checks of code that are what their names
+/// say keeps the baseline it had before.
+fn checks_unsaid<'a>(names: impl Iterator<Item = &'a Value>, obligations: &'a Value) -> Vec<(&'static str, Value)> {
     let mut defects = Vec::new();
+    let mut kinds = Vec::new();
     let mut seen = BTreeSet::new();
     let mut left: Vec<&str> = names.map(Value::str).collect();
     while let Some(name) = left.pop() {
@@ -61,9 +76,29 @@ fn defects_unsaid<'a>(names: impl Iterator<Item = &'a Value>, obligations: &'a V
         if of != name.rsplit_once(DEFECT_MARK).map(|(told, _)| told) {
             defects.push((name.to_owned(), of.map_or(Value::Null, json::string)));
         }
+        let kind = kind_of(check);
+        if kind != Some("check") {
+            kinds.push((name.to_owned(), kind.map_or(Value::Null, json::string)));
+        }
         left.extend(of);
     }
-    (!defects.is_empty()).then_some(("defects", Value::Object(defects)))
+    let defects = (!defects.is_empty()).then_some(("defects", Value::Object(defects)));
+    let kinds = (!kinds.is_empty()).then_some(("kinds", Value::Object(kinds)));
+    defects.into_iter().chain(kinds).collect()
+}
+
+/// Decision 0099 rule 3: a criterion has a check that isn't one of code, and none that looked at code. A planted defect
+/// shows that its check notices a mistake, not that the code has none. Of a check that the project doesn't have nobody
+/// knows it.
+fn no_look_at_code(checked_by: &[Value], obligations: &Value) -> bool {
+    let checks: Vec<&Value> = checked_by.iter().filter_map(|name| obligations.opt(name.str())).collect();
+    let of_code = |check: &Value| kind_of(check).is_some_and(|kind| CODE_KINDS.contains(&kind));
+    checks.iter().any(|check| !of_code(check)) && !checks.iter().any(|check| of_code(check) && text(check, "defect_of").is_none())
+}
+
+/// Whether a link that a criterion declares not applicable is the one from the specification to the code.
+pub(crate) fn is_code_link(link: &Value) -> bool {
+    matches!(link, Value::String(link) if link == LINKS[0])
 }
 
 fn baseline(i: &Value, obligations: &Value) -> String {
@@ -80,7 +115,7 @@ fn baseline(i: &Value, obligations: &Value) -> String {
         ("children", sorted(i.get("children"))),
         ("criteria", criteria),
     ];
-    fields.extend(defects_unsaid(checks, obligations));
+    fields.extend(checks_unsaid(checks, obligations));
     canonical::identity(&json::object(fields))
 }
 const MAX_EXACT_SECOND: i64 = 9_007_199_254_740_991;
@@ -697,7 +732,7 @@ fn match_check(
         ("criterion", json::string(criterion)),
         ("obligation", obligation.clone()),
     ];
-    fields.extend(defects_unsaid(std::iter::once(obligation), obligations));
+    fields.extend(checks_unsaid(std::iter::once(obligation), obligations));
     let target = canonical::identity(&json::object(fields));
     agreed(ledger, "match-check")
         .filter(|r| text(r, "target") == Some(target.as_str()))
@@ -1011,6 +1046,7 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
             )];
             let mut criteria = Vec::new();
             let mut shown = Vec::new();
+            let mut no_code_checked = Vec::new();
             let mut varying_samples = Vec::new();
             let mut schedules = Vec::new();
             let mut observation_levels = Vec::new();
@@ -1162,15 +1198,25 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                         checked_by.iter().map(|o| of(o).0.to_owned()).collect()
                     },
                 });
-                shown.push((cn.as_str(), {
-                    let shown = if observed { assurance::rank("asserted").unwrap_or(0) }
-                        else { criterion_level(checked_by.iter().map(|o| of(o).1)) };
-                    if changed.is_some() || match_below {
-                        shown.min(1)
-                    } else {
-                        shown
-                    }
-                }));
+                let level = if observed { assurance::rank("asserted").unwrap_or(0) }
+                    else { criterion_level(checked_by.iter().map(|o| of(o).1)) };
+                let reached = if changed.is_some() || match_below {
+                    level.min(1)
+                } else {
+                    level
+                };
+                // After all of that, a criterion that nobody looked at code for shows `none`, unless its owner has confirmed
+                // that it is about the specification itself. The report names it with the level that it has otherwise
+                // (decision 0099).
+                let no_code = !live_schedule && no_look_at_code(checked_by, &obligations);
+                let declared = confirmed && list(c.opt("not_applicable")).iter().any(is_code_link);
+                if no_code {
+                    no_code_checked.push((cn.clone(), json::object(vec![
+                        ("level", json::string(assurance::SCALE[reached])),
+                        ("declared", Value::Bool(declared)),
+                    ])));
+                }
+                shown.push((cn.as_str(), if no_code && !declared { 0 } else { reached }));
                 if !samples.is_empty() {
                     varying_samples.push((cn.clone(), Value::Object(samples.into_iter()
                         .map(|(name, sample)| (name.to_owned(), sample.details))
@@ -1236,6 +1282,8 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                     ("deferred_schedule", Value::Object(schedules)),
                 )).chain((!varying_samples.is_empty()).then_some(
                     ("varying_samples", Value::Object(varying_samples)),
+                )).chain((!no_code_checked.is_empty()).then_some(
+                    ("no_code_checked", Value::Object(no_code_checked)),
                 )).collect::<Vec<_>>(),
             ));
         }
@@ -1520,7 +1568,7 @@ mod tests {
         assert_eq!(confirmations(&ledger, "i", &intent, &base, &policy), [1, 0]);
         assert!(confirmations(&ledger, "j", &intent, &base, &policy).is_empty());
         assert!(confirmations(&ledger, "i", &intent, "sha256:11", &policy).is_empty());
-        let (ob, checks) = (json::string("ob"), value(r#"{"ob":{}}"#));
+        let (ob, checks) = (json::string("ob"), value(r#"{"ob":{"preimage":{"kind":"check"}}}"#));
         assert_eq!(match_check(&ledger, "i", "c", &ob, &checks, &intent, &policy), 0);
         let target = canonical::identity(&value(
             r#"{"intent":"i","criterion":"c","obligation":"ob"}"#,
