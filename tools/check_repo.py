@@ -13913,6 +13913,51 @@ def gap_a_record_says_when_it_is_built() -> None:
         problems.append(f"the check of records that say nothing is built found {found} among the planted ones")
 
 
+# How a page says that a record still waits to be accepted. True on the day it is written, and false from the acceptance on.
+WAITING = re.compile(r"(?i)\b(?:still|is|are|remains?) proposed\b|\(proposed\)|, proposed\b|\b(?:not|isn't)(?: yet)? accepted\b"
+                     r"|\b(?:once|until|when|if|after) (?:it|(?:that|this|the) record|(?:decision )?\d{4})(?: is|'s) accepted\b"
+                     r"|\bwaits? (?:for (?:its )?acceptance|to be accepted)\b")
+
+
+def pages_behind_an_acceptance(texts: dict[str, str]) -> list[str]:
+    """Sentences that call a decision record proposed, or say what follows once it is accepted, though no record that they name is proposed any
+    more. A record speaks for its own day, and so do a review and a recorded run, so those are left out."""
+    status = {number[1]: stated[1] for name, text in texts.items()
+              if (number := re.match(r"decisions/(\d{4})-", name)) and (stated := re.search(r"(?m)^status: *(\w+)", text))}
+    found = []
+    for name in sorted(texts):
+        if not name.endswith((".md", ".toml")) or name.startswith(("decisions/", "docs/reviews/", "spec/runs/")):
+            continue
+        for block in re.split(r"\n(?=\s*(?:\n|\||#|[-*] |\d+\. ))", texts[name]):  # a paragraph, a point of a list or a row of a table
+            for sentence in re.split(r"(?<=[.!?])\s+", " ".join(block.split())):
+                named = {status[number] for number in re.findall(r"\b\d{4}\b", sentence) if number in status}
+                if named and "proposed" not in named and WAITING.search(re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", sentence)):
+                    found.append(f"{name}: calls a record proposed that no longer is: {sentence[:200]}")
+    return found
+
+
+def gap_no_page_calls_an_accepted_record_proposed() -> None:
+    """Two pages went on calling decision 0064 proposed in the change that accepted it (#549), and a reader then takes a rule in force for an idea."""
+    texts = {}
+    for path in repo_files():
+        if path.suffix in {".md", ".toml"}:
+            texts[path.relative_to(ROOT).as_posix()] = path.read_text(encoding="utf-8")
+    problems.extend(pages_behind_an_acceptance(texts))
+    record, named = "decisions/{}-a.md".format, "decision {}".format
+    planted = {record(9001): "status: accepted\n", record(9002): "status: proposed\n", record(9003): "status: superseded\n",
+               record(9004): f"status: accepted\n\nOnce {named(9001)} is accepted, this ends.\n",
+               "docs/a.md": f"It goes by [{named(9001)}](../{record(9001)}), which is still\nproposed.\n",
+               "docs/b.md": "| Row | Once 9003 is accepted, this goes |\n",
+               "docs/c.md": f"[The rule](../{record(9001)}) (proposed) says so. It is old.\n",
+               "docs/d.md": f"{named(9001)} replaces 9002, which is still proposed.\n",
+               "docs/e.md": f"A proposed record gets the brief of {named(9001)}.\n",
+               "docs/f.md": f"{named(9001)} is accepted. The next one is still proposed.\n",
+               "docs/reviews/g.md": f"{named(9001)} is still proposed.\n"}
+    found = [problem.split(":", 1)[0] for problem in pages_behind_an_acceptance(planted)]
+    if found != ["docs/a.md", "docs/b.md", "docs/c.md"]:
+        problems.append(f"the check of pages that call an accepted record proposed found {found} among the planted ones")
+
+
 def unexplained_words(page: str, schema: dict) -> list[str]:
     """The words a report can give a project, an intent or a check that the page's table doesn't explain, and a check's reasons."""
     rows = re.findall(r"(?m)^\| (project|intent|check) ([^|]*) \| (.*) \|$", page.partition("\n## What the words mean\n")[2].partition("\n## ")[0])
@@ -15147,7 +15192,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
     gap_a_run_of_some_cases_never_passes_for_all,
               gap_only_the_judge_names_a_runs_own_fields,
               gap_every_table_row_has_its_heads_cells,
-              gap_a_record_says_when_it_is_built,
+              gap_a_record_says_when_it_is_built, gap_no_page_calls_an_accepted_record_proposed,
               gap_the_short_report_says_why_a_project_is_not_passed,
               gap_a_changed_status_rule_is_listed,
               gap_the_first_run_page_explains_every_word_of_a_report,

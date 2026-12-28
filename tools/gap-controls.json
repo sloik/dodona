@@ -1032,6 +1032,13 @@
    "says": "tools/__pycache__/planted.txt: a generated file is under version control"
   },
   {
+   "check": "gap_no_page_calls_an_accepted_record_proposed",
+   "file": "docs/research/verified-compilation-paths.md",
+   "find": "[decision 0064](../../decisions/0064-qualifying-verification-technologies.md). Nothing was installed",
+   "replace": "[decision 0064](../../decisions/0064-qualifying-verification-technologies.md), which is still proposed. Nothing was installed",
+   "says": "docs/research/verified-compilation-paths.md: calls a record proposed that no longer is"
+  },
+  {
    "check": "gap_node_defects_need_a_clean_copy_that_passes",
    "file": "providers/node-test/provider.py",
    "find": "fs.rmSync(dir, {recursive: true, force: true});",
