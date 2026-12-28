@@ -2271,6 +2271,30 @@
       "replace": "                if let Some((_, other)) = owners.iter().find(|(p, o)| p == path && *o == name.as_str()) {\n"
     },
     {
+      "name": "status step 4: two bindings may not check one file",
+      "witness": "status-judge: two bindings whose checks read the same file",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    for capability in SERVED.into_iter().filter(|c| *c != SHARED) {\n",
+      "replace": "    for capability in SERVED {\n"
+    },
+    {
+      "name": "status step 4: two bindings may index the definitions of one file",
+      "witness": "status-judge: two bindings claiming one file for definition.index",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    for capability in SERVED.into_iter().filter(|c| *c != SHARED) {\n",
+      "replace": "    for capability in SERVED.into_iter().filter(|c| *c == \"intent.index\") {\n"
+    },
+    {
+      "name": "status step 4: two bindings may read the goals of one file",
+      "witness": "status-judge: two bindings claiming one file for one capability",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    for capability in SERVED.into_iter().filter(|c| *c != SHARED) {\n",
+      "replace": "    for capability in SERVED.into_iter().filter(|c| *c == \"definition.index\") {\n"
+    },
+    {
       "name": "status step 4: a folder that cannot be listed is skipped",
       "witness": "status-judge: an unreadable folder",
       "model_case": null,
@@ -2338,8 +2362,8 @@
       "name": "status step 5: an obligation given twice is taken",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "                return stop(\"duplicate-obligation\", name.to_owned());\n",
-      "replace": "                continue;\n",
+      "find": "                return stop(\"duplicate-obligation\", format!(\"{name} is given {by}\"));\n",
+      "replace": "                let _ = by;\n                continue;\n",
       "witness": "status-judge: an obligation twice"
     },
     {
