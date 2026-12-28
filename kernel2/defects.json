@@ -1290,8 +1290,8 @@
       "witness": "run_kit: status/a_baseline_is_the_same_in_any_order_and_every_check_must_pass",
       "model_case": "(round 5)",
       "file": "status.js",
-      "find": "children: sortedCopy(intent.children), criteria });",
-      "replace": "children: [], criteria });"
+      "find": "children: sortedCopy(intent.children), criteria,",
+      "replace": "children: [], criteria,"
     },
     {
       "name": "acts: a top-level field present but not covered is still vouched",
@@ -7644,6 +7644,134 @@
       "model_witnesses": {
         "ledger/mutant_count_the_torn_entry": "run_ledger_cases: torn at every byte of the last entry"
       }
+    },
+    {
+      "name": "what checks are: a baseline does not say it",
+      "model_case": null,
+      "witness": "run_kit: status/a_check_that_became_a_planted_defect_is_confirmed_anew",
+      "file": "status.js",
+      "find": "criteria,\n    ...defectsUnsaid(checks, obligations) });",
+      "replace": "criteria });"
+    },
+    {
+      "name": "what checks are: a pairing's target does not say it",
+      "model_case": null,
+      "witness": "run_kit: status/a_pairing_says_what_its_check_is",
+      "file": "status.js",
+      "find": "criterion, obligation, ...defectsUnsaid([obligation], obligations) });",
+      "replace": "criterion, obligation });"
+    },
+    {
+      "name": "what checks are: only the names are said, and not the check that each is planted in",
+      "model_case": null,
+      "witness": "run_kit: status/a_check_that_became_a_planted_defect_is_confirmed_anew",
+      "file": "status.js",
+      "find": "put(defects, name, of);",
+      "replace": "put(defects, name, true);"
+    },
+    {
+      "name": "what checks are: an empty field stands where the names say it all",
+      "model_case": null,
+      "witness": "run_kit: status/a_goal_whose_checks_are_what_their_names_say_keeps_its_baseline",
+      "file": "status.js",
+      "find": "return Object.keys(defects).length > 0 ? { defects } : {};",
+      "replace": "return { defects };"
+    },
+    {
+      "name": "what checks are: a check that its name calls a planted defect is not mentioned",
+      "model_case": null,
+      "witness": "run_kit: status/a_name_can_say_that_a_check_is_what_it_is_not",
+      "file": "status.js",
+      "find": "if (of !== toldByName(name)) put(",
+      "replace": "if (of !== null && of !== toldByName(name)) put("
+    },
+    {
+      "name": "what checks are: the first mark in a name counts",
+      "model_case": null,
+      "witness": "run_kit: status/a_goal_whose_checks_are_what_their_names_say_keeps_its_baseline",
+      "file": "status.js",
+      "find": "const at = name.lastIndexOf(DEFECT_MARK);",
+      "replace": "const at = name.indexOf(DEFECT_MARK);"
+    },
+    {
+      "name": "what checks are: the check that a planted defect is planted in is not looked at",
+      "model_case": null,
+      "witness": "run_kit: status/the_check_that_a_planted_defect_is_planted_in_counts_too",
+      "file": "status.js",
+      "find": "    if (of !== null) left.push(of);\n",
+      "replace": ""
+    },
+    {
+      "name": "what checks are: only the next check is looked at",
+      "model_case": null,
+      "witness": "run_kit: status/the_check_that_a_planted_defect_is_planted_in_counts_too",
+      "file": "status.js",
+      "find": "if (of !== null) left.push(of);",
+      "replace": "if (of !== null && names.includes(name)) left.push(of);"
+    },
+    {
+      "name": "what checks are: checks that are planted in one another count for nothing",
+      "model_case": null,
+      "witness": "run_kit: status/checks_that_are_planted_in_one_another_come_to_an_end",
+      "file": "status.js",
+      "find": "    if (seen.has(name) || !Object.hasOwn(obligations, name)) continue;\n",
+      "replace": "    if (seen.has(name)) return {};\n    if (!Object.hasOwn(obligations, name)) continue;\n"
+    },
+    {
+      "name": "what checks are: a check that the project does not have counts as no planted defect",
+      "model_case": null,
+      "witness": "run_kit: status/a_check_that_the_project_does_not_have_says_nothing",
+      "file": "status.js",
+      "find": "    if (seen.has(name) || !Object.hasOwn(obligations, name)) continue;\n",
+      "replace": "    if (!Object.hasOwn(obligations, name) && toldByName(name) !== null) put(defects, name, null);\n    if (seen.has(name) || !Object.hasOwn(obligations, name)) continue;\n"
+    },
+    {
+      "name": "what checks are: a mark in capital letters counts",
+      "model_case": null,
+      "witness": "run_kit: status/what_a_check_is_does_not_hang_on_how_its_name_is_spelt",
+      "file": "status.js",
+      "find": "const at = name.lastIndexOf(DEFECT_MARK);",
+      "replace": "const at = name.toLowerCase().lastIndexOf(DEFECT_MARK);"
+    },
+    {
+      "name": "what checks are: a mark with nothing before it says nothing",
+      "model_case": null,
+      "witness": "run_kit: status/what_a_check_is_does_not_hang_on_how_its_name_is_spelt",
+      "file": "status.js",
+      "find": "return at < 0 ? null : name.slice(0, at);",
+      "replace": "return at <= 0 ? null : name.slice(0, at);"
+    },
+    {
+      "name": "what checks are: a check with the empty name is taken for none",
+      "model_case": null,
+      "witness": "run_kit: status/a_check_that_the_project_does_not_have_says_nothing",
+      "file": "status.js",
+      "find": "const of = typeof obligations[name].defect_of === 'string' ? obligations[name].defect_of : null;",
+      "replace": "const of = obligations[name].defect_of || null;"
+    },
+    {
+      "name": "what checks are: a pairing's target says it of every check in the project",
+      "model_case": null,
+      "witness": "run_kit: status/a_pairing_says_what_its_check_is",
+      "file": "status.js",
+      "find": "...defectsUnsaid([obligation], obligations) });",
+      "replace": "...defectsUnsaid(Object.keys(obligations), obligations) });"
+    },
+    {
+      "name": "what checks are: a baseline says it of every check in the project",
+      "model_case": null,
+      "witness": "run_kit: status/a_goal_whose_checks_are_what_their_names_say_keeps_its_baseline",
+      "file": "status.js",
+      "find": "...defectsUnsaid(checks, obligations) });",
+      "replace": "...defectsUnsaid(Object.keys(obligations), obligations) });"
+    },
+    {
+      "name": "what checks are: a check named `__proto__` is lost",
+      "model_case": null,
+      "witness": "run_kit: status/what_a_check_is_does_not_hang_on_how_its_name_is_spelt",
+      "file": "status.js",
+      "find": "put(defects, name, of);",
+      "replace": "defects[name] = of;"
     }
   ],
   "unit_defects": [

@@ -32,6 +32,7 @@ ENUMERATED: dict = {}  # each obligation's binding, as enumerated, the files of 
 GRANTED: list = []  # what each provider that was asked takes for granted in all its results (decision 0093)
 TRANSCRIPT: list = []  # every message sent to and read from a provider, in order, for a run command that keeps one
 KEEP_OPEN: dict | None = None  # a run command sets this: step 5's sessions of bindings that check are kept open
+DEFECT_MARK = "::defect:"  # in a check's name: what stands before the last one is the check that it is planted in (decision 0104 rule 2)
 NOTHING = {"do": {"set_gate": {"intent": "", "criterion": "", "to": "hard"}}}
 
 
@@ -480,6 +481,26 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
         settled |= walk.keys()
     listed.sort(key=lambda o: (sort_key(o["binding"]), sort_key(o["name"])))
     return found, listed, canonical_set(unchecked), canonical_set(not_given)
+
+
+def defects_unsaid(names, obligations: dict) -> dict:
+    """Decision 0104: what these checks are, and the ones that they are planted in, wherever a name doesn't say it. For each it
+    gives the check it is planted in, or None for no planted defect. Of a check that the project doesn't have it says nothing.
+
+    Whoever makes a confirmation or a match-check act puts the result into its target as `defects`, unless it is empty."""
+    defects, seen, left = {}, set(), list(names)
+    while left:
+        name = left.pop()
+        if name in seen or name not in obligations:
+            continue
+        seen.add(name)
+        of = obligations[name].get("defect_of")
+        told, mark, _ = name.rpartition(DEFECT_MARK)
+        if of != (told if mark else None):
+            defects[name] = of
+        if of is not None:
+            left.append(of)
+    return defects
 
 
 # Step 7. Intents.

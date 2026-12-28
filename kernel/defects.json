@@ -7284,6 +7284,126 @@
       "model_witnesses": {
         "ledger/mutant_count_the_torn_entry": "ledger-judge: torn at every byte of the last entry"
       }
+    },
+    {
+      "name": "what checks are: a baseline does not say it",
+      "model_case": null,
+      "witness": "status/a_check_that_became_a_planted_defect_is_confirmed_anew",
+      "file": "src/status.rs",
+      "find": "    fields.extend(defects_unsaid(checks, obligations));\n",
+      "replace": "    let _ = (checks, obligations);\n"
+    },
+    {
+      "name": "what checks are: a pairing's target does not say it",
+      "model_case": null,
+      "witness": "status/a_pairing_says_what_its_check_is",
+      "file": "src/status.rs",
+      "find": "    fields.extend(defects_unsaid(std::iter::once(obligation), obligations));\n",
+      "replace": "    let _ = obligations;\n"
+    },
+    {
+      "name": "what checks are: only the names are said, and not the check that each is planted in",
+      "model_case": null,
+      "witness": "status/a_check_that_became_a_planted_defect_is_confirmed_anew",
+      "file": "src/status.rs",
+      "find": "of.map_or(Value::Null, json::string)));",
+      "replace": "Value::Bool(true)));"
+    },
+    {
+      "name": "what checks are: an empty field stands where the names say it all",
+      "model_case": null,
+      "witness": "status/a_goal_whose_checks_are_what_their_names_say_keeps_its_baseline",
+      "file": "src/status.rs",
+      "find": "    (!defects.is_empty()).then_some((\"defects\", Value::Object(defects)))\n",
+      "replace": "    Some((\"defects\", Value::Object(defects)))\n"
+    },
+    {
+      "name": "what checks are: a check that its name calls a planted defect is not mentioned",
+      "model_case": null,
+      "witness": "status/a_name_can_say_that_a_check_is_what_it_is_not",
+      "file": "src/status.rs",
+      "find": "        if of != name.rsplit_once(DEFECT_MARK).map(|(told, _)| told) {\n",
+      "replace": "        if of.is_some() && of != name.rsplit_once(DEFECT_MARK).map(|(told, _)| told) {\n"
+    },
+    {
+      "name": "what checks are: the first mark in a name counts",
+      "model_case": null,
+      "witness": "status/a_goal_whose_checks_are_what_their_names_say_keeps_its_baseline",
+      "file": "src/status.rs",
+      "find": "name.rsplit_once(DEFECT_MARK)",
+      "replace": "name.split_once(DEFECT_MARK)"
+    },
+    {
+      "name": "what checks are: the check that a planted defect is planted in is not looked at",
+      "model_case": null,
+      "witness": "status/the_check_that_a_planted_defect_is_planted_in_counts_too",
+      "file": "src/status.rs",
+      "find": "        left.extend(of);\n",
+      "replace": ""
+    },
+    {
+      "name": "what checks are: only the next check is looked at",
+      "model_case": null,
+      "witness": "status/the_check_that_a_planted_defect_is_planted_in_counts_too",
+      "file": "src/status.rs",
+      "find": "        left.extend(of);\n",
+      "replace": "        left.extend(of.filter(|_| seen.len() == 1));\n"
+    },
+    {
+      "name": "what checks are: checks that are planted in one another count for nothing",
+      "model_case": null,
+      "witness": "status/checks_that_are_planted_in_one_another_come_to_an_end",
+      "file": "src/status.rs",
+      "find": "        let Some(check) = obligations.opt(name).filter(|_| seen.insert(name)) else { continue };\n",
+      "replace": "        let Some(check) = obligations.opt(name) else { continue };\n        if !seen.insert(name) {\n            return None;\n        }\n"
+    },
+    {
+      "name": "what checks are: a check that the project does not have counts as no planted defect",
+      "model_case": null,
+      "witness": "status/a_check_that_the_project_does_not_have_says_nothing",
+      "file": "src/status.rs",
+      "find": "        let Some(check) = obligations.opt(name).filter(|_| seen.insert(name)) else { continue };\n",
+      "replace": "        if obligations.opt(name).is_none() && name.contains(DEFECT_MARK) && seen.insert(name) {\n            defects.push((name.to_owned(), Value::Null));\n        }\n        let Some(check) = obligations.opt(name).filter(|_| seen.insert(name)) else { continue };\n"
+    },
+    {
+      "name": "what checks are: a mark in capital letters counts",
+      "model_case": null,
+      "witness": "status/what_a_check_is_does_not_hang_on_how_its_name_is_spelt",
+      "file": "src/status.rs",
+      "find": "name.rsplit_once(DEFECT_MARK).map(|(told, _)| told)",
+      "replace": "name.to_lowercase().rsplit_once(DEFECT_MARK).map(|(told, _)| &name[..told.len()])"
+    },
+    {
+      "name": "what checks are: a mark with nothing before it says nothing",
+      "model_case": null,
+      "witness": "status/what_a_check_is_does_not_hang_on_how_its_name_is_spelt",
+      "file": "src/status.rs",
+      "find": "name.rsplit_once(DEFECT_MARK).map(|(told, _)| told)",
+      "replace": "name.rsplit_once(DEFECT_MARK).map(|(told, _)| told).filter(|told| !told.is_empty())"
+    },
+    {
+      "name": "what checks are: a check with the empty name is taken for none",
+      "model_case": null,
+      "witness": "status/a_check_that_the_project_does_not_have_says_nothing",
+      "file": "src/status.rs",
+      "find": "        let of = text(check, \"defect_of\");\n",
+      "replace": "        let of = text(check, \"defect_of\").filter(|of| !of.is_empty());\n"
+    },
+    {
+      "name": "what checks are: a pairing's target says it of every check in the project",
+      "model_case": null,
+      "witness": "status/a_pairing_says_what_its_check_is",
+      "file": "src/status.rs",
+      "find": "defects_unsaid(std::iter::once(obligation), obligations)",
+      "replace": "defects_unsaid(obligations.object().iter().map(|(n, _)| json::string(n)).collect::<Vec<_>>().iter(), obligations)"
+    },
+    {
+      "name": "what checks are: a baseline says it of every check in the project",
+      "model_case": null,
+      "witness": "status/a_goal_whose_checks_are_what_their_names_say_keeps_its_baseline",
+      "file": "src/status.rs",
+      "find": "    fields.extend(defects_unsaid(checks, obligations));\n",
+      "replace": "    let every: Vec<Value> = obligations.object().iter().map(|(n, _)| json::string(n)).collect();\n    drop(checks);\n    fields.extend(defects_unsaid(every.iter(), obligations));\n"
     }
   ],
   "unit_defects": [
