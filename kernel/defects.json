@@ -76,8 +76,8 @@
       "name": "check accepts a reply to the previous continuation",
       "model_case": null,
       "file": "src/host.rs",
-      "find": "        if let Some(fault) = answer_fault(&answer, &id.to_string(), \"obligation.check\") {",
-      "replace": "        let previous = (id - 1).to_string();\n        let expected = if id > 2 && answer.text(\"id\") == Some(previous.as_str()) { previous } else { id.to_string() };\n        if let Some(fault) = answer_fault(&answer, &expected, \"obligation.check\") {",
+      "find": "        if let Some(fault) = answer_fault(&answer, &id.to_string(), asked.capability) {",
+      "replace": "        let previous = (id - 1).to_string();\n        let expected = if id > 2 && answer.text(\"id\") == Some(previous.as_str()) { previous } else { id.to_string() };\n        if let Some(fault) = answer_fault(&answer, &expected, asked.capability) {",
       "witness": "host-check-judge: replays-a-continuation-id (exited) [38debd36676eeefd]"
     },
     {
@@ -1972,8 +1972,8 @@
       "witness": "host-check-judge: strength-null (exited) [46af9b6ba02d758d]",
       "model_case": null,
       "file": "src/host.rs",
-      "find": "let ceiling = match check.and_then(|c| c.opt(\"strength\")) {",
-      "replace": "let ceiling = match check.and_then(|c| c.opt(\"strength\")).filter(|s| !matches!(s, Value::Null)) {"
+      "find": "let Some(strength) = offered.and_then(|c| c.opt(\"strength\")) else { continue };",
+      "replace": "let Some(strength) = offered.and_then(|c| c.opt(\"strength\")).filter(|s| !matches!(s, Value::Null)) else { continue };"
     },
     {
       "name": "host manifest: tools not required",
@@ -2364,8 +2364,8 @@
       "witness": "status-judge: a specified_by file outside the inputs",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "            if !named.into_iter().all(given) {\n",
-      "replace": "            if !named.into_iter().all(|p| given(p.clone()) || !p.is_empty()) {\n"
+      "find": "            if !host::lists_of(o).iter().all(|(_, files)| files.iter().all(given)) {\n",
+      "replace": "            if !host::lists_of(o).iter().all(|(_, files)| files.iter().all(|p| given(p) || !p.is_empty())) {\n"
     },
     {
       "name": "status step 5: an obligation given twice is taken",
@@ -2572,8 +2572,8 @@
       "witness": "status-judge: a planted defect of nobody beside a file that was not given",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "        for (o, inputs) in items.iter().zip(&read) {\n            let named = strings(o.opt(\"specified_by\"))\n",
-      "replace": "        let names: BTreeSet<&str> = items.iter().chain(rejected).map(|o| o.get(\"name\").str()).collect();\n        if let Some(o) = items.iter().find(|o| o.text(\"defect_of\").is_some_and(|of| !names.contains(of))) {\n            return stop(\"unknown-obligation\", o.get(\"name\").str().to_owned());\n        }\n        for (o, inputs) in items.iter().zip(&read) {\n            let named = strings(o.opt(\"specified_by\"))\n"
+      "find": "        for (o, inputs) in items.iter().zip(&read) {\n            let given = |p: &String|",
+      "replace": "        let names: BTreeSet<&str> = items.iter().chain(rejected).map(|o| o.get(\"name\").str()).collect();\n        if let Some(o) = items.iter().find(|o| o.text(\"defect_of\").is_some_and(|of| !names.contains(of))) {\n            return stop(\"unknown-obligation\", o.get(\"name\").str().to_owned());\n        }\n        for (o, inputs) in items.iter().zip(&read) {\n            let given = |p: &String|"
     },
     {
       "name": "status step 5: a name given twice is judged before the checks that planted defects name",
@@ -2668,8 +2668,8 @@
       "witness": "status-judge: a pattern with many stars that matches nothing is answered at once",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "                            json::string(&canonical::identity(o.get(\"config\"))),\n",
-      "replace": "                            json::string(&canonical::identity(&Value::Null)),\n"
+      "find": "                (\"config\", json::string(&canonical::identity(o.get(\"config\")))),\n",
+      "replace": "                (\"config\", json::string(&canonical::identity(&Value::Null))),\n"
     },
     {
       "name": "status step 6: the key holds every site tool, named by the manifest or not",
@@ -6867,7 +6867,7 @@
       "model_case": null,
       "witness": "status-judge: a field that nobody knows in a check",
       "file": "src/fields.rs",
-      "find": "    (\"obligation.enumerate.obligations[]\", &[\"name\", \"kind\", \"specified_by\", \"targets\", \"expect\", \"defect_of\", \"config\", \"inputs\"]),\n",
+      "find": "    (\"obligation.enumerate.obligations[]\", &[\"name\", \"kind\", \"specified_by\", \"targets\", \"mapping\", \"expect\", \"defect_of\", \"config\", \"inputs\"]),\n",
       "replace": ""
     },
     {
@@ -7906,32 +7906,32 @@
       "model_case": null,
       "witness": "run-receipts-judge: a run puts a specification to a check, and no build and no conformance obligation",
       "file": "src/project_status.rs",
-      "find": "kind.is_some_and(|kind| crate::status::CHECKED_KINDS.contains(&kind))",
-      "replace": "kind.is_some()"
+      "find": "status::checked_under(&check.obligation).filter(",
+      "replace": "status::checked_under(&check.obligation).or(Some(\"obligation.check\")).filter("
     },
     {
       "name": "run: a specification is not put to a check",
       "model_case": null,
       "witness": "run-receipts-judge: a run puts a specification to a check, and no build and no conformance obligation",
-      "file": "src/project_status.rs",
-      "find": "kind.is_some_and(|kind| crate::status::CHECKED_KINDS.contains(&kind))",
-      "replace": "kind == Some(\"check\")"
+      "file": "src/status.rs",
+      "find": "(\"specification\", \"obligation.check\")",
+      "replace": "(\"nothing\", \"obligation.check\")"
     },
     {
       "name": "run: a conformance obligation is put to a check",
       "model_case": null,
       "witness": "run-receipts-judge: a run puts a specification to a check, and no build and no conformance obligation",
-      "file": "src/project_status.rs",
-      "find": "kind.is_some_and(|kind| crate::status::CHECKED_KINDS.contains(&kind))",
-      "replace": "kind != Some(\"build\")"
+      "file": "src/status.rs",
+      "find": "(\"conformance\", \"conformance.check\")",
+      "replace": "(\"conformance\", \"obligation.check\")"
     },
     {
       "name": "run: a sample is booked of a build that nobody puts to a check",
       "model_case": null,
       "witness": "run-receipts-judge: a run books no sample of a build",
       "file": "src/project_status.rs",
-      "find": "|check: &Checkable| lanes.iter().any(|lane| &lane.binding == binding && can_check(Some(lane.offers_check), check));",
-      "replace": "|_: &Checkable| lanes.iter().any(|lane| &lane.binding == binding && lane.offers_check);"
+      "find": "|check: &Checkable| lanes.iter().any(|lane| &lane.binding == binding && asked_under(&lane.checks_under, check).is_some());",
+      "replace": "|_: &Checkable| lanes.iter().any(|lane| &lane.binding == binding && !lane.checks_under.is_empty());"
     },
     {
       "name": "strength: the weakest rank stands first",

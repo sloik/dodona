@@ -16,7 +16,7 @@
 use crate::canonical;
 use crate::fields;
 use crate::host;
-use crate::json::{self, key_order, Value};
+use crate::json::{self, key_order, sorted_once, Value};
 use crate::ledger;
 use crate::proc::{self, Ending, Tree};
 use crate::session::{hello, manifest_ok};
@@ -148,12 +148,6 @@ fn canonical_set(values: &[Value]) -> Value {
     members.sort_by(|a, b| order(&a.0, &b.0));
     members.dedup_by(|a, b| a.0 == b.0);
     Value::Array(members.into_iter().map(|(_, v)| v).collect())
-}
-/// Whether a list is already sorted as the canonical encoding sorts keys, each member once.
-fn sorted_once(items: &[String]) -> bool {
-    items
-        .windows(2)
-        .all(|w| order(&w[0], &w[1]) == Ordering::Less)
 }
 fn texts(items: &[String]) -> Value {
     Value::Array(items.iter().map(|s| json::string(s)).collect())
@@ -1410,7 +1404,7 @@ struct Obligations {
     /// Which tools the checks of a binding are not given, and why (decision 0092).
     not_given: Vec<Value>,
     /// For the run command only (empty for `status`): the session of each
-    /// binding that lists `obligation.check`, kept open, sorted by binding.
+    /// binding that lists a capability to check with, kept open, sorted by binding.
     kept: Vec<Kept>,
     /// For the run command only: what each listed obligation's check is
     /// started with, in the order found.
@@ -1424,13 +1418,14 @@ struct Obligations {
 struct Kept {
     binding: String,
     session: Session,
-    /// The manifest lists `obligation.check`; a check on a session whose
-    /// manifest does not is counted as refused (run step 11).
-    offers_check: bool,
+    /// The capabilities to check with that the binding lists and the manifest
+    /// offers; a check that would be asked for under another one is counted as
+    /// refused (run step 11).
+    checks_under: Vec<&'static str>,
     /// The tools the manifest declares, as the host checks read them.
     declared: Vec<String>,
-    /// The class and rank the manifest declares for `obligation.check`.
-    ceiling: host::Ceiling,
+    /// The class and rank the manifest declares for each of them.
+    strengths: host::Strengths,
 }
 
 /// What a check of one obligation is started with (run step 11), as it was
@@ -1495,12 +1490,11 @@ fn as_checked(o: &Value, binding: &str, inputs: &[(String, String)]) -> Value {
     sorted_object(members)
 }
 
-/// Whether a manifest (the `manifest` object) lists `obligation.check`.
-fn offers_check(manifest: &Value) -> bool {
-    list(manifest.opt("capabilities"))
-        .unwrap_or_default()
-        .iter()
-        .any(|c| c.text("capability") == Some("obligation.check"))
+/// The capabilities to check with that a binding lists and its provider's manifest (the `manifest` object) offers.
+fn checks_under(binding: &Binding, manifest: &Value) -> Vec<&'static str> {
+    let offered = list(manifest.opt("capabilities")).unwrap_or_default();
+    let taken = |capability: &&str| binding.serves(capability) && offered.iter().any(|c| c.text("capability") == Some(*capability));
+    status::checking().into_iter().filter(taken).collect()
 }
 
 fn obligation_shaped(o: &Value) -> bool {
@@ -1520,13 +1514,22 @@ fn obligation_shaped(o: &Value) -> bool {
 type Files = std::sync::Arc<Vec<(String, String)>>;
 
 /// What an obligation targets: the files it names or, where it leaves `targets`
-/// out, each of its inputs that `specified_by` does not name (decision 0086).
+/// out, each of its inputs that has no other role (decisions 0086 and 0100).
 fn targets_of(o: &Value, inputs: &[(String, String)]) -> Vec<String> {
     strings(o.opt("targets")).unwrap_or_else(|| {
-        let named = strings(o.opt("specified_by")).unwrap_or_default();
+        let named: BTreeSet<String> = host::lists_of(o).into_iter().flat_map(|(_, files)| files).collect();
         let paths = inputs.iter().map(|(p, _)| p.clone());
         paths.filter(|p| !named.contains(p)).collect()
     })
+}
+
+/// The files that an obligation names in each role, also those that it targets without saying so.
+fn lists_of(o: &Value, inputs: &[(String, String)]) -> host::Lists {
+    let mut lists = host::lists_of(o);
+    if o.opt("targets").is_none() {
+        lists.push(("targets", targets_of(o, inputs)));
+    }
+    lists
 }
 
 /// What a key holds for a list of files: the identity of the list, sorted and
@@ -1596,9 +1599,9 @@ fn tools_given(
 }
 
 /// Steps 5 and 6. With `keep` (the run command), the session of a binding
-/// that lists `obligation.check` stays open, and what each check is started
-/// with is kept; without it (the status command), every session is ended as
-/// soon as its answer is read, before the answer is judged.
+/// that lists a capability to check with stays open, and what each check is
+/// started with is kept; without it (the status command), every session is ended
+/// as soon as its answer is read, before the answer is judged.
 fn obligations(
     input: &Input,
     project: &Project,
@@ -1628,7 +1631,8 @@ fn obligations(
             ("files", file_refs(files)),
         ]);
         // A session kept here is closed when it is dropped, on every refusal below.
-        let (answer, manifest, session) = if keep && binding.serves("obligation.check") {
+        let checked = status::checking().into_iter().any(|capability| binding.serves(capability));
+        let (answer, manifest, session) = if keep && checked {
             let (answer, s) = consult_and_keep(input, binding, "obligation.enumerate", body, granted)?;
             (answer, s.manifest.clone(), Some(s))
         } else {
@@ -1656,6 +1660,13 @@ fn obligations(
         if !items.iter().all(obligation_shaped) {
             return bad("an obligation does not have the shape the contract gives");
         }
+        // Decision 0100.
+        if let Some(o) = items.iter().find(|o| !host::mapping_fits_the_kind(o)) {
+            let (name, kind) = (o.get("name").str(), o.get("kind").str());
+            return bad(&format!(
+                "{name} is of the kind `{kind}`. An obligation names at least one file in `mapping` if it is a `conformance` check, and has no such field otherwise"
+            ));
+        }
         // Decision 0102.
         let unclear = |o: &&Value| o.text("expect") != Some(if o.opt("defect_of").is_some() { "violated" } else { "holds" });
         if let Some(o) = items.iter().find(unclear) {
@@ -1680,16 +1691,21 @@ fn obligations(
             };
             match inputs {
                 Some(inputs) => read.push(inputs),
-                None => return stop("bad-inputs", o.get("name").str().to_owned()),
+                None => {
+                    let name = o.get("name").str();
+                    return stop("bad-inputs", format!("{name}: `inputs` is no sorted list of files that its binding claims, or holds one twice"));
+                }
+            }
+        }
+        // Decision 0100.
+        for (o, inputs) in items.iter().zip(&read) {
+            if let Some(fault) = host::fault_of_lists(o, &lists_of(o, inputs)) {
+                return stop("bad-inputs", format!("{}: {fault}", o.get("name").str()));
             }
         }
         for (o, inputs) in items.iter().zip(&read) {
-            let named = strings(o.opt("specified_by"))
-                .unwrap_or_default()
-                .into_iter()
-                .chain(strings(o.opt("targets")).unwrap_or_default());
-            let given = |p: String| inputs.binary_search_by(|(q, _)| order(q, &p)).is_ok();
-            if !named.into_iter().all(given) {
+            let given = |p: &String| inputs.binary_search_by(|(q, _)| order(q, p)).is_ok();
+            if !host::lists_of(o).iter().all(|(_, files)| files.iter().all(given)) {
                 return stop("unknown-file", o.get("name").str().to_owned());
             }
         }
@@ -1720,7 +1736,7 @@ fn obligations(
             input.runner
         );
         // The files' contents alone, for `specified_by` and `targets`.
-        let contents = |paths: Vec<String>| {
+        let contents = |paths: &[String]| {
             set_digest(paths.iter().filter_map(|p| known.get(p.as_str())).map(|i| (*i).to_owned()).collect())
         };
         let mut every_closure = None; // worked out once, for all that may read every file
@@ -1742,26 +1758,31 @@ fn obligations(
             // A planted defect's key also says whose check it must break (decision 0102).
             let mut question = vec![("binding", json::string(&binding.name)), ("name", json::string(name))];
             question.extend(o.text("defect_of").map(|of| ("defect_of", json::string(of))));
+            // The key of a conformance check names each file in its role, so two files with the same text can't change
+            // places unseen (decision 0100, rule 5).
+            let compares = status::compares(o);
+            let lists = lists_of(o, inputs);
+            let in_its_role = |paths: &[String]| {
+                if compares {
+                    closure_of(&paths.iter().cloned().filter_map(with_identity).collect::<Vec<_>>())
+                } else {
+                    contents(paths)
+                }
+            };
+            let mut read: Vec<(&str, Value)> = lists.iter().map(|(role, files)| (*role, in_its_role(files))).collect();
+            read.extend([
+                ("closure", closure),
+                ("tools", tools.clone()),
+                ("config", json::string(&canonical::identity(o.get("config")))),
+                ("expect", o.get("expect").clone()),
+            ]);
             let preimage = json::object(vec![
                 (
                     "obligation",
                     json::string(&canonical::identity(&json::object(question))),
                 ),
                 ("kind", o.get("kind").clone()),
-                (
-                    "inputs",
-                    json::object(vec![
-                        ("specified_by", contents(strings(o.opt("specified_by")).unwrap_or_default())),
-                        ("targets", contents(targets_of(o, inputs))),
-                        ("closure", closure),
-                        ("tools", tools.clone()),
-                        (
-                            "config",
-                            json::string(&canonical::identity(o.get("config"))),
-                        ),
-                        ("expect", o.get("expect").clone()),
-                    ]),
-                ),
+                ("inputs", json::object(read)),
                 (
                     "provider",
                     json::object(vec![
@@ -1788,6 +1809,11 @@ fn obligations(
             if let Some(defect_of) = o.text("defect_of") {
                 found.push(("defect_of", json::string(defect_of)));
             }
+            // Decision 0100 rule 8: which code was compared with which specification, and through what. The key has only
+            // digests of these.
+            if compares {
+                found.extend(lists.iter().map(|(role, files)| (*role, texts(files))));
+            }
             out.found.push((name.to_owned(), json::object(found)));
             out.listed.push((binding.name.clone(), name.to_owned()));
         }
@@ -1808,16 +1834,16 @@ fn obligations(
         }));
         if let Some(session) = session {
             // `greet` has read the manifest with `host::manifest`, so it has this shape.
-            let (declared, ceiling) = host::manifest(&json::object(vec![(
+            let (declared, strengths) = host::manifest(&json::object(vec![(
                 "manifest",
                 session.manifest.clone(),
             )]))
             .unwrap_or_default();
             out.kept.push(Kept {
                 binding: binding.name.clone(),
-                offers_check: offers_check(&session.manifest),
+                checks_under: checks_under(binding, &session.manifest),
                 declared,
-                ceiling,
+                strengths,
                 session,
             });
         }
@@ -3601,8 +3627,8 @@ mod run_input {
     /// connection's own next id, and each message read has its own deadline.
     /// A kept `Session` is one; tests give a scripted one.
     pub(super) trait Channel {
-        /// Send an `obligation.check` request with this body; the id it carried.
-        fn send_check(&mut self, body: Value) -> Result<String, &'static str>;
+        /// Send a request with this body under a capability to check with; the id it carried.
+        fn send_check(&mut self, capability: &str, body: Value) -> Result<String, &'static str>;
         /// The next message, read strictly.
         fn read(&mut self) -> Result<Value, &'static str>;
         /// End the connection and everything its provider started, and say
@@ -3611,8 +3637,8 @@ mod run_input {
     }
 
     impl Channel for Session {
-        fn send_check(&mut self, body: Value) -> Result<String, &'static str> {
-            let (id, request) = self.request("obligation.check", body);
+        fn send_check(&mut self, capability: &str, body: Value) -> Result<String, &'static str> {
+            let (id, request) = self.request(capability, body);
             self.peer.send(&request, Instant::now() + self.wait)?;
             self.note("provider", &request);
             Ok(id)
@@ -3650,18 +3676,19 @@ mod run_input {
         "teardown",
     ];
 
-    /// Whether a check can be asked of its binding's session at all: there is
-    /// one (the binding lists `obligation.check`), its manifest offers the
-    /// check, and the obligation is of a kind that is put to one (decision 0099
-    /// rule 7). Otherwise the obligation is counted as `refused`, and nothing is sent.
-    pub(super) fn can_check(offers_check: Option<bool>, check: &Checkable) -> bool {
-        let kind = check.obligation.text("kind");
-        offers_check == Some(true) && kind.is_some_and(|kind| crate::status::CHECKED_KINDS.contains(&kind))
+    /// The capability under which a check is asked for on its binding's session, or None where
+    /// that session can't take it: the binding doesn't list the capability for its kind, the
+    /// manifest doesn't offer it, or nobody puts that kind to a check yet (decision 0100, rule 1).
+    /// Then the obligation is counted as `refused`, and nothing is sent.
+    pub(super) fn asked_under(checks_under: &[&str], check: &Checkable) -> Option<&'static str> {
+        status::checked_under(&check.obligation).filter(|capability| checks_under.contains(capability))
     }
 
     /// One check under way: what the host rules judge it against, and its runs.
     pub(super) struct Check {
         pub(super) binding: String,
+        /// The one that each of its requests names, and each answer to them.
+        capability: &'static str,
         given: host::Given,
         /// The obligation and inputs as the check was started: a run key is made from them.
         obligation: Value,
@@ -3721,18 +3748,21 @@ mod run_input {
         }
     }
 
-    /// Start the check of `c` on `ch`, as the host checks start one. An error
-    /// is a session that broke, which refuses the whole run.
+    /// Start the check of `c` on `ch`, as the host checks start one, under
+    /// `capability`, for which `ceiling` holds. An error is a session that broke,
+    /// which refuses the whole run.
     pub(super) fn start(
         ch: &mut dyn Channel,
         c: &Checkable,
+        capability: &'static str,
         declared: &[String],
         ceiling: &host::Ceiling,
     ) -> Result<Check, &'static str> {
         let body = c.start();
-        let id = ch.send_check(body.clone())?;
+        let id = ch.send_check(capability, body.clone())?;
         Ok(Check {
             binding: c.binding.clone(),
+            capability,
             given: c.given(declared, ceiling),
             obligation: body.get("obligation").clone(),
             inputs: body.get("inputs").clone(),
@@ -3750,7 +3780,7 @@ mod run_input {
         root: &Path,
     ) -> Result<Answer, &'static str> {
         let a = ch.read()?;
-        if let Some(fault) = crate::session::answer_fault(&a, &check.awaited, "obligation.check") {
+        if let Some(fault) = crate::session::answer_fault(&a, &check.awaited, check.capability) {
             return Err(fault);
         }
         let body = a.opt("body");
@@ -3800,7 +3830,7 @@ mod run_input {
             ("run", Value::Number(number as i64)),
             ("report", report),
         ]);
-        check.awaited = ch.send_check(body)?;
+        check.awaited = ch.send_check(check.capability, body)?;
         Ok(())
     }
 
@@ -3899,9 +3929,9 @@ mod run_input {
     pub(super) struct Lane<'a> {
         pub(super) binding: String,
         pub(super) channel: &'a mut dyn Channel,
-        pub(super) offers_check: bool,
+        pub(super) checks_under: Vec<&'static str>,
         pub(super) declared: Vec<String>,
-        pub(super) ceiling: host::Ceiling,
+        pub(super) strengths: host::Strengths,
     }
 
     /// How a planned check ended.
@@ -3989,18 +4019,17 @@ mod run_input {
         for (i, (binding, name)) in to_check.iter().enumerate() {
             let lane = lanes.iter().position(|l| &l.binding == binding);
             let checkable = checks.iter().find(|c| &c.binding == binding && &c.name == name);
-            let (l, c) = match (lane, checkable) {
-                (Some(l), Some(c)) if can_check(Some(lanes[l].offers_check), c) => (l, c),
-                _ => {
-                    ended[i] = Some((Ended::Refused("check-not-offered"), 0));
-                    continue;
-                }
+            let taken = lane.zip(checkable).and_then(|(l, c)| Some((l, c, asked_under(&lanes[l].checks_under, c)?)));
+            let Some((l, c, capability)) = taken else {
+                ended[i] = Some((Ended::Refused("check-not-offered"), 0));
+                continue;
             };
             if retry_identity.as_deref_mut().is_some_and(|read| !inputs_still_match(c, read)) {
                 continue;
             }
             let lane = &mut lanes[l];
-            let mut check = start(&mut *lane.channel, c, &lane.declared, &lane.ceiling).map_err(session_broke)?;
+            let ceiling = lane.strengths.get(capability).cloned();
+            let mut check = start(&mut *lane.channel, c, capability, &lane.declared, &ceiling).map_err(session_broke)?;
             let a = answer(&mut *lane.channel, &mut check, root).map_err(session_broke)?;
             open.extend(settle(a, i, l, check, &mut ended));
         }
@@ -4618,7 +4647,7 @@ mod run_input {
         let mut bookings = Vec::new();
         for (binding, name) in &plan.to_check {
             let Some((target, slot)) = plan.samples.get(name) else { continue };
-            let takes = |check: &Checkable| lanes.iter().any(|lane| &lane.binding == binding && can_check(Some(lane.offers_check), check));
+            let takes = |check: &Checkable| lanes.iter().any(|lane| &lane.binding == binding && asked_under(&lane.checks_under, check).is_some());
             if !checks.iter().any(|check| &check.binding == binding && &check.name == name && takes(check)) {
                 continue;
             }
@@ -4836,9 +4865,9 @@ mod run_input {
                 .map(|k| Lane {
                     binding: k.binding.clone(),
                     channel: &mut k.session,
-                    offers_check: k.offers_check,
+                    checks_under: k.checks_under.clone(),
                     declared: k.declared.clone(),
-                    ceiling: k.ceiling.clone(),
+                    strengths: k.strengths.clone(),
                 })
                 .collect();
             let mut now = reread(&root);
@@ -5777,9 +5806,9 @@ mod run_input {
             }
         }
         impl Channel for Scripted {
-            fn send_check(&mut self, body: Value) -> Result<String, &'static str> {
+            fn send_check(&mut self, capability: &str, body: Value) -> Result<String, &'static str> {
                 let id = self.ids.take();
-                self.sent.push(json::object(vec![("id", json::string(&id)), ("body", body)]));
+                self.sent.push(json::object(vec![("id", json::string(&id)), ("capability", json::string(capability)), ("body", body)]));
                 Ok(id)
             }
             fn read(&mut self) -> Result<Value, &'static str> {
@@ -5838,7 +5867,7 @@ mod run_input {
         #[test]
         fn a_start_carries_the_platform_and_tools_as_given() {
             let mut ch = Scripted::after_enumerate(vec![]);
-            let check = start(&mut ch, &checkable("t.check", "o1"), &declared(), &ceiling()).unwrap();
+            let check = start(&mut ch, &checkable("t.check", "o1"), "obligation.check", &declared(), &ceiling()).unwrap();
             // The first check on the session that enumerated is its request "2".
             assert_eq!(check.start_id, "2");
             let body = ch.sent[0].get("body");
@@ -5858,9 +5887,9 @@ mod run_input {
         fn two_bindings_number_their_requests_apart() {
             let mut a = Scripted::after_enumerate(vec![]);
             let mut b = Scripted::after_enumerate(vec![]);
-            let first = start(&mut a, &checkable("a.check", "o1"), &declared(), &ceiling()).unwrap();
-            let second = start(&mut a, &checkable("a.check", "o2"), &declared(), &ceiling()).unwrap();
-            let other = start(&mut b, &checkable("b.check", "o3"), &declared(), &ceiling()).unwrap();
+            let first = start(&mut a, &checkable("a.check", "o1"), "obligation.check", &declared(), &ceiling()).unwrap();
+            let second = start(&mut a, &checkable("a.check", "o2"), "obligation.check", &declared(), &ceiling()).unwrap();
+            let other = start(&mut b, &checkable("b.check", "o3"), "obligation.check", &declared(), &ceiling()).unwrap();
             assert_eq!((first.start_id.as_str(), second.start_id.as_str()), ("2", "3"));
             assert_eq!(other.start_id, "2");
             assert_eq!((a.sent.len(), b.sent.len()), (2, 1));
@@ -5870,7 +5899,7 @@ mod run_input {
         #[test]
         fn a_run_is_numbered_keyed_and_judged_by_the_host_rules() {
             let mut ch = Scripted::after_enumerate(vec![reply("2", &format!(r#"{{"next":{}}}"#, good_run()))]);
-            let mut check = start(&mut ch, &checkable("t.check", "o1"), &declared(), &ceiling()).unwrap();
+            let mut check = start(&mut ch, &checkable("t.check", "o1"), "obligation.check", &declared(), &ceiling()).unwrap();
             match answer(&mut ch, &mut check, Path::new(".")).unwrap() {
                 Answer::Run { number, run_key, run } => {
                     assert_eq!(number, 1);
@@ -5895,7 +5924,7 @@ mod run_input {
                 reply("2", &format!(r#"{{"next":{}}}"#, good_run())),
                 reply("3", fin),
             ]);
-            let mut check = start(&mut ch, &checkable("t.check", "o1"), &declared(), &ceiling()).unwrap();
+            let mut check = start(&mut ch, &checkable("t.check", "o1"), "obligation.check", &declared(), &ceiling()).unwrap();
             assert!(matches!(answer(&mut ch, &mut check, Path::new(".")), Ok(Answer::Run { .. })));
             pass_back(&mut ch, &mut check, 1, Value::Object(vec![])).unwrap();
             // The verdict keeps the strength the rules bounded, for step 13 to record.
@@ -5913,7 +5942,7 @@ mod run_input {
                     reply("2", &format!(r#"{{"next":{}}}"#, good_run())),
                     reply("3", fin),
                 ]);
-                let mut check = start(&mut ch, &checkable("t", "o1"), &declared(), &ceiling()).unwrap();
+                let mut check = start(&mut ch, &checkable("t", "o1"), "obligation.check", &declared(), &ceiling()).unwrap();
                 answer(&mut ch, &mut check, Path::new(".")).unwrap();
                 pass_back(&mut ch, &mut check, 1, Value::Object(vec![])).unwrap();
                 answer(&mut ch, &mut check, Path::new("."))
@@ -5954,7 +5983,7 @@ mod run_input {
         fn a_rule_broken_by_a_check_refuses_that_check_only() {
             let refused = |body: &str| {
                 let mut ch = Scripted::after_enumerate(vec![reply("2", body)]);
-                let mut check = start(&mut ch, &checkable("t", "o1"), &declared(), &ceiling()).unwrap();
+                let mut check = start(&mut ch, &checkable("t", "o1"), "obligation.check", &declared(), &ceiling()).unwrap();
                 answer(&mut ch, &mut check, Path::new("."))
             };
             assert_eq!(refused("{}"), Ok(Answer::Refused("neither-or-both")));
@@ -5981,7 +6010,7 @@ mod run_input {
         fn a_broken_session_refuses_the_whole_run() {
             let broke = |r: Result<Value, &'static str>| {
                 let mut ch = Scripted::after_enumerate(vec![r]);
-                let mut check = start(&mut ch, &checkable("t", "o1"), &declared(), &ceiling()).unwrap();
+                let mut check = start(&mut ch, &checkable("t", "o1"), "obligation.check", &declared(), &ceiling()).unwrap();
                 answer(&mut ch, &mut check, Path::new("."))
             };
             // The connection ends, or a line is no message.
@@ -6001,20 +6030,65 @@ mod run_input {
 
         #[test]
         fn only_an_offered_check_is_asked() {
-            // A binding that lists only enumeration has no kept session; a
-            // manifest that does not offer the check gets none sent.
-            let of_kind = |kind: &str| {
+            // Each kind has its own capability, and nobody puts a build to a check (decision 0100, rule 1).
+            let (ordinary, comparing) = ("obligation.check", "conformance.check");
+            for (kind, needs) in [("check", Some(ordinary)), ("specification", Some(ordinary)), ("conformance", Some(comparing)), ("build", None), ("other", None)] {
                 let mut check = checkable("a", "o1");
                 *check.obligation.opt_mut("kind").unwrap() = json::string(kind);
-                check
+                for offered in [&[][..], &[ordinary], &[comparing], &[comparing, ordinary]] {
+                    let taken = needs.filter(|capability| offered.contains(capability));
+                    assert_eq!(asked_under(offered, &check), taken, "{kind} where {offered:?} can be asked for");
+                }
+            }
+        }
+
+        #[test]
+        fn a_conformance_check_is_asked_for_under_its_own_capability_and_held_to_that_strength() {
+            // Decision 0100, rules 1, 6 and 7. The session takes ordinary checks too, of another class and a higher rank.
+            const B: &str = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+            let compared = || {
+                let mut c = checkable("a", "o1");
+                c.obligation = v(r#"{"binding":"a","name":"o1","kind":"conformance","specified_by":["a.txt"],"mapping":["b.txt"],"targets":["c.txt"],"expect":"holds","config":{}}"#);
+                c.inputs = Files::new([("a.txt", A), ("b.txt", B), ("c.txt", C)].map(|(p, i)| (p.to_owned(), i.to_owned())).to_vec());
+                c
             };
-            assert!(can_check(Some(true), &of_kind("check")));
-            assert!(!can_check(Some(false), &of_kind("check")));
-            assert!(!can_check(None, &of_kind("check")));
-            // Of the other kinds only a specification is put to a check (decision 0099).
-            assert!(can_check(Some(true), &of_kind("specification")));
-            assert!(!can_check(Some(true), &of_kind("build")));
-            assert!(!can_check(Some(true), &of_kind("conformance")));
+            let reply_under = |id: &str, capability: &str, body: &str| {
+                Ok(v(&format!(r#"{{"type":"result","id":"{id}","capability":"{capability}","body":{body}}}"#)))
+            };
+            let reading = |files: &[(&str, &str)]| {
+                let inputs: Vec<String> = files.iter().map(|(p, i)| format!(r#"{{"path":"{p}","identity":"{i}"}}"#)).collect();
+                let alone = format!(r#""inputs":[{{"path":"a.txt","identity":"{A}"}}]"#);
+                assert_eq!(good_run().matches(&alone).count(), 1);
+                format!(r#"{{"next":{}}}"#, good_run().replace(&alone, &format!(r#""inputs":[{}]"#, inputs.join(","))))
+            };
+            let every = reading(&[("a.txt", A), ("b.txt", B), ("c.txt", C)]);
+            let run = |answers: Vec<Result<Value, &'static str>>| {
+                let mut ch = Scripted::after_enumerate(answers);
+                let done = {
+                    let mut both = lane("a", &mut ch);
+                    both.checks_under = vec!["conformance.check", "obligation.check"];
+                    both.strengths.insert("conformance.check", ("replay".to_owned(), "sampled".to_owned()));
+                    schedule(&mut [both], &[pair("a", "o1")], &[compared()], &mut FakeExecutor::new(vec![]), Path::new("."), Duration::ZERO, None)
+                };
+                (done, ch.sent)
+            };
+            for (class, rank, ends) in [
+                ("replay", "sampled", ("passed", Some("sampled"))),
+                ("replay", "bounded", ("strength-above-ceiling", None)),
+                ("model", "sampled", ("strength-class-mismatch", None)),
+            ] {
+                let last = format!(r#"{{"final":{{"verdict":"passed","strength":{{"class":"{class}","rank":"{rank}"}}}}}}"#);
+                let (done, sent) = run(vec![reply_under("2", "conformance.check", &every), reply_under("3", "conformance.check", &last)]);
+                assert_eq!(verdict(&done.unwrap()[0]), ends);
+                assert_eq!(sent.iter().map(|m| m.text("capability").unwrap()).collect::<Vec<_>>(), ["conformance.check"; 2]);
+                assert_eq!(json::encode(sent[0].get("body").get("obligation").get("mapping")), r#"["b.txt"]"#);
+            }
+            // A run holds the mapping like every other file that the obligation names.
+            let (done, _) = run(vec![reply_under("2", "conformance.check", &reading(&[("a.txt", A), ("c.txt", C)]))]);
+            assert_eq!(verdict(&done.unwrap()[0]), ("missing-input", None));
+            // An answer under the other capability is one to a question that nobody asked.
+            let (broken, _) = run(vec![reply_under("2", "obligation.check", &every)]);
+            assert_eq!(broken.err().map(|stop| stop.reason), Some("wrong-capability"));
         }
 
         // The scheduler, with a scripted executor: no process is started.
@@ -6074,9 +6148,9 @@ mod run_input {
             Lane {
                 binding: binding.to_owned(),
                 channel: ch,
-                offers_check: true,
+                checks_under: vec!["obligation.check"],
                 declared: declared(),
-                ceiling: ceiling(),
+                strengths: ceiling().into_iter().map(|declared| ("obligation.check", declared)).collect(),
             }
         }
         fn pair(b: &str, n: &str) -> (String, String) {
@@ -6234,7 +6308,7 @@ mod run_input {
             let done = {
                 // "list" lists only enumeration, so it has no lane at all.
                 let mut off = lane("noffer", &mut not_offered);
-                off.offers_check = false;
+                off.checks_under.clear();
                 let mut lanes = vec![off, lane("a", &mut a)];
                 schedule(&mut lanes, &plan, &checks, &mut ex, Path::new("."), Duration::ZERO, None).unwrap()
             };
@@ -7090,6 +7164,11 @@ mod run_input {
             let o = as_checked(&short, "t.check", &files);
             assert_eq!(json::encode(o.get("targets")), r#"["spec/a.cfg","spec/b.tla"]"#);
             assert!(o.opt("inputs").is_none());
+            // Nor does a conformance check target what ties its two sides (decision 0100, rule 3).
+            if let Value::Object(m) = &mut short {
+                m.push(("mapping".to_owned(), Value::Array(vec![json::string("spec/a.cfg")])));
+            }
+            assert_eq!(json::encode(as_checked(&short, "t.check", &files).get("targets")), r#"["spec/b.tla"]"#);
         }
 
         #[test]
@@ -7131,7 +7210,7 @@ mod run_input {
         }
 
         #[test]
-        fn only_a_manifest_listing_the_check_offers_it() {
+        fn a_check_can_be_asked_for_under_what_the_binding_lists_and_the_manifest_offers() {
             let manifest = |caps: &[&str]| {
                 json::object(vec![(
                     "capabilities",
@@ -7142,9 +7221,19 @@ mod run_input {
                     ),
                 )])
             };
-            assert!(offers_check(&manifest(&["obligation.enumerate", "obligation.check"])));
-            assert!(!offers_check(&manifest(&["obligation.enumerate"])));
-            assert!(!offers_check(&json::object(vec![])));
+            let under = |lists: &[&str], manifest: &Value| {
+                let capabilities = lists.iter().map(|c| (*c).to_owned()).collect();
+                checks_under(&Binding { name: "b".into(), provider: "p".into(), capabilities, patterns: vec![] }, manifest)
+            };
+            let (list, check, compare) = ("obligation.enumerate", "obligation.check", "conformance.check");
+            assert_eq!(under(&[list, check], &manifest(&[list, check])), [check]);
+            assert_eq!(under(&[list, check, compare], &manifest(&[compare, list, check])), [compare, check]);
+            assert_eq!(under(&[list, compare], &manifest(&[list, check, compare])), [compare]);
+            assert_eq!(under(&[list, check, compare], &manifest(&[list, compare])), [compare]);
+            for (lists, offers) in [([list, check], [list, compare]), ([list, compare], [list, check]), ([list, list], [check, compare])] {
+                assert!(under(&lists, &manifest(&offers)).is_empty(), "{lists:?} {offers:?}");
+            }
+            assert!(under(&[list, check], &json::object(vec![])).is_empty());
         }
     }
 

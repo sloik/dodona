@@ -12,8 +12,9 @@ use crate::json::{self, Value};
 use crate::path;
 use crate::proc::{self, Ending, Teardown, Tree};
 use crate::session::{answer_fault, hello};
+use crate::status::{checked_under, checking, compares, ROLES};
 use crate::wire::{self, Log, Peer};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -48,22 +49,57 @@ pub struct Given {
     pub declared: Vec<String>,
     pub ceiling: Ceiling,
 }
-/// The class and rank the manifest declares for `obligation.check`, if it does.
+/// The class and rank the manifest declares for the capability of the check, if it does.
 pub type Ceiling = Option<(String, String)>;
+/// The class and rank the manifest declares for each capability that can check, where it does.
+pub type Strengths = BTreeMap<&'static str, (String, String)>;
+/// The files that an obligation names in each role that it has a list for.
+pub type Lists = Vec<(&'static str, Vec<String>)>;
 
 impl Given {
-    /// The files the obligation names: `specified_by`, then `targets`.
+    /// The files the obligation names, in whatever role.
     pub fn named(&self) -> Vec<String> {
-        let mut names = Vec::new();
-        for field in ["specified_by", "targets"] {
-            names.extend(
-                strings(self.obligation.opt(field))
-                    .into_iter()
-                    .map(str::to_owned),
-            );
-        }
-        names
+        lists_of(&self.obligation).into_iter().flat_map(|(_, files)| files).collect()
     }
+}
+
+/// The lists of files that stand in an obligation.
+pub fn lists_of(obligation: &Value) -> Lists {
+    let has_it = |role: &&str| obligation.opt(role).is_some();
+    let files = |role| strings(obligation.opt(role)).into_iter().map(str::to_owned).collect();
+    ROLES.into_iter().filter(has_it).map(|role| (role, files(role))).collect()
+}
+
+/// Decision 0100, rule 2: a conformance check names at least one file that ties its two sides, and no other kind has
+/// such a list.
+pub fn mapping_fits_the_kind(obligation: &Value) -> bool {
+    let mapping = obligation.opt("mapping");
+    if compares(obligation) {
+        all_strings(mapping) && !strings(mapping).is_empty()
+    } else {
+        mapping.is_none()
+    }
+}
+
+/// What is wrong with the lists of files that an obligation names, if something is (decision 0100, rules 3 and 4).
+/// `lists` holds all of them, also one that the obligation leaves out.
+pub fn fault_of_lists(obligation: &Value, lists: &Lists) -> Option<String> {
+    if let Some((role, _)) = lists.iter().find(|(_, files)| !json::sorted_once(files)) {
+        return Some(format!("`{role}` is not sorted, or holds a file twice"));
+    }
+    if !compares(obligation) {
+        return None;
+    }
+    if let Some((role, _)) = lists.iter().find(|(_, files)| files.is_empty()) {
+        return Some(format!("`{role}` holds no file"));
+    }
+    lists.iter().enumerate().find_map(|(at, (one, files))| {
+        lists[at + 1..].iter().find_map(|(other, theirs)| {
+            let theirs: HashSet<&String> = theirs.iter().collect();
+            let both = files.iter().find(|file| theirs.contains(file))?;
+            Some(format!("`{one}` and `{other}` both hold {both}"))
+        })
+    })
 }
 
 fn same(a: Option<&Value>, b: Option<&Value>) -> bool {
@@ -714,10 +750,10 @@ pub fn final_verdict(
     Ok(verdict.to_owned())
 }
 
-/// What the manifest declares: its tools, and the strength of `obligation.check`.
-/// None when it does not have the shape the contract gives it, or holds a field
-/// that nobody knows.
-pub fn manifest(m: &Value) -> Option<(Vec<String>, Ceiling)> {
+/// What the manifest declares: its tools, and the strength of each capability
+/// that can check. None when it does not have the shape the contract gives it, or
+/// holds a field that nobody knows.
+pub fn manifest(m: &Value) -> Option<(Vec<String>, Strengths)> {
     let manifest = m.opt("manifest")?;
     if fields::unknown("manifest", manifest).is_some() {
         return None;
@@ -729,18 +765,13 @@ pub fn manifest(m: &Value) -> Option<(Vec<String>, Ceiling)> {
     if (1..names.len()).any(|i| names[..i].contains(&names[i])) {
         return None;
     }
-    let check = manifest
-        .get("capabilities")
-        .array()
-        .iter()
-        .find(|c| c.text("capability") == Some("obligation.check"));
-    let ceiling = match check.and_then(|c| c.opt("strength")) {
-        None => None,
-        Some(s) => {
-            let rank = s.text("rank").filter(|r| RANKS.contains(r))?;
-            Some((s.text("class")?.to_owned(), rank.to_owned()))
-        }
-    };
+    let mut strengths = Strengths::new();
+    for capability in checking() {
+        let offered = manifest.get("capabilities").array().iter().find(|c| c.text("capability") == Some(capability));
+        let Some(strength) = offered.and_then(|c| c.opt("strength")) else { continue };
+        let rank = strength.text("rank").filter(|r| RANKS.contains(r))?;
+        strengths.insert(capability, (strength.text("class")?.to_owned(), rank.to_owned()));
+    }
     let tool_name = |n: &str| {
         !n.is_empty()
             && n.chars()
@@ -765,7 +796,7 @@ pub fn manifest(m: &Value) -> Option<(Vec<String>, Ceiling)> {
         return None;
     }
     let declared = field_of(manifest.opt("tools"), "name");
-    Some((declared.into_iter().map(str::to_owned).collect(), ceiling))
+    Some((declared.into_iter().map(str::to_owned).collect(), strengths))
 }
 
 /// Give one run to the executor command and read its report, strictly. None when
@@ -940,6 +971,8 @@ struct Asked {
     executor: Vec<String>,
     output_reader: Option<Vec<String>>,
     obligation: Value,
+    /// Under which the check is asked for.
+    capability: &'static str,
     inputs: Value,
     tools: Value,
     deadline_ms: u64,
@@ -969,6 +1002,11 @@ fn read_input(v: &Value) -> Option<(Asked, Given)> {
     if !all_strings(obligation.opt("specified_by")) || !all_strings(obligation.opt("targets")) {
         return None;
     }
+    // Decision 0100. Nothing is filled in here, so the obligation holds each list that a provider may leave out.
+    let capability = checked_under(obligation)?;
+    if !mapping_fits_the_kind(obligation) || fault_of_lists(obligation, &lists_of(obligation)).is_some() {
+        return None;
+    }
     let deadline_ms = match v.opt("deadline_ms") {
         Some(Value::Number(n)) if *n > 0 => *n as u64,
         _ => return None,
@@ -983,6 +1021,7 @@ fn read_input(v: &Value) -> Option<(Asked, Given)> {
             None
         },
         obligation: obligation.clone(),
+        capability,
         inputs: v.get("inputs").clone(),
         tools: v.opt("tools")?.clone(),
         deadline_ms,
@@ -1003,12 +1042,12 @@ fn read_input(v: &Value) -> Option<(Asked, Given)> {
     Some((asked, given))
 }
 
-fn request(id: usize, deadline_ms: u64, body: Value) -> Value {
+fn request(id: usize, asked: &Asked, body: Value) -> Value {
     json::object(vec![
         ("type", json::string("request")),
         ("id", json::string(&id.to_string())),
-        ("deadline_ms", Value::Number(deadline_ms as i64)),
-        ("capability", json::string("obligation.check")),
+        ("deadline_ms", Value::Number(asked.deadline_ms as i64)),
+        ("capability", json::string(asked.capability)),
         ("body", body),
     ])
 }
@@ -1026,9 +1065,9 @@ fn drive(
     if !crate::session::manifest_ok(&m) {
         return Err("bad-manifest");
     }
-    let (declared, ceiling) = manifest(&m).ok_or("bad-manifest")?;
+    let (declared, strengths) = manifest(&m).ok_or("bad-manifest")?;
     g.declared = declared;
-    g.ceiling = ceiling;
+    g.ceiling = strengths.get(asked.capability).cloned();
     let start = json::object(vec![
         ("op", json::string("start")),
         ("obligation", g.obligation.clone()),
@@ -1038,12 +1077,12 @@ fn drive(
     ]);
     let mut id = 1;
     peer.send(
-        &request(id, asked.deadline_ms, start),
+        &request(id, asked, start),
         Instant::now() + wait,
     )?;
     loop {
         let answer = peer.read(Instant::now() + wait)?;
-        if let Some(fault) = answer_fault(&answer, &id.to_string(), "obligation.check") {
+        if let Some(fault) = answer_fault(&answer, &id.to_string(), asked.capability) {
             return Err(fault);
         }
         let body = answer.opt("body");
@@ -1096,7 +1135,7 @@ fn drive(
             ("report", report.unwrap_or(Value::Null)),
         ]);
         peer.send(
-            &request(id, asked.deadline_ms, result),
+            &request(id, asked, result),
             Instant::now() + wait,
         )?;
     }
@@ -1593,9 +1632,13 @@ mod tests {
             r#"{"manifest":{"capabilities":[{"capability":"obligation.check",
                      "strength":{"class":"test","rank":"bounded"}}],"tools":[{"name":"checker"}],"trusted_base":["t"]}}"#,
         );
-        let (declared, ceiling) = manifest(&m).unwrap();
+        let (declared, strengths) = manifest(&m).unwrap();
         assert_eq!(declared, ["checker"]);
-        assert_eq!(ceiling, Some(("test".into(), "bounded".into())));
+        assert_eq!(strengths, Strengths::from([("obligation.check", ("test".into(), "bounded".into()))]));
+        // Each capability that can check has a strength of its own, and no other one is read (decision 0100).
+        let three = r#"{"manifest":{"capabilities":[{"capability":"conformance.check","strength":{"class":"replay","rank":"sampled"}},
+                         {"capability":"intent.index","strength":7},{"capability":"obligation.check"}],"tools":[],"trusted_base":[]}}"#;
+        assert_eq!(manifest(&v(three)).unwrap().1, Strengths::from([("conformance.check", ("replay".into(), "sampled".into()))]));
         assert!(manifest(&v(r#"{"manifest":{}}"#)).is_none());
         assert!(manifest(&v(r#"{"manifest":{"capabilities":{}}}"#)).is_none());
         let bad_with = |caps: &str, tools: &str, more: &str| {
@@ -1612,6 +1655,9 @@ mod tests {
         assert!(bad(&strength(r#"{"class":"test","rank":"certain"}"#), "[]"));
         assert!(bad(&strength(r#"{"rank":"bounded"}"#), "[]"));
         assert!(bad(&strength(r#""bounded""#), "[]"));
+        for unread in [r#"{"class":"replay","rank":"certain"}"#, r#"{"rank":"bounded"}"#, "null"] {
+            assert!(bad(&strength(unread).replace("obligation.check", "conformance.check"), "[]"), "{unread}");
+        }
         assert!(bad(&format!("[{check}]"), r#"["checker"]"#));
         assert!(bad(&format!("[{check}]"), r#"[{"name":"a/b"}]"#));
         assert!(bad(&format!("[{check}]"), r#"[{"name":""}]"#));
@@ -1628,7 +1674,7 @@ mod tests {
         let reason = |s: &str| check(&v(s)).unwrap().text("reason").map(str::to_owned);
         assert_eq!(reason("{}").as_deref(), Some("bad-input"));
         assert_eq!(reason("[]").as_deref(), Some("bad-input"));
-        let ok = r#"{"root":".","provider":["p"],"executor":["e"],"obligation":{"specified_by":["a"],"targets":["b"]},
+        let ok = r#"{"root":".","provider":["p"],"executor":["e"],"obligation":{"kind":"check","specified_by":["a"],"targets":["b"]},
                     "inputs":[{"path":"a","identity":"x"}],"tools":[],"platform":{},"deadline_ms":1}"#;
         // A file the obligation names is not among the inputs: refused before anything starts.
         assert_eq!(check(&v(ok)).unwrap().text("reason"), Some("unknown-file"));
@@ -1640,6 +1686,8 @@ mod tests {
             (r#""root":".""#, r#""root":1"#),
             (r#""targets":["b"]"#, r#""targets":"b""#),
             (r#""specified_by":["a"],"#, ""),
+            (r#""kind":"check","#, ""),
+            (r#""kind":"check""#, r#""kind":"build""#),
             (r#""identity":"x""#, r#""identity":1"#),
             (r#""tools":[]"#, r#""tools":[{"name":"t"}]"#),
             (r#""tools":[]"#, r#""tools":{}"#),
@@ -1650,6 +1698,59 @@ mod tests {
                 Some("bad-input"),
                 "{to}"
             );
+        }
+    }
+
+    #[test]
+    fn an_obligation_names_its_files_in_lists_that_fit_its_kind() {
+        // Decision 0100, rules 2 to 4.
+        let asked = |obligation: &Value| {
+            let input = r#"{"root":".","provider":["p"],"executor":["e"],"inputs":[],"tools":[],"platform":{},"deadline_ms":1}"#;
+            let Value::Object(mut fields) = v(input) else { unreachable!() };
+            fields.push(("obligation".into(), obligation.clone()));
+            read_input(&Value::Object(fields)).is_some()
+        };
+        let changed = |good: &str, role: &str, files: &str| {
+            let mut o = v(good);
+            *o.opt_mut(role).unwrap() = v(files);
+            o
+        };
+        let check = r#"{"kind":"check","specified_by":["a","b"],"targets":["b","c"]}"#; // an ordinary check may name one file on both sides
+        let compared = r#"{"kind":"conformance","specified_by":["a"],"mapping":["b"],"targets":["c","d"]}"#;
+        let empty = r#"{"kind":"specification","specified_by":[],"targets":[]}"#;
+        for right in [check, compared, empty] {
+            assert!(asked(&v(right)), "{right}");
+        }
+        assert_eq!(Given { obligation: v(compared), ..given() }.named(), ["a", "b", "c", "d"]);
+        for unfit in [
+            r#"{"kind":"check","specified_by":["a"],"mapping":["a"],"targets":["a"]}"#,
+            r#"{"kind":"check","specified_by":["a"],"mapping":null,"targets":["a"]}"#,
+            r#"{"kind":"conformance","specified_by":["a"],"targets":["c"]}"#,
+            r#"{"kind":"conformance","specified_by":["a"],"mapping":[],"targets":["c"]}"#,
+            r#"{"kind":"conformance","specified_by":["a"],"mapping":"b","targets":["c"]}"#,
+            r#"{"kind":"conformance","specified_by":["a"],"mapping":["b",1],"targets":["c"]}"#,
+        ] {
+            assert!(!mapping_fits_the_kind(&v(unfit)) && !asked(&v(unfit)), "{unfit}");
+        }
+        let twice = "is not sorted, or holds a file twice";
+        let mut faults = vec![
+            (changed(compared, "mapping", r#"["y","x"]"#), format!("`mapping` {twice}")),
+            // Sorted by code point, and not by UTF-16.
+            (changed(compared, "specified_by", "[\"\u{e000}\",\"\u{10000}\"]"), format!("`specified_by` {twice}")),
+            (changed(compared, "specified_by", "[]"), "`specified_by` holds no file".into()),
+            (changed(compared, "targets", "[]"), "`targets` holds no file".into()),
+            (changed(compared, "mapping", r#"["a","b"]"#), "`specified_by` and `mapping` both hold a".into()),
+            (changed(compared, "targets", r#"["a","c"]"#), "`specified_by` and `targets` both hold a".into()),
+            (changed(compared, "targets", r#"["b","c"]"#), "`mapping` and `targets` both hold b".into()),
+        ];
+        for (good, role) in [(check, "specified_by"), (check, "targets"), (compared, "specified_by"), (compared, "targets")] {
+            for files in [r#"["y","x"]"#, r#"["x","x"]"#] {
+                faults.push((changed(good, role, files), format!("`{role}` {twice}")));
+            }
+        }
+        for (obligation, fault) in faults {
+            assert_eq!(fault_of_lists(&obligation, &lists_of(&obligation)), Some(fault));
+            assert!(!asked(&obligation));
         }
     }
 
@@ -1680,7 +1781,7 @@ mod tests {
             ),
             (
                 "obligation",
-                v(r#"{"specified_by":["a.txt"],"targets":["a.txt"]}"#),
+                v(r#"{"kind":"check","specified_by":["a.txt"],"targets":["a.txt"]}"#),
             ),
             (
                 "inputs",

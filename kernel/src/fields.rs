@@ -19,7 +19,7 @@ const FIELDS: &[(&str, &[&str])] = &[
     ("definition.index.definitions[]", &["name", "identity", "depends_on", "granularity", "files"]),
     ("definition.index.rejected[]", &["path", "code", "detail"]),
     ("obligation.enumerate", &["obligations", "rejected"]),
-    ("obligation.enumerate.obligations[]", &["name", "kind", "specified_by", "targets", "expect", "defect_of", "config", "inputs"]),
+    ("obligation.enumerate.obligations[]", &["name", "kind", "specified_by", "targets", "mapping", "expect", "defect_of", "config", "inputs"]),
     ("obligation.enumerate.rejected[]", &["name", "code", "detail"]),
     ("intent.index", &["intents", "amendments", "rejected"]),
     ("intent.index.intents[]", &["name", "file", "statement", "text", "owner", "worker", "criteria", "children", "touches"]),
