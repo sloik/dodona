@@ -472,8 +472,8 @@ def moving_count_problems(readme: str, c20: str, planted: int, proposed: int, re
     said = re.findall(r"more than (\d+) planted defects", readme)
     if len(said) != 1 or int(said[0]) % 100 or int(said[0]) >= planted:
         found.append(f"README.md: must say once that there are more than N planted defects, N being a round hundred below {planted}")
-    if ("most of them still only proposed" in readme) != (proposed * 2 > records):
-        found.append(f"README.md: must say that most decisions are still only proposed exactly while that is so: {proposed} of {records} are")
+    if ("many of them still only proposed" in readme) != (proposed * 4 > records):
+        found.append(f"README.md: must say that many decisions are still only proposed exactly while more than a quarter are: {proposed} of {records} are")
     return found
 
 
@@ -498,7 +498,7 @@ def gap_readme_counts() -> None:
         data = json.loads((ROOT / name).read_text(encoding="utf-8"))
         planted += len(data["defects"] if isinstance(data, dict) else data)
     problems.extend(moving_count_problems(readme, dict(rows).get("C20", ""), planted, statuses.count("proposed"), len(statuses)))
-    good = "Decisions, most of them still only proposed. The kit lists more than 900 planted defects. The earlier 594-defect inventory."
+    good = "Decisions, many of them still only proposed. The kit lists more than 900 planted defects. The earlier 594-defect inventory."
     claim = "Each kernel's manifest lists its own. The earlier inventories had 275 in the first kernel and 319 in the second."
     if moving_count_problems(good, claim, 947, 55, 75):
         problems.append("README counts: a text without a count that moves was refused")
@@ -508,8 +508,9 @@ def gap_readme_counts() -> None:
             "one kernel's count": (good + " 451 in one kernel and 496 in the other.", claim, 947, 55, 75),
             "a count of planted defects that is too high": (good, claim, 900, 55, 75),
             "no word on planted defects": (good.replace("more than 900 planted defects", "defects"), claim, 947, 55, 75),
-            "no word on what is only proposed": (good.replace(", most of them still only proposed", ""), claim, 947, 55, 75),
-            "most decisions called proposed when they are not": (good, claim, 947, 37, 75),
+            "no word on what is only proposed": (good.replace(", many of them still only proposed", ""), claim, 947, 55, 75),
+            "no word on it when half are": (good.replace(", many of them still only proposed", ""), claim, 947, 37, 75),
+            "many decisions called proposed when few are": (good, claim, 947, 18, 75),
             "C20 with the manifests' counts": (good, claim + " The current manifests list 451 in the first kernel and 496 in the second.", 947, 55, 75),
             "C20 with the unit witnesses' counts": (good, claim + " (32 in the first kernel, 13 in the second)", 947, 55, 75)}.items():
         if not moving_count_problems(*given):
