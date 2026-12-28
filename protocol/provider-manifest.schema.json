@@ -9,6 +9,7 @@
     "name",
     "version",
     "capabilities",
+    "tools",
     "trusted_base"
   ],
   "patternProperties": {
@@ -104,7 +105,9 @@
         "additionalProperties": false,
         "properties": {
           "name": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]+$",
+            "description": "Letters, digits, dots, underscores and hyphens, so that ${tool:NAME} in a run can't hide a path."
           },
           "constraint": {
             "type": "string",
@@ -117,7 +120,7 @@
           }
         }
       },
-      "description": "Tools the provider needs, and those it uses where a project has them (in_project). Resolved and pinned by a tool.resolve provider together with everything they require; the provider never finds tools itself."
+      "description": "Tools the provider needs, and those it uses where a project has them (in_project). The list has to be there and may be empty. Resolved and pinned by a tool.resolve provider together with everything they require; the provider never finds tools itself."
     },
     "trusted_base": {
       "$ref": "common.schema.json#/$defs/trusted_base",

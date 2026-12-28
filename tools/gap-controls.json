@@ -1699,6 +1699,13 @@
    "says": "docs/writing-a-provider.md must say what the kit tries and what it leaves alone"
   },
   {
+   "check": "gap_the_provider_kit_sees_what_a_host_refuses",
+   "file": "protocol/provider-manifest.schema.json",
+   "find": "    \"tools\",\n    \"trusted_base\"\n",
+   "replace": "    \"trusted_base\"\n",
+   "says": "every kernel refuses a `manifest` with `tools` left out, and the provider kit doesn't see it"
+  },
+  {
    "check": "gap_the_readme_counts_the_ledger_checks",
    "file": "README.md",
    "find": "and three more where a system can set them up",

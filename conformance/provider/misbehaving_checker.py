@@ -308,7 +308,7 @@ def main() -> None:
     if MODE in IN_PROJECT:
         tools = [{"name": "checker", "constraint": "=1", "in_project": IN_PROJECT[MODE]}]
     if MODE == "tool-name-with-a-slash":
-        tools = [{"name": "checker", "constraint": "=1"}, {"name": "a/b", "constraint": "*"}]
+        tools = [{"name": "checker", "constraint": "=1"}, {"name": "a/b", "constraint": "=1"}]
     manifest = {"protocol": "0.3" if MODE == "unoffered-protocol-version" else "0.2", "name": "misbehaving.checker", "version": "0",
                 "capabilities": capabilities, "tools": tools, "trusted_base": MANIFEST_BASE.get(MODE, [])}
     if MODE == "manifest-without-tools":

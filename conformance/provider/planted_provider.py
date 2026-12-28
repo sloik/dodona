@@ -45,7 +45,7 @@ def read():
 
 def manifest() -> dict:
     offered = ["obligation.enumerate", "obligation.check"]
-    if MODE in ("well-behaved-indexer", "ignores-the-line-limit"):  # an index says more of a file than the request does
+    if MODE in ("well-behaved-indexer", "ignores-the-line-limit", "definition-of-no-file"):  # an index says more of a file than the request does
         offered = ["decision.index", "definition.index"]
     if MODE == "check-without-enumerate":
         offered = ["obligation.check"]
@@ -62,6 +62,12 @@ def manifest() -> dict:
         body["protocol"] = "0.3"
     if MODE == "manifest-without-a-required-field":
         del body["trusted_base"]
+    if MODE == "manifest-without-tools":
+        del body["tools"]
+    if MODE == "tool-name-that-is-a-path":
+        body["tools"][0]["name"] = f"bin/{TOOL}"
+    if MODE == "capability-listed-twice":
+        body["capabilities"].append(body["capabilities"][0])
     return body
 
 
@@ -80,7 +86,7 @@ def answer(request: dict, offered: list, started: dict) -> dict:
         return result({"decisions": [], "rejected": []})
     if capability == "definition.index":
         return result({"definitions": [{"name": f["path"], "identity": f["identity"], "depends_on": [], "granularity": "file",
-                                        "files": [f["path"]]} for f in body["files"]], "rejected": []})
+                                        "files": [] if MODE == "definition-of-no-file" else [f["path"]]} for f in body["files"]], "rejected": []})
     if capability == "obligation.enumerate":
         paths = sorted(f["path"] for f in body["files"])
         return result({"obligations": [{"name": path, "kind": "check", "specified_by": [paths[0]], "targets": [path],

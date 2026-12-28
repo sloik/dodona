@@ -127,6 +127,78 @@
       "why": "The manifest fits its schema."
     },
     {
+      "mode": "manifest-without-tools",
+      "breaks": [
+        [
+          "manifest",
+          "not-schema-valid"
+        ]
+      ],
+      "not_run": [
+        "echo",
+        "offered-version",
+        "only-messages",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported"
+      ],
+      "exit": 1,
+      "why": "A manifest always lists its tools, even none. A host refuses one without the list."
+    },
+    {
+      "mode": "tool-name-that-is-a-path",
+      "breaks": [
+        [
+          "manifest",
+          "not-schema-valid"
+        ]
+      ],
+      "not_run": [
+        "echo",
+        "offered-version",
+        "only-messages",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported"
+      ],
+      "exit": 1,
+      "why": "A tool's name is letters, digits, dots, underscores and hyphens. A host refuses any other, so that ${tool:NAME} can't hide a path."
+    },
+    {
+      "mode": "capability-listed-twice",
+      "breaks": [
+        [
+          "manifest",
+          "capability-twice"
+        ]
+      ],
+      "not_run": [
+        "echo",
+        "offered-version",
+        "only-messages",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported"
+      ],
+      "exit": 1,
+      "why": "A capability stands in the manifest once. A host refuses a second one, and no schema can say it."
+    },
+    {
       "mode": "two-manifests",
       "breaks": [
         [
@@ -558,6 +630,21 @@
       ],
       "exit": 1,
       "why": "A result fits the schema of its capability."
+    },
+    {
+      "mode": "definition-of-no-file",
+      "breaks": [
+        [
+          "answer",
+          "not-schema-valid"
+        ]
+      ],
+      "not_run": [
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "why": "A definition names the files it stands in, at least one. A host refuses an index with a definition of no file."
     },
     {
       "mode": "error-with-an-unknown-code",

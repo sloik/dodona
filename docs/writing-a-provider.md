@@ -74,6 +74,11 @@ honestly, but do not rely on a consequence:
   with the version, as in "macOS SDK 27.2, not measured". Then a new version
   shows in the next result, and an old result keeps what it was made with.
 
+**`tools`** lists what your runs may use. The list has to be there too, and may
+be empty. A tool's name holds only letters, digits, dots, underscores and
+hyphens, so that `${tool:NAME}` can't hide a path. A manifest that breaks either
+rule is refused (`bad-manifest`), and so is one that lists a capability twice.
+
 **A tool that stands in the project** has the field `in_project` in its entry
 in `tools` ([decision 0088](../decisions/0088-installed-packages-are-a-tool-that-stands-in-the-projects-own-folder.md)):
 the folder, from the project's root, where an installer puts it. For the
@@ -521,7 +526,7 @@ Only a provider that passes all three parts passes the kit. One that offers no `
 
 | Rule | Part | What it requires |
 |---|---|---|
-| `manifest` | session | `hello` is answered in time with one `manifest` that fits its schema, and never with a second. One session spells its messages with the keys in another order: read them as JSON, not as text |
+| `manifest` | session | `hello` is answered in time with one `manifest` that fits its schema and lists no capability twice, and never with a second. One session spells its messages with the keys in another order: read them as JSON, not as text |
 | `echo` | session | The echo comes back unchanged |
 | `offered-version` | session | The manifest names a version `hello` offered |
 | `no-common-version` | session | Offered only versions you do not speak, you write nothing and exit before the deadline, with any status. Read `protocol` in `hello`; do not answer with your own version regardless |

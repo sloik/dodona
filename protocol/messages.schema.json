@@ -231,10 +231,11 @@
         },
         "files": {
           "type": "array",
+          "minItems": 1,
           "items": {
             "$ref": "common.schema.json#/$defs/relpath"
           },
-          "description": "Files that materialise the definition for a tool to read, sorted by UTF-16 code units, as the canonical encoding sorts keys. At file granularity it holds exactly the one claimed path, which is also the name."
+          "description": "The files, at least one, that materialise the definition for a tool to read, sorted by UTF-16 code units, as the canonical encoding sorts keys. At file granularity it holds exactly the one claimed path, which is also the name."
         }
       }
     },

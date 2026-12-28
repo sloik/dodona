@@ -14421,6 +14421,111 @@ def gap_the_fields_of_a_message_are_the_same_everywhere() -> None:
         problems.append("the kit's cases: nobody notices a case that takes a field nobody knows")
 
 
+# Where a host compares two parts of one message, which no schema can: two definitions of one name, and the patterns of a scoped
+# criterion's links with those of its scopes.
+COMPARED_WITHIN = {"definition.index": r"definitions\[\] twice",
+                   "intent.index": r'intents\[\]\.criteria\[\]\.(scopes\.\w+|links\[\]\.patterns)(\[\])? (left out|\["a"\]|"(a b|a/b|\.\./a)")'}
+
+
+def _variations(value, where: tuple = ()):
+    """Each way to change one thing in a message, with the steps that lead there: a field left out, something else in its place, an item given twice."""
+    if isinstance(value, dict):
+        for name, inside in value.items():
+            yield (*where, name, "left out"), {key: kept for key, kept in value.items() if key != name}
+            yield from ((at, {**value, name: changed}) for at, changed in _variations(inside, (*where, name)))
+    for number, item in enumerate(value) if isinstance(value, list) else ():
+        yield (*where, number, "twice"), [*value, item]
+        yield from ((at, [*value[:number], changed, *value[number + 1:]]) for at, changed in _variations(item, (*where, number)))
+    for other in (None, True, 0, -1, "", "a b", "a/b", "../a", [], {}, ["a"], {"a": 1}) if where else ():
+        if json.dumps(other) != json.dumps(value):
+            yield (*where, json.dumps(other)), other
+
+
+def _shape_judges(whole: dict, root: pathlib.Path) -> dict:
+    """For each thing that a provider says, the reference's own code: the reason it is refused for, or None. `whole` holds the
+    messages with every field, and `root` the file that the final attaches."""
+    import host
+    import project_status
+
+    def index(capability: str, work):
+        def judge(answer) -> None:
+            talk = types.SimpleNamespace(ask=lambda *_: copy.deepcopy(answer), close=lambda: None, manifest=whole["manifest"])
+            site = {"tools": [], "providers": {"p": {"digest": "0" * 16}}, "runner": "r"}
+            with patch.object(project_status, "session", lambda *_: talk), patch.dict(project_status.ENUMERATED):
+                work(site, [{"name": "b", "provider": "p", "capabilities": [capability]}], answer)
+        return judge
+
+    def claimed(paths) -> dict:
+        return {"b": [{"path": path, "identity": "sha256:" + "0" * 64} for path in sorted({path for path in paths if isinstance(path, str)})]}
+
+    def definitions(site: dict, bindings: list, answer) -> None:  # whatever files it names are claimed, so only its shape can be wrong
+        given = answer.get("definitions") if isinstance(answer, dict) else None
+        named = [one.get("files") for one in given if isinstance(one, dict)] if isinstance(given, list) else []
+        project_status.definitions_of(root, site, bindings, claimed(path for files in named if isinstance(files, list) for path in files))
+
+    def reason(work):
+        def judge(message) -> str | None:
+            try:
+                work(message)
+            except (host.Refused, project_status.Stop) as refusal:
+                return str(refusal)
+            return None
+        return judge
+    files = claimed(path for one in whole["obligation.enumerate"]["obligations"] for field in ("inputs", "specified_by", "targets") for path in one.get(field, []))
+    listed = [{"binding": link["binding"], "name": link["obligation"]} for one in whole["intent.index"]["intents"] for criterion in one["criteria"] for link in criterion["links"]]
+    return {
+        "manifest": lambda message: None if host.manifest_has_its_shape(message) else "bad-manifest",
+        "next": lambda message: None if host.description_has_its_shape(message) else "bad-description",
+        "final": reason(lambda message: host.check_final(message, whole["manifest"], "obligation.check", 1, root)),
+        "definition.index": reason(index("definition.index", definitions)),
+        "obligation.enumerate": reason(index("obligation.enumerate", lambda site, bindings, _: project_status.obligations_of(root, site, bindings, files, []))),
+        "intent.index": reason(index("intent.index", lambda site, bindings, _: project_status.intents_of(root, site, bindings, listed, {"b": []}, require_touches=False))),
+    }
+
+
+def _seen_by_the_provider_kit(said: str, message) -> bool:
+    """Whether the provider kit finds a fault in this part of what a provider says."""
+    if said == "manifest":
+        return run_provider_kit.manifest_fault({"type": "manifest", "echo": "e", "manifest": message}) is not None
+    capability, body = ("obligation.check", {said: message}) if said in ("next", "final") else (said, message)
+    return bool(run_provider_kit.misfits({"type": "result", "id": "1", "capability": capability, "body": body}))
+
+
+def gap_the_provider_kit_sees_what_a_host_refuses() -> None:
+    """The provider kit passed a manifest that every kernel refuses: one without `tools`, one with a tool whose name is a path, one
+    that lists a capability twice (issue 545). It passed an index with a definition of no file too. The author heard of it from
+    the first project. A host case for the second fault had hidden it, because its manifest held a fault that a schema can see as well."""
+    status = {case["name"]: case for case in json.loads((ROOT / "conformance/project/cases.json").read_text(encoding="utf-8"))["cases"]}
+    whole = {said: message for provider in status["every field that the protocol names is taken"]["providers"].values()
+             for said, message in provider["answers"].items() if said in message_schemas.SAID}
+    for row in json.loads((ROOT / "conformance/provider/check-cases.json").read_text(encoding="utf-8"))["cases"]:
+        if row["mode"].startswith("every-field-of-"):
+            said = {"every-field-of-a-manifest": "manifest", "every-field-of-a-run": "next", "every-field-of-a-final": "final"}[row["mode"]]
+            whole[said] = next(part[said] for part in _said_by_the_misbehaving_checker(row) if said in part)
+    if whole.keys() != message_schemas.SAID.keys():
+        problems.append(f"the kit has no message with every field for {sorted(message_schemas.SAID.keys() - whole.keys())}")
+        return
+    with tempfile.TemporaryDirectory() as folder:
+        (pathlib.Path(folder) / "evidence.txt").write_text("kept\n", encoding="utf-8")
+        judges = _shape_judges(whole, pathlib.Path(folder))
+        for said, message in whole.items():
+            if judges[said](message) is not None or _seen_by_the_provider_kit(said, message):
+                problems.append(f"`{said}`: the message with every field is refused, so nothing can be compared")
+                continue
+            both, unseen = 0, {}
+            for where, changed in _variations(message):
+                if judges[said](changed) not in (SHAPE_REFUSALS[said], "bad-verdict"):
+                    continue
+                place = "".join("[]" if isinstance(step, int) else f".{step}" for step in where[:-1]).lstrip(".")
+                if _seen_by_the_provider_kit(said, changed):
+                    both += 1
+                elif not re.fullmatch(COMPARED_WITHIN.get(said, "(?!)"), f"{place} {where[-1]}"):
+                    unseen[f"every kernel refuses a `{said}` with `{place}` {where[-1]}, and the provider kit doesn't see it"] = None
+            problems.extend(unseen)
+            if both < 50:
+                problems.append(f"`{said}`: only {both} changes were refused by both, so the comparison shows nothing")
+
+
 EXECUTOR_KIT_PLANTS = {  # a mistake in the kit's judge, and the planted executor whose verdict has to show it
     "it does not look at the files of a run": ('    if said["entries"] != want:', "    if False:", "adds a file"),
     "it does not look above the run's folder": ('    if said["marks_above"]:', "    if False:", "starts below the project"),
@@ -14757,6 +14862,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_the_configuration_page_says_how_the_file_is_written,
               gap_every_expectation_of_a_case_is_compared,
               gap_the_fields_of_a_message_are_the_same_everywhere,
+              gap_the_provider_kit_sees_what_a_host_refuses,
               gap_dodonas_own_checks_get_their_tools,
               gap_a_model_check_gets_only_the_variables_its_driver_names,
               gap_an_executor_keeps_the_word_it_gives]

@@ -187,6 +187,16 @@ def misfits(message: dict) -> list[str]:
     return found
 
 
+def manifest_fault(message: dict) -> Broken | None:
+    """What a host would refuse in the answer to hello."""
+    if wrong := misfits(message):
+        return Broken("manifest", "not-schema-valid", wrong[0])
+    names = [offered["capability"] for offered in message["manifest"]["capabilities"]]
+    if twice := next((name for name in names if names.count(name) > 1), None):  # no schema can say it
+        return Broken("manifest", "capability-twice", f"{twice} is listed twice")
+    return None
+
+
 def compact(message: dict) -> bytes:
     """A message as host.Session.send spells it, without its line feed."""
     return json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -306,9 +316,8 @@ class Conversation(host.Session):
         message = self.hear("manifest")
         if message["type"] != "manifest":
             raise Broken("manifest", "not-a-manifest", f"hello was answered with a {message['type']}")
-        wrong = misfits(message)
-        if wrong:
-            raise Broken("manifest", "not-schema-valid", wrong[0])
+        if fault := manifest_fault(message):
+            raise fault
         if message["echo"] != provider_host.ECHO:
             raise Broken("echo", "changed", f"sent {provider_host.ECHO!r}, got {message['echo']!r}")
         if message["manifest"]["protocol"] != PROTOCOL:
