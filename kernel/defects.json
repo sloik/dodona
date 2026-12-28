@@ -7198,6 +7198,22 @@
       "file": "src/host.rs",
       "find": "    let shaped = matches!(f, Value::Object(_))\n        && fields::unknown(\"final\", f).is_none()\n",
       "replace": "    if let Some(Value::Array(kept)) = f.opt(\"attachments\") {\n        if kept.iter().any(|a| a.text(\"path\").is_some_and(|path| !passes(path))) {\n            return Err(\"bad-path\");\n        }\n    }\n    let shaped = matches!(f, Value::Object(_))\n        && fields::unknown(\"final\", f).is_none()\n"
+    },
+    {
+      "name": "frame: a further field beside a manifest is refused",
+      "model_case": null,
+      "witness": "host-check-judge: more-in-the-frame (exited) [50844e5c7e211043]",
+      "file": "src/session.rs",
+      "find": "    m.text(\"type\") == Some(\"manifest\")\n        && m.text(\"echo\") == Some(wire::ECHO)\n",
+      "replace": "    matches!(m, Value::Object(fields) if fields.len() == 3)\n        && m.text(\"type\") == Some(\"manifest\")\n        && m.text(\"echo\") == Some(wire::ECHO)\n"
+    },
+    {
+      "name": "frame: a further field beside an answer's body is refused",
+      "model_case": null,
+      "witness": "host-check-judge: more-in-the-frame (exited) [50844e5c7e211043]",
+      "file": "src/session.rs",
+      "find": "    if a.text(\"capability\") != Some(capability) {\n        return Some(\"wrong-capability\");\n    }\n    None\n",
+      "replace": "    if a.text(\"capability\") != Some(capability) {\n        return Some(\"wrong-capability\");\n    }\n    if matches!(a, Value::Object(fields) if fields.len() != 4) {\n        return Some(\"unexpected\");\n    }\n    None\n"
     }
   ],
   "unit_defects": [

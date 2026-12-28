@@ -15,7 +15,7 @@
 
 [[rule]]
 id = "host"
-code = ["tools/host.py", "tools/provider_host.py"]
+code = ["tools/host.py", "tools/provider_host.py", "tools/message_schemas.py"]
 docs = ["protocol/README.md", "docs/writing-a-provider.md"]
 why = "The session rules and the rules a schema cannot express, which these hosts keep, are written in the protocol and the guide a provider is written from."
 

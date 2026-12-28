@@ -7558,6 +7558,22 @@
       "file": "host-rules.js",
       "find": "  if (unknownField('final', final) !== null) return 'bad-final';\n",
       "replace": "  if (list(final.attachments).some((kept) => isObject(kept) && isString(kept.path) && !passesPathCheck(kept.path))) return 'bad-path';\n  if (unknownField('final', final) !== null) return 'bad-final';\n"
+    },
+    {
+      "name": "frame: a further field beside a manifest is refused",
+      "model_case": null,
+      "witness": "run_check_cases: more-in-the-frame (exited) [50844e5c7e211043]",
+      "file": "check.js",
+      "find": "  if (hello.type !== 'manifest' || hello.echo !== ECHO) return refused('bad-manifest');\n",
+      "replace": "  if (hello.type !== 'manifest' || hello.echo !== ECHO || Object.keys(hello).length !== 3) return refused('bad-manifest');\n"
+    },
+    {
+      "name": "frame: a further field beside an answer's body is refused",
+      "model_case": null,
+      "witness": "run_check_cases: more-in-the-frame (exited) [50844e5c7e211043]",
+      "file": "check.js",
+      "find": "  if (!isObject(message.body)) return 'unexpected';\n",
+      "replace": "  if (!isObject(message.body) || Object.keys(message).length !== 4) return 'unexpected';\n"
     }
   ],
   "unit_defects": [

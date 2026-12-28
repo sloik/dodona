@@ -45638,10 +45638,7 @@
             }
            ],
            "not_applicable": [
-            {
-             "binding": "checks",
-             "obligation": "o1"
-            }
+            "runs-world"
            ]
           }
          ],
@@ -92938,7 +92935,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -93715,7 +93712,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -94132,7 +94129,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -94554,7 +94551,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -94976,7 +94973,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -95407,7 +95404,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -95826,7 +95823,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -96246,7 +96243,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -96667,7 +96664,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -97087,7 +97084,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -97095,7 +97092,7 @@
           "class": "c",
           "rank": "bounded"
          },
-         "max_reproducability": "structural"
+         "max_reproducability": "verdict"
         }
        ],
        "tools": [
@@ -97505,7 +97502,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -97923,7 +97920,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -98346,7 +98343,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -98764,7 +98761,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -99182,7 +99179,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -99600,7 +99597,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -100018,7 +100015,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -100436,7 +100433,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -100862,7 +100859,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -101282,7 +101279,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -101702,7 +101699,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -102125,7 +102122,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -102549,7 +102546,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -102971,7 +102968,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -103395,7 +103392,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -103817,7 +103814,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],
@@ -104237,7 +104234,7 @@
          "capability": "obligation.check",
          "determinism": "deterministic",
          "platform_independent": true,
-         "max_reproducibility": "structural",
+         "max_reproducibility": "verdict",
          "comparable_summary": [
           "cases"
          ],

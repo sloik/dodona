@@ -225,7 +225,7 @@ MANIFEST_BASE = {"trusted-base-not-a-list": "the clock is right", "trusted-base-
 STAMP = {"signed_by": "somebody"}
 UNKNOWN = {
     "unknown-field-in-a-manifest": ("manifest", [], {"assumptions": ["the clock is right"]}),
-    "unknown-field-in-a-capability": ("manifest", ["capabilities", 0], {"max_reproducability": "structural"}),
+    "unknown-field-in-a-capability": ("manifest", ["capabilities", 0], {"max_reproducability": "verdict"}),
     "unknown-field-in-a-declared-strength": ("manifest", ["capabilities", 0, "strength"], {"up_to": "four nodes"}),
     "unknown-field-in-a-named-tool": ("manifest", ["tools", 0], {"constrain": "<1"}),
     "unknown-field-in-a-run": ("next", [], {"stdin": "a.txt"}),
@@ -244,6 +244,8 @@ UNKNOWN = {
     "two-faults-unknown-field-and-attachment": ("final", [], {"raech": SHORT}),
 }
 BESIDE = {"unknown-field-beside-a-run": "next", "unknown-field-beside-a-final": "final"}
+# What stands in the frame around each message, beside the fields that a host reads there. Decision 0103 leaves the frame alone.
+FRAME = {"x-stamp": STAMP, "final": {"verdict": "failed"}, "tools": []} if MODE == "more-in-the-frame" else {}
 
 
 def with_unknown(said: str, value: dict) -> dict:
@@ -261,7 +263,7 @@ def with_unknown(said: str, value: dict) -> dict:
 
 def every_field(manifest: dict) -> dict:
     """The manifest with every field that its schema names, and with a field `x-…` in each of the three places that may have one."""
-    manifest["capabilities"][0].update({"granularity": "file", "text_files": True, "platform_independent": True, "max_reproducibility": "structural",
+    manifest["capabilities"][0].update({"granularity": "file", "text_files": True, "platform_independent": True, "max_reproducibility": "verdict",
                                         "comparable_summary": ["cases"], "x-stamp": STAMP})
     manifest["tools"].append({"name": "packages", "constraint": "=1", "in_project": "installed", "x-stamp": STAMP})
     return dict(manifest, **{"x-stamp": STAMP, "x-run-submit-store": "sha256:" + "0" * 64})
@@ -316,7 +318,7 @@ def main() -> None:
     if MODE == "every-field-of-a-manifest":
         manifest = every_field(manifest)
     manifest = with_unknown("manifest", manifest)
-    send({"type": "manifest", "echo": hello["echo"] + (" changed" if MODE == "wrong-echo" else ""), "manifest": manifest})
+    send({"type": "manifest", "echo": hello["echo"] + (" changed" if MODE == "wrong-echo" else ""), "manifest": manifest, **FRAME})
     if MODE == "stops-reading":
         wait(600)  # up to 60 s, as before
         return
@@ -440,7 +442,7 @@ def main() -> None:
                 answer = {"next": dict(run(body_of_start), inputs=[{"path": "later.txt", "identity": "sha256:" + "1" * 64}])} if body["run"] == 1 else passed  # noqa: F821
         if body["op"] == "start":
             globals()["body_of_start"] = body
-        message = {"type": "result", "id": request["id"], "capability": request["capability"], "body": answer}
+        message = {"type": "result", "id": request["id"], "capability": request["capability"], "body": answer, **FRAME}
         if MODE == "answers-another-capability":
             message["capability"] = "obligation.enumerate"
         if MODE == "answers-another-request":

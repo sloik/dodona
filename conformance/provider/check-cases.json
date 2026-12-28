@@ -1778,6 +1778,14 @@
           "seed": "a1"
         }
       }
+    },
+    {
+      "mode": "more-in-the-frame",
+      "run": "exited",
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "Decision 0103 leaves the frame around a message alone: a field beside `type`, `id`, `capability` and `body`, or beside a manifest, is passed over, and nothing it says is acted on."
     }
   ]
 }

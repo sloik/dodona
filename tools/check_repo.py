@@ -14284,6 +14284,143 @@ def gap_every_expectation_of_a_case_is_compared() -> None:
                         problems.append(f"tools/{name}.py does not notice that the case {case['name']!r} expects another {field}: {json.dumps(other)[:200]}")
 
 
+# Where each kernel keeps the fields of a provider's message (decision 0103): the whole list, one line of it, and the objects in
+# which a field `x-…` may stand.
+FIELD_LISTS = {
+    "kernel/src/fields.rs": (r"(?ms)^const FIELDS: [^=]*= &\[\n(.*?)^\];$", r'    \("([^"]+)", &\[("[^\]]*")\]\),', r"(?m)^const EXTENSIBLE: [^=]*= \[(.*)\];$"),
+    "kernel2/fields.js": (r"(?ms)^const FIELDS = \{\n(.*?)^\};$", r"  '([^']+)': \[('[^\]]*')\],", r"(?m)^const EXTENSIBLE = \[(.*)\];$"),
+}
+IN_NO_LIST = "final.reach"  # each kernel has a rule that judges all of it, and a second look would hide a mistake in that rule
+SHAPE_REFUSALS = {"manifest": "bad-manifest", "definition.index": "bad-answer", "obligation.enumerate": "bad-answer", "intent.index": "bad-answer",
+                  "next": "bad-description", "final": "bad-final"}
+# Refusals that come after the fields of this message were taken. Any other can come before the message is read at all.
+AFTER_ITS_FIELDS = {("definition.index", "definition-index-incomplete"), ("intent.index", "intent-unreadable"), ("next", "env-not-allowed")}
+
+
+def field_list_problems(file: str, text: str, known: dict[str, tuple[frozenset, bool]]) -> list[str]:
+    """Where a kernel's list of the fields in a provider's message differs from the schemas."""
+    whole, line, places = FIELD_LISTS[file]
+    quoted = r"""["']([^"']+)["']"""
+    table, extensible = re.search(whole, text), re.search(places, text)
+    rows = [re.fullmatch(line, row) for row in table[1].splitlines()] if table else []
+    if not rows or None in rows or extensible is None:
+        return [f"{file}: the list of the fields in a provider's message can't be read"]
+    held: dict[str, list[str]] = {}
+    for row in rows:
+        held[row[1]] = sorted(held.get(row[1], []) + re.findall(quoted, row[2]))
+    wanted = {place: sorted(name for name in names if not name.startswith("x-")) for place, (names, _) in known.items() if place != IN_NO_LIST}
+    found = [f"{file}: `{place}` has the fields {held.get(place)} here and {wanted.get(place)} in the schemas"
+             for place in sorted(held.keys() | wanted.keys()) if held.get(place) != wanted.get(place)]
+    free = sorted(place for place, (_, extension) in known.items() if extension)
+    if sorted(re.findall(quoted, extensible[1])) != free:
+        found.append(f"{file}: the schemas let a field `x-…` stand in {free}, and nowhere else")
+    return found
+
+
+def _said_by_the_misbehaving_checker(row: dict) -> list[dict]:
+    """The parts of what misbehaving_checker.py says in the mode of this host case: its manifest and its two answers."""
+    platform = row.get("change_input", {}).get("asked.platform", {"os": "linux", "arch": "x86_64"})
+    digest = "sha256:" + "0" * 64
+    start = {"op": "start", "obligation": {"name": "o"}, "inputs": [{"path": "a.txt", "identity": digest}], "tools": [{"name": "checker", "digest": digest}], "platform": platform}
+    asked = [{"type": "hello", "protocol": ["0.2"], "limits": {}, "echo": "e"},
+             *({"type": "request", "id": number, "capability": "obligation.check", "body": body}
+               for number, body in (("2", start), ("3", {"op": "run.result", "check": "2", "run": 1, "report": {}}))),
+             {"type": "shutdown"}]
+    with tempfile.TemporaryDirectory() as place:
+        (pathlib.Path(place) / "evidence.txt").write_text("kept\n", encoding="utf-8")
+        said = subprocess.run([sys.executable, "-B", str(ROOT / "conformance/provider/misbehaving_checker.py")], cwd=place, capture_output=True, check=True, timeout=120,
+                              input="".join(json.dumps(line) + "\n" for line in asked).encode(), env={**os.environ, "DODONA_CHECKER_MODE": row["mode"]}).stdout
+    manifest, *answers = map(json.loads, said.decode("utf-8").splitlines())
+    return [{"manifest": manifest["manifest"]}, *(answer["body"] for answer in answers)]
+
+
+def _held_by_a_message(said: str, message, known: dict) -> tuple[list[tuple[str, str]], set[tuple[str, str]]]:
+    """Each field that no schema names, with the object it stands in; and, if the schemas find no fault in the message, all its other fields."""
+    faults = list(message_schemas.faults(message, message_schemas.SAID[said], message_schemas.schemas(), message_schemas.MESSAGES))
+    used = set()
+
+    def look(place: str, value) -> None:
+        for name, inside in value.items() if isinstance(value, dict) and place in known else ():
+            used.add((place, name))
+            look(f"{place}.{name}", inside)
+        for item in value if isinstance(value, list) else ():
+            look(f"{place}[]", item)
+
+    if not faults:
+        look(said, message)
+    return [(said + "".join("[]" if isinstance(step, int) else f".{step}" for step in where), field) for where, field, _ in faults if field is not None], used
+
+
+def field_case_problems(messages: list[tuple], known: dict) -> list[str]:
+    """What the kit's cases leave out: an object in which no case has a field that nobody knows, or a field that no case takes.
+    A message is given as the case, the refusal it expects, what the provider says, and the two answers of `_held_by_a_message`."""
+    refused, taken, found = set(), set(), []
+    for case, refusal, said, strange, used in messages:
+        if refusal is None or (said, refusal) in AFTER_ITS_FIELDS:
+            taken |= used
+        elif refusal == SHAPE_REFUSALS[said] and len(strange) == 1:
+            refused.add(strange[0][0])
+        if strange and refusal is None:
+            found.append(f"{case}: `{strange[0][0]}` holds `{strange[0][1]}`, which no schema names, and the case expects no refusal")
+    found += [f"no case of the kit has a field that nobody knows in `{place}`" for place in known if place not in refused]
+    for place, (names, extension) in known.items():
+        found += [f"no case of the kit takes the field `{name}` in `{place}`" for name in sorted(names) if (place, name) not in taken]
+        if extension and not any(at == place and name.startswith("x-") and name not in names for at, name in taken):
+            found.append(f"no case of the kit takes a field `x-…` in `{place}`")
+    return found
+
+
+def gap_the_fields_of_a_message_are_the_same_everywhere() -> None:
+    """A kernel passed over a field that it didn't know, so a misspelt one could make a project look better than it is (issue 540).
+    Since decision 0103 each kernel holds the names itself, beside the schemas. A field added to a schema alone would be refused
+    in a real project, and one added to a kernel alone would say something that no schema knows."""
+    known = message_schemas.known_fields()
+    messages, beside = [], set()
+    for case in json.loads((ROOT / "conformance/project/cases.json").read_text(encoding="utf-8"))["cases"]:
+        name, expect = f"conformance/project/cases.json: {case['name']}", case["expect"]
+        for provider in case["providers"].values():
+            for said, message in provider.get("answers", {}).items():
+                if said not in message_schemas.SAID:
+                    continue
+                strange, used = _held_by_a_message(said, message, known)
+                messages.append((name, expect.get("refused"), said, strange, used))
+                words = message_schemas.unknown_field(said, message) if strange and expect.get("refused") == SHAPE_REFUSALS[said] else None
+                if words is not None and not words.startswith(expect.get("names", "?") + ", "):
+                    problems.append(f"{name}: the case has to expect that the refusal says where the field stands: {words}")
+    rows = [row for row in json.loads((ROOT / "conformance/provider/check-cases.json").read_text(encoding="utf-8"))["cases"]
+            if row.get("reason") in {*SHAPE_REFUSALS.values(), "neither-or-both", "env-not-allowed"} or row["mode"].startswith("every-field-of-")]
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        for row, parts in zip(rows, pool.map(_said_by_the_misbehaving_checker, rows), strict=True):
+            for part in parts:
+                messages += [(f"conformance/provider/check-cases.json: {row['mode']}", row.get("reason"), said, *_held_by_a_message(said, part[said], known))
+                             for said in part if said in message_schemas.SAID]
+                if row.get("reason") == "neither-or-both" and len(answer := part.keys() & {"next", "final"}) == 1 and len(part) > 1:
+                    beside |= answer
+    problems.extend(field_case_problems(messages, known))
+    problems.extend(f"conformance/provider/check-cases.json: no case has a field beside `{said}` in an answer" for said in ("next", "final") if said not in beside)
+    # Controls: a list, the schemas or the cases that lose or gain something are noticed.
+    more = {"a field": {**known, "final": (known["final"][0] | {"cost"}, False)}, "an object": {**known, "final.cost": (frozenset({"unit"}), False)},
+            "a place for a field `x-…`": {**known, "final": (known["final"][0], True)}}
+    for file, (whole, _, places) in FIELD_LISTS.items():
+        text = (ROOT / file).read_text(encoding="utf-8")
+        if found := field_list_problems(file, text, known):
+            problems.extend(found)
+            continue  # a control starts from a list that is right
+        row, free = re.search(whole, text)[1].splitlines(keepends=True)[0], re.search(places, text)[1]
+        for what, changed in (("without an object", text.replace(row, "", 1)), ("with an object twice", text.replace(row, row * 2, 1)),
+                              ("without a field", text.replace(row, re.sub(r"\[[^,]*, ", "[", row, count=1), 1)), ("under another name", text.replace("const FIELDS", "const NAMES", 1)),
+                              ("without a place for a field `x-…`", text.replace(free, free.partition(", ")[2], 1))):
+            if changed == text or not field_list_problems(file, changed, known):
+                problems.append(f"{file}: a list {what} isn't noticed")
+        problems.extend(f"{file}: {what} that only the schemas have isn't noticed" for what, names in more.items() if not field_list_problems(file, text, names))
+    problems.extend(f"the kit's cases: {what} that only the schemas have isn't noticed" for what, names in more.items() if not field_case_problems(messages, names))
+    for place in known:
+        if not any(f"in `{place}`" in line for line in field_case_problems([message for message in messages if [at for at, _ in message[3]] != [place]], known)):
+            problems.append(f"the kit's cases: nobody notices that no case has a field nobody knows in `{place}`")
+    if not field_case_problems([(case, None, *rest) for case, _, *rest in messages], known):
+        problems.append("the kit's cases: nobody notices a case that takes a field nobody knows")
+
+
 EXECUTOR_KIT_PLANTS = {  # a mistake in the kit's judge, and the planted executor whose verdict has to show it
     "it does not look at the files of a run": ('    if said["entries"] != want:', "    if False:", "adds a file"),
     "it does not look above the run's folder": ('    if said["marks_above"]:', "    if False:", "starts below the project"),
@@ -14619,6 +14756,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_a_tool_that_a_workflow_takes_alone_runs_alone,
               gap_the_configuration_page_says_how_the_file_is_written,
               gap_every_expectation_of_a_case_is_compared,
+              gap_the_fields_of_a_message_are_the_same_everywhere,
               gap_dodonas_own_checks_get_their_tools,
               gap_a_model_check_gets_only_the_variables_its_driver_names,
               gap_an_executor_keeps_the_word_it_gives]
@@ -17508,7 +17646,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 189)
+        self.assertEqual(len(cases), 213)
         by_mode = {case["mode"]: case.get("reason") for case in cases}
         for mode, reason in (
                 ("broken-off-after-a-repeated-key", "malformed"), ("half-a-pair-in-a-broken-line", "malformed"),
