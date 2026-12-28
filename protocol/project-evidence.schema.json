@@ -156,7 +156,18 @@
         }
       },
       "if": { "properties": { "kind": { "const": "conformance" } }, "required": ["kind"] },
-      "then": { "properties": { "inputs": { "required": ["mapping"] } } },
+      "then": {
+        "properties": {
+          "inputs": {
+            "required": ["mapping"],
+            "properties": {
+              "specified_by": { "$ref": "common.schema.json#/$defs/identity" },
+              "targets": { "$ref": "common.schema.json#/$defs/identity" },
+              "closure": { "$ref": "common.schema.json#/$defs/identity" }
+            }
+          }
+        }
+      },
       "else": { "properties": { "inputs": { "not": { "required": ["mapping"] } } } }
     }
   }

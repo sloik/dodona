@@ -4,9 +4,9 @@
 
 ANSWERS.json holds `manifest` (the manifest to send; its echo is copied from hello unless
 `wrong_echo` is true), `manifest_later` (fields that the manifest has instead when the provider was started before), `beside` (fields put
-beside `manifest` or, by capability, beside the `body` of an answer), `checks` (for obligation.check, per obligation: `verdict`, `runs`, `by_exit` (passed when
+beside `manifest` or, by capability, beside the `body` of an answer), `checks` (for obligation.check and conformance.check, per obligation: `verdict`, `runs`, `by_exit` (passed when
 the report's exit status is 0, failed otherwise), `strength_rank`, `no_tools_in_run`, `late_ms`, `edit_input` (a file changed while the check runs), `final_at_start`, `ends_at_start` (this verdict, with the plan's `reason`, and its `reach` and `trusted_base` where it has them, as the first answer),
-`strength_class`, `tool_digest`, `missing_input`, `outputs`, `neither_or_both`, `declares_inputs` (the first answer carries `declared`),
+`strength_class`, `tool_digest`, `missing_input` (true for the files in `targets`, or the name of another list whose files each run leaves out), `outputs`, `neither_or_both`, `declares_inputs` (the first answer carries `declared`),
 `more_in_run`, `more_in_final`, `more_beside_final` (fields put into each run's description, into the final, and beside it), `break_at_result` (a reason: the answer to a run's
 report breaks the session that way after any configured `late_ms`), `bad_input_identity`, `extra_input`, `run_platform`, `wall_ms`, `wrong_id_at_result`,
 `reach` and `trusted_base` (what the final gives as each)),
@@ -98,7 +98,8 @@ def describe_run(script: dict, start: dict) -> dict:
     if plan.get("bad_input_identity"):
         inputs[0]["identity"] = "sha256:" + "1" * 64  # not the identity the start gave
     if plan.get("missing_input"):
-        inputs = [i for i in inputs if i["path"] not in start["obligation"].get("targets", [])]  # a file the obligation names, left out
+        role = "targets" if plan["missing_input"] is True else plan["missing_input"]
+        inputs = [i for i in inputs if i["path"] not in start["obligation"].get(role, [])]  # a file the obligation names, left out
     if plan.get("extra_input"):
         inputs.append({"path": "m/zz.txt", "identity": "sha256:" + "2" * 64})  # a file the start did not give
     platform = dict(start["platform"], os="other") if plan.get("run_platform") else start["platform"]
@@ -187,7 +188,7 @@ def main() -> int:
             elif answers.get("long_line"):
                 body = {"intents": [], "rejected": [], "x": "a" * 1100000}
                 send({"type": "result", "id": message["id"], "capability": capability, "body": body})
-            elif capability == "obligation.check" and "checks" in answers:
+            elif capability in ("obligation.check", "conformance.check") and "checks" in answers:
                 request = message["body"]
                 name = STARTED.get(request.get("check"), [request.get("obligation", {}).get("name")])[0]
                 plan = answers["checks"].get(name, {})

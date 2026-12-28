@@ -85,7 +85,8 @@ OUT_KEYS = set(REFERENCE_FIELDS) | {"report", "project_status"}
 # What a case may expect of a report and of a refusal. A field of AS_GIVEN is compared as it stands in the answer.
 AS_GIVEN = ("not_served", "not_checkable", "not_checkable_why", "not_matched", "not_given", "trusted_base", "ledger", "policy_not_applied", "project_doubts",
             "touch_collisions", "policy_comparison")
-EXPECTED_OF_A_REPORT = frozenset({"status", "project_status", "coverage", *AS_GIVEN})
+# `beside_the_key` gives for a check all that `judged` holds of it but its preimage: the names that its key has only digests of (decision 0100).
+EXPECTED_OF_A_REPORT = frozenset({"status", "project_status", "coverage", "beside_the_key", *AS_GIVEN})
 # The run judge shares the report fields. Only a status case can put a bound on the reply, or say which files a binding claims.
 EXPECTED_OF_STATUS = EXPECTED_OF_A_REPORT | {"answer_within_seconds", "claimed"}
 # `names` says which field nobody knows and where it stands, in words that the refusal's detail has to hold (decision 0103).
@@ -484,6 +485,11 @@ def expected_differences(out: dict, report: dict, headline: str, expect: dict, *
     for name, want in expect.get("coverage", {}).items():
         if not same(out["coverage"]["intents"].get(name), want):
             problems.append(f"coverage {name}: expected {want}")
+    for name, want in expect.get("beside_the_key", {}).items():
+        told = out["judged"]["obligations"].get(name)
+        beside = None if told is None else {field: value for field, value in told.items() if field != "preimage"}
+        if not same(beside, want):
+            problems.append(f"beside the key of {name}: expected {want}, got {beside}")
     return problems
 
 

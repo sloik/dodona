@@ -42,6 +42,7 @@ import canonical  # noqa: E402
 import ledger  # noqa: E402
 import run_kit  # noqa: E402
 import run_status_cases as rsc  # noqa: E402
+from run_check_cases import ASKED_UNDER  # noqa: E402
 from run_status_cases import Skip, Unfinished, same  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -212,9 +213,26 @@ def provider_records(aux: pathlib.Path) -> list[dict]:
     return found
 
 
+def check_requests(records: list) -> list[dict]:
+    """The requests about checks among what the providers were sent, under whichever capability each of them came."""
+    return [m for m in records if isinstance(m, dict) and m.get("capability") in ASKED_UNDER.values() and isinstance(m.get("body"), dict)]
+
+
 def check_starts(aux: pathlib.Path) -> Counter:
-    return Counter(message["body"]["obligation"]["name"] for message in provider_records(aux)
-                   if message.get("capability") == "obligation.check" and message.get("body", {}).get("op") == "start")
+    return Counter(message["body"]["obligation"]["name"] for message in check_requests(provider_records(aux)) if message["body"].get("op") == "start")
+
+
+def capability_problems(got: dict) -> list[str]:
+    """A check is asked for under the capability of its kind, from its start to its last report. The scripted provider answers under either."""
+    asked = {}
+    for message in check_requests(got["provider_records"]):
+        body = message["body"]
+        if body.get("op") == "start":
+            asked[message["id"]] = body["obligation"]
+        check = asked.get(message["id"] if body.get("op") == "start" else body.get("check"), {})
+        if ASKED_UNDER.get(check.get("kind")) != message["capability"]:
+            return [f"{check.get('name')} is of the kind {check.get('kind')}, and the run asked for it under {message['capability']}"]
+    return []
 
 
 
@@ -338,9 +356,9 @@ def run_key_problems(got: dict, *, allow_retries: bool = False) -> list[str]:
     """Each run in a batch must carry the number and run key the host checks give it, recomputed here from the start
     request its provider received and the description the executor was sent."""
     starts = {}
-    for m in got["provider_records"]:
-        body = m.get("body") if isinstance(m, dict) else None
-        if m.get("type") == "request" and m.get("capability") == "obligation.check" and isinstance(body, dict) and body.get("op") == "start":
+    for m in check_requests(got["provider_records"]):
+        body = m["body"]
+        if body.get("op") == "start":
             starts[body["obligation"]["name"]] = canonical.identity({"obligation": body["obligation"], "inputs": body["inputs"]})
     reports = got["first"].get("report", {}).get("intents", {})
     targets = {sample["target"]: name for intent in reports.values() for links in intent.get("varying_samples", {}).values()
@@ -390,10 +408,8 @@ def run_receipt_problems(got: dict, counts: dict) -> list[str]:
     """Pair the reports a fixture's single provider received with the independently checked batch keys."""
     starts, observed = {}, {}
     batch = [run for group in got["sent"] for run in group.get("runs", [])]
-    for message in got["provider_records"]:
-        body = message.get("body")
-        if message.get("capability") != "obligation.check" or not isinstance(body, dict):
-            continue
+    for message in check_requests(got["provider_records"]):
+        body = message["body"]
         if body.get("op") == "start":
             name = body["obligation"]["name"]
             if message["id"] in starts or name in observed:
@@ -468,11 +484,9 @@ def automatic_retry_problems(expected: list, got: dict) -> list[str]:
                 retried[tuple(ref["path"] for ref in run["run"]["inputs"])] += 1
             seen.add(key)
     starts = Counter()
-    for message in got["provider_records"]:
-        body = message.get("body")
-        if (message.get("type") == "request" and message.get("capability") == "obligation.check"
-                and isinstance(body, dict) and body.get("op") == "start"):
-            starts[tuple(ref["path"] for ref in body["inputs"])] += 1
+    for message in check_requests(got["provider_records"]):
+        if message["body"].get("op") == "start":
+            starts[tuple(ref["path"] for ref in message["body"]["inputs"])] += 1
     repeated_starts = Counter({paths: count - 1 for paths, count in starts.items() if count > 1})
     if retried != inputs or repeated_starts != inputs:
         return ["automatic retries did not dispatch exactly the original missing runs and leave terminal checks alone"]
@@ -656,6 +670,7 @@ def observations(case: dict, got: dict) -> list[str]:
     if "alternate_executor_batches" in expect and got["alternate_executor_batches"] != expect["alternate_executor_batches"]:
         problems.append(f"the alternate executor saw {got['alternate_executor_batches']} batches")
     automatic = "automatic_retry_inputs" in expect
+    problems += capability_problems(got)
     problems += run_key_problems(got, allow_retries=automatic)
     problems += described_problems(got)
     if automatic:
@@ -737,7 +752,7 @@ def reference_report(case: dict, ref: dict, kernel: list[str]) -> dict:
 
 
 def reached_deadline_phase(result: dict, expected: dict) -> bool:
-    checks = [message for message in result["provider_records"] if message.get("capability") == "obligation.check"]
+    checks = check_requests(result["provider_records"])
     starts = {message["id"]: message["body"]["obligation"]["name"]
               for message in checks if message["body"].get("op") == "start"}
     received = [starts.get(message["body"]["check"]) for message in checks if message["body"].get("op") == "run.result"]

@@ -56,7 +56,7 @@
       "then": {
         "properties": {
           "inputs": {
-            "required": ["mapping"]
+            "$ref": "#/$defs/conformance_lists"
           }
         }
       },
@@ -363,6 +363,29 @@
       ],
       "description": "One digest: the identity of a list of identities, sorted as the canonical encoding sorts keys, by UTF-16 code units, with no member repeated (decision 0086). An entry from before that decision holds the list itself, sorted in the same way."
     },
+    "conformance_lists": {
+      "description": "In the key of a conformance check each of these is one digest. No entry from before decision 0086 is of this kind, so none holds the lists themselves (decision 0100, rule 5).",
+      "required": [
+        "specified_by",
+        "targets",
+        "mapping",
+        "closure"
+      ],
+      "properties": {
+        "specified_by": {
+          "$ref": "common.schema.json#/$defs/identity"
+        },
+        "targets": {
+          "$ref": "common.schema.json#/$defs/identity"
+        },
+        "mapping": {
+          "$ref": "common.schema.json#/$defs/identity"
+        },
+        "closure": {
+          "$ref": "common.schema.json#/$defs/identity"
+        }
+      }
+    },
     "core_key_preimage": {
       "type": "object",
       "description": "The exact object whose identity is the core key. Every array in it is a set, sorted as the canonical encoding sorts keys, that is by UTF-16 code units, with no member repeated, except where order is stated to matter. A field this definition does not have, such as `platform`, is refused.",
@@ -383,14 +406,7 @@
       "then": {
         "properties": {
           "inputs": {
-            "required": [
-              "mapping"
-            ],
-            "properties": {
-              "mapping": {
-                "$ref": "common.schema.json#/$defs/identity"
-              }
-            }
+            "$ref": "#/$defs/conformance_lists"
           }
         }
       },

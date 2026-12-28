@@ -18620,7 +18620,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 214)
+        self.assertEqual(len(cases), 261)
         by_mode = {case["mode"]: case.get("reason") for case in cases}
         for mode, reason in (
                 ("broken-off-after-a-repeated-key", "malformed"), ("half-a-pair-in-a-broken-line", "malformed"),
@@ -18628,7 +18628,7 @@ class CheckHostJudgeTests(unittest.TestCase):
                 ("deep-line-complete", "too-deep"), ("deep-line-cut-short", "malformed"),
                 ("deep-line-after-a-fraction", "not-an-integer"), ("deep-line-before-a-repeated-key", "duplicate-key")):
             self.assertEqual(by_mode[mode], reason)
-        self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 9 + ["unknown-file"] * 2)
+        self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 32 + ["unknown-file"] * 4)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these.
         self.assertEqual([i for i, c in enumerate(cases) if run_check_cases.preflight(c)], pre)
@@ -18739,6 +18739,24 @@ class CheckHostJudgeTests(unittest.TestCase):
                 self.assertEqual(summary["matched"] + summary["unfinished"] + len(summary["rejected"]), judged)
                 self.assertEqual((summary["matched"], summary["unfinished"], code), (before, judged - before, 2))
                 self.assertEqual(sum(line.startswith("skip     ") for line in lines), skipped)
+
+    def test_each_check_is_asked_for_under_the_capability_of_its_kind(self):
+        """The judge has a table of its own (decision 0100), and one wrong request among right ones is enough."""
+        tools, platform = [dict(tool) for tool in run_check_cases.TOOLS], run_check_cases.PLATFORM
+        right = {"check": "obligation.check", "specification": "obligation.check", "conformance": "conformance.check"}
+        for kind, capability in right.items():
+            obligation = dict(run_check_cases.CONFORMANCE if kind == "conformance" else run_check_cases.OBLIGATION, kind=kind)
+            for first, second in ((capability, capability), *((a, b) for a in (*set(right.values()), "definition.index", None)
+                                                              for b in (*set(right.values()), "definition.index", None) if {a, b} != {capability})):
+                said = {"start": first, "run.result": second}
+                told = [{"got": got, "id": "2", "check": "2", "run": 1, "capability": under, "report": {"end": "exited"},
+                         "body": {"obligation": obligation, "inputs": [], "tools": tools, "platform": platform}} for got, under in said.items()]
+                seen = {"answer": {"outcome": "verdict", "verdict": "passed", "reach": "not-stated"}, "transcript": [{"got": "hello"}, *told, {"got": "shutdown"}],
+                        "given": [], "obligation": obligation, "inputs": [], "tools": tools, "platform": platform}
+                case = {"mode": "compares", "run": "exited", "outcome": "verdict", "verdict": "passed", "runs": 0}
+                found = [line for line in run_check_cases.differences(case, seen) if "was asked for under" in line]
+                with self.subTest(kind=kind, said=said):
+                    self.assertEqual(len(found), 0 if first == second == capability else 1, found)
 
     def test_the_exact_text_is_given_through_private_files_not_pipes(self):
         index = next(i for i, c in enumerate(self.spec["cases"]) if "input_text" in c)
@@ -19192,6 +19210,26 @@ class RunJudgeTests(unittest.TestCase):
         self.assertEqual(original, before)
         with self.assertRaisesRegex(ValueError, "the variant 'other' holds what nothing reads: manifests"):
             run_run_cases.variant(original, {"from": "base", "manifests": {}, "case": {"name": "other"}})
+
+    def test_each_check_is_asked_for_under_the_capability_of_its_kind(self):
+        """The scripted provider answers a check under either capability, so a run that chose the wrong one gets its results all the same (decision 0100, rule 1)."""
+        def asked(kind, start, result=None):
+            return [{"type": "hello"}, {"id": "1", "capability": "obligation.enumerate", "body": {}},
+                    {"id": "2", "capability": start, "body": {"op": "start", "obligation": {"name": "o1", "kind": kind}, "inputs": []}},
+                    {"id": "3", "capability": result or start, "body": {"op": "run.result", "check": "2"}}, {"type": "shutdown"}]
+
+        def told(records): return run_run_cases.capability_problems({"provider_records": records})
+        check, conformance = "obligation.check", "conformance.check"
+        for kind, right, wrong in (("check", check, conformance), ("specification", check, conformance), ("conformance", conformance, check)):
+            with self.subTest(kind=kind):
+                self.assertEqual(told(asked(kind, right)), [])
+                for records in (asked(kind, wrong), asked(kind, right, wrong)):
+                    self.assertEqual(told(records), [f"o1 is of the kind {kind}, and the run asked for it under {wrong}"])
+        self.assertEqual(told(asked("build", check)), ["o1 is of the kind build, and the run asked for it under obligation.check"])
+        with patch.object(run_run_cases, "provider_records", return_value=asked("conformance", check)):
+            code, summary, lines = self.exercise(self.report_answers())
+        self.assertEqual((code, summary["matched"], summary["unfinished"]), (2, 0, 1))
+        self.assertIn("o1 is of the kind conformance, and the run asked for it under obligation.check", lines[0])
 
     def test_recovery_requires_the_original_missing_run_and_a_current_receipt(self):
         retry = {"inputs": [["m/a.txt"]], "recorded": {"o1": "passed", "o2": "passed"}}
