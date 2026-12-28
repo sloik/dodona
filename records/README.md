@@ -64,7 +64,7 @@ A reviewer must not be chosen by its answer, so [decision 0069](../decisions/006
 | `incomplete` | A posted report that misses something the brief asks for; name what is missing |
 | `unfinished` | The session ended without a report, or said that it cannot finish. A slow reviewer is not unfinished |
 
-- **The first valid review for a role stands** for each criterion as written: its words, its gate, its bound checks and what each of them is ([decision 0104](../decisions/0104-a-confirmation-covers-what-each-check-is-and-not-only-its-name.md)). A refusal is answered by a change, never by another reviewer. Only a changed criterion is reviewed afresh.
+- **The first valid review for a role stands** for each criterion as written: its words, its gate, its bound checks, what each of them is ([decision 0104](../decisions/0104-a-confirmation-covers-what-each-check-is-and-not-only-its-name.md)), whether it looked at a specification or at code, and what the owner declares not applicable ([decision 0099](../decisions/0099-a-check-says-whether-it-judged-a-specification-or-code-and-a-model-alone-gives-the-code-no-level.md)). A refusal is answered by a change, never by another reviewer. Only a changed criterion is reviewed afresh.
 - **Any other ending is replaced** by a fresh session with a new control. Nothing the earlier attempt said about the real criteria is used, and the new reviewer is not given its verdicts. After two such endings in a row another owning agent starts the next one, and then the person is asked; the decision gives the order.
 - **Every attempt is listed** for each role in the posted reports: the reviewer's session and who started it, the commits it was given, a link to its report, its control, how it ended and why, and its verdicts. Until a role's valid review stands, the list leaves out the verdicts on real criteria.
 
@@ -72,7 +72,7 @@ When a role had any attempt besides the review that stands, the confirmation is 
 
     {"intent": "ID", "attempts": [{"role": "checks", "session": "NAME", "report": "LINK", "ended": "discarded", "judged": {"1": "sha256:..."}}]}
 
-`role` is `purpose`, `checks`, or `pairings` for a review of the pairings alone, which replaces no standing review. `judged` gives each criterion the attempt was given, with its identity as it was written then; `--check-only` prints the present ones as `criteria_as_written`. It also prints `defects`: each check whose name doesn't say whether it is a planted defect, and the check it is planted in (`null` if it is none). An unfinished attempt without a report has `null` there.
+`role` is `purpose`, `checks`, or `pairings` for a review of the pairings alone, which replaces no standing review. `judged` gives each criterion the attempt was given, with its identity as it was written then; `--check-only` prints the present ones as `criteria_as_written`. It also prints `defects`: each check whose name doesn't say whether it is a planted defect, and the check it is planted in (`null` if it is none). `kinds` gives the kind of each check that isn't of the kind `check`. An unfinished attempt without a report has `null` there.
 
 The command shows the attempts beside the two reviews, and names each criterion that no listed valid review judged as it is written now. It refuses:
 - a second valid review for one role and an unchanged criterion;

@@ -85,11 +85,17 @@ def check_project_intents(validator, *, root: pathlib.Path = ROOT) -> tuple[int,
     varying = dict(valid_deferred, checks=["quality/*"], varying={"quality/*": {"runs": 5, "agree": 4}})
     if not validator.is_valid(dict(valid, criteria=[varying])):
         problems.append("project intent schema refuses valid varying checks")
+    links = ["specification-code", "code-runs", "runs-world"]
+    for declared in (*([link] for link in links), links[::-1]):  # decision 0099: the intent reader takes and refuses the same lists
+        if not validator.is_valid(dict(valid, criteria=[dict(valid_deferred, not_applicable=declared)])):
+            problems.append(f"project intent schema refuses the declaration {declared}")
     for label, changed in (
         ("a varying declaration without links", {"criteria": [{key: value for key, value in varying.items() if key != "checks"}]}),
         ("an empty varying declaration", {"criteria": [dict(varying, varying={})]}),
         ("a varying selector with table markup", {"criteria": [dict(varying, varying={"a|b": {"runs": 5, "agree": 4}})]}),
         ("a varying declaration using a boolean count", {"criteria": [dict(varying, varying={"quality/*": {"runs": True, "agree": 4}})]}),
+        *((f"{label} as declaration", {"criteria": [dict(valid_deferred, not_applicable=declared)]}) for label, declared in (
+            ("an empty list", []), ("an unknown link", ["runs-everywhere"]), ("a link twice", links[:1] * 2), ("one word", links[0]))),
         ("a letter in the intent ID", {"id": "00a1"}),
         ("an inline value for touches", {"touches": "source/"}),
         ("an unknown top-level field", {"oth": "unknown"}),

@@ -26,12 +26,13 @@ governs:
 supersedes: []
 amends:
   - "0055"
+  - "0069"
   - "0104"
 ---
 
 # 0099. A check says whether it judged a specification or code, and a model alone gives the code no level
 
-It amends [decision 0055](0055-every-policy-field-a-project-states-is-read-by-a-rule-that-can-fail.md), rule 5: one of the doubts named there goes for one case. It also amends [decision 0104](0104-a-confirmation-covers-what-each-check-is-and-not-only-its-name.md): what a check is includes its kind, so a confirmation covers that too.
+It amends [decision 0055](0055-every-policy-field-a-project-states-is-read-by-a-rule-that-can-fail.md), rule 5: one of the doubts named there goes for one case. It also amends [decision 0104](0104-a-confirmation-covers-what-each-check-is-and-not-only-its-name.md): what a check is includes its kind, so a confirmation covers that too. And it amends [decision 0069](0069-a-confirming-review-is-not-repeated-until-it-gives-the-wanted-answer.md): a review stands for the kinds and for the owner's declaration as well.
 
 ## Context
 
@@ -110,7 +111,7 @@ A criterion's checks decide whether it is met, as before. Nothing changes for a 
 - **Cases for the declaration:** each of the other two links, alone and beside `specification-code`; an unknown link, an empty list, a link given twice; a project that is `unknown` for this doubt alone; the same with a second criterion that gives the same doubt for another field; the declaration beside a check of code, on a criterion without checks and on a deferred one.
 - **Cases for the kind:** an unknown one; a planted defect of another kind; one whose check is rejected; obligations of the kinds `build` and `conformance` under a binding that offers `obligation.check`; a pass from before its provider changed the word.
 - **Cases for the confirmation:** a check that turns from `specification` to `check` under its old name, and back; the same for the target of a `match-check` act; a goal whose checks are all of the kind `check`, with its baseline as before.
-- **From the intent file to the report:** the real criterion 1 of 0006 with the declaration, read by the shipped provider and confirmed. The reader's own tests refuse each wrong list.
+- **From the intent file to the report:** the real criterion 1 of 0006 with its declaration, before and after its goal is confirmed. The shipped provider has to give what the reader of the intent files reads, and both refuse each wrong list.
 - **Planted defects in both kernels:** the kind is ignored; the key says `check` for each kind; a declaration that nobody confirmed counts; a declaration counts although it names another link; a declaration counts although code was checked; a planted defect counts as a look at code; a criterion without checks counts as one about a specification; the checks of another scope count; the doubt goes for every link; `obligation.check` is asked about an obligation of the kind `conformance`; `no_code_checked` lacks a criterion or gives another level; the baseline or the pairing's target leaves the kinds out.
 
 ## What would show this wrong
