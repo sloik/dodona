@@ -1000,8 +1000,8 @@
   {
    "check": "gap_native_status_lists_unshown_criteria",
    "file": "tools/status.py",
-   "find": "            if not supported or levels.get(name) == \"none\" or name in below:\n",
-   "replace": "            if not supported:\n",
+   "find": "            if not lacks_only_a_level(report, ident, name, criterion, loose) or levels.get(name) == \"none\" or name in below:\n",
+   "replace": "            if not lacks_only_a_level(report, ident, name, criterion, loose):\n",
    "says": "must preserve the effective links, samples, observations and reported levels"
   },
   {

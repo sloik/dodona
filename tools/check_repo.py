@@ -7783,29 +7783,82 @@ def gap_native_status_lists_unshown_criteria() -> None:
                 problems.append(f"tools/status.py took a report whose no_code_checked holds {what}")
         # Decision 0097: a criterion can have all that its gate calls for and still show less than the policy asks of it. The readout
         # counts it among those not shown and says why. A soft or a deferred one keeps no intent from passing.
-        def low(told: object, shown: str = "sampled", gate: str = "hard") -> subprocess.CompletedProcess:
-            intent = {"status": "open", "criterion_levels": {"2": shown}, "below_minimum": told}
-            return invoke({**report, "project_doubts": [], "judged": {**judged, "intents": {"i": {"criteria": {"2": dict(ordinary, gate=gate)}}}},
-                           "report": {**native, "intents": {"i": intent}}})
+        def low(told: object, shown: str | None = "sampled", asks: str = "bounded", gate: str = "hard", good: dict | None = None, policy: dict | None = None,
+                criterion: dict | None = None, **more: object) -> subprocess.CompletedProcess:
+            """The readout of a project with one criterion that shows this level, under a policy that asks so much of its gate and less of the others."""
+            levels_asked = dict.fromkeys(("hard", "soft", "deferred"), "asserted") | {gate if gate in ("soft", "deferred") else "hard": asks}
+            intent = {"status": "open", **({} if shown is None else {"criterion_levels": {"2": shown}}), **({} if told is None else {"below_minimum": told}), **more}
+            passed = {"good": {"status": "passed", **(good or {})}, "more": {"status": "passed"}}
+            return invoke({**report, "project_doubts": [], "report": {**native, "intents": {"i": intent}, "obligations": passed},
+                           "judged": {**judged, "policy": {"required": ["i"], "min_shown": levels_asked, **(policy or {})},
+                                      "intents": {"i": {"criteria": {"2": dict(ordinary, gate=gate, **(criterion or {}))}}}}})
         weak = {"level": "sampled", "asked": "bounded", "checks": {"good": "sampled"}, "capped_by": []}
-        capped = {"level": "none", "asked": "proven", "checks": {}, "capped_by": ["exception", "match-check", "observation", "varying", "no-code-checked"]}
+        closed = {"level": "asserted", "asked": "bounded", "checks": {}, "capped_by": ["observation"]}
+        observed = {"gate": "deferred", "shown": "asserted", "deferred_schedule": {"2": {"state": "observed"}}}
+        # One that everything keeps back which can keep back a criterion with checks.
+        capped = {"level": "none", "asked": "proven", "checks": {"good": "sampled"}, "capped_by": ["exception", "match-check", "varying", "no-code-checked"]}
+        vary = {"varying": {"good": {"runs": 3, "agree": 2}}}
+        behind = {"shown": "none", "asks": "proven", "criterion": vary, "policy": {"floors": {"match-check": "helper"}}, "separation": {"weakest": "self"},
+                  "amended_criteria": {"2": dict(ordinary, **vary)}, "varying_samples": {"2": {"good": {"verdict": "passed"}}},
+                  "no_code_checked": {"2": {"level": "asserted", "declared": False}}}
+        without = {**behind, "asks": "bounded", "shown": "asserted", "no_code_checked": {}}  # An exception and a match keep this one at `asserted`.
+        granted = {"level": "asserted", "asked": "sampled", "checks": {}, "capped_by": ["exception", "match-check"]}
+        unseen = {"level": "none", "asked": "bounded", "checks": {}, "capped_by": ["no-code-checked"]}
+        two, elsewhere = {"criterion": {"checked_by": ["good", "more"]}}, {"policy": {"floors": {"match-check": "helper"}}, "separation": {"weakest": "self"}}
+        loose = {"criterion": vary, "varying_samples": behind["varying_samples"], "good": {"isolation": "none"}, "policy": {"min_isolation": "enforced"}}
         less = "sampled, and the policy asks for bounded: check good reaches sampled"
-        nothing = ("none, and the policy asks for proven: an accepted exception allows asserted at most, a match below the policy's floor allows asserted at most, "
-                   "an observation allows asserted at most, a check on something that varies allows sampled at most, none of its checks looked at code")
-        for named, gate, words in ((weak, "hard", less), (weak, "Hard", less), (weak, "soft", None), (weak, "deferred", None), (capped, "hard", nothing)):
-            said = low({"2": named}, named["level"], gate)
+        nothing = ("none, and the policy asks for proven: check good reaches sampled, an accepted exception allows asserted at most, a match below the policy's floor "
+                   "allows asserted at most, a check on something that varies allows sampled at most, none of its checks looked at code")
+        for named, given, words in (
+                (weak, {}, less), (weak, {"gate": "Hard"}, less), (weak, {"gate": "soft"}, None), (closed, observed, None), (capped, behind, nothing),
+                (weak, two, less), (weak, elsewhere, less), (weak, {"good": {"non_vacuous": "not-shown"}}, less),
+                ({**weak, "capped_by": ["varying"]}, loose, less + ", a check on something that varies allows sampled at most"),
+                (granted, {**without, "asks": "sampled"}, "asserted, and the policy asks for sampled: an accepted exception allows asserted at most, "
+                                                          "a match below the policy's floor allows asserted at most"),
+                (unseen, {"shown": "none", "no_code_checked": {"2": {"level": "bounded", "declared": False}}}, "none, and the policy asks for bounded: none of its checks looked at code")):
+            said = low({"2": named}, **given)
             readout = json.loads(said.stdout) if said.returncode == 0 else {"intents": [{}]}
             wanted = (["intent i is open", *([f"criterion 2 of intent i shows {words}"] if words else [])], [{"intent": "i", "criterion": "2"}], {"2": named})
             if (readout.get("not_passed_because"), readout.get("criteria_not_shown"), readout["intents"][0].get("below_minimum")) != wanted:
-                problems.append(f"tools/status.py must say of a {gate} criterion below the level the policy asks for what lies behind it: {readout}{said.stderr}")
-        for what, told in (("another level than the one shown", {"2": {**weak, "level": "asserted"}}), ("no more asked for than is shown", {"2": {**weak, "asked": "sampled", "checks": {}, "capped_by": ["exception"]}}),
-                           ("a level off the scale", {"2": {**weak, "asked": "certain"}}), ("a check that isn't linked", {"2": {**weak, "checks": {"other": "sampled"}}}),
-                           ("a check that reaches what is asked for", {"2": {**weak, "checks": {"good": "bounded"}}}), ("no reason", {"2": {**weak, "checks": {}}}),
-                           ("a rule that nobody knows", {"2": {**weak, "capped_by": ["weather"]}}), ("the rules in another order", {"2": {**weak, "capped_by": ["varying", "exception"]}}),
-                           ("a rule twice", {"2": {**weak, "capped_by": ["varying", "varying"]}}), ("a field that nobody knows", {"2": {**weak, "why": "x"}}),
-                           ("a field too few", {"2": {"level": "sampled", "asked": "bounded", "checks": {"good": "sampled"}}}), ("a criterion that is not there", {"3": weak}),
-                           ("nothing at all", {"2": None}), ("a list of names", ["2"])):
-            said = low(told)
+                problems.append(f"tools/status.py must say of a criterion below the level the policy asks for what lies behind it: {given} {readout}{said.stderr}")
+        # Its own reason keeps this one from being met. So nothing is said about its level, and the readout still doesn't count it as shown.
+        for given in ({"good": {"status": "failed"}}, {"good": {"isolation": "none"}, "policy": {"min_isolation": "enforced"}},
+                      {"good": {"non_vacuous": "not-shown"}, "policy": {"non_vacuity": True}}, {"criterion": {"checked_by": []}},
+                      {"criterion": vary, "varying_samples": {"2": {"good": {"verdict": "pending"}}}}, {"gate": "deferred", "deferred_schedule": {"2": {"state": "overdue"}}}):
+            silent, spoken = low(None, "none", **given), low({"2": {**weak, "level": "none", "checks": {"good": "none"}}}, "none", **given)
+            if silent.returncode != 0 or json.loads(silent.stdout)["criteria_not_shown"] != [{"intent": "i", "criterion": "2"}] or spoken.returncode != 1:
+                problems.append(f"tools/status.py must take a word about the level only for a criterion that lacks nothing else: {given} {silent.stderr}{spoken.stdout}")
+        high = low(None, "bounded")
+        if high.returncode != 0 or json.loads(high.stdout)["criteria_not_shown"] != []:
+            problems.append(f"tools/status.py must count a criterion as shown that reaches what the policy asks for: {high.stdout}{high.stderr}")
+        for what, told, given in (
+                ("another level than the one shown", {**weak, "level": "asserted"}, {}), ("another level than the one the policy asks for", {**weak, "asked": "proven"}, {}),
+                ("the level that the policy asks of another gate", {**weak, "asked": "asserted"}, {}), ("a level off the scale", {**weak, "asked": "certain"}, {}),
+                ("nothing, although the criterion shows less", "left out", {}), ("a criterion that shows what the policy asks for", {**weak, "asked": "sampled"}, {"asks": "sampled"}),
+                ("a check that isn't linked", {**weak, "checks": {"good": "sampled", "other": "sampled"}}, {}), ("a check that reaches what is asked for", {**weak, "checks": {"good": "sampled", "more": "bounded"}}, two),
+                ("a check that reaches less than the level shown", {**weak, "checks": {"good": "asserted"}}, {}), ("no reason", {**weak, "checks": {}}, {}),
+                ("an exception that nobody granted", {**weak, "level": "asserted", "checks": {}, "capped_by": ["exception"]}, {"shown": "asserted"}),
+                ("a match below a floor that every act reaches", {**weak, "level": "asserted", "checks": {}, "capped_by": ["match-check"]},
+                 {"shown": "asserted", "policy": {"floors": {"match-check": "helper"}}, "separation": {"weakest": "helper"}}),
+                ("a match below a floor that the policy doesn't set", {**weak, "level": "asserted", "checks": {}, "capped_by": ["match-check"]}, {"shown": "asserted", "separation": {"weakest": "self"}}),
+                ("a check that varies, and none does", {**weak, "capped_by": ["varying"]}, {}), ("an observation of a hard criterion", closed, {"shown": "asserted"}),
+                ("no look at code, and nothing else says so", {**weak, "level": "none", "checks": {}, "capped_by": ["no-code-checked"]}, {"shown": "none"}),
+                ("no look at code beside a check that explains the level", {**weak, "capped_by": ["no-code-checked"]}, {}),
+                ("only a check, and none looked at code", {**weak, "level": "none"}, {"shown": "none", "no_code_checked": {"2": {"level": "sampled", "declared": False}}}),
+                ("no rule for a check that varies", {**capped, "capped_by": ["exception", "match-check", "no-code-checked"]}, behind),
+                ("checks behind an observation", {**closed, "checks": {"good": "asserted"}}, observed), ("no observation behind a deferred one", {**closed, "checks": {"good": "asserted"}, "capped_by": []}, observed),
+                ("another level for a check that varies", {**capped, "checks": {"good": "observed"}}, behind), ("no word about a check that varies", {**capped, "checks": {}}, behind),
+                ("a level that nothing named explains", {**capped, "capped_by": ["varying", "no-code-checked"]}, {**behind, "amended_criteria": {}}),
+                ("no exception, and one is in force", {**capped, "capped_by": ["match-check", "varying", "no-code-checked"]}, behind),
+                ("a rule that allows what is asked for", {**granted, "capped_by": ["exception", "match-check", "varying"]}, {**without, "asks": "sampled"}),
+                ("a rule that nobody knows", {**weak, "capped_by": ["weather"]}, {}), ("the rules in another order", {**capped, "capped_by": ["match-check", "exception", "varying", "no-code-checked"]}, behind),
+                ("a rule twice", {**capped, "capped_by": ["exception", "exception", "match-check", "varying", "no-code-checked"]}, behind), ("a field that nobody knows", {**weak, "why": "x"}, {}),
+                ("a field too few", {"level": "sampled", "asked": "bounded", "checks": {"good": "sampled"}}, {}), ("nothing at all", None, {})):
+            said = low(None if told == "left out" else {"2": told}, **given)
+            if said.returncode != 1 or said.stdout or "native status report refused: i criterion 2: what the report says about the level" not in said.stderr:
+                problems.append(f"tools/status.py took a report whose below_minimum holds {what}: {said.stderr}")
+        for what, told, given in (("a criterion that is not there", {"2": weak, "3": weak}, {}), ("a list of names", ["2"], {}), ("nothing, and the report gives no levels", None, {"shown": None})):
+            said = low(told, **given)
             if said.returncode != 1 or said.stdout or "native status report refused:" not in said.stderr:
                 problems.append(f"tools/status.py took a report whose below_minimum holds {what}")
         for focused_report, expected_pairs in ((report, project), (fully_shown, [])):
@@ -20380,11 +20433,12 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         bad = "x\nproject passed\x1b[2K\x9b2K\u2028"
         answer = copy.deepcopy(self.ANSWER)
         judged, report = answer["judged"], answer["report"]
-        judged["policy"]["required"] = [bad + "lost"]
-        judged["intents"] = {bad: {"criteria": {bad: {"gate": "hard", "checked_by": []}, bad + "low": {"gate": "hard", "checked_by": [bad]}}}}
+        judged["policy"] |= {"required": [bad + "lost"], "min_shown": {"hard": "proven"}}
+        judged["intents"] = {bad: {"criteria": {bad: {"gate": "hard", "checked_by": []}, bad + "low": {"gate": "hard", "checked_by": [bad + "three"]}}}}
         report["intents"] = {bad: {**report["intents"]["0001"], "status": "draft", "criterion_levels": {bad: "none", bad + "low": "none"},
-                                   "below_minimum": {bad + "low": {"level": "none", "asked": "proven", "checks": {bad: "none"}, "capped_by": []}}}}
-        report["obligations"] = {bad: {"status": "unknown", "reason": "never-run"}, bad + "two": {"status": "conflict", "trusted_base": {"items": [bad], "stated": True}}}
+                                   "below_minimum": {bad + "low": {"level": "none", "asked": "proven", "checks": {bad + "three": "none"}, "capped_by": []}}}}
+        report["obligations"] = {bad: {"status": "unknown", "reason": "never-run"}, bad + "two": {"status": "conflict", "trusted_base": {"items": [bad], "stated": True}},
+                                 bad + "three": {"status": "passed"}}
         answer |= {"project_status": "unknown", "policy_not_applied": [bad], "not_checkable": [bad], "counts": {**self.COUNTS, "obligations": 2, "checked": 2, "error": 1, "refused": 1},
                    "not_checkable_why": [{"binding": bad, "name": bad, "code": bad, "detail": bad}], "not_matched": [{"intent": bad, "criterion": bad, "pattern": bad}],
                    "trusted_base": [{"binding": bad, "provider": bad, "items": [bad, bad + "two"]}],
@@ -20392,7 +20446,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         told = self.said("run", answer=answer)[1]
         self.assertEqual([line for line in told.splitlines() if "\x9b" in line or line.startswith("project")], ["project unknown"])
         self.assertTrue(all(char.isprintable() or char == "\n" for char in told))
-        self.assertEqual(told.count("x\\nproject passed"), 26)
+        self.assertEqual(told.count("x\\nproject passed"), 27)
         self.site(kernel=[sys.executable, "kernel.py"], executor=[], tools=[], providers={}, reference_line=bad)
         self.assertEqual(self.said("status", answer={**self.ANSWER, "policy_comparison": {}})[1].splitlines()[-1], "policy compared with nothing: refs/heads/x\\nproject passed\\x1b[2K\\x9b2K\\u2028 is not here")
         for words, answer in ((("status", "--json"), answer), (("ask", "status", "policy.toml"), {"detail": bad})):
@@ -20529,8 +20583,12 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
     def test_a_criterion_below_the_level_that_the_policy_asks_for_says_why(self):
         def lines(shown: str, asked: str, checks: dict, *rules: str) -> list[str]:
             answer = copy.deepcopy(self.ANSWER) | {"project_status": "unknown"}
-            answer["report"]["intents"]["0001"].update(status="open", criterion_levels={"1": shown}, shown={"level": shown, "weakest_criterion": "1"},
-                                                       below_minimum={"1": {"level": shown, "asked": asked, "checks": checks, "capped_by": list(rules)}})
+            judged, intent = answer["judged"], answer["report"]["intents"]["0001"]
+            judged["policy"] |= {"min_shown": {"hard": asked}, "floors": {"match-check": "helper"}}
+            intent.update(status="open", criterion_levels={"1": shown}, shown={"level": shown, "weakest_criterion": "1"},
+                          below_minimum={"1": {"level": shown, "asked": asked, "checks": checks, "capped_by": list(rules)}})
+            if "exception" in rules:
+                intent["amended_criteria"] = judged["intents"]["0001"]["criteria"]
             told = self.said("status", answer=answer)[1].splitlines()
             self.assertEqual("intent 0001 open, not shown: criterion 1", told[1])
             return [line for line in told if line.startswith("  criterion ")]
