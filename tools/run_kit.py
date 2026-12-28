@@ -132,11 +132,11 @@ def judge_whole(steps: list, results: list) -> list[str]:
     if any(not isinstance(places, list) or not places or any(not isinstance(place, list) or not place or any(not isinstance(name, str) for name in place)
                                                              for place in places) for _, _, _, places in named):
         raise ValueError("`whole` must be a list of places, each of them a list of names")
-    ever = {place[-1] for _, expect, _, places in named for place in places if at(expect, place) is not ABSENT}
+    ever = {tuple(place) for _, expect, _, places in named for place in places if at(expect, place) is not ABSENT}
     differences = []
     for number, expect, result, places in named:
         for place in places:
-            if place[-1] not in ever:
+            if tuple(place) not in ever:
                 raise ValueError(f"no step expects anything at {'/'.join(place)}, so a misspelt place would pass as well")
             wanted, found = at(expect, place), at(result, place)
             if not isinstance(at(result, place[:-1]), dict) or not same(found, wanted):

@@ -5918,6 +5918,14 @@ def gap_kit_judge_is_strict() -> None:
         except ValueError:
             continue
         problems.append(f"kit judge: a step that compares {places!r} as it stands must be unfinished, as nobody could tell a misspelt place")
+    # The place of another object isn't this one, although its last name is the same.
+    beside = {"steps": [exact["steps"][0], {"do": {}, "expect": {"o1": {}, "o2": {}}, "whole": [["o2", "named"]]}]}
+    try:
+        run_kit.judge(beside, json.dumps({"results": [one, {"o1": {"named": {"c2": 1}}, "o2": {}}]}))
+    except ValueError:
+        pass
+    else:
+        problems.append("kit judge: a step that compares the place of another object, at which no step expects anything, must be unfinished")
 
 
 def gap_kit_judge_reads_the_selected_artifact() -> None:
