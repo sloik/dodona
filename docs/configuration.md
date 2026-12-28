@@ -173,12 +173,32 @@ One thing here is unsettled, and one is settled for the kernels:
 
 How policy is protected from the agent it constrains is not decided. The format of the policy file, whether TOML with the keys of [policy.schema.json](../protocol/policy.schema.json) or JSON, is not decided; the file name `policy.toml` suggests the former.
 
+### Ask for a level
+
+A policy can say how strong the evidence behind a criterion has to be, by the criterion's gate ([decision 0097](../decisions/0097-a-policy-asks-for-a-level-by-gate-and-a-report-shows-where-each-level-comes-from.md)):
+
+```toml
+[minimum.shown]
+hard = "bounded"
+soft = "sampled"
+```
+
+The words are the levels of a report, the weakest first: `none`, `asserted`, `observed`, `sampled`, `bounded`, `proven`. A criterion that shows less than its gate asks for isn't counted in the score, and a hard one keeps its intent `open`. Its checks stay `passed`, and `run` doesn't repeat them. The report names each such criterion in `below_minimum`, with what keeps it there: the checks that reach less, and the rules that allow no more. A gate that you leave out asks for nothing, and so does `none`.
+
+Some levels can't be reached, whatever the checks are:
+
+- **A criterion on something that varies** shows `sampled` at most.
+- **A deferred criterion** shows `none` until an observation closes it, and `asserted` after that. A higher level only keeps the deferred criteria out of the score. It keeps no intent from being `fulfilled`. `tools/use.py` says so when a policy asks for one.
+- **A criterion with an accepted exception**, or with a match below the policy's floor, shows `asserted` at most.
+- **A criterion that no check of code stands behind** shows `none` until its owner has confirmed that it isn't about code. After that it shows what its checks reach.
+
 ### When a newer dodona judges the same project differently
 
 A changed rule can move a project's status although nothing in the project changed. Each such change from decision 0074 on is listed here.
 
 | What changed | What it can move | How to keep it as it was |
 |---|---|---|
+| A policy's `minimum.shown` is applied: a criterion counts only at the level that the policy asks of its gate. No rule read that field. `minimum.strength_rank`, which no rule read either, is gone ([decision 0097](../decisions/0097-a-policy-asks-for-a-level-by-gate-and-a-report-shows-where-each-level-comes-from.md)) | A project whose policy sets `minimum.shown` was always `unknown`. It can be `passed` now, but only if each hard criterion shows the level that is asked for. If one shows less, its intent is `open`, and the report says why. A policy with `minimum.strength_rank` is refused, so its project gets no report | Take `minimum.shown` out of the policy. Without it, or with `none`, no level holds anything back. `minimum.strength_rank` can't be kept. If you need what it asked for, [ask for a level](#ask-for-a-level) |
 | A check says whether it looked at code, with the kind `check`, or at a specification alone, such as a model, with the kind `specification`. A criterion with a check of a specification, and none that looked at code, shows no level. It showed the level of the model ([decision 0099](../decisions/0099-a-check-says-whether-it-judged-a-specification-or-code.md)) | Once a provider says `specification` for a check, as the model checker's provider in this repository now does, that check runs again, and each goal that names it is a `draft` until it is confirmed again. A project whose only doubt was that such a criterion declares `specification-code` not applicable is `passed` now. An obligation of the kind `build` or `conformance` isn't checked any more. A project gets no report (`bad-answer`) if a provider gives a kind that the protocol doesn't know, a planted defect of another kind than its check, or a criterion whose `not_applicable` isn't a list of known links, each once | Nothing moves as long as your providers say `check` for all their checks and no goal declares anything. If a criterion is about the specification itself, write `"not_applicable": ["specification-code"]` into it and confirm the goal. It shows the level of its models again then |
 | A confirmation covers what each check is, and not only its name. Where a name doesn't say whether the check is a planted defect, and of which check, the goal's baseline says it ([decision 0104](../decisions/0104-a-confirmation-covers-what-each-check-is-and-not-only-its-name.md)) | A goal with a planted defect that isn't called `CHECK::defect:NAME` is a `draft` until it is confirmed again. Results stay valid, except the samples of a criterion with `varying`. From then on a goal also becomes a `draft` when one of its checks turns into a planted defect or back | It can't be kept. Confirm the goal again, once. New names wouldn't help, because a confirmation covers the names too |
 | A provider's message holds only the fields that its schema names, and so does the platform in the site file. A kernel passed over any other ([decision 0103](../decisions/0103-a-field-that-nobody-knows-in-a-providers-message-is-refused.md)) | A project gets no report if a provider's manifest or index, or the site's platform, holds another field: `status` and `run` answer `bad-manifest`, `bad-answer` or `bad-input`, and say which field it is. A check whose own answer holds one is refused, so it has no answer. One way to get there is a run that hands back an entry of the request's `tools` whole, with its `version` | It can't be kept. Correct the name or take the field out. If that changes a provider, its checks run again |
