@@ -7864,10 +7864,12 @@ def gap_native_status_lists_unshown_criteria() -> None:
         for what, given in (("fails", {"good": {"status": "failed"}}), ("has nothing behind it", {"criterion": {"checked_by": []}}), ("waits for an observation", {"gate": "deferred"}),
                             ("has an exception", {"shown": "observed", "amended_criteria": {"2": ordinary}}), ("an observation has closed", {**observed, "shown": "observed"}),
                             ("rests on a check that varies", {"shown": "bounded", "criterion": vary, "varying_samples": behind["varying_samples"]}),
-                            ("rests on one that varies, under an exception", {"shown": "sampled", "varying_samples": behind["varying_samples"], "amended_criteria": behind["amended_criteria"]})):
-            said = low(None, asks="none", **given)
-            if said.returncode != 1 or said.stdout or "native status report refused: i criterion 2: what the report says about its level doesn't follow" not in said.stderr:
-                problems.append(f"tools/status.py took a report with too high a level for a criterion that {what}: {said.stdout}{said.stderr}")
+                            ("rests on one that varies, under an exception", {"shown": "sampled", "varying_samples": behind["varying_samples"], "amended_criteria": behind["amended_criteria"]}),
+                            ("has more matches than acts that are apart", {**enough, "separation": {"weakest": "helper", "apart_or_better": 0}})):
+            for asks in ("none", "asserted", "observed"):
+                said = low(None, asks=asks, **given)
+                if said.returncode != 1 or said.stdout or "native status report refused: i criterion 2: what the report says about its level doesn't follow" not in said.stderr:
+                    problems.append(f"tools/status.py took a report with too high a level for a criterion that {what}, where the policy asks for {asks}: {said.stdout}{said.stderr}")
         # A criterion that isn't met is missing in the score. A hard one keeps the intent from being delivered, and one without its observation from being fulfilled.
         waiting, soft = {"gate": "deferred", "deferred_schedule": {"2": {"state": "waiting"}}}, {"gate": "soft"}
         def tree(own: bool, met: int) -> subprocess.CompletedProcess:

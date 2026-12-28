@@ -402,7 +402,12 @@ def level_follows(report: dict, intent: str, ident: str, criterion: dict, loose:
     less, observed, whole = scale[:scale.index(asked)], gate_in_force(criterion) == "deferred", lacks_only_a_level(report, intent, ident, criterion, loose)
     links = [] if observed else criterion["checked_by"]
     varying, no_code = [link for link in links if link in criterion.get("varying", {})], result.get("no_code_checked", {}).get(ident, {"declared": True})
-    holds = {"exception": ident in result.get("amended_criteria", {}), "observation": observed, "varying": bool(varying), "no-code-checked": not no_code["declared"]}
+    grades, matches, apart = project_status.LEVELS, len(criterion["checked_by"]), result.get("separation", {})
+    floor = grades.index(policy.get("floors", {}).get("match-check", "self"))
+    maybe_low = matches > 0 and apart.get("weakest") in grades[:floor]
+    too_few = maybe_low and floor >= grades.index("apart") and apart.get("apart_or_better", matches) < matches
+    holds = {"exception": ident in result.get("amended_criteria", {}), "match-check": too_few, "observation": observed, "varying": bool(varying),
+             "no-code-checked": not no_code["declared"]}
     allowed = [CAPS[word][0] for word in holds if holds[word]] if whole else ["none"]
     if shown is not None and any(scale.index(shown) > scale.index(level) for level in allowed):
         return False
@@ -414,10 +419,7 @@ def level_follows(report: dict, intent: str, ident: str, criterion: dict, loose:
     checks, rules = told["checks"], told["capped_by"]
     if not isinstance(checks, dict) or not isinstance(rules, list) or not all(level in less for level in checks.values()):
         return False
-    grades, matches, apart = project_status.LEVELS, len(criterion["checked_by"]), result.get("separation", {})
-    floor = grades.index(policy.get("floors", {}).get("match-check", "self"))
-    too_few = floor >= grades.index("apart") and apart.get("apart_or_better", matches) < matches
-    holds["match-check"] = matches > 0 and apart.get("weakest") in grades[:floor] and (too_few or "match-check" in rules)
+    holds["match-check"] = too_few or maybe_low and "match-check" in rules
     if rules != [word for word, (allows, _) in CAPS.items() if holds[word] and allows in less]:
         return False
     if not checks.keys() <= set(links) or any(checks.get(link) != ("sampled" if "sampled" in less else None) for link in varying):
