@@ -164,7 +164,7 @@ These are inputs for #369. None changes a schema or a decision.
 | Free-text assumptions | **Leave out** as the only form | Rewording looks like a new assumption, and a program cannot judge it |
 | One summary word for the whole result | **Leave out** | `selected_unit_verified` reads as more than it says. The counterexample earns it too |
 | Anneal's field names and tiers in the kernel | **Leave out** | The kernel [names no tool](../../AGENTS.md). They belong in a provider |
-| Anneal as a dependency | **Leave out** | Out of scope here. It is alpha software for one platform, and [decision 0064](../../decisions/0064-qualifying-verification-technologies.md), still proposed, asks for more than this study shows |
+| Anneal as a dependency | **Leave out** | Out of scope here. It is alpha software for one platform, and [decision 0064](../../decisions/0064-qualifying-verification-technologies.md) asks for more than this study shows |
 
 ## What stays unknown
 
