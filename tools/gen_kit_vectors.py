@@ -45,11 +45,18 @@ def core_keys() -> None:
     def one_digest_each(p):
         for name in ("specified_by", "targets", "closure"):
             p["inputs"][name] = canonical.identity(p["inputs"][name])
+
+    def each_file_in_its_role(p):  # Decision 0100: the lists of such a check are made from path and content, and each is one digest.
+        roles = {"specified_by": [("a.spec", "spec a")], "mapping": [("m.map", "map m")], "targets": [("a.code", "code a")]}
+        lists = dict(roles, closure=[file for files in roles.values() for file in files] + [("b.lib", "lib b")])
+        p["kind"] = "conformance"
+        for name, files in lists.items():
+            p["inputs"][name] = canonical.identity(canonical.sort_set([canonical.identity({"path": path, "identity": ident(text)}) for path, text in files]))
     for name, change in [("the same with a different tool", lambda p: p["inputs"]["tools"].__setitem__(0, {"name": "checker", "digest": ident("checker 2")})),
                          ("the same expecting a violation", lambda p: p["inputs"].__setitem__("expect", "violated")),
                          ("the same from a newer provider", lambda p: p["provider"].__setitem__("version", "1.0.1")),
                          ("the same with one digest for each of its lists", one_digest_each),
-                         ("a conformance check with a mapping", lambda p: (p.__setitem__("kind", "conformance"), p["inputs"].__setitem__("mapping", [ident("map m")])))]:
+                         ("a conformance check with a mapping", each_file_in_its_role)]:
         variant = copy.deepcopy(base)
         change(variant)
         accept.append((name, variant))

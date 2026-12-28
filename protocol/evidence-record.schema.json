@@ -373,6 +373,38 @@
         "provider"
       ],
       "additionalProperties": false,
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "conformance"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "inputs": {
+            "required": [
+              "mapping"
+            ],
+            "properties": {
+              "mapping": {
+                "$ref": "common.schema.json#/$defs/identity"
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "inputs": {
+            "not": {
+              "required": [
+                "mapping"
+              ]
+            }
+          }
+        }
+      },
       "properties": {
         "obligation": {
           "$ref": "common.schema.json#/$defs/identity"
@@ -387,6 +419,7 @@
           ]
         },
         "inputs": {
+          "type": "object",
           "description": "The record's `inputs` object, whole, without `platform`."
         },
         "provider": {

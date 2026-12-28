@@ -253,6 +253,7 @@ def evidence_strength_problems(validator) -> list[str]:
         "origin": {"writer": "fixture"}, "runs": [{"exit_status": 0, "output": digest, "tools_ran": []}],
     }
     problems = []
+    key = validator.evolve(schema={"$ref": validator.schema["$id"] + "#/$defs/core_key_preimage"})
     lists = {name: digest for name in ("specified_by", "targets", "closure")}  # one digest for each list (decision 0086)
     stated = dict(record, kind="check", strength={"class": "test", "rank": "sampled"})
     for label, inputs, valid in (("one digest for each list", lists, True), ("a cut digest for its targets", {"targets": digest[:-1]}, False)):
@@ -272,6 +273,12 @@ def evidence_strength_problems(validator) -> list[str]:
         for label, wrong_inputs in wrong_mappings(kind, record["inputs"], digest):  # decision 0100, rule 5
             if validator.is_valid(dict(valid, inputs=wrong_inputs)):
                 problems.append(f"evidence {kind} {label}: accepted by evidence-record.schema.json")
+            if key.is_valid({"obligation": digest, "kind": kind, "inputs": wrong_inputs, "provider": record["provider"]}):
+                problems.append(f"the key of the kind `{kind}` {label}: accepted by evidence-record.schema.json")
+    vectors = json.loads((ROOT / "conformance/vectors/core-key.json").read_text(encoding="utf-8"))["accept"]
+    problems.extend(f"the key vector `{one['name']}`: refused by evidence-record.schema.json" for one in vectors if not key.is_valid(one["preimage"]))
+    if not {"check", "conformance"} <= {one["preimage"]["kind"] for one in vectors}:
+        problems.append("the key vectors: none of them is a conformance check, or none is a check")
     return problems
 
 

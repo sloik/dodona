@@ -30,10 +30,10 @@ A line that is no message of this protocol, a mismatched `id`, an answer that ar
 | `intent.index` | Intent and amendment files, and the obligations every binding enumerated | Intents: the whole text, owner, worker, criteria with the obligations that check each, gates, children, what each touches, and for a criterion with project scopes the scopes and the authored patterns each link matched (the schema requires `patterns` on every link of a scoped criterion and forbids them otherwise). A criterion without scopes can name in `unmatched` the authored patterns that match no obligation, so that the report can ([decision 0082](../decisions/0082-a-report-says-why-something-was-refused-missed-or-left-without-an-answer.md)); amendments |
 | `decision.index` | Decision files | Decision nodes: status, governed names, supersedes |
 | `definition.index` | Claimed files | Definitions: name, identity, dependencies, granularity, materialising files |
-| `obligation.enumerate` | A binding and its indexed definitions | Obligations: name, specified-by, targets, kind, expectation, planted-defect link, configuration, the files a check may read |
-| `obligation.check` | One obligation with its inputs materialised | A run description, or a final verdict with evidence |
+| `obligation.enumerate` | A binding and its indexed definitions | Obligations: name, specified-by, targets, the mapping of a conformance check, kind, expectation, planted-defect link, configuration, the files a check may read |
+| `obligation.check` | One obligation of the kind `check` or `specification`, with its inputs materialised | A run description, or a final verdict with evidence |
 | `artifact.build` | A build obligation with its inputs materialised | A run description, or final output identities |
-| `conformance.check` | A specification, an implementation or artifact, a mapping | A run description, or a final verdict with method and trusted base |
+| `conformance.check` | One obligation of the kind `conformance`, with its inputs materialised. It names the files of the specification, of the code and of the mapping between them ([decision 0100](../decisions/0100-a-conformance-check-ties-code-to-its-specification-and-names-its-mapping.md)) | As for `obligation.check`; the class of its strength is the method |
 | `run.submit` | `submit` with a key and run description, or `poll` and `cancel` with a handle | The accepted handle or the current outcome |
 | `tool.resolve` | Tool name, constraint, platform | Version, tree digest, requirements, upstream source; on request, the tree |
 | `store.blob` | An identity, or a file | A file, or an identity |

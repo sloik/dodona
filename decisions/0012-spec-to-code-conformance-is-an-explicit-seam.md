@@ -29,6 +29,8 @@ Evidence class and method are provider-named, so a new kind of tool needs no ker
 - A weak conformance method is visible as weak.
 - Where specification and code are the same language, the provider reports `proof` with a small trusted base; the seam remains, and is simply cheap.
 
+[Amended by 0100](0100-a-conformance-check-ties-code-to-its-specification-and-names-its-mapping.md), once that record is accepted and built: the seam needs at least one file for the specification, one for the code and one for what ties them, and no file in two of these roles. A proof whose specification and code share a file is a check of code against its own contract.
+
 ## Alternatives rejected
 
 - Treat a passing model as covering the code: the central false claim this project exists to prevent.

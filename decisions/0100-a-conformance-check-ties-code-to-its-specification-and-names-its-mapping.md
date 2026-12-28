@@ -14,18 +14,17 @@ governs:
   - protocol/evidence-record.schema.json
   - protocol/messages.schema.json
   - protocol/project-evidence.schema.json
-  - protocol/project-status.schema.json
-  - protocol/provider-manifest.schema.json
   - records/confirmation-brief.md
 supersedes: []
 amends:
+  - "0012"
   - "0086"
   - "0099"
 ---
 
 # 0100. A conformance check ties code to its specification, and names the files that map them
 
-It carries out [decision 0012](0012-spec-to-code-conformance-is-an-explicit-seam.md), which is still `proposed` and has to be accepted before this one or with it. It amends [decision 0086](0086-an-answer-may-leave-its-file-lists-out-and-a-key-holds-one-digest-for-each-list.md), rules 1 and 2: what an obligation of this kind targets when it doesn't say so, and what its key holds. It also amends [decision 0099](0099-a-check-says-whether-it-judged-a-specification-or-code.md), rule 7: somebody asks for this kind of check now.
+It carries out [decision 0012](0012-spec-to-code-conformance-is-an-explicit-seam.md), which is still `proposed` and has to be accepted before this one or with it, and amends it in one point: a specification and its code have to stand in files of their own. It amends [decision 0086](0086-an-answer-may-leave-its-file-lists-out-and-a-key-holds-one-digest-for-each-list.md), rules 1 and 2: what an obligation of this kind targets when it doesn't say so, and what its key holds. It also amends [decision 0099](0099-a-check-says-whether-it-judged-a-specification-or-code.md), rule 7: somebody asks for this kind of check now.
 
 ## Context
 
@@ -79,7 +78,7 @@ Each step looks at every obligation of the answer before the next one begins, as
 
 The rules on planted defects ([decision 0102](0102-a-planted-defect-is-of-a-check-in-its-own-providers-answer.md)) hold as they are. A planted defect has the kind of the check that it names, so one of a conformance check names a mapping too.
 
-`dodona check` refuses a `mapping` that breaks step 1 as `bad-input`, and one that breaks step 4 as `unknown-file`, before it starts the provider.
+`dodona check` fills nothing in, because its caller writes every list out. It refuses what breaks step 1 or step 3 as `bad-input`, for any kind, and then what breaks step 4 as `unknown-file`, before it starts the provider.
 
 ## What can change for a project
 
@@ -98,13 +97,14 @@ No result goes stale: the keys of all other kinds stay as they are.
 ## What this does not decide
 
 - **A proof against a contract that nobody has tied to the model.** It is a check of code against its own contract, so its kind is `check`. How the kit makes sure of that belongs to [#322](https://github.com/sloik/dodona/issues/322), which is parked.
+- **A proof whose specification and code share a file.** Decision 0012 says that the seam stays there too, and is cheap. But a kernel sees the roles only in the lists of files, and one file in two roles tells it nothing. So for now such a proof is a `check` as well. It can be a conformance check once the specification, the code and what ties them have files of their own.
 - **Builds.** Where a compiled program runs, a build ties it to its source, and no kernel asks for builds yet.
 - **Files with the same text in other keys.** The key of a `check` holds only the content of `specified_by` and `targets`. If two files with the same text change places there, no key changes. To mend that, every key would have to change once.
 - **Claim C37.** It compares both kernels with the answers of two models, state by state, and stays outside the project's own report. Three things are missing: the list of states has to be tied to the model that it was made from, an unfinished comparison has to end differently from a wrong answer, and the first kernel is a compiled program, so it needs a build.
 
 ## What it costs
 
-- The contract, the schemas of the messages, the manifest, the evidence and the report, both kernels, the reference and the provider kit change. Asking, reading the answer and the limit on the rank are fixed to `obligation.check` in all of them. Claim C37 binds some of these files, so it needs a recorded run.
+- The contract, the schemas of the messages and of the evidence, both kernels, the reference and the provider kit change. Asking, reading the answer and the limit on the rank are fixed to `obligation.check` in all of them. Claim C37 binds some of these files, so it needs a recorded run.
 - The kit's one key of this kind changes. Its `mapping` is a list there, from before decision 0086.
 - **A first provider comes with it, in a pull request of its own.** It replays the checkout example, so that these rules are tried on something real before anybody accepts them.
 
@@ -115,6 +115,7 @@ No result goes stale: the keys of all other kinds stay as they are.
 - **`obligation.check` serves this kind too.** Then a verifier gets questions that it can't answer, and a manifest can't give the two kinds of answers a strength of their own.
 - **A mapping is an input like any other.** Then an obligation that leaves out `targets` targets its mapping, a run may leave it out without a word, and nobody can see from the report which files tie the two sides.
 - **A side may be empty.** Then a check of the mapping alone would count as a check of code.
+- **A confirmation covers the mapping.** If the baseline held the names of its files, a confirmation would end when a file is renamed, and stay when its text changes, which is what matters. If it held their content, it would end with every function that gets another name. The files of a test aren't covered either, for the same reason: they change with the code. So a changed mapping ends results and no confirmation. To add it later would end the confirmation of each goal that has such a check, and today there is none.
 
 ## Cases and planted defects
 
@@ -122,7 +123,7 @@ No result goes stale: the keys of all other kinds stay as they are.
 - **The key:** a mapping that changed after the pass; two files with the same text that change places between each two of the three lists; targets left out and written out.
 - **The run:** a binding or a manifest without the capability, and the same with a result that counts; a provider that offers `conformance.check` and no `obligation.check`; one session with a check of each kind, one after the other; a run that leaves out the mapping; a rank that is allowed for `obligation.check` and not for this one, and the other way round; another class than the manifest's; `documented`; a varying criterion.
 - **The report:** a criterion with a model check and a conformance check; one with a conformance check alone; one that rests on `documented`; the mapping's files beside the key.
-- **`dodona check`:** the same exchange for one obligation, with a mapping that is missing, empty, given for another kind, not among the inputs, or left out of a run.
+- **`dodona check`:** the same exchange for one obligation, with a mapping that is missing, empty, given for another kind, not among the inputs, or left out of a run; each list unsorted and with a file twice; a side without a file; a file on two sides.
 - **Planted defects in both kernels:** `obligation.check` is asked instead; the key leaves the mapping out, says `check`, or holds only the content; the limit of the other capability counts; a mapping file becomes a target; a side without a file is taken, and so is a file on two sides; a list that isn't sorted is taken; a mapping that isn't an input is taken; a run without the mapping is taken; the report leaves the files out.
 
 ## What would show this wrong
