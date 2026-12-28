@@ -626,7 +626,7 @@ test('the run keeps the enumeration session of a checking binding, as it was; a 
     assert.deepEqual(kept.provider, ran.snapshot.judged.obligations.a1.preimage.provider);
     assert.deepEqual(kept.tools, [CHECKER]);
     assert.equal(kept.platform, asked.site.platform);
-    assert.equal(kept.offers_check, true);
+    assert.deepEqual(kept.checks_under, ['obligation.check']);
     assert.equal(kept.child.hasExited, false, 'the kept provider is still running');
 
     let by = messagesByProcess(log);
@@ -805,7 +805,7 @@ function keptSession(binding, answers, change = {}, pending = false) {
     tools: [CHECKER],
     platform: PLATFORM,
     deadline_ms: 1000,
-    offers_check: true,
+    checks_under: ['obligation.check'],
     ...change,
   };
 }
@@ -858,12 +858,40 @@ test('checks on two bindings take each its own session and its own ids', async (
 
 test('a binding that does not check, or whose manifest does not offer it, is refused with nothing sent', async () => {
   const offering = keptSession('alpha', []);
-  const unoffered = keptSession('zeta', [], { offers_check: false });
+  const unoffered = keptSession('zeta', [], { checks_under: [] });
   for (const planned of [{ binding: 'listonly', name: 'a1' }, { binding: 'zeta', name: 'a1' }]) {
     assert.deepEqual(await startCheck([offering, unoffered], planned, os.tmpdir()), { check: null, step: { outcome: 'refused', reason: 'check-not-offered' } });
   }
   assert.deepEqual([offering.sent, unoffered.sent], [[], []]);
   assert.deepEqual([offering.next_id, unoffered.next_id], [2, 2]);
+});
+
+test('a conformance check is asked for under its own capability, and held to the strength given for that one (decision 0100)', async () => {
+  const compares = { ...obligation('c1', 'm/a.txt'), kind: 'conformance', mapping: ['m/b.txt'], inputs: ['m/a.txt', 'm/b.txt', 'm/c.txt'], targets: ['m/c.txt'] };
+  const manifest = { ...MANIFEST, capabilities: [...MANIFEST.capabilities, { capability: 'conformance.check', strength: { class: 'replay', rank: 'sampled' } }] };
+  const files = [FILE_A, FILE_B, { path: 'm/c.txt', identity: `sha256:${'3'.repeat(64)}` }];
+  const both = { checks_under: ['obligation.check', 'conformance.check'], manifest, obligations: [obligation('a1', 'm/a.txt'), compares], request: { binding: 'zeta', definitions: [], files } };
+  const under = (capability, body) => (request) => ({ message: { type: 'result', id: request.id, capability, body } });
+  const run = { ...RUN, inputs: files };
+  const start = async (answers, change = {}) => {
+    const session = keptSession('zeta', answers, { ...both, ...change });
+    return { session, ...await startCheck([session], { binding: 'zeta', name: 'c1' }, os.tmpdir()) };
+  };
+  for (const [strength, ends] of [[{ class: 'replay', rank: 'sampled' }, { outcome: 'final', verdict: 'passed', strength: { class: 'replay', rank: 'sampled' } }],
+    [{ class: 'replay', rank: 'bounded' }, { outcome: 'refused', reason: 'strength-above-ceiling' }], [{ class: 'c', rank: 'sampled' }, { outcome: 'refused', reason: 'strength-class-mismatch' }]]) {
+    const { session, check, step } = await start([under('conformance.check', { next: run }), under('conformance.check', { final: { verdict: 'passed', strength } })]);
+    assert.equal(step.outcome, 'next');
+    assert.deepEqual(await exchange(check, { op: 'run.result', check: '2', run: 1, report: {} }), ends);
+    assert.deepEqual(session.sent.map((m) => m.capability), ['conformance.check', 'conformance.check']);
+    assert.deepEqual(session.sent[0].body.obligation.mapping, ['m/b.txt']);
+  }
+  // A run holds the mapping like every other file that the obligation names.
+  assert.deepEqual((await start([under('conformance.check', { next: { ...run, inputs: [files[0], files[2]] } })])).step, { outcome: 'refused', reason: 'missing-input' });
+  await assert.rejects(start([under('obligation.check', { next: run })]), (error) => error instanceof Stop && error.reason === 'wrong-capability');
+  // Whoever offers one of the two is not asked under the other.
+  assert.deepEqual((await start([], { checks_under: ['obligation.check'] })).step, { outcome: 'refused', reason: 'check-not-offered' });
+  const comparing = keptSession('zeta', [], { ...both, checks_under: ['conformance.check'] });
+  assert.deepEqual((await startCheck([comparing], { binding: 'zeta', name: 'a1' }, os.tmpdir())).step, { outcome: 'refused', reason: 'check-not-offered' });
 });
 
 test('a rule broken refuses one check; the session goes on', async () => {
@@ -1090,7 +1118,7 @@ test('batches: a check gets at most eight runs; the ninth it asks for refuses it
 test('batches: a check refused at its start, or by a rule, takes no run; a session that breaks refuses all', async () => {
   // Not offered, and a final with no run: neither is in any batch.
   const { sessions } = twoSessions([answering({ final: FINAL })], []);
-  sessions[1].offers_check = false;
+  sessions[1].checks_under = [];
   const { execute, batches } = scripted((runs) => reportsFor(runs));
   assert.deepEqual(await checkAll(sessions, PLAN_TWO, os.tmpdir(), execute), [
     { binding: 'alpha', name: 'a1', outcome: 'refused', reason: 'verdict-without-run' },

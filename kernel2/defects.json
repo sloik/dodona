@@ -76,8 +76,8 @@
       "name": "check accepts a reply to the previous continuation",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "    const wrong = answerProblem(answer.message, String(sent));",
-      "replace": "    const previous = String(sent - 1);\n    const expected = sent > 2 && answer.message.id === previous ? previous : String(sent);\n    const wrong = answerProblem(answer.message, expected);",
+      "find": "    const wrong = answerProblem(answer.message, String(sent), capability);",
+      "replace": "    const previous = String(sent - 1);\n    const expected = sent > 2 && answer.message.id === previous ? previous : String(sent);\n    const wrong = answerProblem(answer.message, expected, capability);",
       "witness": "run_check_cases: replays-a-continuation-id (exited) [38debd36676eeefd]"
     },
     {
@@ -1604,7 +1604,7 @@
       "witness": "run_check_cases: well-behaved (exited) [047501b4f94d08f9]",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "  if (!namedFiles(request.obligation).every((file) => given.has(file))) return refused('unknown-file');\n",
+      "find": "  if (!rules.namedFiles(request.obligation).every((file) => given.has(file))) return refused('unknown-file');\n",
       "replace": ""
     },
     {
@@ -1636,8 +1636,8 @@
       "witness": "run_check_cases: unknown-ceiling (exited) [d46457a9609e041a]",
       "model_case": "(host checks)",
       "file": "host-rules.js",
-      "find": "isString(check.strength.class) && RANKS.includes(check.strength.rank))",
-      "replace": "isString(check.strength.class))"
+      "find": "isString(strength.class) && RANKS.includes(strength.rank))",
+      "replace": "isString(strength.class))"
     },
     {
       "name": "manifest: a tool's name may hold any character",
@@ -1660,15 +1660,15 @@
       "witness": "run_check_cases: provider-error (exited) [3006db65eedaf637]",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "  if (message.type === 'error') return 'provider-error';\n  if (message.type !== 'result') return 'unexpected';\n  if (message.capability !== 'obligation.check') return 'wrong-capability';",
-      "replace": "  if (message.type !== 'result' && message.type !== 'error') return 'unexpected';\n  if (message.capability !== 'obligation.check' && message.type !== 'error') return 'wrong-capability';"
+      "find": "  if (message.type === 'error') return 'provider-error';\n  if (message.type !== 'result') return 'unexpected';\n  if (message.capability !== capability) return 'wrong-capability';",
+      "replace": "  if (message.type !== 'result' && message.type !== 'error') return 'unexpected';\n  if (message.capability !== capability && message.type !== 'error') return 'wrong-capability';"
     },
     {
       "name": "check: an answer's capability is not compared",
       "witness": "run_check_cases: answers-another-capability (exited) [24a3f94a495956c1]",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "  if (message.capability !== 'obligation.check') return 'wrong-capability';\n",
+      "find": "  if (message.capability !== capability) return 'wrong-capability';\n",
       "replace": ""
     },
     {
@@ -2700,8 +2700,8 @@
       "witness": "run_status_cases: a specified_by file outside the inputs",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (![...item.specified_by, ...item.targets].every(",
-      "replace": "if (![...item.targets].every("
+      "find": "if (!hostRules.namedFiles(item).every(",
+      "replace": "if (!hostRules.namedFiles({ ...item, specified_by: [] }).every("
     },
     {
       "name": "status step 5: bindings are not taken in order of name",
@@ -7227,7 +7227,7 @@
       "model_case": null,
       "witness": "run_status_cases: a field that nobody knows in a check",
       "file": "fields.js",
-      "find": "  'obligation.enumerate.obligations[]': ['name', 'kind', 'specified_by', 'targets', 'expect', 'defect_of', 'config', 'inputs'],\n",
+      "find": "  'obligation.enumerate.obligations[]': ['name', 'kind', 'specified_by', 'targets', 'mapping', 'expect', 'defect_of', 'config', 'inputs'],\n",
       "replace": ""
     },
     {
@@ -8282,24 +8282,24 @@
       "model_case": null,
       "witness": "run_run_cases: a run puts a specification to a check, and no build and no conformance obligation",
       "file": "project-run.js",
-      "find": "(kind !== undefined && !CHECKED_KINDS.includes(kind))",
-      "replace": "false"
+      "find": "session?.checks_under.includes(CHECKED_UNDER.get(kind))",
+      "replace": "session?.checks_under.length > 0"
     },
     {
       "name": "run: a specification is not put to a check",
       "model_case": null,
       "witness": "run_run_cases: a run puts a specification to a check, and no build and no conformance obligation",
-      "file": "project-run.js",
-      "find": "(kind !== undefined && !CHECKED_KINDS.includes(kind))",
-      "replace": "(kind !== undefined && kind !== 'check')"
+      "file": "vocabulary.js",
+      "find": "['specification', 'obligation.check'], ",
+      "replace": ""
     },
     {
       "name": "run: a conformance obligation is put to a check",
       "model_case": null,
       "witness": "run_run_cases: a run puts a specification to a check, and no build and no conformance obligation",
-      "file": "project-run.js",
-      "find": "(kind !== undefined && !CHECKED_KINDS.includes(kind))",
-      "replace": "kind === 'build'"
+      "file": "vocabulary.js",
+      "find": "['conformance', 'conformance.check']]",
+      "replace": "['conformance', 'obligation.check']]"
     },
     {
       "name": "run: a sample is booked of a build that nobody puts to a check",
@@ -8307,7 +8307,7 @@
       "witness": "run_run_cases: a run books no sample of a build",
       "file": "project-run.js",
       "find": "    if (!sample || takingSession(sessions, planned) === null) continue;\n",
-      "replace": "    if (!sample || !sessions.some((each) => each.binding.name === planned.binding && each.offers_check)) continue;\n"
+      "replace": "    if (!sample || !sessions.some((each) => each.binding.name === planned.binding && each.checks_under.length > 0)) continue;\n"
     },
     {
       "name": "strength: the weakest rank stands first",
@@ -8876,6 +8876,422 @@
       "file": "project-run.js",
       "find": "          strength: end.strength,\n",
       "replace": "          strength: { ...end.strength, rank: 'bounded' },\n"
+    },
+    {
+      "name": "two sides: an obligation of another kind may name a mapping",
+      "model_case": null,
+      "witness": "run_status_cases: a mapping on an obligation of the kind check",
+      "file": "host-rules.js",
+      "find": "  if (obligation.kind !== 'conformance') return !given;\n",
+      "replace": "  if (obligation.kind !== 'conformance') return true;\n"
+    },
+    {
+      "name": "two sides: only an ordinary check may not name a mapping",
+      "model_case": null,
+      "witness": "run_status_cases: a mapping on an obligation of the kind build",
+      "file": "host-rules.js",
+      "find": "  if (obligation.kind !== 'conformance') return !given;\n",
+      "replace": "  if (obligation.kind !== 'conformance') return !given || obligation.kind !== 'check';\n"
+    },
+    {
+      "name": "two sides: an empty mapping is refused like an empty side",
+      "model_case": null,
+      "witness": "run_status_cases: a conformance check whose mapping is an empty list",
+      "file": "host-rules.js",
+      "find": "  return given && isStrings(obligation.mapping) && obligation.mapping.length > 0;\n",
+      "replace": "  return given && isStrings(obligation.mapping);\n"
+    },
+    {
+      "name": "two sides: a mapping that is one text is taken for a list",
+      "model_case": null,
+      "witness": "run_status_cases: a conformance check whose mapping is a text",
+      "file": "host-rules.js",
+      "find": "  const given = Object.hasOwn(obligation, 'mapping');\n",
+      "replace": "  if (isString(obligation.mapping)) obligation.mapping = [obligation.mapping];\n  const given = Object.hasOwn(obligation, 'mapping');\n"
+    },
+    {
+      "name": "two sides: what is no text in a mapping is passed over",
+      "model_case": null,
+      "witness": "run_status_cases: a conformance check whose mapping holds something that is no text",
+      "file": "host-rules.js",
+      "find": "  const given = Object.hasOwn(obligation, 'mapping');\n",
+      "replace": "  if (Array.isArray(obligation.mapping)) obligation.mapping = obligation.mapping.filter(isString);\n  const given = Object.hasOwn(obligation, 'mapping');\n"
+    },
+    {
+      "name": "two sides: a mapping that is missing is told as a fault of the lists",
+      "model_case": null,
+      "witness": "run_status_cases: a conformance check without a mapping",
+      "file": "project-status.js",
+      "find": "throw new Stop('bad-answer', `binding ${binding.name}: ${item.name} is of the kind",
+      "replace": "throw new Stop('bad-inputs', `binding ${binding.name}: ${item.name} is of the kind"
+    },
+    {
+      "name": "two sides: a mapping is judged after what its obligation expects",
+      "model_case": null,
+      "witness": "run_status_cases: a mapping on a check beside a planted defect that expects to hold",
+      "file": "project-status.js",
+      "find": "if (!hostRules.mappingFitsTheKind(item)",
+      "replace": "if (!hostRules.mappingFitsTheKind(item) && items.every((each) => each.expect === (isPlanted(each) ? 'violated' : 'holds'))"
+    },
+    {
+      "name": "two sides: a mapping is judged after the inputs",
+      "model_case": null,
+      "witness": "run_status_cases: a mapping on a check beside unsorted inputs",
+      "file": "project-status.js",
+      "find": "if (!hostRules.mappingFitsTheKind(item)",
+      "replace": "if (!hostRules.mappingFitsTheKind(item) && items.every((each) => !isStrings(each.inputs) || isSortedSet(each.inputs))"
+    },
+    {
+      "name": "two sides: a list need not be sorted",
+      "model_case": null,
+      "witness": "run_status_cases: `specified_by` unsorted in an obligation of the kind check",
+      "file": "host-rules.js",
+      "find": "roles.find((role) => !isSortedSet(obligation[role]))",
+      "replace": "roles.find((role) => new Set(obligation[role]).size !== obligation[role].length)"
+    },
+    {
+      "name": "two sides: a list may hold a file twice",
+      "model_case": null,
+      "witness": "run_status_cases: `targets` with a file twice in an obligation of the kind check",
+      "file": "host-rules.js",
+      "find": "roles.find((role) => !isSortedSet(obligation[role]))",
+      "replace": "roles.find((role) => !isSortedSet([...new Set(obligation[role])]))"
+    },
+    {
+      "name": "two sides: only a conformance check's lists have to be sorted",
+      "model_case": null,
+      "witness": "run_status_cases: `targets` unsorted in an obligation of the kind build",
+      "file": "host-rules.js",
+      "find": "if (unsorted !== undefined)",
+      "replace": "if (unsorted !== undefined && obligation.kind === 'conformance')"
+    },
+    {
+      "name": "two sides: a mapping need not be sorted",
+      "model_case": null,
+      "witness": "run_status_cases: `mapping` unsorted in an obligation of the kind conformance",
+      "file": "host-rules.js",
+      "find": "roles.find((role) => !isSortedSet(obligation[role]))",
+      "replace": "roles.find((role) => role !== 'mapping' && !isSortedSet(obligation[role]))"
+    },
+    {
+      "name": "two sides: a list is sorted by code points",
+      "model_case": null,
+      "witness": "run_status_cases: a list sorted by code point and not by code unit",
+      "file": "host-rules.js",
+      "find": "roles.find((role) => !isSortedSet(obligation[role]))",
+      "replace": "roles.find((role) => !obligation[role].every((file, at, files) => at === 0 || Buffer.compare(Buffer.from(files[at - 1]), Buffer.from(file)) < 0))"
+    },
+    {
+      "name": "two sides: one without a file is taken",
+      "model_case": null,
+      "witness": "run_status_cases: a conformance check without a specification",
+      "file": "host-rules.js",
+      "find": "roles.find((role) => obligation[role].length === 0)",
+      "replace": "roles.find((role) => obligation[role].length < 0)"
+    },
+    {
+      "name": "two sides: a conformance check may name no code",
+      "model_case": null,
+      "witness": "run_status_cases: a conformance check without code",
+      "file": "host-rules.js",
+      "find": "roles.find((role) => obligation[role].length === 0)",
+      "replace": "roles.find((role) => role !== 'targets' && obligation[role].length === 0)"
+    },
+    {
+      "name": "two sides: one file may stand on both",
+      "model_case": null,
+      "witness": "run_status_cases: a conformance check with one file as its specification and its code",
+      "file": "host-rules.js",
+      "find": "roles.slice(at + 1)",
+      "replace": "roles.slice(at + 1, at + 2)"
+    },
+    {
+      "name": "two sides: a mapping may hold a file of the specification",
+      "model_case": null,
+      "witness": "run_status_cases: a conformance check with one file as its specification and its mapping",
+      "file": "host-rules.js",
+      "find": "if (both !== undefined)",
+      "replace": "if (both !== undefined && other !== 'mapping')"
+    },
+    {
+      "name": "two sides: a mapping may hold a file of the code",
+      "model_case": null,
+      "witness": "run_status_cases: a conformance check with one file as its mapping and its code",
+      "file": "host-rules.js",
+      "find": "if (both !== undefined)",
+      "replace": "if (both !== undefined && one !== 'mapping')"
+    },
+    {
+      "name": "two sides: every kind needs them",
+      "model_case": null,
+      "witness": "run_status_cases: a check may have no specification, and one file on both sides",
+      "file": "host-rules.js",
+      "find": "  if (obligation.kind !== 'conformance') return null;\n",
+      "replace": ""
+    },
+    {
+      "name": "two sides: the lists are judged after the files that a check may not read",
+      "model_case": null,
+      "witness": "run_status_cases: an unsorted list beside a file outside the inputs",
+      "file": "project-status.js",
+      "find": "if (fault !== null)",
+      "replace": "if (fault !== null && items.every((each) => hostRules.namedFiles(each).every((rel) => each.inputs.includes(rel))))"
+    },
+    {
+      "name": "two sides: a refusal does not say which list it is about",
+      "model_case": null,
+      "witness": "run_status_cases: `specified_by` unsorted in an obligation of the kind check",
+      "file": "project-status.js",
+      "find": "new Stop('bad-inputs', `${item.name}: ${fault}`)",
+      "replace": "new Stop('bad-inputs', item.name)"
+    },
+    {
+      "name": "two sides: a refusal does not say that it is about the inputs",
+      "model_case": null,
+      "witness": "run_status_cases: an input repeated",
+      "file": "project-status.js",
+      "find": "new Stop('bad-inputs', `${item.name}: \\`inputs\\` is no sorted list of files that its binding claims, or holds one twice`)",
+      "replace": "new Stop('bad-inputs', item.name)"
+    },
+    {
+      "name": "two sides: a mapping that its check may not read is taken",
+      "model_case": null,
+      "witness": "run_status_cases: a mapping outside the inputs",
+      "file": "project-status.js",
+      "find": "if (!hostRules.namedFiles(item).every((rel) => inputs.has(rel)))",
+      "replace": "if (![...item.specified_by, ...item.targets].every((rel) => inputs.has(rel)))"
+    },
+    {
+      "name": "two sides: targets left out hold the mapping too",
+      "model_case": null,
+      "witness": "run_status_cases: a conformance check that leaves its targets out targets what neither other list names",
+      "file": "project-status.js",
+      "find": "const named = new Set(hostRules.namedFiles(item));",
+      "replace": "const named = new Set(item.specified_by);"
+    },
+    {
+      "name": "status step 6: the key of a conformance check leaves its mapping out",
+      "model_case": null,
+      "witness": "run_status_cases: a conformance check counts under a key that gives each file its role",
+      "file": "project-status.js",
+      "find": "            ...(compares ? { mapping: roleOf(item.mapping) } : {}),\n",
+      "replace": ""
+    },
+    {
+      "name": "status step 6: the key of a conformance check says `check`",
+      "model_case": null,
+      "witness": "run_status_cases: a conformance check counts under a key that gives each file its role",
+      "file": "project-status.js",
+      "find": "          kind: item.kind,\n",
+      "replace": "          kind: compares ? 'check' : item.kind,\n"
+    },
+    {
+      "name": "status step 6: the key of a conformance check holds its lists by content alone",
+      "model_case": null,
+      "witness": "run_status_cases: a pass ends when the code and its specification change places, though both hold the same text",
+      "file": "project-status.js",
+      "find": "const roleOf = compares ? closureOf : contentsOf;",
+      "replace": "const roleOf = contentsOf;"
+    },
+    {
+      "name": "status step 6: the key of a conformance check holds its mapping by content alone",
+      "model_case": null,
+      "witness": "run_status_cases: a conformance check counts under a key that gives each file its role",
+      "file": "project-status.js",
+      "find": "            ...(compares ? { mapping: roleOf(item.mapping) } : {}),\n",
+      "replace": "            ...(compares ? { mapping: contentsOf(item.mapping) } : {}),\n"
+    },
+    {
+      "name": "status step 6: the key of every kind gives each file its role",
+      "model_case": null,
+      "witness": "run_status_cases: a key holds one digest for each list of files",
+      "file": "project-status.js",
+      "find": "const roleOf = compares ? closureOf : contentsOf;",
+      "replace": "const roleOf = closureOf;"
+    },
+    {
+      "name": "beside the key: the files of the mapping are left out",
+      "model_case": null,
+      "witness": "run_status_cases: a conformance check counts under a key that gives each file its role",
+      "file": "project-status.js",
+      "find": "        ...(compares ? Object.fromEntries(ROLES.map((role) => [role, item[role]])) : {}),\n",
+      "replace": "        ...(compares ? Object.fromEntries(ROLES.filter((role) => role !== 'mapping').map((role) => [role, item[role]])) : {}),\n"
+    },
+    {
+      "name": "beside the key: every kind has the names of its files",
+      "model_case": null,
+      "witness": "run_status_cases: only a conformance check names its files beside its key",
+      "file": "project-status.js",
+      "find": "        ...(compares ? Object.fromEntries(ROLES.map((role) => [role, item[role]])) : {}),\n",
+      "replace": "        ...Object.fromEntries(ROLES.filter((role) => Object.hasOwn(item, role)).map((role) => [role, item[role]])),\n"
+    },
+    {
+      "name": "asked under: the check command asks for every kind under one capability",
+      "model_case": null,
+      "witness": "run_check_cases: compares (exited) [301c967e3573ac5b]",
+      "file": "check.js",
+      "find": "  const capability = CHECKED_UNDER.get(request.obligation.kind);\n",
+      "replace": "  const capability = 'obligation.check';\n"
+    },
+    {
+      "name": "asked under: the check command gives a report back under the other capability",
+      "model_case": null,
+      "witness": "run_check_cases: compares (exited) [301c967e3573ac5b]",
+      "file": "check.js",
+      "find": "    const resultSent = await send({ type: 'request', id: String(sent), deadline_ms: deadline, capability,\n",
+      "replace": "    const resultSent = await send({ type: 'request', id: String(sent), deadline_ms: deadline, capability: 'obligation.check',\n"
+    },
+    {
+      "name": "asked under: the check command takes an answer under the other capability",
+      "model_case": null,
+      "witness": "run_check_cases: comparison-answered-as-a-check (exited) [2abc1af0a6518824]",
+      "file": "check.js",
+      "find": "answerProblem(answer.message, String(sent), capability)",
+      "replace": "answerProblem(answer.message, String(sent), [...CHECKED_UNDER.values()].includes(answer.message.capability) ? answer.message.capability : capability)"
+    },
+    {
+      "name": "asked under: the check command reads the strength given for the other capability",
+      "model_case": null,
+      "witness": "run_check_cases: checks-more-than-it-compares (exited) [580c37bf341ecdce]",
+      "file": "check.js",
+      "find": "rules.ceilingOf(hello.manifest, capability)",
+      "replace": "rules.ceilingOf(hello.manifest, 'obligation.check')"
+    },
+    {
+      "name": "asked under: a capability without a strength borrows the other one's",
+      "model_case": null,
+      "witness": "run_check_cases: compares-without-a-strength (exited) [5f68628429e7a4af]",
+      "file": "host-rules.js",
+      "find": "entry !== undefined && isObject(entry.strength) ? entry.strength : null",
+      "replace": "entry !== undefined && isObject(entry.strength) ? entry.strength : manifest.capabilities.find((other) => CHECKING.includes(other.capability) && isObject(other.strength))?.strength ?? null"
+    },
+    {
+      "name": "asked under: nobody judges the strength given for conformance checks",
+      "model_case": null,
+      "witness": "run_check_cases: comparison-of-an-unknown-rank (exited) [fdfd7a0a0faf99c4]",
+      "file": "host-rules.js",
+      "find": "CHECKING.includes(entry.capability) && 'strength' in entry",
+      "replace": "entry.capability === 'obligation.check' && 'strength' in entry"
+    },
+    {
+      "name": "asked under: a build is put to an ordinary check",
+      "model_case": null,
+      "witness": "run_check_cases: well-behaved (exited) [857718161617e9e3]",
+      "file": "vocabulary.js",
+      "find": "const CHECKED_UNDER = new Map([",
+      "replace": "const CHECKED_UNDER = new Map([['build', 'obligation.check'], "
+    },
+    {
+      "name": "asked under: an obligation without a kind is an ordinary check",
+      "model_case": null,
+      "witness": "run_check_cases: well-behaved (exited) [d1f2bd73d5a76594]",
+      "file": "host-rules.js",
+      "find": "  const obligation = request.obligation;\n",
+      "replace": "  const obligation = request.obligation;\n  if (isObject(obligation)) obligation.kind ??= 'check';\n"
+    },
+    {
+      "name": "host input: nobody asks whether the mapping fits the kind",
+      "model_case": null,
+      "witness": "run_check_cases: compares (exited) [2d074d1963c9bd53]",
+      "file": "host-rules.js",
+      "find": "if (!mappingFitsTheKind(obligation) || faultOfLists(obligation) !== null) return 'bad-input';",
+      "replace": "if (faultOfLists(obligation) !== null) return 'bad-input';"
+    },
+    {
+      "name": "host input: the lists of an obligation are not judged",
+      "model_case": null,
+      "witness": "run_check_cases: well-behaved (exited) [600cd6dcd8ca7184]",
+      "file": "host-rules.js",
+      "find": "if (!mappingFitsTheKind(obligation) || faultOfLists(obligation) !== null) return 'bad-input';",
+      "replace": "if (!mappingFitsTheKind(obligation)) return 'bad-input';"
+    },
+    {
+      "name": "host input: a mapping that was not given is taken",
+      "model_case": null,
+      "witness": "run_check_cases: compares (exited) [e23165ea831b34fb]",
+      "file": "check.js",
+      "find": "if (!rules.namedFiles(request.obligation).every((file) => given.has(file)))",
+      "replace": "if (![...request.obligation.specified_by, ...request.obligation.targets].every((file) => given.has(file)))"
+    },
+    {
+      "name": "a run may leave the mapping out",
+      "model_case": null,
+      "witness": "run_check_cases: leaves-out-the-mapping (exited) [8a7d31ff72fd3440]",
+      "file": "check.js",
+      "find": "named: rules.namedFiles(request.obligation)",
+      "replace": "named: [...request.obligation.specified_by, ...request.obligation.targets]"
+    },
+    {
+      "name": "run: a run may leave the mapping of its check out",
+      "model_case": null,
+      "witness": "run_run_cases: a run that leaves the mapping of its check out is refused",
+      "file": "project-run.js",
+      "find": "named: rules.namedFiles(body.obligation)",
+      "replace": "named: [...body.obligation.specified_by, ...body.obligation.targets]"
+    },
+    {
+      "name": "run: a check is asked for although its binding does not list the capability of its kind",
+      "model_case": null,
+      "witness": "run_run_cases: a binding that does not list the conformance check",
+      "file": "project-status.js",
+      "find": "(capability) => binding.capabilities.includes(capability) && manifest.capabilities.some((entry) => entry.capability === capability)",
+      "replace": "(capability) => manifest.capabilities.some((entry) => entry.capability === capability)"
+    },
+    {
+      "name": "run: a check is asked for although its provider does not offer the capability of its kind",
+      "model_case": null,
+      "witness": "run_run_cases: a binding that lists a conformance check its provider does not offer",
+      "file": "project-status.js",
+      "find": "(capability) => binding.capabilities.includes(capability) && manifest.capabilities.some((entry) => entry.capability === capability)",
+      "replace": "(capability) => binding.capabilities.includes(capability)"
+    },
+    {
+      "name": "run: a binding that lists conformance checks alone gets no session",
+      "model_case": null,
+      "witness": "run_run_cases: a provider that offers conformance checks alone",
+      "file": "project-status.js",
+      "find": "CHECKING.some((capability) => binding.capabilities.includes(capability))",
+      "replace": "binding.capabilities.includes('obligation.check')"
+    },
+    {
+      "name": "run: a report goes back under the other capability",
+      "model_case": null,
+      "witness": "run_run_cases: a run asks for each check under the capability of its kind",
+      "file": "project-run.js",
+      "find": "capability: check.capability, body }",
+      "replace": "capability: body.op === 'start' ? check.capability : 'obligation.check', body }"
+    },
+    {
+      "name": "run: an answer under the other capability is taken",
+      "model_case": null,
+      "witness": "run_run_cases: a conformance check answered under the capability of an ordinary one breaks the session",
+      "file": "project-run.js",
+      "find": "answerProblem(answer.message, id, check.capability)",
+      "replace": "answerProblem(answer.message, id, [...CHECKED_UNDER.values()].includes(answer.message.capability) ? answer.message.capability : check.capability)"
+    },
+    {
+      "name": "run: a check is held to the strength given for the other capability",
+      "model_case": null,
+      "witness": "run_run_cases: a rank that only the other capability allows is refused for a conformance check",
+      "file": "project-run.js",
+      "find": "rules.ceilingOf(session.manifest, capability)",
+      "replace": "rules.ceilingOf(session.manifest, 'obligation.check')"
+    },
+    {
+      "name": "run: a conformance check gets no slot of a sample",
+      "model_case": null,
+      "witness": "run_run_cases: a conformance check that has to agree with itself is sampled under its own capability",
+      "file": "project-run.js",
+      "find": "if (!sample || takingSession(sessions, planned) === null) continue;",
+      "replace": "if (!sample || takingSession(sessions, planned)?.obligations.find((item) => item.name === name).kind !== 'check') continue;"
+    },
+    {
+      "name": "no look at code: one in another criterion of the goal is enough",
+      "model_case": null,
+      "witness": "run_kit: status/a_conformance_check_is_a_look_at_code",
+      "file": "status.js",
+      "find": "if (deferred(criterion) || !noLookAtCode(criterion, state.obligations))",
+      "replace": "if (deferred(criterion) || !Object.values(intent.criteria).every((each) => noLookAtCode(each, state.obligations)))"
     }
   ],
   "unit_defects": [

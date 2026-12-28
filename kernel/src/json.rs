@@ -69,6 +69,10 @@ impl Value {
 pub fn key_order(a: &str, b: &str) -> std::cmp::Ordering {
     a.encode_utf16().cmp(b.encode_utf16())
 }
+/// Whether texts stand in that order, each of them once.
+pub fn sorted_once<S: AsRef<str>>(texts: &[S]) -> bool {
+    texts.windows(2).all(|pair| key_order(pair[0].as_ref(), pair[1].as_ref()).is_lt())
+}
 pub fn string(s: &str) -> Value {
     Value::String(s.into())
 }

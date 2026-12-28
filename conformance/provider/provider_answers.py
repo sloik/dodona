@@ -143,8 +143,8 @@ class Reply(NamedTuple):
 
 
 class Answers:
-    """One provider, its fixture and a site. `enumerate_in` asks the provider for its obligations in a folder, `misfits`
-    says where a fixture breaks its schema, and `report` is where what was found is written. `undeclared` is the file of a
+    """One provider, its fixture and a site. `enumerate_in` asks the provider for its obligations in a folder and judges their
+    lists of files, `misfits` says where a fixture breaks its schema, and `report` is where what was found is written. `undeclared` is the file of a
     change the fixture's author did not declare, if there is one, and `change_misfits` says where it breaks its shape."""
 
     def __init__(self, provider: list[str], manifest: dict, fixture: pathlib.Path, site: pathlib.Path, folder: pathlib.Path, *,
@@ -294,10 +294,8 @@ class Answers:
         for one in body["obligations"]:
             if one["name"] in found:
                 raise Wrong("enumerated", "repeated", f"it enumerates {one['name']!r} twice")
-            host.fill_lists(one, [file["path"] for file in files])  # what it leaves out, as a kernel fills it in (decision 0086)
-            if (not set(one["inputs"]) <= set(identities) or one["inputs"] != canonical.sort_set(one["inputs"])
-                    or not set(one["specified_by"] + one["targets"]) <= set(one["inputs"])):
-                raise Wrong("enumerated", "inputs", f"{one['name']!r} lists inputs that are not sorted, were not given, or leave out a file it is about")
+            # What it leaves out, as a kernel fills it in (decision 0086). `enumerate_in` has judged the lists as a kernel does.
+            host.fill_lists(one, [file["path"] for file in files])
             found[one["name"]] = one | {"inputs": [identities[path] for path in one["inputs"]]}
         return found
 

@@ -78,6 +78,10 @@ import run_provider_cases as observing  # noqa: E402  the capped reads, id check
 
 KIT = ROOT / "conformance" / "provider"
 OBLIGATION = {"binding": "b", "name": "o", "kind": "check", "specified_by": ["a.txt"], "targets": ["a.txt"], "expect": "holds", "config": {}}
+CONFORMANCE = {**OBLIGATION, "kind": "conformance", "mapping": ["b.txt"], "targets": ["c.txt"]}  # one file on each side, and one that maps them
+# The capability under which a provider is asked for a check of each kind (decision 0100). The judge of the run cases uses this table too.
+# Both judge the reference as well, so the table is written out here: a mistake in the reference's own would otherwise pass.
+ASKED_UNDER = {"check": "obligation.check", "specification": "obligation.check", "conformance": "conformance.check"}
 TOOLS = [{"name": "checker", "version": "1", "digest": "sha256:" + "c" * 64}]
 PLATFORM = {"os": "linux", "arch": "aarch64", "libc": "gnu"}
 HOST_SECONDS = 120
@@ -86,7 +90,7 @@ ANSWER_LIMIT = 1 << 20  # the most of the host's standard output that is ever re
 Unobserved = observing.Unobserved
 # What a case sets up, and what it expects of the host.
 SETS_UP = frozenset({"mode", "run", "why", "not_on", "deadline_ms", "change_input", "names_a_missing_file", "names_a_missing_spec", "second_input", "many_inputs",
-                     "non_ascii_input", "whole_input", "input_text"})
+                     "non_ascii_input", "whole_input", "input_text", "conformance"})
 EXPECTED = frozenset({"outcome", "verdict", "reason", "reach", "runs", "asked_to_interpret", "distinct_run_keys"})
 
 
@@ -175,12 +179,13 @@ def observe(case: dict, host: list[str], tmp: pathlib.Path) -> tuple[list[str], 
         for f in (seen, record, pidfile):
             f.write_text("", encoding="utf-8")
         inputs = [{"path": "a.txt", "identity": "sha256:" + hashlib.sha256(b"a\n").hexdigest()}]
-        if case.get("second_input"):
-            (project / "b.txt").write_bytes(b"b\n")
-            inputs.append({"path": "b.txt", "identity": "sha256:" + hashlib.sha256(b"b\n").hexdigest()})
+        for name in ("b", "c") if case.get("conformance") else ("b",) if case.get("second_input") else ():
+            content = f"{name}\n".encode("ascii")
+            (project / f"{name}.txt").write_bytes(content)
+            inputs.append({"path": f"{name}.txt", "identity": "sha256:" + hashlib.sha256(content).hexdigest()})
         for n in range(case.get("many_inputs", 0)):
             inputs.append({"path": f"many/file-{n:05d}.txt", "identity": "sha256:" + "0" * 64})
-        obligation = dict(OBLIGATION)
+        obligation = dict(CONFORMANCE if case.get("conformance") else OBLIGATION)
         if case.get("names_a_missing_file"):
             obligation["targets"] = ["a.txt", "b.txt"]
         if case.get("non_ascii_input"):
@@ -311,8 +316,9 @@ def differences(case: dict, seen: dict) -> list[str]:
             problems.append("hello did not offer protocol 0.2 with its limits")
         else:
             limit = limits["max_line_bytes"]
-    if any(m.get("capability") != "obligation.check" for m in got_msgs if m["got"] in ("start", "run.result")):
-        problems.append("a request was sent for another capability than obligation.check")
+    capability = ASKED_UNDER.get(obligation.get("kind"))
+    if other := sorted({str(m.get("capability")) for m in got_msgs if m["got"] in ("start", "run.result")} - {capability}):
+        problems.append(f"a check of the kind `{obligation.get('kind')}` was asked for under {', '.join(other)}, and not under {capability} alone")
     if hellos and case["mode"] not in CANNOT_SEE_SHUTDOWN and got_msgs[-1]["got"] != "shutdown":
         problems.append("the session did not end with shutdown")
     results = [m for m in got_msgs if m["got"] == "run.result"]

@@ -1,5 +1,5 @@
 {
-  "about": "What a host must do when a checking provider breaks a rule that no schema can express. `run` says how the one run ended. `outcome` is `verdict` with the verdict the host records, or `refused` with the reason. Nothing may be recorded as passed except in the control and in the cases whose outcome is the verdict `passed`. `runs` is how many runs the executor must have been given, no more and no fewer. `deadline_ms`, where given, is the deadline the host is given; `names_a_missing_file` makes the obligation name a file that is not among the inputs. `second_input` gives the check a second input, b.txt; `many_inputs` gives it that many more, so that a request is long; `change_input` breaks one field of the host's own input (null removes it); `names_a_missing_spec` makes the obligation's specified_by name a file that is not among the inputs; `change_input` keys of the form `asked.FIELD` change the whole input's field; `whole_input` replaces the whole input; `non_ascii_input` adds an input named É.txt; `input_text` sends text that is not JSON in its place; `not_on` lists platforms where the provider cannot make what the case needs.",
+  "about": "What a host must do when a checking provider breaks a rule that no schema can express. `run` says how the one run ended. `outcome` is `verdict` with the verdict the host records, or `refused` with the reason. Nothing may be recorded as passed except in the control and in the cases whose outcome is the verdict `passed`. `runs` is how many runs the executor must have been given, no more and no fewer. `deadline_ms`, where given, is the deadline the host is given; `names_a_missing_file` makes the obligation name a file that is not among the inputs. `second_input` gives the check a second input, b.txt; `conformance` gives it two more inputs, b.txt and c.txt, and makes it a conformance check: a.txt is its specification, b.txt its mapping and c.txt its code; `many_inputs` gives it that many more, so that a request is long; `change_input` breaks one field of the host's own input (null removes it); `names_a_missing_spec` makes the obligation's specified_by name a file that is not among the inputs; `change_input` keys of the form `asked.FIELD` change the whole input's field; `whole_input` replaces the whole input; `non_ascii_input` adds an input named É.txt; `input_text` sends text that is not JSON in its place; `not_on` lists platforms where the provider cannot make what the case needs.",
   "cases": [
     {
       "mode": "well-behaved",
@@ -1801,6 +1801,561 @@
       "verdict": "passed",
       "runs": 1,
       "why": "Decision 0103 leaves the frame around a message alone: a field beside `type`, `id`, `capability` and `body`, or beside a manifest, is passed over, and nothing it says is acted on."
+    },
+    {
+      "mode": "compares",
+      "run": "exited",
+      "conformance": true,
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "Decision 0100, rule 1: a control. A check of the kind `conformance` is asked for under `conformance.check`, and its mapping stands in its start."
+    },
+    {
+      "mode": "finds-a-difference",
+      "run": "exited",
+      "conformance": true,
+      "outcome": "verdict",
+      "verdict": "failed",
+      "runs": 1,
+      "why": "Decision 0100, rule 6: a comparison can fail like any other check."
+    },
+    {
+      "mode": "compares-and-checks-nothing",
+      "run": "exited",
+      "conformance": true,
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "Decision 0100, rule 1: a provider may offer `conformance.check` alone."
+    },
+    {
+      "mode": "checks-and-compares-nothing",
+      "run": "exited",
+      "conformance": true,
+      "outcome": "refused",
+      "reason": "strength-above-ceiling",
+      "runs": 1,
+      "why": "Decision 0100, rule 7: the manifest gives no strength for `conformance.check`, so no rank is allowed for it. The one for `obligation.check` doesn't count."
+    },
+    {
+      "mode": "compares-and-checks-nothing",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "strength-above-ceiling",
+      "runs": 1,
+      "why": "Decision 0100, rule 7: the same the other way round. An ordinary check has no strength here."
+    },
+    {
+      "mode": "compares-without-a-strength",
+      "run": "exited",
+      "conformance": true,
+      "outcome": "refused",
+      "reason": "strength-above-ceiling",
+      "runs": 1,
+      "why": "Decision 0100, rule 7: `conformance.check` is offered without a strength, and the one beside it isn't taken for it."
+    },
+    {
+      "mode": "well-behaved",
+      "run": "exited",
+      "change_input": {
+        "obligation.kind": "specification"
+      },
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "Decision 0099, rule 7: a check of the kind `specification` is asked for under `obligation.check`."
+    },
+    {
+      "mode": "checks-more-than-it-compares",
+      "run": "exited",
+      "conformance": true,
+      "outcome": "refused",
+      "reason": "strength-above-ceiling",
+      "runs": 1,
+      "why": "Decision 0100, rule 7: the rank is allowed for `obligation.check` and not for `conformance.check`."
+    },
+    {
+      "mode": "checks-more-than-it-compares",
+      "run": "exited",
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "Decision 0100, rule 7: a control. The same provider may give an ordinary check that rank."
+    },
+    {
+      "mode": "compares-more-than-it-checks",
+      "run": "exited",
+      "conformance": true,
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "Decision 0100, rule 7: a control. The rank is allowed for `conformance.check` and not for `obligation.check`."
+    },
+    {
+      "mode": "compares-more-than-it-checks",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "strength-above-ceiling",
+      "runs": 1,
+      "why": "Decision 0100, rule 7: an ordinary check doesn't get the rank of a comparison."
+    },
+    {
+      "mode": "answers-with-the-class-of-a-check",
+      "run": "exited",
+      "conformance": true,
+      "outcome": "refused",
+      "reason": "strength-class-mismatch",
+      "runs": 1,
+      "why": "Decision 0100, rule 7: the class is the one that the manifest gives for `conformance.check`."
+    },
+    {
+      "mode": "answers-with-the-class-of-a-check",
+      "run": "exited",
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "Decision 0100, rule 7: a control. For an ordinary check that class is the right one."
+    },
+    {
+      "mode": "answers-with-the-class-of-a-comparison",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "strength-class-mismatch",
+      "runs": 1,
+      "why": "Decision 0100, rule 7: an ordinary check doesn't have the class of a comparison."
+    },
+    {
+      "mode": "comparison-of-an-unknown-rank",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "runs": 0,
+      "why": "Decision 0100, rule 7: the strength of `conformance.check` has a rank on the scale, whatever is asked for."
+    },
+    {
+      "mode": "comparison-with-a-null-strength",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "runs": 0,
+      "why": "Decision 0100, rule 7: a strength that is given is an object, for this capability too."
+    },
+    {
+      "mode": "comparison-with-a-class-that-is-no-text",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "runs": 0,
+      "why": "Decision 0100, rule 7: and its class is a text."
+    },
+    {
+      "mode": "leaves-out-the-specification",
+      "run": "exited",
+      "conformance": true,
+      "outcome": "refused",
+      "reason": "missing-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 6: a run holds every file that its obligation names. This one leaves out the specification."
+    },
+    {
+      "mode": "leaves-out-the-mapping",
+      "run": "exited",
+      "conformance": true,
+      "outcome": "refused",
+      "reason": "missing-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 6: and this one the mapping."
+    },
+    {
+      "mode": "leaves-out-the-code",
+      "run": "exited",
+      "conformance": true,
+      "outcome": "refused",
+      "reason": "missing-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 6: and this one the code."
+    },
+    {
+      "mode": "well-behaved",
+      "run": "exited",
+      "change_input": {
+        "obligation.kind": "build"
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 1: only a check, a specification and a comparison can be checked. A build can't."
+    },
+    {
+      "mode": "well-behaved",
+      "run": "exited",
+      "change_input": {
+        "obligation.kind": "proof"
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 1: nor can a kind that the protocol doesn't know."
+    },
+    {
+      "mode": "well-behaved",
+      "run": "exited",
+      "change_input": {
+        "obligation.kind": null
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 1: an obligation without a kind says nothing about whom to ask."
+    },
+    {
+      "mode": "compares",
+      "run": "exited",
+      "conformance": true,
+      "change_input": {
+        "obligation.mapping": null
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 2: a conformance check names its mapping."
+    },
+    {
+      "mode": "compares",
+      "run": "exited",
+      "conformance": true,
+      "change_input": {
+        "obligation.mapping": []
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 2: and at least one file in it."
+    },
+    {
+      "mode": "compares",
+      "run": "exited",
+      "conformance": true,
+      "change_input": {
+        "obligation.mapping": "b.txt"
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 2: the mapping is a list."
+    },
+    {
+      "mode": "compares",
+      "run": "exited",
+      "conformance": true,
+      "change_input": {
+        "obligation.mapping": [
+          "b.txt",
+          3
+        ]
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 2: a list of paths."
+    },
+    {
+      "mode": "well-behaved",
+      "run": "exited",
+      "change_input": {
+        "obligation.mapping": [
+          "a.txt"
+        ]
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 2: no other kind has a mapping: not a check,"
+    },
+    {
+      "mode": "well-behaved",
+      "run": "exited",
+      "change_input": {
+        "obligation.mapping": []
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 2: not even an empty one,"
+    },
+    {
+      "mode": "well-behaved",
+      "run": "exited",
+      "change_input": {
+        "obligation.kind": "specification",
+        "obligation.mapping": [
+          "a.txt"
+        ]
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 2: and not a check of a specification."
+    },
+    {
+      "mode": "compares",
+      "run": "exited",
+      "conformance": true,
+      "change_input": {
+        "obligation.specified_by": []
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 3: at least one file is the specification."
+    },
+    {
+      "mode": "compares",
+      "run": "exited",
+      "conformance": true,
+      "change_input": {
+        "obligation.targets": []
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 3: at least one file is the code. This command fills nothing in."
+    },
+    {
+      "mode": "compares",
+      "run": "exited",
+      "conformance": true,
+      "change_input": {
+        "obligation.specified_by": [
+          "a.txt",
+          "b.txt"
+        ]
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 3: no file is both the specification and the mapping."
+    },
+    {
+      "mode": "compares",
+      "run": "exited",
+      "conformance": true,
+      "change_input": {
+        "obligation.targets": [
+          "a.txt",
+          "c.txt"
+        ]
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 3: no file is both the specification and the code."
+    },
+    {
+      "mode": "compares",
+      "run": "exited",
+      "conformance": true,
+      "change_input": {
+        "obligation.targets": [
+          "b.txt",
+          "c.txt"
+        ]
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 3: no file is both the mapping and the code."
+    },
+    {
+      "mode": "well-behaved",
+      "run": "exited",
+      "change_input": {
+        "obligation.specified_by": []
+      },
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "Decision 0100, rule 3: a control. An ordinary check may have no specification."
+    },
+    {
+      "mode": "well-behaved",
+      "run": "exited",
+      "second_input": true,
+      "change_input": {
+        "obligation.specified_by": [
+          "b.txt",
+          "a.txt"
+        ]
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 4: the files of the specification are sorted, for every kind,"
+    },
+    {
+      "mode": "well-behaved",
+      "run": "exited",
+      "second_input": true,
+      "change_input": {
+        "obligation.targets": [
+          "b.txt",
+          "a.txt"
+        ]
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 4: and so are those of the code."
+    },
+    {
+      "mode": "well-behaved",
+      "run": "exited",
+      "change_input": {
+        "obligation.specified_by": [
+          "a.txt",
+          "a.txt"
+        ]
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 4: each file stands in the list of the specification once,"
+    },
+    {
+      "mode": "well-behaved",
+      "run": "exited",
+      "change_input": {
+        "obligation.targets": [
+          "a.txt",
+          "a.txt"
+        ]
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 4: and in that of the code."
+    },
+    {
+      "mode": "compares",
+      "run": "exited",
+      "conformance": true,
+      "many_inputs": 1,
+      "change_input": {
+        "obligation.mapping": [
+          "many/file-00000.txt",
+          "b.txt"
+        ]
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 4: the files of the mapping are sorted,"
+    },
+    {
+      "mode": "compares",
+      "run": "exited",
+      "conformance": true,
+      "change_input": {
+        "obligation.mapping": [
+          "b.txt",
+          "b.txt"
+        ]
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 4: and each stands there once."
+    },
+    {
+      "mode": "compares",
+      "run": "exited",
+      "conformance": true,
+      "many_inputs": 1,
+      "change_input": {
+        "obligation.mapping": [
+          "b.txt",
+          "many/file-00000.txt"
+        ]
+      },
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "Decision 0100, rule 4: a control. A mapping of two files in the right order."
+    },
+    {
+      "mode": "well-behaved",
+      "run": "exited",
+      "change_input": {
+        "obligation.specified_by": [
+          ".txt",
+          "𐀀.txt"
+        ]
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 4: the order is that of the code units, so this one is wrong,"
+    },
+    {
+      "mode": "well-behaved",
+      "run": "exited",
+      "change_input": {
+        "obligation.specified_by": [
+          "𐀀.txt",
+          ".txt"
+        ]
+      },
+      "outcome": "refused",
+      "reason": "unknown-file",
+      "runs": 0,
+      "why": "Decision 0100, rule 4: and this one is right. Only the files are not among the inputs."
+    },
+    {
+      "mode": "compares",
+      "run": "exited",
+      "conformance": true,
+      "change_input": {
+        "obligation.mapping": [
+          "d.txt"
+        ]
+      },
+      "outcome": "refused",
+      "reason": "unknown-file",
+      "runs": 0,
+      "why": "Decision 0100, rule 2: the mapping is among the inputs of the check."
+    },
+    {
+      "mode": "compares",
+      "run": "exited",
+      "conformance": true,
+      "change_input": {
+        "obligation.mapping": [
+          "e.txt",
+          "d.txt"
+        ]
+      },
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "why": "Decision 0100, rule 4: the shape of the lists comes first: this mapping isn't sorted, and its files aren't there."
+    },
+    {
+      "mode": "check-answered-as-a-comparison",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "wrong-capability",
+      "runs": 0,
+      "why": "Decision 0100, rule 1: an answer names the capability of its request, also where its provider offers both. The rest of this answer is right."
+    },
+    {
+      "mode": "comparison-answered-as-a-check",
+      "run": "exited",
+      "conformance": true,
+      "outcome": "refused",
+      "reason": "wrong-capability",
+      "runs": 0,
+      "why": "Decision 0100, rule 1: and the other way round."
     }
   ]
 }

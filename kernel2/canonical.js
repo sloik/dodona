@@ -16,6 +16,11 @@ function compareUnits(a, b) {
   return a.length - b.length;
 }
 
+// Whether a list of strings is sorted as the encoding sorts keys, and holds each only once.
+function isSortedSet(list) {
+  return list.every((item, at) => at === 0 || compareUnits(list[at - 1], item) < 0);
+}
+
 const SHORT_ESCAPES = { 0x08: '\\b', 0x09: '\\t', 0x0a: '\\n', 0x0c: '\\f', 0x0d: '\\r', 0x22: '\\"', 0x5c: '\\\\' };
 
 function encodeString(text) {
@@ -82,4 +87,4 @@ function canonicalize(text, options = {}) {
   return { canonical, sha256 };
 }
 
-module.exports = { canonicalize, compareUnits, encode };
+module.exports = { canonicalize, compareUnits, isSortedSet, encode };

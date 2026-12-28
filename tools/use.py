@@ -484,6 +484,14 @@ def looked_at_no_code(name: str, told: dict, criterion: dict) -> str:
                f'If the criterion is not about code, its owner can declare that and confirm it: "not_applicable": {json.dumps([*declared, "specification-code"])}'))
 
 
+def compares(judged: dict) -> str:
+    """Which code a conformance check compares with which specification, and through which files (decision 0100): it is worth no more than they are."""
+    def files(role: str) -> str:
+        names, more = list(map(status.printable_label, judged[role][:status.NAMED])), len(judged[role]) - status.NAMED
+        return ", ".join(names) + (f" and {more} more" if more > 0 else "")
+    return f"  compares {files('targets')} with its specification in {files('specified_by')}, through {files('mapping')}"
+
+
 def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[str, int]) -> list[str]:
     """The report as an agent reads it first: every status, for whatever is not passed the reason, and what the model asks of
     each intent's headline: how strong the evidence is and how far apart the work and its judging were (MODEL.md, Separation).
@@ -518,6 +526,8 @@ def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[st
     results = [each for each in results_of(answer["judged"]) if each["core_key"] == keys.get(each["obligation"])]  # of the files as they are now
     for name, item in sorted(report["obligations"].items()):
         lines.append(f"check {clean(name)} {item['status']}" + (f" ({IN_WORDS.get(item['reason'], item['reason'])})" if "reason" in item else "") + why(item))
+        if "mapping" in (one := answer["judged"].get("obligations", {}).get(name, {})) and "defect_of" not in one:  # a planted defect is told by its check
+            lines.append(compares(one))
         if name in loose:  # each run repeats such a check, also where nothing waits for it
             held_back = "it does not count: " if name in waited_for else "it shows nothing: " if asks and guards.get(name) in rested_on else ""
             lines.append(f"  {held_back}policy.toml asks for {loose[name]}. Each run checks it again")

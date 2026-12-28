@@ -13,9 +13,9 @@ const { isObject } = require('./wire');
 const { compareUnits } = require('./canonical');
 const { identityOf } = require('./identity');
 const rules = require('./host-rules');
-const { isReason, isolationRank, weakestIsolation, CHECKED_KINDS } = require('./vocabulary');
+const { isReason, isolationRank, weakestIsolation, CHECKED_UNDER } = require('./vocabulary');
 const {
-  answerProblem, shapeProblem, runKey, isRegularFile, fileIdentity, namedFiles, reportEnding, openOutputReader, readReport, firstLineReader,
+  answerProblem, shapeProblem, runKey, isRegularFile, fileIdentity, reportEnding, openOutputReader, readReport, firstLineReader,
 } = require('./check');
 const processes = require('./processes');
 const crypto = require('node:crypto');
@@ -283,7 +283,7 @@ function notAnswered(ends, outcomes) {
 }
 
 // Steps 1 to 10. The providers are asked as the status command asks them, except that
-// the session of every binding that lists obligation.check stays open after its answer
+// the session of every binding that lists a capability to check with stays open after its answer
 // (step 5 of the run), whether or not anything of it is planned: `sessions`, in the
 // order the bindings were asked, each with what its checks start from. Whoever is given
 // them ends them with closeSessions; a refusal before that ends them here.
@@ -382,11 +382,11 @@ async function exchange(check, body) {
   session.next_id += 1;
   if (check.start_id === null) check.start_id = id;
   const deadline = session.deadline_ms;
-  const sent = await session.wire.send({ type: 'request', id, deadline_ms: deadline, capability: 'obligation.check', body }, performance.now() + deadline);
+  const sent = await session.wire.send({ type: 'request', id, deadline_ms: deadline, capability: check.capability, body }, performance.now() + deadline);
   if (sent !== null) brokeOff(session, sent);
   const answer = await session.wire.next(performance.now() + deadline);
   if (answer.reason !== undefined) brokeOff(session, answer.reason);
-  const wrong = answerProblem(answer.message, id);
+  const wrong = answerProblem(answer.message, id, check.capability);
   if (wrong !== null) brokeOff(session, wrong);
   const reply = answer.message.body;
   const shape = shapeProblem(reply);
@@ -409,13 +409,12 @@ async function exchange(check, body) {
   return { outcome: 'next', number, run_key: runKey(check.key, number, reply.next), run: reply.next };
 }
 
-// The kept session of a planned obligation's binding, or null where its check can't be put to it: the binding doesn't list
-// obligation.check, its manifest doesn't offer it, or the obligation is of a kind that nobody puts to a check yet (decision
-// 0099 rule 7).
+// The kept session of a planned obligation's binding, or null where its check can't be put to it: the binding doesn't list the
+// capability for its kind, the manifest doesn't offer it, or nobody puts that kind to a check yet (decision 0100, rule 1).
 function takingSession(sessions, { binding, name }) {
-  const session = sessions.find((each) => each.binding.name === binding && each.offers_check);
+  const session = sessions.find((each) => each.binding.name === binding);
   const kind = session?.obligations.find((item) => item.name === name)?.kind;
-  return session === undefined || (kind !== undefined && !CHECKED_KINDS.includes(kind)) ? null : session;
+  return session?.checks_under.includes(CHECKED_UNDER.get(kind)) ? session : null;
 }
 
 // Starts the check of one planned obligation on its binding's kept session. Where no
@@ -425,9 +424,11 @@ async function startCheck(sessions, planned, root, retry) {
   if (session === null) return { check: null, step: { outcome: 'refused', reason: 'check-not-offered' } };
   const body = startBody(session, planned.name);
   if (retry && !stillTheSame(root, body.inputs)) return null;
+  const capability = CHECKED_UNDER.get(body.obligation.kind);
   const check = {
     session,
     name: planned.name,
+    capability,
     start_id: null,
     key: identityOf({ obligation: body.obligation, inputs: body.inputs }),
     rules: {
@@ -435,9 +436,9 @@ async function startCheck(sessions, planned, root, retry) {
       declared: rules.declaredTools(session.manifest),
       given: new Map(session.tools.map((tool) => [tool.name, tool.digest])),
       inputs: new Map(body.inputs.map((input) => [input.path, input.identity])),
-      named: namedFiles(body.obligation),
+      named: rules.namedFiles(body.obligation),
       runs: 0,
-      ceiling: rules.ceilingOf(session.manifest),
+      ceiling: rules.ceilingOf(session.manifest, capability),
       isRegularFile: (relative) => isRegularFile(root, relative),
       identityOf: (relative) => fileIdentity(root, relative),
     },

@@ -8,7 +8,8 @@ const { checkPath } = require('./paths');
 const { caselessKey } = require('./unicode');
 const { identityOf } = require('./identity');
 const { unknownField } = require('./fields');
-const { isReach, isGranted, RANKS } = require('./vocabulary');
+const { isSortedSet } = require('./canonical');
+const { isReach, isGranted, RANKS, CHECKED_UNDER, CHECKING, ROLES } = require('./vocabulary');
 
 // The one protocol version every host's `hello` offers (conformance/README.md,
 // "Session" and "Host checks"): a manifest must name it, or it is refused.
@@ -51,6 +52,10 @@ function objectOr(value) {
   return isObject(value) ? value : {};
 }
 
+function isStrings(value) {
+  return Array.isArray(value) && value.every(isString);
+}
+
 function isArgv(value) {
   return Array.isArray(value) && value.length > 0 && value.every(isString);
 }
@@ -64,15 +69,48 @@ function passesPathCheck(path) {
   return isString(path) && checkPath(Buffer.from(path, 'utf8')).accepted === true;
 }
 
-// The host's own input: `bad-input` unless it has the contract's shape.
+// Every file that an obligation names, in whatever role.
+function namedFiles(obligation) {
+  return ROLES.flatMap((role) => (Object.hasOwn(obligation, role) ? obligation[role] : []));
+}
+
+// Decision 0100, rule 2: a conformance check names at least one file that ties its two
+// sides, and no other kind has such a list.
+function mappingFitsTheKind(obligation) {
+  const given = Object.hasOwn(obligation, 'mapping');
+  if (obligation.kind !== 'conformance') return !given;
+  return given && isStrings(obligation.mapping) && obligation.mapping.length > 0;
+}
+
+// What is wrong with the lists of files that an obligation names, or null (decision 0100,
+// rules 3 and 4). None of them is left out any more, and each holds strings.
+function faultOfLists(obligation) {
+  const roles = ROLES.filter((role) => Object.hasOwn(obligation, role));
+  const unsorted = roles.find((role) => !isSortedSet(obligation[role]));
+  if (unsorted !== undefined) return `\`${unsorted}\` is not sorted, or holds a file twice`;
+  if (obligation.kind !== 'conformance') return null;
+  const empty = roles.find((role) => obligation[role].length === 0);
+  if (empty !== undefined) return `\`${empty}\` holds no file`;
+  for (const [at, one] of roles.entries()) {
+    for (const other of roles.slice(at + 1)) {
+      const files = new Set(obligation[other]);
+      const both = obligation[one].find((file) => files.has(file));
+      if (both !== undefined) return `\`${one}\` and \`${other}\` both hold ${both}`;
+    }
+  }
+  return null;
+}
+
+// The host's own input: `bad-input` unless it has the contract's shape. Nothing is filled
+// in here, so an obligation holds the lists that a provider may leave out.
 function inputProblem(request) {
   if (!isObject(request)) return 'bad-input';
   if (!isString(request.root) || !isArgv(request.provider) || !isArgv(request.executor)) return 'bad-input';
   if (Object.hasOwn(request, 'output_reader') && (!isArgv(request.output_reader)
     || request.output_reader.some((word) => word.includes('\u0000')))) return 'bad-input';
   const obligation = request.obligation;
-  if (!isObject(obligation) || !Array.isArray(obligation.specified_by) || !obligation.specified_by.every(isString)
-    || !Array.isArray(obligation.targets) || !obligation.targets.every(isString)) return 'bad-input';
+  if (!isObject(obligation) || !CHECKED_UNDER.has(obligation.kind) || !isStrings(obligation.specified_by) || !isStrings(obligation.targets)) return 'bad-input';
+  if (!mappingFitsTheKind(obligation) || faultOfLists(obligation) !== null) return 'bad-input';
   if (!isListOf(request.inputs, ['path', 'identity'])) return 'bad-input';
   if (!isListOf(request.tools, ['name', 'digest'])) return 'bad-input';
   // Rule 3 has every run name this platform, and rule 2 refuses a field that nobody knows.
@@ -89,9 +127,8 @@ function manifestProblem(manifest) {
   if (!manifest.capabilities.every((entry) => isObject(entry) && isString(entry.capability))) return 'bad-manifest';
   const names = manifest.capabilities.map((entry) => entry.capability);
   if (new Set(names).size !== names.length) return 'bad-manifest';
-  const check = manifest.capabilities.find((entry) => entry.capability === 'obligation.check');
-  if (check !== undefined && 'strength' in check
-    && !(isObject(check.strength) && isString(check.strength.class) && RANKS.includes(check.strength.rank))) return 'bad-manifest';
+  const limited = manifest.capabilities.filter((entry) => CHECKING.includes(entry.capability) && 'strength' in entry);
+  if (!limited.every(({ strength }) => isObject(strength) && isString(strength.class) && RANKS.includes(strength.rank))) return 'bad-manifest';
   if (!Array.isArray(manifest.tools) || !manifest.tools.every((tool) => isObject(tool) && isString(tool.name) && TOOL_NAME.test(tool.name)
     && (!('constraint' in tool) || isString(tool.constraint))
     && (!('in_project' in tool) || (isString(tool.in_project) && tool.in_project !== '')))) return 'bad-manifest';
@@ -99,9 +136,9 @@ function manifestProblem(manifest) {
   return null;
 }
 
-// The strength the manifest declares for obligation.check, or null.
-function ceilingOf(manifest) {
-  const entry = manifest.capabilities.find((capability) => capability.capability === 'obligation.check');
+// The strength the manifest declares for the capability under which a check is asked for, or null.
+function ceilingOf(manifest, capability) {
+  const entry = manifest.capabilities.find((offered) => offered.capability === capability);
   return entry !== undefined && isObject(entry.strength) ? entry.strength : null;
 }
 
@@ -180,7 +217,7 @@ function argumentAllowed(argument, inputs) {
 //   declared    Set of tool names the manifest declares
 //   given       Map of tool name to digest, the tools the check was given
 //   inputs      Map of path to identity, the check's inputs
-//   named       the files the obligation names (specified_by and targets)
+//   named       the files the obligation names, in whatever role
 //   runs        how many runs the check has had so far
 function runProblem(description, check) {
   if (check.runs >= MAX_RUNS) return 'too-many-runs';
@@ -224,7 +261,7 @@ function rank(strength) {
 
 // The check a final belongs to:
 //   runs           how many runs exited and were passed back
-//   ceiling        the strength the manifest declares for obligation.check, or null
+//   ceiling        the strength the manifest declares for the check's capability, or null
 //   isRegularFile  path to true if it names, under the root and through no symbolic
 //                  link, a regular file small enough to hash
 //   identityOf     path to the identity of its bytes under the root, or null
@@ -249,5 +286,5 @@ function finalProblem(final, check) {
 }
 
 module.exports = {
-  inputProblem, manifestProblem, ceilingOf, declaredTools, runProblem, finalProblem, toolsNamed, argumentAllowed, MAX_RUNS,
+  inputProblem, manifestProblem, namedFiles, mappingFitsTheKind, faultOfLists, ceilingOf, declaredTools, runProblem, finalProblem, toolsNamed, argumentAllowed, MAX_RUNS,
 };

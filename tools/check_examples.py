@@ -260,7 +260,7 @@ def evidence_strength_problems(validator) -> list[str]:
         if validator.is_valid(dict(stated, inputs=dict(stated["inputs"], **inputs))) != valid:
             problems.append(f"evidence with {label}: {'refused' if valid else 'accepted'} by evidence-record.schema.json")
     for kind, needs_strength in (("check", True), ("specification", True), ("conformance", True), ("build", False)):
-        inputs = dict(record["inputs"], **({"mapping": digest} if kind == "conformance" else {}))
+        inputs = right_lists(kind, record["inputs"], digest)
         without_strength = dict(record, kind=kind, inputs=inputs)
         with_strength = dict(without_strength, strength={"class": "test", "rank": "sampled"})
         invalid, valid = ((without_strength, with_strength) if needs_strength else (with_strength, without_strength))
@@ -270,7 +270,7 @@ def evidence_strength_problems(validator) -> list[str]:
         if validator.is_valid(invalid):
             wrong = "without strength" if needs_strength else "with strength"
             problems.append(f"evidence {kind}: accepts a record {wrong}")
-        for label, wrong_inputs in wrong_mappings(kind, record["inputs"], digest):  # decision 0100, rule 5
+        for label, wrong_inputs in wrong_lists(kind, inputs, digest):
             if validator.is_valid(dict(valid, inputs=wrong_inputs)):
                 problems.append(f"evidence {kind} {label}: accepted by evidence-record.schema.json")
             if key.is_valid({"obligation": digest, "kind": kind, "inputs": wrong_inputs, "provider": record["provider"]}):
@@ -282,11 +282,21 @@ def evidence_strength_problems(validator) -> list[str]:
     return problems
 
 
-def wrong_mappings(kind: str, inputs: dict, digest: str) -> list[tuple[str, dict]]:
-    """The inputs of a key whose mapping doesn't fit its kind: only a conformance check has one, and it is always one digest."""
+IN_A_CONFORMANCE_KEY = ("specified_by", "targets", "mapping", "closure")
+
+
+def right_lists(kind: str, inputs: dict, digest: str) -> dict:
+    """The inputs of a key of this kind. An older key holds its lists themselves. A conformance check has only the newer form, and a mapping (decision 0100, rule 5)."""
+    return {**inputs, **dict.fromkeys(IN_A_CONFORMANCE_KEY, digest)} if kind == "conformance" else inputs
+
+
+def wrong_lists(kind: str, inputs: dict, digest: str) -> list[tuple[str, dict]]:
+    """What the right inputs of a key turn into when a list doesn't fit the kind: a mapping in another kind, or anything but one digest in a conformance check."""
     if kind != "conformance":
         return [("with a mapping", dict(inputs, mapping=digest))]
-    return [("without a mapping", inputs), ("whose mapping is a list", dict(inputs, mapping=[digest])), ("whose mapping is null", dict(inputs, mapping=None))]
+    others = (("a list", [digest]), ("an empty list", []), ("a cut digest", digest[:-1]), ("null", None))
+    return [(f"without `{name}`", {field: value for field, value in inputs.items() if field != name}) for name in IN_A_CONFORMANCE_KEY] + [
+        (f"whose `{name}` is {said}", {**inputs, name: value}) for name in IN_A_CONFORMANCE_KEY for said, value in others]
 
 
 def check_evidence_ledger(path: pathlib.Path, validators: dict) -> int:
@@ -821,10 +831,10 @@ def native_evidence_problems(validator, stage0) -> list[str]:
             problems.append(f"native evidence {verdict}: rejected by project-evidence.schema.json")
     bare = body["preimage"]["inputs"]
     for kind, known in (("check", True), ("specification", True), ("conformance", True), ("build", True), ("model", False)):  # decision 0099
-        said = dict(bare, **({"mapping": digest} if kind == "conformance" else {}))
+        said = right_lists(kind, bare, digest)
         if validator.is_valid(dict(body, preimage=dict(body["preimage"], kind=kind, inputs=said))) != known:
             problems.append(f"native evidence of the kind `{kind}`: {'refused' if known else 'accepted'} by project-evidence.schema.json")
-        for label, wrong in wrong_mappings(kind, bare, digest):  # decision 0100, rule 5
+        for label, wrong in wrong_lists(kind, said, digest):
             if validator.is_valid(dict(body, preimage=dict(body["preimage"], kind=kind, inputs=wrong))):
                 problems.append(f"native evidence of the kind `{kind}` {label}: accepted by project-evidence.schema.json")
     lists = {name: digest for name in ("specified_by", "targets", "closure")}  # one digest for each list (decision 0086)

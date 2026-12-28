@@ -7,7 +7,9 @@ The mode is taken from DODONA_CHECKER_MODE, or else from the argument.
 It offers `obligation.check` and is otherwise well-behaved. `check-cases.json`
 lists the modes with what a host must do about each. Most are rules that a
 schema cannot express (protocol/README.md). The modes of UNKNOWN break one that
-the schemas do express: a field that nobody knows (decision 0103).
+the schemas do express: a field that nobody knows (decision 0103). In the modes
+of COMPARING it offers `conformance.check` as well, or that one alone (decision
+0100).
 """
 import json
 import os
@@ -57,9 +59,59 @@ def read():
     return message
 
 
+# The strength that this provider gives for `obligation.check`, and one for `conformance.check`.
+TEST = {"class": "test", "rank": RANK}
+REPLAY = {"class": "trace-replay", "rank": "sampled"}
+
+
+def offer(capability: str, **said) -> dict:
+    return {"capability": capability, "determinism": "deterministic", **said}
+
+
+def offers_both(check: dict, compare: dict) -> list[dict]:
+    return [offer("obligation.check", strength=check), offer("conformance.check", strength=compare)]
+
+
+# What the manifest says of the two capabilities under which a host can ask for a check, and the strength in the final, by mode
+# (decision 0100). In every other mode it offers `obligation.check` alone, and both strengths are TEST.
+COMPARES = (offers_both(TEST, REPLAY), REPLAY)
+BOUNDED = dict(REPLAY, rank="bounded")
+COMPARING = {
+    "compares": COMPARES,
+    "finds-a-difference": COMPARES,
+    "compares-and-checks-nothing": ([offer("conformance.check", strength=REPLAY)], REPLAY),
+    "checks-and-compares-nothing": ([offer("obligation.check", strength=TEST)], TEST),
+    "compares-without-a-strength": ([offer("obligation.check", strength=TEST), offer("conformance.check")], TEST),
+    "checks-more-than-it-compares": (offers_both(BOUNDED, REPLAY), BOUNDED),
+    "compares-more-than-it-checks": (offers_both(REPLAY, BOUNDED), BOUNDED),
+    "answers-with-the-class-of-a-check": (offers_both(TEST, BOUNDED), TEST),
+    "answers-with-the-class-of-a-comparison": (offers_both(TEST, BOUNDED), BOUNDED),
+    "comparison-of-an-unknown-rank": (offers_both(TEST, dict(REPLAY, rank="certain")), TEST),
+    "comparison-with-a-null-strength": (offers_both(TEST, None), TEST),
+    "comparison-with-a-class-that-is-no-text": (offers_both(TEST, dict(REPLAY, **{"class": 7})), TEST),
+    "check-answered-as-a-comparison": (offers_both(TEST, REPLAY), TEST),
+    "comparison-answered-as-a-check": COMPARES,
+    "leaves-out-the-specification": COMPARES,
+    "leaves-out-the-mapping": COMPARES,
+    "leaves-out-the-code": COMPARES,
+}
+# Which of the obligation's lists a run of a comparison leaves out, by mode. In the other modes such a run gets every input.
+LEFT_OUT = {"leaves-out-the-specification": "specified_by", "leaves-out-the-mapping": "mapping", "leaves-out-the-code": "targets"}
+# The capability that every answer names, by mode. In the other modes it is the one of its request.
+ANSWERED_AS = {"answers-another-capability": "obligation.enumerate", "check-answered-as-a-comparison": "conformance.check", "comparison-answered-as-a-check": "obligation.check"}
+
+
+def given(body: dict) -> list[dict]:
+    """The inputs of a run: the first one for a check, and for a comparison all but those of a list that this mode leaves out."""
+    if "mapping" not in body["obligation"]:
+        return [body["inputs"][0]]
+    left_out = body["obligation"][LEFT_OUT[MODE]] if MODE in LEFT_OUT else []
+    return [item for item in body["inputs"] if item["path"] not in left_out]
+
+
 def run(body: dict) -> dict:
     described = {"program": {"tool": "checker", "path": "bin/checker"}, "args": ["--lib", "${tool:checker}/lib/rules.jar", "a.txt"],
-                 "inputs": [body["inputs"][0]], "outputs": [], "limits": {"wall_ms": 1000, "output_bytes": 1000},
+                 "inputs": given(body), "outputs": [], "limits": {"wall_ms": 1000, "output_bytes": 1000},
                  "platform": body["platform"], "tools": [{"name": t["name"], "digest": t["digest"]} for t in body["tools"]], "cwd": "work"}
     if MODE == "undeclared-tool":
         described["program"]["tool"] = "shell"
@@ -187,6 +239,7 @@ FAR = {"finished": True, "stated": {"cases": 100, "seed": "a1"}}
 SHORT = dict(FAR, finished=False)
 STOPPED = {"verdict": "error", "reason": "too-many-states"}
 SAID = {
+    "finds-a-difference": {"verdict": "failed"},
     "states-its-reach": {"reach": FAR},
     "states-no-more-than-an-end": {"reach": {"finished": True, "stated": {}}},
     "unfinished-pass": {"reach": SHORT},
@@ -292,7 +345,7 @@ def main() -> None:
     tools = [{"name": "checker", "constraint": "=1"}]
     if MODE.startswith("declared-tool-not-given"):
         tools.append({"name": "shell", "constraint": "*"})  # declared, and the host hands this check no such tool
-    capabilities = [{"capability": "obligation.check", "determinism": "deterministic", "strength": {"class": "test", "rank": RANK}}]
+    capabilities, strength = COMPARING.get(MODE, ([offer("obligation.check", strength=dict(TEST))], TEST))
     if MODE == "two-check-capabilities":
         capabilities.append({"capability": "obligation.check", "determinism": "deterministic", "strength": {"class": "test", "rank": "exhaustive"}})
     if MODE == "capability-not-an-object":
@@ -328,7 +381,7 @@ def main() -> None:
         if request is None or request.get("type") == "shutdown":
             return
         body = request["body"]
-        passed = {"final": {"verdict": "passed", "strength": {"class": "test", "rank": RANK}}}
+        passed = {"final": {"verdict": "passed", "strength": strength}}
         if MODE == "too-slow":
             wait(300)  # up to 30 s, as before
         if body["op"] == "start":
@@ -442,9 +495,7 @@ def main() -> None:
                 answer = {"next": dict(run(body_of_start), inputs=[{"path": "later.txt", "identity": "sha256:" + "1" * 64}])} if body["run"] == 1 else passed  # noqa: F821
         if body["op"] == "start":
             globals()["body_of_start"] = body
-        message = {"type": "result", "id": request["id"], "capability": request["capability"], "body": answer, **FRAME}
-        if MODE == "answers-another-capability":
-            message["capability"] = "obligation.enumerate"
+        message = {"type": "result", "id": request["id"], "capability": ANSWERED_AS.get(MODE, request["capability"]), "body": answer, **FRAME}
         if MODE == "answers-another-request":
             message["id"] = request["id"] + "0"
         if MODE == "replays-a-continuation-id" and body["op"] == "run.result":

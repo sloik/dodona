@@ -232,7 +232,7 @@ def limit_cases(scenario: str, folder: pathlib.Path) -> list[tuple[str, str, byt
         # Shaped as a check's input, naming a file it was not given: unknown-file before any provider starts. The deep value lies
         # in the project's own settings for the check, because any name may stand there (decision 0103). They are three levels in.
         asked = {"root": str(folder), "provider": ["none"], "executor": ["none"], "deadline_ms": 1000,
-                 "obligation": {"specified_by": ["a.txt"], "targets": [], "config": {}}, "inputs": [], "tools": [], "platform": {}}
+                 "obligation": {"kind": "check", "specified_by": ["a.txt"], "targets": [], "config": {}}, "inputs": [], "tools": [], "platform": {}}
         text = json.dumps(asked)
         return text.replace('"config": {}', '"config": {"x": ' + nested(levels - 3) + "}").encode("utf-8")
 

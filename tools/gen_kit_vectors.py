@@ -33,6 +33,13 @@ def ident(text: str) -> str:
 
 
 # --------------------------------------------------------------- core keys
+def in_their_roles(roles: dict, beside: list) -> dict:
+    """The lists of files in the key of a conformance check (decision 0100, rule 5): each is made from path and content, and each is one digest.
+    A role is given as its files, each with its path and its text, and `beside` holds the files that only the closure has."""
+    lists = dict(roles, closure=[file for files in roles.values() for file in files] + beside)
+    return {name: canonical.identity(canonical.sort_set([canonical.identity({"path": path, "identity": ident(text)}) for path, text in files])) for name, files in lists.items()}
+
+
 def core_keys() -> None:
     base = {"obligation": ident("ob/check-sort"), "kind": "check",
             "inputs": {"specified_by": [ident("spec a")], "targets": [ident("code a")],
@@ -46,12 +53,9 @@ def core_keys() -> None:
         for name in ("specified_by", "targets", "closure"):
             p["inputs"][name] = canonical.identity(p["inputs"][name])
 
-    def each_file_in_its_role(p):  # Decision 0100: the lists of such a check are made from path and content, and each is one digest.
-        roles = {"specified_by": [("a.spec", "spec a")], "mapping": [("m.map", "map m")], "targets": [("a.code", "code a")]}
-        lists = dict(roles, closure=[file for files in roles.values() for file in files] + [("b.lib", "lib b")])
+    def each_file_in_its_role(p):
         p["kind"] = "conformance"
-        for name, files in lists.items():
-            p["inputs"][name] = canonical.identity(canonical.sort_set([canonical.identity({"path": path, "identity": ident(text)}) for path, text in files]))
+        p["inputs"].update(in_their_roles({"specified_by": [("a.spec", "spec a")], "mapping": [("m.map", "map m")], "targets": [("a.code", "code a")]}, [("b.lib", "lib b")]))
     for name, change in [("the same with a different tool", lambda p: p["inputs"]["tools"].__setitem__(0, {"name": "checker", "digest": ident("checker 2")})),
                          ("the same expecting a violation", lambda p: p["inputs"].__setitem__("expect", "violated")),
                          ("the same from a newer provider", lambda p: p["provider"].__setitem__("version", "1.0.1")),
@@ -659,6 +663,8 @@ def project(kinds: dict, planted: dict | None = None) -> dict:
     checks = {}
     for n, (name, kind) in enumerate(kinds.items(), 1):
         pre = dict(preimage(f"code{n} x"), kind=kind)
+        if kind == "conformance":
+            pre["inputs"].update(in_their_roles({"specified_by": [("a.spec", "spec")], "mapping": [("m.map", f"map{n}")], "targets": [("a.code", f"code{n} x")]}, []))
         if kind is LEFT_OUT:
             del pre["kind"]
         checks[name] = {"preimage": pre, **({"defect_of": planted[name]} if planted and name in planted else {})}
@@ -732,6 +738,20 @@ def whether_code_was_looked_at(scenario, policy: dict) -> None:
               (ran(checks, "unit", "sampled"), shows({**nothing, "c1": "sampled", "c2": "sampled", "c4": "sampled"}, {"c5": ("proven", False)}, "unknown", status="open")),
               (ran(checks, "seam"), shows({"c1": "sampled", "c2": "sampled", "c3": "bounded", "c4": "sampled", "c5": "none"}, {"c5": ("proven", False)}, "passed", status="fulfilled")),
               (ran(checks, "unit", "sampled", verdict="failed"), shows({**nothing, "c3": "bounded"}, {"c5": ("proven", False)}, "failed", status="open"))],
+             intents={"i1": intent}, obligations=checks, whole=exactly)
+
+    x = "seam::defect:x"
+    kinds = {"model": "specification", "part": "specification", "seam": "conformance", "look": "conformance", x: "conformance"}
+    checks, intent = project(kinds, {x: "seam"}), goal(c1=by("seam"), c2=by("look"), c3=by("model"), c4=by("model", "seam"), c5=by("model", "look"), c6=by("model", x), c7=by("part", "seam"))
+    nobody = dict.fromkeys(intent["criteria"], "none")
+    whole = {"c1": "bounded", "c2": "asserted", "c3": "none", "c4": "bounded", "c5": "asserted", "c6": "none", "c7": "sampled"}
+    scenario("a_conformance_check_is_a_look_at_code", "C31", "Decision 0100 rules 7 and 8: a conformance check judged code, so a criterion may rest on it alone and shows the level it reached. If it only looked whether the mapping is complete, that is an assertion. Beside a model the weaker level of the two counts, whichever it is. It says nothing about another criterion with the model alone, and a planted defect of it is no look at code.",
+             [(confirmed(intent, kinds=kinds), shows(nobody, {"c3": ("none", False), "c6": ("none", False)}, "unknown", status="open")),
+              (ran(checks, "model", "proven"), shows(nobody, {"c3": ("proven", False), "c6": ("none", False)}, "unknown", status="open")),
+              (ran(checks, "look", "asserted"), shows({**nobody, "c2": "asserted", "c5": "asserted"}, {"c3": ("proven", False), "c6": ("none", False)}, "unknown", status="open")),
+              (ran(checks, x), {}), (ran(checks, "part", "sampled"), shows({**nobody, "c2": "asserted", "c5": "asserted"}, {"c3": ("proven", False), "c6": ("bounded", False)}, "unknown", status="open")),
+              (ran(checks, "seam"), shows(whole, {"c3": ("proven", False), "c6": ("bounded", False)}, "passed", status="fulfilled", shown={"level": "none", "weakest_criterion": "c3"})),
+              (ran(checks, "seam", verdict="failed"), shows({**whole, "c1": "none", "c4": "none", "c7": "none"}, {"c3": ("proven", False), "c6": ("bounded", False)}, "failed", status="open"))],
              intents={"i1": intent}, obligations=checks, whole=exactly)
 
     x, y = "unit::defect:x", "model::defect:y"

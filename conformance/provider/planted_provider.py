@@ -25,6 +25,12 @@ MODE = sys.argv[1] if len(sys.argv) > 1 else "well-behaved"
 OUT = sys.stdout.buffer
 SPOKEN = "0.2"
 TOOL = "planted-tool"
+# The modes that list a conformance check (decision 0100), and what each has in place of a list of that check. None leaves it out.
+CONFORMS = {"well-behaved-with-conformance": {}, "conformance-without-a-mapping": {"mapping": None}, "side-without-a-file": {"targets": []},
+            "file-on-two-sides": {"mapping": ["kit/file-00.txt", "kit/file-01.txt"]}}
+# The modes whose first check, an ordinary one, has one of these lists instead of its own.
+ORDINARY = {"mapping-of-an-ordinary-check": {"mapping": ["kit/file-01.txt"]}, "targets-out-of-order": {"targets": ["kit/file-01.txt", "kit/file-00.txt"]},
+            "inputs-nobody-gave": {"inputs": ["kit/file-00.txt", "kit/file-01.txt", "kit/nobody.txt"]}, "target-outside-its-inputs": {"targets": ["kit/file-02.txt"]}}
 
 
 def put(data: bytes) -> None:
@@ -56,9 +62,11 @@ def manifest() -> dict:
         offered = ["artifact.build"]
     if MODE == "conformance-without-enumerate":
         offered = ["conformance.check"]
+    if MODE in CONFORMS:
+        offered.append("conformance.check")
     strength = {"class": "planted", "rank": "sampled"}
     body = {"protocol": SPOKEN, "name": "planted", "version": "0",
-            "capabilities": [{"capability": name, **({"strength": strength} if name == "obligation.check" else {})}
+            "capabilities": [{"capability": name, **({"strength": strength} if name in ("obligation.check", "conformance.check") else {})}
                              for name in offered],
             "tools": [{"name": TOOL, "constraint": ">=1"}], "trusted_base": []}
     if MODE == "names-a-version-not-offered":
@@ -112,6 +120,12 @@ def answer(request: dict, offered: list, started: dict) -> dict:
             kind = {"kind": "specification"}
             listed += [{**listed[0], **kind, "name": "model"},
                        {**listed[0], **({} if MODE == "defect-of-another-kind" else kind), "name": "model::defect:gone", "expect": "violated", "defect_of": "model"}]
+        if MODE in CONFORMS:  # and a mistake planted in it
+            lists = {"specified_by": paths[:1], "mapping": paths[1:2], "targets": paths[2:3], "inputs": paths[:3], **CONFORMS[MODE]}
+            conforms = {"name": "conforms", "kind": "conformance", "expect": "holds", "config": {}, **{role: files for role, files in lists.items() if files is not None}}
+            listed += [conforms, {**conforms, "name": "conforms::defect:gone", "expect": "violated", "defect_of": "conforms"}]
+        if MODE in ORDINARY:
+            listed[0] |= {"inputs": paths[:2], **ORDINARY[MODE]}
         return result({"obligations": listed})
     if body["op"] == "start":
         started[ident] = body["obligation"]
