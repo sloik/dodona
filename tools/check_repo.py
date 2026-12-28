@@ -6792,6 +6792,19 @@ def listed_defects_current(run: dict, root: pathlib.Path = ROOT) -> bool:
         for kernel, names in listed.items())
 
 
+def _files_the_run_lists(root: pathlib.Path, run: dict) -> dict[str, str] | None:
+    """The files a comparison was made with, from the list it wrote beside its results: {path: SHA-256}.
+    None if the list is missing, holds a line that is no entry, or names a file twice."""
+    path = root / "spec" / "runs" / str(run.get("outputs")) / "input-files.sha256.txt"
+    try:
+        rows = [re.fullmatch(r"([0-9a-f]{64})  (\S+)", line) for line in path.read_text(encoding="utf-8").splitlines()]
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not all(rows) or len({row[2] for row in rows}) != len(rows):
+        return None
+    return {row[2]: row[1] for row in rows}
+
+
 def c37_binding_problems(root: pathlib.Path, claims: str, index: dict) -> list[str]:
     """What the run C37 cites leaves unbound of what decides the states comparison (decision 0058)."""
     row = next((line for line in claims.splitlines() if line.startswith("| C37 |")), None)
@@ -6812,6 +6825,18 @@ def c37_binding_problems(root: pathlib.Path, claims: str, index: dict) -> list[s
             listed.setdefault(kernel, {}).update(names)
     found = []
     files = c37_bound_set(root)
+    # The record's hashes are worked out when it is written. What the comparison was made with stands in its own list.
+    lists = {run["id"]: _files_the_run_lists(root, run) for run in entries}
+    for run_id, own in lists.items():
+        if own is None:
+            found.append(f"{run_id}: the list of the files it was made with, input-files.sha256.txt, is missing "
+                         "or cannot be read (decision 0058)")
+    if None not in lists.values():
+        made_with = {name: digest for own in lists.values() for name, digest in own.items()}
+        for name in files:
+            if name in bound and made_with.get(name) != bound[name]:
+                found.append(f"C37's run {number} binds {name}, but the list of the files it was made with "
+                             f"{'gives another hash for it' if name in made_with else 'does not name it'} (decision 0058)")
     for name in files:
         if name not in bound:
             found.append(f"C37's run {number} does not bind {name}, which decides the states comparison "
@@ -6967,11 +6992,30 @@ def gap_c37_run_binds_what_decides_states() -> None:
         fixture_run = {"id": "run-9-fixture", "model": "kernel", "files": {}, "claims": ["C37"],
                        "other_files": {name: hashlib.sha256((root / name).read_bytes()).hexdigest()
                                        for name in C37_FIXTURE_BOUND},
-                       "listed_defects": c37_listed_defect_digests(root)}
+                       "listed_defects": c37_listed_defect_digests(root), "outputs": "run-9/every-state"}
         fixture_claims = "| C37 | Both kernels give the model's answer | **checked**, run 9 |\n"
+        own = root / "spec" / "runs" / "run-9" / "every-state" / "input-files.sha256.txt"
+        own.parent.mkdir(parents=True)
+        entries = {name: f"{digest}  {name}\n" for name, digest in fixture_run["other_files"].items()}
+        listed = "".join(entries.values())
+        own.write_text(listed, encoding="utf-8", newline="\n")
         if c37_binding_problems(root, fixture_claims, {"runs": [fixture_run]}) or not run_files_current(fixture_run, root):
             problems.append("the C37 binding guard refused a fixture run that binds what decides its comparison: "
                             f"{c37_binding_problems(root, fixture_claims, {'runs': [fixture_run]})}")
+        # What the run says it was made with: a bound file it does not name, or names with another hash, shows nothing.
+        name = "kernel/src/json.rs"
+        for text, wanted in ((listed.replace(entries[name], ""), f"binds {name}, but the list of the files it was made with does not name it"),
+                             (listed.replace(entries[name], f"{'0' * 64}  {name}\n"),
+                              f"binds {name}, but the list of the files it was made with gives another hash for it"),
+                             (listed + entries[name], "is missing or cannot be read"), (listed + "no entry\n", "is missing or cannot be read"),
+                             (None, "is missing or cannot be read")):
+            own.unlink()
+            if text is not None:
+                own.write_text(text, encoding="utf-8", newline="\n")
+            said = c37_binding_problems(root, fixture_claims, {"runs": [fixture_run]})
+            if len(said) != 1 or wanted not in said[0]:
+                problems.append(f"the C37 binding guard says {said} of a run whose own list is wrong, not one problem with: {wanted}")
+            own.write_text(listed, encoding="utf-8", newline="\n")
         lists = root / "spec" / "intent" / "dump-defects.json"
         lists.write_text(json.dumps({"defects": [{"kernel": "kernel2", "name": "j2"}]}), encoding="utf-8")
         if not any("changes kernel2/other.js" in p for p in c37_binding_problems(root, fixture_claims, {"runs": [fixture_run]})):
