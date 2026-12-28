@@ -34,8 +34,10 @@ or alters the text of one that is accepted, fails unless its Acceptance
 section names a commit that holds this very text. `pins-only` says whether a change
 touches nothing but workflow lines pinning actions and runner images.
 With --pr-body, the description of a pull request must also say what was
-verified and what was not. Without --head, the working tree is judged,
-including files not yet committed.
+verified and what was not. And where it closes an issue, a document that names
+that issue in words from before the change is a finding: they may still tell a
+reader to work around what the change has just solved. Without --head, the
+working tree is judged, including files not yet committed.
 
 `self-test` plants, in a copy held in memory, a fault each check exists to
 catch, and requires the check to report it; it also judges a small throwaway
@@ -74,6 +76,10 @@ OWNER_RULE_REVIEWS = {
 }
 WAIVER = re.compile(r"^Docs-unchanged: ([a-z0-9][a-z0-9-]*): (.+)$")
 MIN_REASON_CHARS, MIN_REASON_WORDS = 40, 6
+# The words with which a pull request's description closes an issue on GitHub once it is merged.
+CLOSES = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:[\w.-]+/[\w.-]+)?#(\d+)\b")
+# Documents that tell what was found, measured or decided at one time. They go on naming an issue once it is closed.
+OF_THEIR_TIME = ("decisions/", "docs/research/", "docs/reviews/", "docs/gap-checks.md", "records/", "spec/")
 # The files that decide how a change is judged. A change to any of them, or to a [[rule]] of the map,
 # fails the change that makes it: nothing else stops a change from loosening what judges it, as the owner
 # opens the pull requests and a code-owner review therefore never applies.
@@ -924,10 +930,42 @@ def waivers(messages: list[str]) -> tuple[dict[str, str], dict[str, str], list[s
     return found, refused, unreadable
 
 
+def spoken(body: str) -> str:
+    """A description without its comments and code blocks: a heading or a closing word in one of them is none."""
+    body = re.sub(r"<!--.*?-->", "", body.replace("\r\n", "\n"), flags=re.S)
+    return re.sub(r"^(```|~~~).*?^\1[^\n]*$", "", body, flags=re.M | re.S)
+
+
+def closed_issues(body: str) -> list[int]:
+    """The issues that GitHub closes when a pull request with this description is merged."""
+    return sorted({int(number) for number in CLOSES.findall(re.sub(r"`[^`\n]*`", "", spoken(body)))})
+
+
+def issue_problems(numbers: list[int], documents: dict[str, tuple[str, str]], messages: list[str]) -> tuple[list[str], list[str]]:
+    """Two pages went on telling readers how to get round limits that the change closing issue 524 had lifted. `documents` holds the
+    text of each document before the change and after it. A paragraph here is one line, so a line that stood there before and
+    names the issue has not been touched. Returns problems and notes. Pure: no git, no files."""
+    problems, notes = [], []
+    given, refused, _ = waivers(messages)
+    for number in numbers:
+        named = re.compile(rf"/issues/{number}\b|\b[Ii]ssue #?{number}\b|(?<![\w/&#:])#{number}\b")  # `:` stands before a colour
+        places = [f"{path}:{at}" for path, (before, after) in sorted(documents.items()) if not path.startswith(OF_THEIR_TIME)
+                  for old in [set(before.splitlines())] for at, line in enumerate(after.splitlines(), 1) if named.search(line) and line in old]
+        rule = f"issue-{number}"
+        if places and rule in given:
+            notes.append(f"issue {number}: closed by this change, and still named as before in {', '.join(places)}. "
+                         f"Waived on the author's own word, for the reviewer to judge: {given[rule]}")
+        elif places:
+            why = f" The waiver for it was refused: {refused[rule]}." if rule in refused else ""
+            problems.append(f"issue {number}: this change closes it, and words from before the change still name it in {', '.join(places)}. "
+                            f"Correct them if they describe it as open. If they stay right, add to a commit message the line "
+                            f"`Docs-unchanged: {rule}: <why, in a sentence>`.{why}")
+    return problems, notes
+
+
 def report_problems(body: str) -> list[str]:
     """A pull request description must say what was verified and what was not (AGENTS.md rule 4)."""
-    body = re.sub(r"<!--.*?-->", "", body.replace("\r\n", "\n"), flags=re.S)
-    body = re.sub(r"^(```|~~~).*?^\1[^\n]*$", "", body, flags=re.M | re.S)  # a heading in a code block is not one
+    body = spoken(body)
     problems = []
     for heading in ("## Verified", "## Not verified"):
         m = re.search(rf"^{heading}[ \t]*\n(.*?)(?=^#{{1,2}} |\Z)", body, flags=re.M | re.S)
@@ -963,7 +1001,7 @@ def judge_change(changed: list[tuple[str, str]], docs_changed: set[str], message
     for line in unreadable:
         notes.append(f"ignored: {line!r} starts like a waiver and is not `Docs-unchanged: <rule id>: <reason>`")
     known = {r["id"] for m in (base_map, head_map, main_map) if m for r in m["rule"]}
-    for rid in sorted((set(given) | set(refused)) - known):
+    for rid in sorted(rid for rid in (set(given) | set(refused)) - known if not re.fullmatch(r"issue-\d+", rid)):  # those are issue_problems' own
         notes.append(f"ignored: a waiver names rule {rid!r}, which {MAP_FILE} does not have")
     if base_map is None:
         notes.append(f"the base has no {MAP_FILE}: this change is judged by the map it brings, which a reviewer must read")
@@ -1423,6 +1461,10 @@ def diff(root: pathlib.Path, base: str, head: str | None, pr_body: str | None,
     problems += [each for each in unread if each]
     if pr_body is not None:
         problems += report_problems(pr_body)
+        if numbers := closed_issues(pr_body):
+            documents = {path: (at(merge_base, path) or "", at(head, path) or "") for path in head_files if path.endswith(".md")}
+            more = issue_problems(numbers, documents, messages)
+            problems, notes = problems + more[0], notes + more[1]
     return problems, notes
 
 
@@ -1733,6 +1775,23 @@ def _git_case(problems: list[str]) -> None:
                 problems.append(f"self-test: a waiver in a commit message was not honoured and shown: {found} {notes}")
             if not any("Verified" in p for p in found):
                 problems.append("self-test: a pull request description without its report passed")
+            write("docs/b.md", "# B\n\nNot yet ([issue 7](https://example.invalid/issues/7)).\n")
+            run("add", "-A")
+            run("commit", "-q", "-m", "a page that names an open issue")
+            named = git(root, "rev-parse", "HEAD", env=env).decode().strip()
+            write("docs/a.md", "# A\n\nx is two now.\n")
+            for head in (None, "HEAD"):
+                if head:
+                    run("commit", "-q", "-am", "say it")
+                for word, want in (("Closes", ["docs/b.md:3"]), ("Part of", [])):
+                    found, _ = judge(root, named, head, f"{word} #7.\n\n## Verified\n\nself-test ran.\n\n## Not verified\n\nnothing else here.\n")
+                    if [place for p in found if p.startswith("issue 7: ") for place in re.findall(r"docs/\w+\.md:\d+", p)] != want or len(found) != len(want):
+                        problems.append(f"self-test: a description with '{word} #7' gave {found}, and the place still naming it is {want or 'none'}")
+            write("docs/b.md", "# B\n\nIt does now ([issue 7](https://example.invalid/issues/7)).\n")
+            found, _ = judge(root, named, None, "Closes #7.\n\n## Verified\n\nself-test ran.\n\n## Not verified\n\nnothing else here.\n")
+            if found:
+                problems.append(f"self-test: a page whose sentence the change corrects was named all the same: {found}")
+            run("checkout", "-q", "--", "docs/b.md")
             try:
                 judge(root, "0" * 40, "HEAD", None)
                 problems.append("self-test: a base of zeros was judged instead of refused")
@@ -1935,6 +1994,29 @@ def self_test(repo: Repo | None = None, with_git: bool = True) -> list[str]:
                               ("Fixes a typo.", False)):
         if (not report_problems(body)) != should_pass:
             problems.append(f"self-test: the pull request report rule gave the wrong answer for {body!r}")
+    for body, want in (("Closes #7, closes #8. Part of #9.", [7, 8]), ("Closes #7 and #8.", [7]), ("It fixes: #7\nResolved some/where#8.", [7, 8]), ("Later I close #7.", [7]),
+                       ("This discloses #7, and issue #8 stays open.", []), ("<!-- closes #7 -->\nSay `closes #8`.\n\n```\ncloses #9\n```\n", [])):
+        if closed_issues(body) != want:
+            problems.append(f"self-test: a description closes {want}, and {closed_issues(body)} was read from {body!r}")
+    old, reason = "Leave it out ([issue 7](https://example.invalid/issues/7)).", "the sentence names it as the reason for a rule that still holds"
+    for what, expect, documents, message in (
+            ("a page that names the issue as before", "issue 7: this change closes it", {"docs/a.md": (f"# A\n\n{old}\n", f"# A\n\n{old}\nMore.\n")}, ""),
+            ("a page that names it without a link", "docs/a.md:1.", {"docs/a.md": ("See issue #7.\n", "See issue #7.\n")}, ""),
+            ("a page that begins a sentence with it", "docs/a.md:1.", {"docs/a.md": ("Issue 7 is open.\n", "Issue 7 is open.\n")}, ""),
+            ("a page that gives its number alone", "docs/a.md:1.", {"docs/a.md": ("It waits (#7).\n", "It waits (#7).\n")}, ""),
+            ("a longer number, a colour and another repository's issue", None, {"docs/a.md": ("See #70, color:#7 and other/place#7.\n",) * 2}, ""),
+            ("a page whose sentence changed with it", None, {"docs/a.md": (f"{old}\n", f"{old} No longer.\n")}, ""),
+            ("a page that is new", None, {"docs/a.md": ("", f"{old}\n")}, ""),
+            ("a page that names another issue", None, {"docs/a.md": ("See issues/70 and issue 71.\n", "See issues/70 and issue 71.\n")}, ""),
+            ("a record, which tells what was so then", None, {"decisions/0001-a.md": (f"{old}\n", f"{old}\n")}, ""),
+            ("a sentence that stays right, with its reason", None, {"docs/a.md": (f"{old}\n", f"{old}\n")}, f"x\n\nDocs-unchanged: issue-7: {reason}"),
+            ("a reason for another issue", "issue 7: this change closes it", {"docs/a.md": (f"{old}\n", f"{old}\n")}, f"x\n\nDocs-unchanged: issue-8: {reason}"),
+            ("a reason that is too short", "is too short", {"docs/a.md": (f"{old}\n", f"{old}\n")}, "x\n\nDocs-unchanged: issue-7: still right")):
+        found, notes = issue_problems([7], documents, [message])
+        if (expect is None and found) or (expect is not None and not any(expect in p for p in found)) or (reason in message and expect is None and not any(reason in n for n in notes)):
+            problems.append(f"self-test: {what} gave {found or 'a pass'} and the notes {notes}, not {expect or 'a pass'}")
+    if any("issue-7" in note for note in judge_change([("M", "README.md")], {"README.md"}, [f"Docs-unchanged: issue-7: {reason}"], doc_map, doc_map)[1]):
+        problems.append("self-test: a waiver for an issue was reported as one for a rule that the map does not have")
     wf = [".github/workflows/checks.yml"]
 
     def h(body: str, path: str = wf[0], extra: str = "") -> str:  # a file's diff header, then its hunks
@@ -2120,6 +2202,10 @@ def finding_advice(line: str, mode: str, *, unfinished: bool = False) -> str:
         return ("Update one of the eligible documents named above. If the documented behavior is unchanged, "
                 f"explain why in a commit message. A commit-message example is Docs-unchanged: {rule[1]}: "
                 "This change renames an internal test helper and leaves the documented command and its behavior unchanged.")
+    issue = re.match(r"issue (\d+): ", line)
+    if issue:
+        return (f"Read each place named above. Correct it if it still describes issue {issue[1]} as open. Otherwise say in a commit message why it stays: "
+                f"Docs-unchanged: issue-{issue[1]}: The sentence names the issue as the reason for a rule that still holds.")
     if "no rule in" in line and MAP_FILE in line:
         return f"Bind the file to the documents that describe it in {MAP_FILE}, then request independent review of the binding."
     if "that its Acceptance section names holds this text" in line:

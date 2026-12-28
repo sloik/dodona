@@ -94,6 +94,20 @@ jobs:
       - name: The second kernel, with ESLint (eslint.config.mjs)
         run: node .github/eslint/node_modules/eslint/bin/eslint.js kernel2
 
+  # Each gap check of tools/check_repo.py once more, in a copy with one change that it has to refuse (decision 0091).
+  gap-checks:
+    needs: scope
+    if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}
+    name: lint (gap checks can fail)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Each gap check, with a change it has to refuse
+        run: python3 tools/check_gap_controls.py
+
   rust:
     needs: scope
     if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}
@@ -125,7 +139,7 @@ jobs:
   # job must succeed on the full route.
   lint-all:
     name: lint
-    needs: [scope, python-and-workflows, javascript, rust]
+    needs: [scope, python-and-workflows, javascript, gap-checks, rust]
     if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.route != 'docs') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -146,10 +160,12 @@ jobs:
           SCOPE: ${{ needs.scope.result }}
           PYTHON_AND_WORKFLOWS: ${{ needs.python-and-workflows.result }}
           JAVASCRIPT: ${{ needs.javascript.result }}
+          GAP_CHECKS: ${{ needs.gap-checks.result }}
           RUST: ${{ needs.rust.result }}
         run: |
-          echo "python-and-workflows: $PYTHON_AND_WORKFLOWS, javascript: $JAVASCRIPT, rust: $RUST"
+          echo "python-and-workflows: $PYTHON_AND_WORKFLOWS, javascript: $JAVASCRIPT, gap-checks: $GAP_CHECKS, rust: $RUST"
           test "$SCOPE" = success
           test "$PYTHON_AND_WORKFLOWS" = success
           test "$JAVASCRIPT" = success
+          test "$GAP_CHECKS" = success
           test "$RUST" = success

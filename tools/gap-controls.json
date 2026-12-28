@@ -1,0 +1,1772 @@
+{
+ "controls": [
+  {
+   "check": "check_claims_match_runs",
+   "file": "spec/decisions/Decisions.tla",
+   "find": "\nFlagIsExact ==",
+   "replace": "\nFlagIsExact  ==",
+   "says": "does not support checked claim"
+  },
+  {
+   "check": "gap_a_changed_status_rule_is_listed",
+   "file": "docs/configuration.md",
+   "find": "decisions/0080-",
+   "replace": "decisions/0001-",
+   "says": "decision 0080 changed a rule for a project's status"
+  },
+  {
+   "check": "gap_a_claim_needs_every_run_it_cites",
+   "file": "spec/decisions/Decisions.tla",
+   "find": "\nFlagIsExact ==",
+   "replace": "\nFlagIsExact  ==",
+   "says": "no longer matches its files"
+  },
+  {
+   "check": "gap_a_defect_guards_something_whatever_its_name",
+   "file": "spec/assurance/design.cfg",
+   "find": "WeakestLink",
+   "replace": "OtherLink",
+   "says": "mutant_average.cfg breaks 'WeakestLink', which no design configuration checks"
+  },
+  {
+   "check": "gap_a_dropped_wait_is_reattached",
+   "file": ".github/site/pins.json",
+   "find": "      \"name\": \"java\",\n",
+   "replace": "      \"namq\": \"java\",\n",
+   "says": "tools/host.py: send_job cannot fill a site command's"
+  },
+  {
+   "check": "gap_a_named_defect_runs_under_its_checks_constants",
+   "file": "providers/tlc/provider.py",
+   "find": "defect_of",
+   "replace": "defect_oq",
+   "says": "the named-defect check missed a check left with no defect of its own"
+  },
+  {
+   "check": "gap_a_planted_model_case_is_covered_by_a_scenario",
+   "file": "conformance/kernel/decisions/a_definition_that_disappears.json",
+   "find": "  \"covers\": [\n",
+   "replace": "  \"coverq\": [\n",
+   "says": ", so its runner never counts it as caught"
+  },
+  {
+   "check": "gap_a_project_of_two_hundred_files_fits_in_one_answer",
+   "file": "tools/host.py",
+   "find": "                if entry.is_dir(follow_symlinks=False):\n",
+   "replace": "                if False:\n",
+   "says": ": 100 source files with a test each gave"
+  },
+  {
+   "check": "gap_a_provider_names_the_line_ends_it_writes",
+   "file": "providers/intents/intents_md.py",
+   "find": "encoding=\"utf-8\", newline=\"\\n\")",
+   "replace": "encoding=\"utf-8\")",
+   "says": "writes text with the line ends of the system it runs on"
+  },
+  {
+   "check": "gap_a_provider_with_a_runner_can_be_used",
+   "file": "tools/use.py",
+   "find": "    if stated is not None:\n",
+   "replace": "    if False:\n",
+   "says": "it asks a tool whose version was stated"
+  },
+  {
+   "check": "gap_a_record_says_when_it_is_built",
+   "file": "tools/check_repo.py",
+   "find": "(?<![Uu]ntil )[Dd]ecisions?",
+   "replace": "[Dd]ecisions?",
+   "says": "the check of records that say nothing is built found"
+  },
+  {
+   "check": "gap_a_refused_check_name_says_what_to_write",
+   "file": "docs/first-run.md",
+   "find": "In `checks`, a name takes ",
+   "replace": "In `checks`, write a name. It takes ",
+   "says": "does not say which characters a name takes"
+  },
+  {
+   "check": "gap_a_run_note_names_the_versions_it_recorded",
+   "file": "spec/runs/run-157/every-state/tool-versions.txt",
+   "find": "Python 3.12.15",
+   "replace": "Python 3.12.18",
+   "says": ", which its tool-versions.txt does not record"
+  },
+  {
+   "check": "gap_a_run_of_some_cases_never_passes_for_all",
+   "file": ".github/workflows/checks.yml",
+   "find": "tools/run_kit.py -- kernel/target/release/dodona-kernel scenario",
+   "replace": "tools/run_kit.py --only -- kernel/target/release/dodona-kernel scenario",
+   "says": ".github/workflows/checks.yml: names --only beside a judge of the kit"
+  },
+  {
+   "check": "gap_a_second_valid_review_is_refused",
+   "file": "records/confirmation-brief.md",
+   "find": "--attempts FILE",
+   "replace": "**The first valid review for a role stands**",
+   "says": "records/confirmation-brief.md"
+  },
+  {
+   "check": "gap_a_test_file_is_judged_as_a_whole",
+   "file": "providers/node-test/provider.py",
+   "find": "if len(calls) == 1 and calls[0] not in (None, path)",
+   "replace": "if calls and calls[0] not in (None, path)",
+   "says": "a file with two tests is named after the first"
+  },
+  {
+   "check": "gap_a_trial_brief_quotes_its_condition",
+   "file": "records/outside-trial-brief.md",
+   "find": "- **Criterion 4:** \"someone other than dodona's authors runs dodona on a project of theirs with tools they chose, and its report agrees with what their own checks show\". Its reports go to [issue 360](https://github.com/sloik/dodona/issues/360).\n",
+   "replace": "- **Criterion 4:** \"someone otheq than dodona's authors runs dodona on a project of theirs with tools they chose, and its report agrees with what their own checks show\". Its reports go to [issue 360](https://github.com/sloik/dodona/issues/360).\n",
+   "says": ": no brief there quotes the condition of"
+  },
+  {
+   "check": "gap_a_trial_session_records_only_its_own_trial",
+   "file": "tools/confirm.py",
+   "find": "+ r\"(?![A-Za-z0-9_-])\", history):",
+   "replace": "+ r\"(?![A-Za-z0-9_-])\", \"\"):",
+   "says": "confirm.py: an observation was accepted with"
+  },
+  {
+   "check": "gap_abandoned_runs_are_rerun_once",
+   "file": ".github/workflows/rerun-abandoned-jobs.yml",
+   "find": "permissions: {}",
+   "replace": "permissions: {contents: read}",
+   "says": "the workflow must grant no permission outside its job"
+  },
+  {
+   "check": "gap_absent_floor_has_intent_and_tree_witnesses",
+   "file": "conformance/kernel/intent/a_policy_without_a_floor_has_a_floor_of_one.json",
+   "find": "\"passed\"",
+   "replace": "\"failed\"",
+   "says": "intent/a_policy_without_a_floor_has_a_floor_of_one must omit the floor and stay unguarded"
+  },
+  {
+   "check": "gap_an_intent_reads_one_way_only",
+   "file": "intents/0003-a-provider-can-be-written-from-the-documents.md",
+   "find": "\"gate\": \"deferred\"",
+   "replace": "\"gate\": \"hard\", \"gate\": \"deferred\"",
+   "says": "intents: the criteria line names a field twice in one criterion"
+  },
+  {
+   "check": "gap_an_observation_names_the_reports_it_rests_on",
+   "file": "tools/confirm.py",
+   "find": "    if not all(is_link(report) for report in reports):",
+   "replace": "    if False:",
+   "says": "confirm.py: an observation of 0003/3 was accepted with"
+  },
+  {
+   "check": "gap_an_unfinished_job_proves_nothing",
+   "file": ".github/site/batch_driver.py",
+   "find": "subprocess.run(case",
+   "replace": "subprocess.run(casq",
+   "says": ".github/site/batch_driver.py must measure its tools before the first case and write its marker after the last"
+  },
+  {
+   "check": "gap_authored_schedules_have_named_witnesses",
+   "file": "kernel2/defects.json",
+   "find": "an amended deferred gate can discard its schedule",
+   "replace": "an authored deferred limit accepts noncanonical days",
+   "says": "an amended deferred gate can discard its schedule"
+  },
+  {
+   "check": "gap_batch_wait_respects_site_and_run_limits",
+   "file": "tools/project_run.py",
+   "find": ".get(\"limits\", {}).get(\"wall_ms\")",
+   "replace": ".get(\"limits\", {}).get(\"wait_ms\")",
+   "says": "a batch wait floor changed a run or failed to preserve the required wait"
+  },
+  {
+   "check": "gap_c37_run_binds_what_decides_states",
+   "file": "kernel2/states.js",
+   "find": "'use strict';",
+   "replace": "\"use strict\";",
+   "says": "binds kernel2/states.js with a hash it no longer has (decision 0058)"
+  },
+  {
+   "check": "gap_canonical_vectors_are_consistent",
+   "file": "conformance/vectors/canonical.json",
+   "find": "      \"canonical\": \"[9007199254740991,-9007199254740991]\",\n",
+   "replace": "      \"canonical\": \"[9007199254740991,-9007199254740998]\",\n",
+   "says": "has a hash that is not the hash of its text"
+  },
+  {
+   "check": "gap_capture_identity_is_checked_before_passback",
+   "file": "conformance/provider/check-cases.json",
+   "find": "wrong-captured-digest",
+   "replace": "missing-captured-file",
+   "says": "the host fixtures must reject a mismatched and a missing capture before passback"
+  },
+  {
+   "check": "gap_captured_output_and_attachments_are_not_declared_outputs",
+   "file": "protocol/messages.schema.json",
+   "find": "is not one of the declared outputs",
+   "replace": "is an output",
+   "says": "not one of the declared outputs"
+  },
+  {
+   "check": "gap_check_case_witnesses_name_a_printed_case",
+   "file": "conformance/provider/check-cases.json",
+   "find": "      \"why\": \"A control: a provider that keeps every rule must be accepted, or the other cases prove nothing.\",\n",
+   "replace": "      \"why\": \"A control: a provider that keeps every rule must be accepted, or the other caseq prove nothing.\",\n",
+   "says": "names no check case as the judge prints it"
+  },
+  {
+   "check": "gap_checkout_evidence_is_available",
+   "file": "examples/checkout-retry/evidence/fresh-public-docs-pilot.json",
+   "find": "fresh-model-ledger.txt",
+   "replace": "fresh-sample-ledger.txt",
+   "says": "checkout receipt cannot be audited against"
+  },
+  {
+   "check": "gap_checkout_requires_paid_reachability",
+   "file": "examples/checkout-retry/intents/0001-checkout.md",
+   "find": "intents",
+   "replace": "intentq",
+   "says": "checkout intent:"
+  },
+  {
+   "check": "gap_claim_defects_agree_with_the_model_provider",
+   "file": "conformance/project/claim-coverage.js",
+   "find": "    if ('for' in item) guards = guards.filter(",
+   "replace": "    if (false) guards = guards.filter(",
+   "says": "claim agreement control: the check's named-check rule was not found to remove"
+  },
+  {
+   "check": "gap_claims_name_real_properties",
+   "file": "spec/decisions/Decisions.tla",
+   "find": "\nFlagIsExact ==",
+   "replace": "\nFlagIsNearlyExact ==",
+   "says": "property FlagIsExact is not defined in Decisions.tla"
+  },
+  {
+   "check": "gap_clippy_is_pinned_and_strict",
+   "file": ".github/workflows/lint.yml",
+   "find": "kernel/Cargo.toml -- -D warnings",
+   "replace": "kernel/Cargo.toml",
+   "says": "Rust lint must install a pinned Clippy and run it with warnings as errors"
+  },
+  {
+   "check": "gap_combined_intent_trace_runs_on_protected_main",
+   "file": ".github/workflows/trace-reconciliation.yml",
+   "find": "--producers \"$RUNNER_TEMP/trace-producers.json\"",
+   "replace": "--producers \"$RUNNER_TEMP/trace-producers.jsoq\"",
+   "says": "trace-reconciliation.yml: the reconciler must count fresh ARM samples for one protected revision and publish the SHA-named trace only when it is ready"
+  },
+  {
+   "check": "gap_combined_trace_downloads_provider_evidence",
+   "file": ".github/workflows/trace-reconciliation.yml",
+   "find": ".github/site/intent_trace_status.py ",
+   "replace": ".github/site/intent_trace_status.pq ",
+   "says": "trace-reconciliation.yml: the reconciler must download every platform's provider-evidence artifact from the discovered Repository run into trace-inputs/providers before it counts"
+  },
+  {
+   "check": "gap_combined_trace_publishes_staged_inputs",
+   "file": ".github/workflows/trace-reconciliation.yml",
+   "find": "run_started_at",
+   "replace": "head_commit.timestamp",
+   "says": "trace-reconciliation.yml: give the trace step this run's start as DODONA_TRACE_STARTED_AT"
+  },
+  {
+   "check": "gap_combined_trace_reconciles_both_orders",
+   "file": ".github/workflows/trace-reconciliation.yml",
+   "find": "--workflow models.yml",
+   "replace": "--workflow checks.yml",
+   "says": "discovery must filter to protected main runs of both producers by exact SHA and explain a waiting revision"
+  },
+  {
+   "check": "gap_combined_trace_requires_claim_coverage",
+   "file": ".github/site/test_intent_trace_status.py",
+   "find": "test_claim_runs_stage_the_configurations_and_the_intent_they_read",
+   "replace": "test_claim_runs_stage_the_configurations_and_the_intent_they_reaq",
+   "says": "combined intent trace: exercise disjoint claim inputs and exact sampled claim credit for every claim criterion"
+  },
+  {
+   "check": "gap_combined_trace_requires_current_self_status",
+   "file": ".github/site/test_intent_trace_status.py",
+   "find": "test_counts_the_exact_protected_self_status_result",
+   "replace": "test_counts_the_exact_protected_self_status_resulq",
+   "says": "combined intent trace: exercise current self-status credit and both source mismatch controls"
+  },
+  {
+   "check": "gap_combined_trace_requires_mutation_evidence",
+   "file": ".github/site/test_intent_trace_status.py",
+   "find": "test_counts_all_three_mutation_criteria_at_sampled_assurance_on_one_revision",
+   "replace": "test_counts_all_three_mutation_criteria_at_sampled_assurance_on_one_revisioq",
+   "says": "combined intent trace: exercise disjoint mutation staging, sampled three-criterion credit on one revision, and refusal of a wrong-revision receipt, a missing provider result, a failed obligation, credit from another check or a malformed preimage"
+  },
+  {
+   "check": "gap_combined_trace_requires_platform_vectors",
+   "file": ".github/site/test_intent_trace_status.py",
+   "find": "test_refuses_platform_vector_samples_from_another_revision",
+   "replace": "test_refuses_platform_vector_samples_from_another_revisioq",
+   "says": "combined intent trace: exercise isolated, current platform vector evidence and refuse a malformed preimage"
+  },
+  {
+   "check": "gap_combined_trace_requires_provider_guide",
+   "file": ".github/site/test_intent_trace_status.py",
+   "find": "test_requires_the_current_source_and_both_exact_samples",
+   "replace": "test_requires_the_current_source_and_both_exact_sampleq",
+   "says": "combined intent trace: exercise the exact provider guide receipt, its deferred criterion, stale source and malformed preimage controls"
+  },
+  {
+   "check": "gap_counted_evidence_shares_node_pin",
+   "file": ".github/workflows/checks.yml",
+   "find": "tools/run_kit.py -- node",
+   "replace": "providers/node-test/test_provider.py",
+   "says": "must install and verify the shared exact Node pin before its consumers"
+  },
+  {
+   "check": "gap_cross_tool_runtime_is_stated",
+   "file": "protocol/messages.schema.json",
+   "find": "different tool than the program",
+   "replace": "the same tool",
+   "says": "schema description: does not state"
+  },
+  {
+   "check": "gap_dated_deferred_baselines_are_exercised",
+   "file": "kernel2/defects.json",
+   "find": "status: an ordinary check closes a dated deferred observation",
+   "replace": "status: an ordinary check closes a dated deferred observatioq",
+   "says": "status: an ordinary check closes a dated deferred observation"
+  },
+  {
+   "check": "gap_dated_observations_have_named_witnesses",
+   "file": "kernel2/defects.json",
+   "find": "a deferred observation ignores its exact target",
+   "replace": "a deferred observation disregards its due date",
+   "says": "a deferred observation ignores its exact target"
+  },
+  {
+   "check": "gap_decisions_are_well_formed",
+   "file": "decisions/0001-decisions-are-nodes.md",
+   "find": "## Context",
+   "replace": "## Decision",
+   "says": "decisions/0001-decisions-are-nodes.md: no '## Context' section"
+  },
+  {
+   "check": "gap_default_floors_are_the_same_everywhere",
+   "file": "kernel2/acts.js",
+   "find": "confirm-baseline",
+   "replace": "helper",
+   "says": ", not the ones decision 0077 rules"
+  },
+  {
+   "check": "gap_defect_shard_receipts_name_each_witness",
+   "file": "tools/kit_adequacy.py",
+   "find": "                if lines[0] != f\"source {commit}\":\n",
+   "replace": "                if False:\n",
+   "says": "accepted a missing, foreign, or duplicate source or digest:"
+  },
+  {
+   "check": "gap_deferred_clock_doubt_follows_the_schedule_state",
+   "file": "conformance/project/cases.json",
+   "find": "a deferred gate with no recorded delivery keeps the project from passing",
+   "replace": "a deferred gate with no recorded delivery keeps the project from passinq",
+   "says": "a deferred gate with no recorded delivery keeps the project from passing"
+  },
+  {
+   "check": "gap_deferred_deadlines_are_exercised",
+   "file": "kernel2/defects.json",
+   "find": "a deferred deadline is overdue at equality",
+   "replace": "a delivery can cite the wrong confirmation",
+   "says": "a deferred deadline is overdue at equality"
+  },
+  {
+   "check": "gap_definition_names_become_files_at_check_time",
+   "file": "docs/writing-a-provider.md",
+   "find": "every entry in `specified_by` and `targets` must be one of the obligation's `inputs` paths",
+   "replace": "refused as `unknown-file`",
+   "says": "every entry in `specified_by` and `targets` must be one of the obligation's `inputs` paths"
+  },
+  {
+   "check": "gap_directory_reader_fixture_uses_lf",
+   "file": "conformance/project/fake_batch_executor.py",
+   "find": "sys.stdout.buffer.write(json.dumps(message).encode(\"utf-8\") + b\"\\n\")",
+   "replace": "sys.stdout.buffer.write(json.dumps(message).encode(\"utf-8\") + b\"\\r\\n\")",
+   "says": "must write complete LF-only byte frames"
+  },
+  {
+   "check": "gap_documents_follow_the_code",
+   "file": "tools/check_docs.py",
+   "find": "        if (entry.get(\"check\"), entry.get(\"problem\")) not in seen:\n",
+   "replace": "        if False:\n",
+   "says": "documents:"
+  },
+  {
+   "check": "gap_documents_give_a_decisions_present_status",
+   "file": "docs/planted.md",
+   "replace": "([decision 0001](../decisions/0001-decisions-are-nodes.md), rejected)\n",
+   "says": "docs/planted.md: calls decision 0001 rejected"
+  },
+  {
+   "check": "gap_documents_state_what_an_error_answer_costs",
+   "file": "protocol/README.md",
+   "find": "a check in flight in it is `refused`, with no verdict",
+   "replace": "any check gets verdict `error`",
+   "says": "a check in flight in it is `refused`, with no verdict"
+  },
+  {
+   "check": "gap_dodonas_own_status_is_not_overstated",
+   "file": "README.md",
+   "find": "project's own status is `unknown`",
+   "replace": "project's own status is `passed`",
+   "says": "README.md must say once that the project's own status is `unknown`"
+  },
+  {
+   "check": "gap_draft_pull_requests_run_no_heavy_checks",
+   "file": ".github/workflows/lint.yml",
+   "find": "types: [opened, synchronize, reopened, ready_for_review]",
+   "replace": "types: [opened, synchronize, reopened]",
+   "says": "or marking a draft ready starts no run"
+  },
+  {
+   "check": "gap_driver_refuses_outside_the_queue",
+   "file": ".github/site/batch_driver.py",
+   "find": "        return 78\n",
+   "replace": "        return 0\n",
+   "says": "did not refuse to run outside a job of the queue"
+  },
+  {
+   "check": "gap_enumeration_transcript_keeps_inputs",
+   "file": "tools/host.py",
+   "find": "o = dict(wire_obligation, binding=\"kernel-models\")",
+   "replace": "o = wire_obligation; o[\"binding\"] = \"kernel-models\"",
+   "says": "the enumeration transcript lost or changed declared inputs"
+  },
+  {
+   "check": "gap_eslint_no_redeclare_stays_enabled",
+   "file": "eslint.config.mjs",
+   "find": "'no-redeclare': 'error'",
+   "replace": "'no-redeclare': 'off'",
+   "says": "no-redeclare"
+  },
+  {
+   "check": "gap_eslint_uses_locked_install",
+   "file": "eslint.config.mjs",
+   "find": "{ files: ['kernel2/defects.json'], processor: planted }",
+   "replace": "rules: { 'no-undef': 'error', 'no-const-assign': 'error' }",
+   "says": "ESLint must look at every planted copy of the second kernel for names that are gone"
+  },
+  {
+   "check": "gap_every_check_is_listed",
+   "file": "docs/gap-checks.md",
+   "find": "| `gap_node_provider_controls_run` |",
+   "replace": "| `gap_node_provider_controls` |",
+   "says": "docs/gap-checks.md does not list"
+  },
+  {
+   "check": "gap_every_gap_check_has_a_control",
+   "file": "tools/gap-controls.json",
+   "find": "\"check\": \"gap_claims_name_real_properties\"",
+   "replace": "\"check\": \"gap_claims_name_other_properties\"",
+   "says": "gap_claims_name_real_properties has no control in tools/gap-controls.json"
+  },
+  {
+   "check": "gap_every_gap_check_is_listed",
+   "file": "tools/check_repo.py",
+   "find": ", gap_every_gap_check_is_listed,",
+   "replace": ",",
+   "says": "gap_every_gap_check_is_listed is not in GAP_CHECKS, so it never runs"
+  },
+  {
+   "check": "gap_every_model_case_is_bound_once_by_intent_0002",
+   "file": "spec/planted/expected.json",
+   "replace": "{\"cases\": [{\"config\": \"other.cfg\"}]}\n",
+   "says": "model case planted/other is matched by criteria none of 2 and 3"
+  },
+  {
+   "check": "gap_every_modelled_case_has_a_scenario",
+   "file": "conformance/kernel/index.json",
+   "find": "    \"kernel/design\": ",
+   "replace": "    \"kernel/other\": ",
+   "says": "model case kernel/design has no scenario in the conformance kit and no stated reason"
+  },
+  {
+   "check": "gap_every_planted_defect_names_its_case",
+   "file": "kernel2/defects.json",
+   "find": "\"witness\": \"run_kit: varying/wait_for_every_slot\"",
+   "replace": "\"witnesses\": \"run_kit: varying/wait_for_every_slot\"",
+   "says": "kernel2/defects.json: 1 planted defects name no case that rejects them"
+  },
+  {
+   "check": "gap_every_property_has_a_defect",
+   "file": "spec/assurance/design.cfg",
+   "find": "TypeOK",
+   "replace": "OtherOK",
+   "says": "OtherOK is checked in design.cfg but no case shows it can fail"
+  },
+  {
+   "check": "gap_every_provider_message_has_an_example",
+   "file": "tools/check_examples.py",
+   "find": "raw HTML blocks can hide worked examples",
+   "replace": "raw HTML blocks can hide worked exampleq",
+   "says": "the provider guide check accepted an example hidden by a raw HTML block"
+  },
+  {
+   "check": "gap_every_status_request_names_its_reference_line",
+   "file": "tools/run_status_cases.py",
+   "find": "reference_line",
+   "replace": "reference_policy",
+   "says": ": builds a native status request and"
+  },
+  {
+   "check": "gap_every_table_row_has_its_heads_cells",
+   "file": "docs/planted.md",
+   "replace": "| a | b |\n|---|---|\n| 1 | 2 | 3 |\n",
+   "says": "docs/planted.md:3: this row has more or fewer cells than its table's head"
+  },
+  {
+   "check": "gap_every_test_class_runs",
+   "file": "tools/check_repo.py",
+   "find": "loadTestsFromTestCase(StagedLockTests)",
+   "replace": "loadTestsFromTestCase(ToolPinTests)",
+   "says": "test class StagedLockTests is never loaded by main"
+  },
+  {
+   "check": "gap_every_tool_compiles",
+   "file": "tools/planted.py",
+   "replace": "def (\n",
+   "says": "planted.py does not compile: line 1"
+  },
+  {
+   "check": "gap_evidence_files_declare_one_test",
+   "file": "conformance/project/vector-catalogues.test.js",
+   "find": "test('the canonical encoding and path suites have vectors', () => {\n",
+   "replace": "",
+   "says": ": an evidence file must declare exactly one top-level test, by a name the Node provider can read, not"
+  },
+  {
+   "check": "gap_evidence_strength_follows_kind",
+   "file": "protocol/evidence-record.schema.json",
+   "find": "  \"allOf\": [\n",
+   "replace": "  \"allOq\": [\n",
+   "says": "evidence-record.schema.json: no strength condition for"
+  },
+  {
+   "check": "gap_evidence_that_needs_no_planted_defect_does_not_wait_for_one",
+   "file": ".github/workflows/checks.yml",
+   "find": "    name: Count claim and output trial evidence\n    needs: scope\n",
+   "replace": "    name: Count claim and output trial evidence\n    needs: [scope, planted-defects-js]\n",
+   "says": "claim-evidence runs claim_coverage_status.py, which reads nothing of another job, only after the planted defects"
+  },
+  {
+   "check": "gap_executor_capture_uses_file_ref_contract",
+   "file": "tools/host.py",
+   "find": "set(capture) - {\"path\", \"identity\", \"name\"}",
+   "replace": "False",
+   "says": "the executor capture check accepts a malformed file reference"
+  },
+  {
+   "check": "gap_executor_fixture_keeps_accepted_submissions",
+   "file": "kernel2/defects.json",
+   "find": "a finished executor reply with extra fields is accepted",
+   "replace": "saved handles survive outage and confirmed loss",
+   "says": "a finished executor reply with extra fields is accepted"
+  },
+  {
+   "check": "gap_file_level_definitions_are_stated",
+   "file": "protocol/messages.schema.json",
+   "find": "one definition per claimed file",
+   "replace": "one definition",
+   "says": "schema description: does not state"
+  },
+  {
+   "check": "gap_fixed_output_paths_and_cwd_are_stated",
+   "file": "protocol/messages.schema.json",
+   "find": "a declared output is neither",
+   "replace": "a fixed path the provider already knows",
+   "says": "neither a run input nor a tool file"
+  },
+  {
+   "check": "gap_full_qualification_job_limit",
+   "file": ".github/workflows/checks.yml",
+   "find": "    timeout-minutes: 60\n    steps: &platform_steps\n",
+   "replace": "    timeout-minutes: 61\n    steps: &platform_steps\n",
+   "says": "checks.yml: full qualification must set a 60-minute job limit"
+  },
+  {
+   "check": "gap_gate_diagnostics_are_actionable",
+   "file": "tools/check_docs.py",
+   "find": "independent owner review",
+   "replace": "python3 tools/metrics.py",
+   "says": "independent owner review of rule new-rule"
+  },
+  {
+   "check": "gap_generated_kit_files_are_current",
+   "file": "tools/gen_wrong_types.py",
+   "find": "json.dumps(made, indent=2)",
+   "replace": "json.dumps(made, indent=3)",
+   "says": "the wrong-type scenarios differ from what tools/gen_wrong_types.py writes"
+  },
+  {
+   "check": "gap_goals_and_brief_are_in_place",
+   "file": "intents/goals.md",
+   "find": "### G1. Tooling to build other things\n",
+   "replace": "",
+   "says": "goals check: a goal without its date and source was not refused"
+  },
+  {
+   "check": "gap_harness_command_refuses_an_unstarted_checker",
+   "file": "tools/run_harness_check.py",
+   "find": "    return signed and refused\n",
+   "replace": "    return None\n",
+   "says": "tools/run_harness_check.py: the command-line case refuses a refusal of an unstarted checker"
+  },
+  {
+   "check": "gap_harness_refuses_a_short_key_and_an_unstarted_checker",
+   "file": "tools/attest.py",
+   "find": "    if len(key) < MIN_KEY_BYTES:\n",
+   "replace": "    if not key:\n",
+   "says": "a record was signed with short.key"
+  },
+  {
+   "check": "gap_hello_edges_and_exit_codes_are_stated",
+   "file": "protocol/messages.schema.json",
+   "find": "exit with status 0",
+   "replace": "send nothing more",
+   "says": "schema description: does not state 'exit with status 0' for shutdown"
+  },
+  {
+   "check": "gap_installed_packages_reach_a_test",
+   "file": "tools/use.py",
+   "find": "if inside := sorted(tool for tool in {*named, *stated} if wanted[tool] is not None):",
+   "replace": "if inside := []:",
+   "says": "the planted mistake no longer applies"
+  },
+  {
+   "check": "gap_intent_claim_counts",
+   "file": "providers/intents/intents_md.py",
+   "find": "    return fields, items, text\n",
+   "replace": "    return fields, [{key: value for key, value in item.items() if key != \"checks\"} for item in items], text\n",
+   "says": "intent 0002 criterion 1 must point to spec/CLAIMS.md while unbound"
+  },
+  {
+   "check": "gap_intent_claims_have_real_support",
+   "file": ".github/workflows/checks.yml",
+   "find": "node --test --test-reporter=tap conformance/project/claim-coverage-controls.js",
+   "replace": "node --test --test-reporter=tap conformance/project/claim-coverage-controls.jq",
+   "says": "must run the architecture claim coverage controls"
+  },
+  {
+   "check": "gap_intent_model_evidence_is_bound",
+   "file": "spec/tree/expected.json",
+   "find": "\"config\": \"design_floor_two.cfg\"",
+   "replace": "\"config\": \"design_planted.cfg\"",
+   "says": "must name the complete design and planted model inventory"
+  },
+  {
+   "check": "gap_intent_schema_evidence_is_bound",
+   "file": ".github/workflows/checks.yml",
+   "find": ".venv-examples/bin/python .github/site/intent_schema_status.py --kernel ${{ matrix.rust_kernel }} --output out/intent-schema-evidence",
+   "replace": ".venv-examples/bin/python .github/site/intent_schema_status.py --kernel ${{ matrix.rust_kernel }} --output out/intent-schema-evidencq",
+   "says": "checks.yml: Linux must count and upload the intent schema evidence after verifying Node"
+  },
+  {
+   "check": "gap_intent_trace_sample_sources_do_not_overlap",
+   "file": ".github/site/self_grant_status.py",
+   "find": "SOURCE = \"evidence/self-grant-source.json\"",
+   "replace": "SOURCE = \"evidence/source.json\"",
+   "says": "intent 0006 sample self_grant_status.py must stage the manifest its check reads"
+  },
+  {
+   "check": "gap_intent_trace_samples_share_a_provider_session",
+   "file": ".github/workflows/checks.yml",
+   "find": ".venv-examples/bin/python .github/site/test_intent_trace_status.py",
+   "replace": ".venv-examples/bin/python .github/site/test_intent_trace_status.pq",
+   "says": "checks.yml: Linux must test the combined samples' single provider session"
+  },
+  {
+   "check": "gap_js_plant_cli_uses_supervisor",
+   "file": "kernel2/plant.js",
+   "find": "if (require.main === module)",
+   "replace": "if (require.main === modulq)",
+   "says": "the JavaScript planted-defect CLI must use its tested crash supervisor"
+  },
+  {
+   "check": "gap_js_planted_defect_anchors_exist",
+   "file": "kernel2/decisions.js",
+   "find": "  return governs.some((name) => {\n",
+   "replace": "  return governs.some((namq) => {\n",
+   "says": ": its text to replace is in"
+  },
+  {
+   "check": "gap_js_project_status_renders_only_final_report",
+   "file": ".github/workflows/checks.yml",
+   "find": "kernel2/test.js",
+   "replace": "status final-only mode validates retained evidence only once",
+   "says": "keep the JavaScript final status control in the platform suite:"
+  },
+  {
+   "check": "gap_js_provider_cleanup_plant_targets_shutdown",
+   "file": "kernel2/check.js",
+   "find": "\nasync function runCheck(",
+   "replace": "\nasync function runChecq(",
+   "says": "the JavaScript provider cleanup mutation must target the provider shutdown"
+  },
+  {
+   "check": "gap_js_status_exercises_retained_ledger_work",
+   "file": ".github/workflows/checks.yml",
+   "find": "node --test kernel2/test.js",
+   "replace": "node --test kernel2/test.jq",
+   "says": "keep the JavaScript status ledger work test in the platform unit suite"
+  },
+  {
+   "check": "gap_judges_wait_out_the_confirm_bound",
+   "file": "tools/run_provider_cases.py",
+   "find": "    if answer[\"outcome\"] == \"error\" and answer.get(\"reason\") == \"teardown\":\n",
+   "replace": "    if False:\n",
+   "says": "tools/run_provider_cases.py: a teardown answer inside the deadline, the grace and the"
+  },
+  {
+   "check": "gap_kit_judge_hides_the_answers",
+   "file": "tools/run_kit.py",
+   "find": "if k not in (\"claim\", \"covers\", \"why\", \"artifact_files\")}",
+   "replace": "if k not in (\"covers\", \"why\", \"artifact_files\")}",
+   "says": "tools/run_kit.py shows the kernel the expected results or the notes about a scenario"
+  },
+  {
+   "check": "gap_kit_judge_is_strict",
+   "file": "tools/run_kit.py",
+   "find": "    if not isinstance(results, list) or len(results) != len(steps):\n",
+   "replace": "    if False:\n",
+   "says": "kit judge: wrong answer for kernel output"
+  },
+  {
+   "check": "gap_kit_judge_reads_the_selected_artifact",
+   "file": "tools/run_kit.py",
+   "find": ": the handed-off bytes came from the wrong build",
+   "replace": ": the handed-off bytes came from the wrong builq",
+   "says": "kit judge: accepted the older build for the current compiler"
+  },
+  {
+   "check": "gap_kit_shown_claims_are_exercised",
+   "file": "spec/CLAIMS.md",
+   "find": "## Shown by the conformance kit",
+   "replace": "## Shown by the conformance kiq",
+   "says": "spec/CLAIMS.md: the section of claims shown by the kit is missing"
+  },
+  {
+   "check": "gap_ledger_guards_have_named_witnesses",
+   "file": "kernel2/defects.json",
+   "find": "a conditional append against a stale head preserves the ledger bytes",
+   "replace": "a conditional append against a stale head preserves the ledger byteq",
+   "says": ": the conditional append needs a named stale-head plant"
+  },
+  {
+   "check": "gap_ledger_judge_keeps_held_lock_result",
+   "file": "tools/run_ledger_cases.py",
+   "find": "a held lock refuses an append",
+   "replace": "a held lock refuses an appenq",
+   "says": "ledger judge: did not record the expected held lock result when"
+  },
+  {
+   "check": "gap_lint_aggregate_needs_every_job",
+   "file": ".github/workflows/lint.yml",
+   "find": "  javascript:\n",
+   "replace": "  javascript:\n    continue-on-error: true\n",
+   "says": ": continue-on-error is forbidden on lint jobs and steps"
+  },
+  {
+   "check": "gap_lock_platform_pins_are_unique",
+   "file": "tools/check_examples.py",
+   "find": "            if platform in seen:\n",
+   "replace": "            if False:\n",
+   "says": "conflicting digests on one exact platform"
+  },
+  {
+   "check": "gap_manifest_fields_state_their_consequences",
+   "file": "docs/writing-a-provider.md",
+   "find": "no host reads `determinism`",
+   "replace": "no host reads `max_reproducibility`",
+   "says": "docs/writing-a-provider.md does not state:"
+  },
+  {
+   "check": "gap_markdown_scoped_checks_are_exercised",
+   "file": "tools/check_intents_provider.py",
+   "find": "    checks = [\"conformance/claims.test.js*\", \"out/trace/conformance/claims.test.js*\"]\n",
+   "replace": "    checks = [\"conformance/claims.test.js*\", \"out/trace/conformance/claims.test.jq*\"]\n",
+   "says": "Markdown provider does not answer the authored scopes and the patterns each link"
+  },
+  {
+   "check": "gap_markdown_unmatched_checks_are_named",
+   "file": "tools/check_intents_provider.py",
+   "find": "            (\"two patterns nothing answers to\", row, [\"unit/a\", \"unit/b\"], [\"a-gone\", \"z-gone*\"]),\n",
+   "replace": "            (\"two patterns nothing answers to\", row, [\"unit/a\", \"unit/b\"], [\"a-gone\", \"z-gonq*\"]),\n",
+   "says": "with two patterns nothing answers to the Markdown provider answers unmatched [\"a"
+  },
+  {
+   "check": "gap_markdown_varying_checks_are_exercised",
+   "file": "providers/intents/intents_md.py",
+   "find": "            matches[name] = declaration\n",
+   "replace": "            matches[name] = None\n",
+   "says": "Markdown provider does not preserve the varying declaration on every matching link"
+  },
+  {
+   "check": "gap_match_acts_refusals_can_fail",
+   "file": "tools/confirm.py",
+   "find": "    if unresolved:",
+   "replace": "    if False:",
+   "says": "confirm.py: the match-check acts were accepted for what 0073 refuses:"
+  },
+  {
+   "check": "gap_metrics_gap_registration_fixture",
+   "file": "tools/check_repo.py",
+   "find": "gap_readme_counts, gap_claims",
+   "replace": "gap_readme_counts,  gap_claims",
+   "says": "preserve the metrics self-test's gap registration anchor"
+  },
+  {
+   "check": "gap_metrics_self_test_anchors_exist",
+   "file": "tools/metrics.py",
+   "find": "\"| C11 |\", \"| C99 |\"",
+   "replace": "\"| C1111 |\", \"| C99 |\"",
+   "says": "is not in spec/CLAIMS.md, so the metrics self-test cannot plant there"
+  },
+  {
+   "check": "gap_missing_pinned_tool_codes_are_stated",
+   "file": "protocol/messages.schema.json",
+   "find": "tool-digest-mismatch",
+   "replace": "digest-differs",
+   "says": "schema description: does not state"
+  },
+  {
+   "check": "gap_model_defects_have_native_witnesses",
+   "file": "conformance/kernel/index.json",
+   "find": "  \"not_covered\": {\n",
+   "replace": "  \"not_covered\": {\n    \"tree-depth/mutant_direct_child_count\": \"planted\",\n",
+   "says": "model defect tree-depth/mutant_direct_child_count is listed as uncovered by native conformance"
+  },
+  {
+   "check": "gap_model_definition_binding_can_be_indexed",
+   "file": "providers/tlc/definition_index.py",
+   "find": "for path in sorted(indexed)]",
+   "replace": "for path in indexed]",
+   "says": "file index"
+  },
+  {
+   "check": "gap_model_judge_refuses_an_empty_run",
+   "file": "tools/check_models.py",
+   "find": "or not isinstance(collected.get(\"pending\"), list):",
+   "replace": "or False:",
+   "says": "a plan with no list of what was sent was not judged all_matched=False"
+  },
+  {
+   "check": "gap_model_seed_digest_is_bound_outside_its_artifact",
+   "file": ".github/workflows/models.yml",
+   "find": "          tar -xf seed-kernel.tar -C out/seed\n",
+   "replace": "",
+   "says": ".github/workflows/models.yml: check the seed kernel against a digest the plan job passes as a job output before unpacking it, not against a file in the seed's own artifact (#236)"
+  },
+  {
+   "check": "gap_mutation_receipt_evidence_is_current",
+   "file": ".github/site/mutation_status.py",
+   "find": "    if canonical.encode(host.strict_load(receipt)) != canonical.encode(reconciled):\n",
+   "replace": "    if False:\n",
+   "says": "FAIL: test_"
+  },
+  {
+   "check": "gap_named_witnesses_are_judged",
+   "file": "conformance/provider/check-cases.json",
+   "find": "      \"why\": \"A control: a provider that keeps every rule must be accepted, or the other cases prove nothing.\",\n",
+   "replace": "      \"why\": \"A control: a provider that keeps every rule must be accepted, or the other caseq prove nothing.\",\n",
+   "says": "when defects are planted"
+  },
+  {
+   "check": "gap_native_amendment_doubt_is_exercised",
+   "file": "conformance/project/cases.json",
+   "find": "an exact owner grant moves an authored hard gate",
+   "replace": "passed",
+   "says": "an exact owner grant moves an authored hard gate"
+  },
+  {
+   "check": "gap_native_evidence_schema_is_exercised",
+   "file": "kernel2/defects.json",
+   "find": "a check with two runs takes two batches",
+   "replace": "a check with two runs takes two batcheq",
+   "says": "has no run evidence plant for each receipt witness"
+  },
+  {
+   "check": "gap_native_executor_rejects_mismatched_finished_reports",
+   "file": "conformance/project/probe_native_executor_resume.py",
+   "find": "a saved executor report with a different tool digest gives no evidence",
+   "replace": "a saved executor report with a different tool digest gives no evidencq",
+   "says": "a saved executor report with a different tool digest gives no evidence"
+  },
+  {
+   "check": "gap_native_executor_replays_both_rounds",
+   "file": "conformance/project/probe_native_executor_resume.py",
+   "find": "a continued check resumes both original submissions",
+   "replace": "a continued check resumes both original submissionq",
+   "says": "a continued check resumes both original submissions"
+  },
+  {
+   "check": "gap_native_model_results_need_raw_evidence",
+   "file": ".github/site/model_results.py",
+   "find": "    if not verdict[\"match\"]:\n",
+   "replace": "    if False:\n",
+   "says": "FAIL: test_raw_bytes_and_case_outcome_are_checked_independently"
+  },
+  {
+   "check": "gap_native_status_lists_unshown_criteria",
+   "file": "tools/status.py",
+   "find": "            if not supported or levels.get(name) == \"none\":\n",
+   "replace": "            if not supported:\n",
+   "says": "must preserve the effective links, samples, observations and reported levels"
+  },
+  {
+   "check": "gap_native_status_schema_is_exercised",
+   "file": "kernel2/defects.json",
+   "find": "status: policy drift is reported as a match",
+   "replace": "a lower sampling floor remains visibly different from the reference",
+   "says": ": the policy comparison needs a named witness for"
+  },
+  {
+   "check": "gap_native_touch_report_preserves_definition_scope",
+   "file": "conformance/project/cases.json",
+   "find": "native status reports binding-scoped definition collisions",
+   "replace": "native status reports binding-scoped definition collisionq",
+   "says": "native conformance must check binding-scoped collisions and unresolved touch references"
+  },
+  {
+   "check": "gap_native_tree_promotion_is_exercised",
+   "file": "kernel2/defects.json",
+   "find": "status: a child must meet the policy floor on its own",
+   "replace": "status: a failed descendant is ignored by the project",
+   "says": "status: a child must meet the policy floor on its own"
+  },
+  {
+   "check": "gap_native_vectors_run_on_every_platform",
+   "file": ".github/workflows/checks.yml",
+   "find": "V=\"$RUNNER_TEMP/venv-vectors\"",
+   "replace": "python3 -m venv \"$V\"",
+   "says": "require .github/site/vector_status.py"
+  },
+  {
+   "check": "gap_no_file_stands_in_for_a_module",
+   "file": ".github/workflows/lint.yml",
+   "find": " --isolated --ignore-noqa --no-respect-gitignore",
+   "replace": " --isolated --no-respect-gitignore",
+   "says": "the Python lint must look for modules named like Python's own, with no setting or waiver from the checkout"
+  },
+  {
+   "check": "gap_no_generated_files_are_tracked",
+   "file": "tools/__pycache__/planted.txt",
+   "replace": "x\n",
+   "says": "tools/__pycache__/planted.txt: a generated file is under version control"
+  },
+  {
+   "check": "gap_node_defects_need_a_clean_copy_that_passes",
+   "file": "providers/node-test/provider.py",
+   "find": "fs.rmSync(dir, {recursive: true, force: true});",
+   "replace": "fs.rmSync(dir, {recursive: true, force: truq});",
+   "says": "providers/node-test: a planted defect whose copy lacks a file the test reads came out"
+  },
+  {
+   "check": "gap_node_provider_controls_run",
+   "file": ".github/workflows/checks.yml",
+   "find": "providers/node-test/test_provider.py",
+   "replace": ".github/site/test_local_executor.py",
+   "says": "checks.yml: missing platform test for"
+  },
+  {
+   "check": "gap_nothing_private_or_unportable",
+   "file": "tools/planted",
+   "replace": "#!/bin/sh\necho x\n",
+   "says": "tools/planted: shell scripts are not allowed (decision 0009)"
+  },
+  {
+   "check": "gap_one_node_version_in_every_workflow",
+   "file": ".github/workflows/oracle-static.yml",
+   "find": "node-version",
+   "replace": "node-versioq",
+   "says": "DODONA_NODE_FIXTURE_VERSION"
+  },
+  {
+   "check": "gap_one_reader_of_checker_output",
+   "file": "providers/tlc/provider.py",
+   "find": "from judge import",
+   "replace": "from judge imporq",
+   "says": "must take its reading of the checker's output from providers/tlc/judge.py and hold no copy"
+  },
+  {
+   "check": "gap_only_the_judge_names_a_runs_own_fields",
+   "file": "tools/planted.py",
+   "replace": "def part(run):\n    run.pop(\"counts\", None)\n",
+   "says": "tools/planted.py:2: takes `counts` out of a run's answer by name"
+  },
+  {
+   "check": "gap_other_judges_compare_by_type",
+   "file": "tools/run_key_vectors.py",
+   "find": "def matches(output: bytes, want) -> bool:\n",
+   "replace": "def matcheq(output: bytes, want) -> bool:\n",
+   "says": "tools/run_key_vectors.py and tools/kernel_differential.py: no typed comparison of answers"
+  },
+  {
+   "check": "gap_output_trial_is_current_and_bound",
+   "file": ".github/site/test_intent_trace_status.py",
+   "find": "test_counts_only_the_exact_soft_output_trial_preimage",
+   "replace": "test_counts_only_the_exact_soft_output_trial_preimagq",
+   "says": "combined intent trace: exercise disjoint output trial staging and exact soft credit"
+  },
+  {
+   "check": "gap_own_policy_fits_the_schema",
+   "file": "policy.toml",
+   "find": "required",
+   "replace": "requireq",
+   "says": "is not a field the policy schema knows"
+  },
+  {
+   "check": "gap_owner_delivery_binding_has_a_named_witness",
+   "file": "kernel2/defects.json",
+   "find": "status/owner_record_binding_uses_the_first_delivery_even_before_its_time",
+   "replace": "status/owner_record_binding_uses_the_first_delivery_even_before_its_timq",
+   "says": ": an owner delivery needs a named first-record binding plant"
+  },
+  {
+   "check": "gap_owner_delivery_uses_the_reviewed_ledger_head",
+   "file": "tools/confirm.py",
+   "find": "    return record_owner_entry_at_terminal(args, args.intent, \"delivery\", preview)\n",
+   "replace": "    return None\n",
+   "says": "the owner delivery must append against the reviewed ledger head"
+  },
+  {
+   "check": "gap_owner_rule_review_is_exact",
+   "file": "tools/check_docs.py",
+   "find": "        if touched:\n",
+   "replace": "        if False:\n",
+   "says": "check_docs.py: the owner review did not resolve only the rule-change diagnostic"
+  },
+  {
+   "check": "gap_path_check_matches_its_vectors",
+   "file": "conformance/vectors/paths.json",
+   "find": "      \"reason\": \"empty\"\n",
+   "replace": "      \"reason\": \"emptq\"\n",
+   "says": ", the reference says"
+  },
+  {
+   "check": "gap_path_vector_judge_is_strict",
+   "file": "tools/run_path_vectors.py",
+   "find": "collision case ",
+   "replace": "collision casq ",
+   "says": "tools/run_path_vectors.py accepts or misclassifies"
+  },
+  {
+   "check": "gap_pattern_matching_does_not_backtrack_without_bound",
+   "file": "tools/host.py",
+   "find": "        if pattern[at] == \"*\":\n",
+   "replace": "        if False:\n",
+   "says": "pattern matching: thirteen stars against 45 letters answered"
+  },
+  {
+   "check": "gap_pinned_executor_refusals_can_fail",
+   "file": "conformance/provider/pinned_executor.py",
+   "find": "\"digest\": tools.digest(tool[\"name\"])",
+   "replace": "\"digest\": tool[\"digest\"]",
+   "says": "pinned executor: the planted defect no longer applies:"
+  },
+  {
+   "check": "gap_planner_keeps_artifact_and_depth_cases",
+   "file": "spec/planner/expected.json",
+   "find": "mutant_lookup_wrong_key.cfg",
+   "replace": "mutant_other_key.cfg",
+   "says": "planner: mutant_lookup_wrong_key.cfg must show a violation of TestUsesCurrentArtifact"
+  },
+  {
+   "check": "gap_planted_defect_not_found_is_failed",
+   "file": "docs/writing-a-provider.md",
+   "find": "the defect survived",
+   "replace": "`failed`, with `strength`, not `error`",
+   "says": "for a planted defect that is not found"
+  },
+  {
+   "check": "gap_planted_defect_reaches_the_tool_is_stated",
+   "file": "docs/writing-a-provider.md",
+   "find": "its `config` describes the defect",
+   "replace": "its inputs are the original files",
+   "says": "for how a planted defect reaches the tool"
+  },
+  {
+   "check": "gap_project_doubts_agree_everywhere",
+   "file": "tools/project_status.py",
+   "find": "deferred_unresolved",
+   "replace": "deferred_unresolveq",
+   "says": "tools/project_status.py"
+  },
+  {
+   "check": "gap_project_intent_criteria_have_a_schema",
+   "file": "protocol/project-intent-criteria.schema.json",
+   "says": "project intent criteria have no schema"
+  },
+  {
+   "check": "gap_protocol_names_every_part_of_the_provider_kit",
+   "file": "protocol/README.md",
+   "find": "the lock",
+   "replace": "the lock, and the part that judges a provider rather than a host",
+   "says": "it lists a part of the provider kit as still to be written"
+  },
+  {
+   "check": "gap_provider_answers_show_every_rule",
+   "file": "conformance/provider/provider_answers.py",
+   "find": "if place is not None and pathcheck.check(place.encode(\"utf-8\", \"surrogatepass\")) is not None:",
+   "replace": "if False:",
+   "says": "the planted mistake no longer applies"
+  },
+  {
+   "check": "gap_provider_cases_match_the_provider",
+   "file": "conformance/provider/cases.json",
+   "find": "well-behaved",
+   "replace": "well-behaveq",
+   "says": "conformance/provider/cases.json: the first case must be the well-behaved control"
+  },
+  {
+   "check": "gap_provider_documents_state_the_strength_ceiling",
+   "file": "docs/writing-a-provider.md",
+   "find": "declares no `strength`",
+   "replace": "declares one",
+   "says": "docs/writing-a-provider.md does not state that a manifest whose obligation.check declares no strength has every passed or failed verdict refused"
+  },
+  {
+   "check": "gap_provider_fixture_shows_every_rule",
+   "file": "docs/writing-a-provider.md",
+   "find": "| `shown-to-fail` |",
+   "replace": "| |",
+   "says": "docs/writing-a-provider.md has no row saying what the rule"
+  },
+  {
+   "check": "gap_provider_guide_evidence_is_counted",
+   "file": ".github/workflows/checks.yml",
+   "find": "V=\"$RUNNER_TEMP/venv-provider-guide\"",
+   "replace": "python3 -m venv \"$V\"",
+   "says": "provider guide evidence must"
+  },
+  {
+   "check": "gap_provider_kit_shows_every_rule",
+   "file": "conformance/provider/kit-cases.json",
+   "find": "\"wrong-echo\"",
+   "replace": "\"other\"",
+   "says": "is not in the planted provider, so its case runs the control"
+  },
+  {
+   "check": "gap_provider_receipts_stay_with_their_producers",
+   "file": ".github/workflows/checks.yml",
+   "find": " tools/provider_host.py",
+   "replace": " tools/provider_host.pq",
+   "says": "checks.yml: provider receipt commands must match their declared engine and suite"
+  },
+  {
+   "check": "gap_provider_run_result_line_limit",
+   "file": "conformance/provider/check-cases.json",
+   "find": "report-near-line-limit",
+   "replace": "report-near-line-limiq",
+   "says": "host check is missing a passing near-limit run result"
+  },
+  {
+   "check": "gap_pull_request_scope",
+   "file": ".github/workflows/first-run.yml",
+   "find": "python3 -I .github/site/ci_scope.py",
+   "replace": "python3 -I .github/site/ci_scope.pq",
+   "says": ": require complete history, shared classifier and applicable repository checks"
+  },
+  {
+   "check": "gap_push_checks_are_not_cancelled",
+   "file": ".github/workflows/docs.yml",
+   "find": "cancel-in-progress",
+   "replace": "${{ github.event_name == 'pull_request' }}",
+   "says": ": a push to main can cancel the run for the push before it; give each pushed commit its own concurrency group and cancel only for another event"
+  },
+  {
+   "check": "gap_reader_trial_scorer_is_strict",
+   "file": "docs/reviews/2026-12-26-output-only-reader-trial-measured.md",
+   "find": "| `b1-policy-not-applied-native` | `claude-haiku-5-5` | 9 of 10 |\n",
+   "replace": "| `q1-policy-not-applied-native` | `claude-haiku-5-5` | 9 of 10 |\n",
+   "says": "must hold exactly the rows that reader_trial.py record prints:"
+  },
+  {
+   "check": "gap_readme_counts",
+   "file": "README.md",
+   "find": ", most of them still only proposed",
+   "replace": "",
+   "says": "README.md: must say that most decisions are still only proposed exactly while that is so:"
+  },
+  {
+   "check": "gap_readme_kit_counts_can_change_separately",
+   "file": "README.md",
+   "find": "2 encoding, path and key vectors",
+   "replace": "2 encoding, path and key vectorq",
+   "says": "encoding, path and key vectors"
+  },
+  {
+   "check": "gap_reason_codes_are_registered",
+   "file": "docs/writing-a-provider.md",
+   "find": "not a closed list",
+   "replace": "a closed list",
+   "says": "docs/writing-a-provider.md does not state the registry rule for reason and rejected codes"
+  },
+  {
+   "check": "gap_reconciler_downloads_name_the_repository_run",
+   "file": ".github/workflows/trace-reconciliation.yml",
+   "find": "/trace-inputs/cited\n          run-id:",
+   "replace": "/trace-inputs/cited\n          run_id:",
+   "says": "every artifact download must name the discovered Repository run"
+  },
+  {
+   "check": "gap_reconciler_judges_trace_name_provenance",
+   "file": ".github/site/test_reconcile_trace.py",
+   "find": "test_bind_refuses_a_revision_whose_trace_name_is_taken_by_another_run",
+   "replace": "test_bind_refuses_a_revision_whose_trace_name_is_taken_by_another_ruq",
+   "says": "reconciliation: exercise a same-named trace artifact from another run (#197)"
+  },
+  {
+   "check": "gap_reconciler_passes_over_a_failed_revision",
+   "file": ".github/workflows/trace-reconciliation.yml",
+   "find": "if [ \"$best_tried\" = \"0\" ]; then break; fi",
+   "replace": "break",
+   "says": "trace-reconciliation.yml: discovery,"
+  },
+  {
+   "check": "gap_reconciler_refuses_a_malformed_revision",
+   "file": ".github/workflows/trace-reconciliation.yml",
+   "find": "              exit 1\n",
+   "replace": "",
+   "says": ".github/workflows/trace-reconciliation.yml: a requested revision that is not a full commit SHA must fail the run, not end it green"
+  },
+  {
+   "check": "gap_reconciler_sweeps_past_a_taken_trace_name",
+   "file": ".github/workflows/trace-reconciliation.yml",
+   "find": "then continue",
+   "replace": "then :",
+   "says": "trace-reconciliation.yml: discovery must pass over a revision whose trace name another run took and warn of it, a last step that always runs must then fail the run unless it published a trace, and every trace artifact listing must read all pages (#236, #433)"
+  },
+  {
+   "check": "gap_reconciler_traces_the_newest_revision_first",
+   "file": ".github/workflows/trace-reconciliation.yml",
+   "find": " | sort_by(.createdAt) | reverse",
+   "replace": "",
+   "says": "trace-reconciliation.yml: the scheduled sweep must trace the newest eligible revision first, so a revision that cannot be traced never holds newer ones back (#400)"
+  },
+  {
+   "check": "gap_recoverable_ledger_writer_is_exercised",
+   "file": "conformance/project/probe_native_executor_resume.py",
+   "find": "a lost writer acknowledgment preserves the accepted handle",
+   "replace": "a lost writer acknowledgment preserves the accepted handlq",
+   "says": "a lost writer acknowledgment preserves the accepted handle"
+  },
+  {
+   "check": "gap_reference_provider_writer_finishes_at_shutdown",
+   "file": "tools/host.py",
+   "find": "            self.writer.join(timeout=1)\n",
+   "replace": "            pass\n",
+   "says": "must join the blocked writer before closing its input"
+  },
+  {
+   "check": "gap_reference_tools_miss_nothing_they_are_given",
+   "file": "docs/first-run.md",
+   "find": "if no test ran in its file, which the report calls `no-test-ran`, or if the test it is called after didn't run, which it calls `not-this-test`.",
+   "replace": "if no test ran in its file, which the report calls `no-test-ran`, or if the test it is called after didn't run, which it calls `not-this-tesq`.",
+   "says": "docs/first-run.md: does not say how the report names a check in which no test ran, or not the one it is called after"
+  },
+  {
+   "check": "gap_renovate_shadow_requires_exact_receipts",
+   "file": ".github/site/renovate_shadow.py",
+   "find": "        raise ValueError(f\"Incomplete {collection} inventory\")\n",
+   "replace": "        pass\n",
+   "says": "FAIL: test_rejects_an_incomplete_inventory"
+  },
+  {
+   "check": "gap_repository_checks_have_node_on_the_project_runner",
+   "file": ".github/workflows/oracle-static.yml",
+   "find": "actions/setup-node@",
+   "replace": "actions/setup-nodq@",
+   "says": ": runs tools/check_repo.py on a self-hosted runner without setting up Node first"
+  },
+  {
+   "check": "gap_repository_paths_are_portable",
+   "file": "docs/a-name-of-more-than-a-hundred-bytes-a-name-of-more-than-a-hundred-bytes-a-name-of-more-than-a-hundred-bytes-.md",
+   "replace": "x\n",
+   "says": "fails the path check: segment-too-long"
+  },
+  {
+   "check": "gap_required_checks_are_the_ones_github_requires",
+   "file": ".github/site/required_checks.py",
+   "find": "enforcement_level",
+   "replace": "off",
+   "says": ".github/site/required_checks.py: refuses the list as it is:"
+  },
+  {
+   "check": "gap_retry_inputs_are_checked_at_start",
+   "file": "conformance/project/fake_batch_executor.py",
+   "find": "Path(change[\"path\"]).write_bytes(change[\"text\"].encode(\"utf-8\"))",
+   "replace": "Path(change[\"path\"]).write_bytes(change[\"text\"].encode(\"utf-7\"))",
+   "says": ": keyed fixture edits must write exact UTF-8 bytes on every platform"
+  },
+  {
+   "check": "gap_reuse_is_decided_by_a_kernel_and_checked",
+   "file": ".github/workflows/models.yml",
+   "find": "self_status.py stage",
+   "replace": "model_request.py self-status",
+   "says": ".github/workflows/models.yml: keeping the model ledger requires the ordered self-status preflight, counted result and schemas"
+  },
+  {
+   "check": "gap_reviewers_delivery_refusals_can_fail",
+   "file": "tools/confirm.py",
+   "find": "    if not whole_second(delivered):",
+   "replace": "    if False:",
+   "says": "confirm.py: the reviewers' delivery accepted what 0062 refuses: a trace whose request is"
+  },
+  {
+   "check": "gap_ruff_f401_stays_enabled",
+   "file": "ruff.toml",
+   "find": "\"F\"",
+   "replace": "\"E4\"",
+   "says": "ruff F401 must stay enabled outside a source-line waiver"
+  },
+  {
+   "check": "gap_run_environment_is_stated",
+   "file": "protocol/messages.schema.json",
+   "find": "env-not-allowed",
+   "replace": "does not make it empty",
+   "says": "schema description: does not state the env-not-allowed refusal"
+  },
+  {
+   "check": "gap_run_inputs_may_omit_only_unnamed_inputs",
+   "file": "protocol/messages.schema.json",
+   "find": "the whole list counts in the key",
+   "replace": "may be left out of a run",
+   "says": "obligation inputs description"
+  },
+  {
+   "check": "gap_run_refuses_ambiguous_write_paths",
+   "file": "tools/project_run.py",
+   "find": "    if any(ps.relpath_ok(x) and any(seg.endswith((\".\", \" \")) for seg in x.split(\"/\")) for x in operands):\n",
+   "replace": "    if False:\n",
+   "says": "tools/project_run.py: must refuse ambiguous write paths in"
+  },
+  {
+   "check": "gap_run_result_state_is_stated",
+   "file": "protocol/messages.schema.json",
+   "find": "carries no obligation",
+   "replace": "keeps its own state keyed by this id",
+   "says": "schema description: does not state"
+  },
+  {
+   "check": "gap_run_working_directory_is_private_and_unnamed",
+   "file": "protocol/messages.schema.json",
+   "find": "comes back, if at all, as a file reference the report names",
+   "replace": "no host today checks that the named path is the declared one",
+   "says": "as a file reference the report names"
+  },
+  {
+   "check": "gap_runner_versions_agree",
+   "file": ".github/workflows/docs.yml",
+   "find": "ubuntu-26.04",
+   "replace": "ubuntu-24.04",
+   "says": "the workflows use more than one Ubuntu version"
+  },
+  {
+   "check": "gap_rust_defect_shards_cover_the_inventory",
+   "file": "tools/kit_adequacy.py",
+   "find": "def select_shard(defects: list, index: int, count: int) -> list:\n",
+   "replace": "def select_sharq(defects: list, index: int, count: int) -> list:\n",
+   "says": "kit_adequacy.py: the serial Rust defect inventory cannot be split across jobs"
+  },
+  {
+   "check": "gap_rust_plant_cli_uses_supervisor",
+   "file": "tools/kit_adequacy.py",
+   "find": "sys.exit(supervise(sys.argv[1:]))",
+   "replace": "sys.exit(supervise(sys.argv[8:]))",
+   "says": "the Rust planted-defect CLI must use its tested crash supervisor"
+  },
+  {
+   "check": "gap_rust_planted_defect_anchors_exist",
+   "file": "kernel/src/attempts.rs",
+   "find": "                    if let Some(a) = all.iter_mut().find(|(t, r)| t == ticket && r == \"open\") {\n",
+   "replace": "                    if let Some(a) = all.iter_mut().finq(|(t, r)| t == ticket && r == \"open\") {\n",
+   "says": ": its text to replace is in"
+  },
+  {
+   "check": "gap_sampling_policy_floors_are_exercised",
+   "file": "kernel2/defects.json",
+   "find": "status: a sample takes less than the policy minimum agreement",
+   "replace": "status: a sample takes less than the policy minimum agreemenq",
+   "says": "status: a sample takes less than the policy minimum agreement"
+  },
+  {
+   "check": "gap_self_grant_evidence_is_bound",
+   "file": ".github/workflows/checks.yml",
+   "find": "\"$RUNNER_TEMP/venv-mutation/bin/python\" .github/site/self_grant_status.py --artifacts \"$RUNNER_TEMP/mutation-inputs\" --kernel kernel/target/release/dodona-kernel --output out/self-grant-evidence",
+   "replace": "\"$RUNNER_TEMP/venv-mutation/bin/python\" .github/site/self_grant_status.py --artifacts \"$RUNNER_TEMP/mutation-inputs\" --kernel kernel/target/release/dodona-kernel --output out/self-grant-evidencq",
+   "says": "checks.yml: Count conformance evidence must retain a completed self-grant sample"
+  },
+  {
+   "check": "gap_session_probe_fits_the_message_schema",
+   "file": "conformance/README.md",
+   "find": "The host then sends one request, `{",
+   "replace": "The host then sends a request, `{",
+   "says": "the session text no longer gives its request as one JSON object"
+  },
+  {
+   "check": "gap_shards_run_on_their_declared_inputs",
+   "file": ".github/workflows/trace-reconciliation.yml",
+   "find": "git fetch --quiet --unshallow origin main",
+   "replace": "cite_run.py recheck \"$RUNNER_TEMP/trace-inputs/cited\" \"$REPOSITORY_RUN\"",
+   "says": "the trace must ask again for the run its Repository run cites, and bind what it found"
+  },
+  {
+   "check": "gap_shipped_providers_keep_the_session_rules",
+   "file": "protocol/README.md",
+   "find": "an answer that would not fit",
+   "replace": "a long answer",
+   "says": ": does not say what a provider sends when an answer would not fit max_line_bytes"
+  },
+  {
+   "check": "gap_site_directory_outputs_are_exercised",
+   "file": ".github/site/test_local_executor.py",
+   "find": "test_a_declared_directory_is_retained_with_its_complete_listing",
+   "replace": "test_missing_required_directory_cancels_the_report",
+   "says": "test_a_declared_directory_is_retained_with_its_complete_listing"
+  },
+  {
+   "check": "gap_site_driver_applies_case_timeouts",
+   "file": ".github/site/batch_driver.py",
+   "find": "capture_output=True, timeout=timeout)",
+   "replace": "capture_output=True)",
+   "says": "FAIL: test_timeout_does_not_publish_partial_artifacts_or_stop_the_batch"
+  },
+  {
+   "check": "gap_site_executor_ends_a_run_with_all_it_started",
+   "file": ".github/site/test_local_executor.py",
+   "find": "test_a_run_past_its_limit_leaves_nothing_running",
+   "replace": "test_a_host_that_ends_the_executor_ends_its_run",
+   "says": "test_a_run_past_its_limit_leaves_nothing_running"
+  },
+  {
+   "check": "gap_site_executor_keeps_system_root",
+   "file": ".github/site/local_executor.py",
+   "find": "\"TMPDIR\", \"SYSTEMROOT\")",
+   "replace": "\"TMPDIR\")",
+   "says": "FAIL: test_windows_system_root_survives_the_allowlist"
+  },
+  {
+   "check": "gap_site_executor_reports_measured_tool_keys",
+   "file": ".github/site/kernel_executor.py",
+   "find": "\"digest\": \"sha256:\" + (seen or \"0\" * 64)",
+   "replace": "\"digest\": tool[\"digest\"]",
+   "says": "FAIL: test_measured_tools_do_not_echo_requested_digests"
+  },
+  {
+   "check": "gap_site_executor_splits_long_batches",
+   "file": ".github/site/executor.json",
+   "find": "case_seconds",
+   "replace": "seconds.json",
+   "says": "site batch split conformance failed:"
+  },
+  {
+   "check": "gap_site_locked_node_has_execution_controls",
+   "file": ".github/site/test_local_executor.py",
+   "find": "test_a_locked_tree_runs_with_its_measured_digest",
+   "replace": "test_locked_node_retains_a_declared_directory",
+   "says": "test_a_locked_tree_runs_with_its_measured_digest"
+  },
+  {
+   "check": "gap_site_model_requests_use_protected_policy",
+   "file": ".github/site/model_request.py",
+   "find": "        raise ValueError(\"the policy artifact differs from the protected checkout\")\n",
+   "replace": "        pass\n",
+   "says": "FAIL: test_artifact_is_verified_against_the_commit_and_not_the_working_copy"
+  },
+  {
+   "check": "gap_site_reference_policy_is_read_from_the_reference_line",
+   "file": ".github/site/test_model_request.py",
+   "find": "test_reference_identity_is_the_judged_one_when_the_reference_line_has_the_same_policy",
+   "replace": "test_reference_identity_differs_when_the_reference_line_has_another_policy",
+   "says": "test_reference_identity_is_the_judged_one_when_the_reference_line_has_the_same_policy"
+  },
+  {
+   "check": "gap_site_start_observation_counts_attempts",
+   "file": ".github/site/queue_observation.py",
+   "find": "        return \"manager-attempts-ambiguous\"\n",
+   "replace": "        pass\n",
+   "says": "FAIL: test_later_failed_attempt_with_the_same_invocation_is_visible"
+  },
+  {
+   "check": "gap_stage0_platform_comes_from_the_site",
+   "file": ".github/site/executor.json",
+   "find": "\"platform\": {",
+   "replace": "\"platforms\": {",
+   "says": "PLATFORM is not the platform in .github/site/executor.json"
+  },
+  {
+   "check": "gap_stage0_status_binds_policy_evidence",
+   "file": "tools/status.py",
+   "find": "working_comparison",
+   "replace": "working_comparisoq",
+   "says": "Stage-0 status must report the policy bytes it used and the"
+  },
+  {
+   "check": "gap_staged_claims_list_only_their_own_checks",
+   "file": ".github/site/claim_coverage_status.py",
+   "find": "return f\"{path}.txt\" if SCRIPT.fullmatch(path) and path not in",
+   "replace": "return f\"{path}.txt\" if not path and path not in",
+   "says": "where the claims are counted, Node's provider lists"
+  },
+  {
+   "check": "gap_staged_output_trial_reads_beside_itself",
+   "file": "conformance/project/output-trial.test.js",
+   "find": "const fs = require('node:fs');\n",
+   "replace": "const fs = require('nodq:fs');\n",
+   "says": "output trial: its check fails where the combined trace stages it, under out/output-trial/:"
+  },
+  {
+   "check": "gap_state_dump_defects_are_plantable",
+   "file": "spec/intent/dump-defects.json",
+   "find": "  \"defects\": [\n",
+   "replace": "  \"defectq\": [\n",
+   "says": "must hold a non-empty list `defects`"
+  },
+  {
+   "check": "gap_status_judge_ends_a_command_that_does_not_answer",
+   "file": "tools/run_status_cases.py",
+   "find": "timed out",
+   "replace": "timed ouq",
+   "says": "that never answers was left unfinished for another reason:"
+  },
+  {
+   "check": "gap_status_judge_sees_a_provider_left_running",
+   "file": "tools/run_status_cases.py",
+   "find": "still running",
+   "replace": "still runninq",
+   "says": "status judge control: a status command that never ends its provider matched the slow-provider case ("
+  },
+  {
+   "check": "gap_status_keeps_literal_obligation_names",
+   "file": "conformance/project/cases.json",
+   "find": "\"__proto__\": \"passed\"",
+   "replace": "\"__proto__\": \"failed\"",
+   "says": "no status case for a passed obligation named __proto__"
+  },
+  {
+   "check": "gap_status_report_names_policy_on_pass",
+   "file": "protocol/status.schema.json",
+   "find": "\"const\": \"passed\"",
+   "replace": "\"const\": \"failed\"",
+   "says": "a passed project must require policy.identity"
+  },
+  {
+   "check": "gap_status_reports_missing_evidence_honestly",
+   "file": "protocol/status.schema.json",
+   "find": "\"const\": \"none\"",
+   "replace": "\"const\": \"asserted\"",
+   "says": "a missing weakest link is allowed only at shown level none"
+  },
+  {
+   "check": "gap_status_statements_match_the_tree",
+   "file": "ARCHITECTURE.md",
+   "find": "ARCHITECTURE.md",
+   "replace": "Almost nothing in this document is implemented",
+   "says": "ARCHITECTURE.md: the repository layout lists"
+  },
+  {
+   "check": "gap_status_strength_follows_kind",
+   "file": "protocol/status.schema.json",
+   "find": "evidence-record.schema.json#/properties/kind",
+   "replace": "evidence-record.schema.json#/properties/kinq",
+   "says": "status.schema.json: an obligation's kind is not the evidence record's own list"
+  },
+  {
+   "check": "gap_the_contract_names_every_request_field",
+   "file": "tools/project_run.py",
+   "find": "    listed = asked.get(\"ledgers\") if isinstance(asked.get(\"ledgers\"), list) else []\n",
+   "replace": "    listed = asked.get(\"ledgerq\") if isinstance(asked.get(\"ledgers\"), list) else []\n",
+   "says": "` is read from a request, and the contract does not name it"
+  },
+  {
+   "check": "gap_the_first_run_page_explains_every_word_of_a_report",
+   "file": "docs/first-run.md",
+   "find": "| intent `uncovered` |",
+   "replace": "| intent uncovered |",
+   "says": "its table of words does not explain intent uncovered"
+  },
+  {
+   "check": "gap_the_first_run_page_is_followed_on_every_system",
+   "file": ".github/workflows/first-run.yml",
+   "find": "first-run-macos",
+   "replace": "python3",
+   "says": "must start Python once, in a step that can fail, and follow the committed page"
+  },
+  {
+   "check": "gap_the_model_claims_no_kit_for_undeclared_inputs",
+   "file": "docs/writing-a-provider.md",
+   "find": "to find undeclared inputs remains future work",
+   "replace": "to find undeclared inputs remains future worq",
+   "says": "docs/writing-a-provider.md no longer says that a kit \"to find undeclared inputs remains future work\", so what MODEL.md says of one was not judged: keep the sentence, or retire this check with the kit that makes it untrue"
+  },
+  {
+   "check": "gap_the_readme_counts_the_ledger_checks",
+   "file": "README.md",
+   "find": "and two more where a system can set them up",
+   "replace": "and three more where a system can set them up",
+   "says": "README.md"
+  },
+  {
+   "check": "gap_the_roadmap_calls_nothing_built_missing",
+   "file": "README.md",
+   "find": "whether its answers agree with a fixture",
+   "replace": "how a provider talks",
+   "says": "it does not say that a kit judges a provider's answers"
+  },
+  {
+   "check": "gap_the_short_report_says_why_a_project_is_not_passed",
+   "file": "tools/status.py",
+   "find": "the policy requires no intent",
+   "replace": "no intent is required",
+   "says": "the short report says ['no intent is required']"
+  },
+  {
+   "check": "gap_the_trace_counts_what_the_ledger_closed",
+   "file": ".github/site/trace_counts.py",
+   "find": "\"0003\": {\"1\": \"sampled\", \"2\": \"sampled\", \"3\": DEFERRED}",
+   "replace": "\"0003\": {\"1\": \"sampled\", \"2\": \"sampled\", \"3\": \"none\"}",
+   "says": "and the trace would refuse them, so no commit could get a trace"
+  },
+  {
+   "check": "gap_thin_coverage_is_shown",
+   "file": "tools/status.py",
+   "find": "        return ident\n",
+   "replace": "        return None\n",
+   "says": "as the thinnest intent, not a"
+  },
+  {
+   "check": "gap_tool_entry_point_is_stated",
+   "file": "protocol/messages.schema.json",
+   "find": "no entry point",
+   "replace": "an entry point",
+   "says": "schema description: does not state"
+  },
+  {
+   "check": "gap_tool_tree_digest_matches_its_vectors",
+   "file": "tools/pathcheck.py",
+   "find": "empty-segment",
+   "replace": "dot-segment",
+   "says": "tool-tree vectors: none of them notices that"
+  },
+  {
+   "check": "gap_tool_tree_refuses_an_incomplete_listing",
+   "file": "tools/tooltree.py",
+   "find": "followlinks=False, onerror=unreadable)",
+   "replace": "followlinks=False)",
+   "says": "must be refused as unreadable"
+  },
+  {
+   "check": "gap_trace_receipt_tests_are_scoped_to_their_class",
+   "file": "tools/check_repo.py",
+   "find": "if isinstance(node, ast.ClassDef) and node.name == name]\n    return {node.name for cls in classes",
+   "replace": "if isinstance(node, ast.ClassDef)]\n    return {node.name for cls in classes",
+   "says": "a required receipt test outside its class must not count"
+  },
+  {
+   "check": "gap_tracked_files_are_all_seen",
+   "file": "tools/check_repo.py",
+   "find": "C:(?:\\\\{1,2}|/)Users",
+   "replace": "C:(?:\\\\{2}|/)Users",
+   "says": "notes.md was not refused"
+  },
+  {
+   "check": "gap_tree_depth_plants_are_registered",
+   "file": "spec/tree-depth/expected.json",
+   "find": "\"config\": \"mutant_direct_child_count.cfg\"",
+   "replace": "\"config\": \"mutant_planted.cfg\"",
+   "says": "no kernel plant for tree-depth/mutant_planted"
+  },
+  {
+   "check": "gap_trusted_base_names_processes_beyond_the_host",
+   "file": "MODEL.md",
+   "find": "process group",
+   "replace": "process grouq",
+   "says": "MODEL.md section 6: the trusted base must name the assumption that a provider or executor leaves no process outside its process group or job, while conformance/README.md says no host ends one"
+  },
+  {
+   "check": "gap_two_stars_are_not_read_as_one",
+   "file": "tools/host.py",
+   "find": "        if seg in (\"\", \".\", \"..\") or not PATTERN_SEGMENT.fullmatch(seg) or (\"**\" in seg and seg != \"**\"):\n",
+   "replace": "        if False:\n",
+   "says": "two stars:"
+  },
+  {
+   "check": "gap_unit_planted_defects_are_counted",
+   "file": "kernel/README.md",
+   "find": " unit-witnessed planted defects",
+   "replace": " unit-witnessed planted defectq",
+   "says": "unit-witnessed planted defects, as its manifest lists"
+  },
+  {
+   "check": "gap_varying_criterion_cannot_reuse_an_ordinary_pass",
+   "file": "kernel2/defects.json",
+   "find": "status: an ordinary pass fulfils a criterion with planned samples",
+   "replace": "status: an ordinary pass fulfils a criterion with planned sampleq",
+   "says": "must name the first judge of the pending varying criterion"
+  },
+  {
+   "check": "gap_varying_dispatch_retains_assignments",
+   "file": "conformance/project/run-cases.json",
+   "find": "run records a distinct slot on each invocation until its sample is complete",
+   "replace": "run records a distinct slot on each invocation until its sample is completq",
+   "says": "varying dispatch needs cases for a new slot and the same slot after unavailability"
+  },
+  {
+   "check": "gap_varying_receipts_follow_current_assignments",
+   "file": "kernel2/defects.json",
+   "find": "status: a sample result arrives before its assignment",
+   "replace": "status: a sample result arrives before its assignmenq",
+   "says": "status: a sample result arrives before its assignment"
+  },
+  {
+   "check": "gap_vectors_distinguish_extensions_and_repeated_paths",
+   "file": "conformance/vectors/tool-tree.json",
+   "find": "colliding-paths",
+   "replace": "colliding-pathq",
+   "says": "tool-tree vectors: missing refusal of the same entry twice"
+  },
+  {
+   "check": "gap_vocabulary_is_the_same_everywhere",
+   "file": "protocol/common.schema.json",
+   "find": "\"intent.index\"",
+   "replace": "\"intent.list\"",
+   "says": "capability intent.list is in the schema but not described in the documents"
+  },
+  {
+   "check": "gap_wall_ms_choice_is_stated",
+   "file": "docs/writing-a-provider.md",
+   "find": "You choose `wall_ms`",
+   "replace": "wall_ms is set",
+   "says": "you choose `wall_ms`"
+  },
+  {
+   "check": "gap_windows_qualification_requires_both_parts",
+   "file": ".github/workflows/checks.yml",
+   "find": "Require both Windows components to finish successfully",
+   "replace": "Require both Windows components to finish successfullq",
+   "says": "checks (windows) must require completed success from the two Windows components"
+  },
+  {
+   "check": "gap_wire_documents_state_one_sort_order",
+   "file": "tools/check_examples.py",
+   "find": "not compact JSON",
+   "replace": "not compact JSOq",
+   "says": "the provider guide check accepted a spaced worked example"
+  },
+  {
+   "check": "gap_workflow_installs_are_hash_locked",
+   "file": ".github/workflows/docs.yml",
+   "find": "--require-hashes",
+   "replace": "--require-hasheq",
+   "says": ": installs without --require-hashes:"
+  },
+  {
+   "check": "gap_workflows_are_safe",
+   "file": ".github/workflows/docs.yml",
+   "find": "fetch-depth: 0",
+   "replace": "fetch-depth: 0\n          ref: ${{ github.event.pull_request.head.sha }}",
+   "says": "checks out the pull request's head under pull_request_target"
+  }
+ ]
+}
