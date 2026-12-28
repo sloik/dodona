@@ -49,7 +49,7 @@ Obligations are **enumerated by providers**, not invented by the kernel, because
 |---|---|
 | `name` | Stable locator within the binding. Survives edits to the content |
 | `specified_by`, `targets` | Definition or artifact names. Without `targets`, it targets each of its inputs that `specified_by` does not name |
-| `kind` | `check`, `build`, `conformance` or `reproducibility` |
+| `kind` | What the answer is about: `check` for files that the project runs or delivers, `specification` for a specification alone, `build`, `conformance` or `reproducibility`. It is part of the key |
 | `expect` | `holds` or `violated` |
 | `defect_of` | For a planted defect, and only there: the obligation whose check it must break, one that the same provider gives in the same answer |
 | `config` | Bounds, flags, seeds, worker counts and limits |
@@ -171,11 +171,11 @@ dodona cannot judge either of these, and says so. What it can do is make sure th
 
 | Link | Source of the level |
 |---|---|
-| Specification → code | The rank of the checking or conformance evidence |
+| Specification → code | The rank of the checking or conformance evidence. If only a specification was checked, nothing is reported for this link |
 | Code → what runs | Whether the delivered artifact is, by identity, the one that was checked |
 | What runs → the world | Deferred gates: `observed`, with how many observations and by whom |
 
-Every evidence link is always evaluated. One with nothing reported is `none`; a link can be declared not applicable only in the baseline, where the owner confirmed it. A result measured over several runs is `sampled` with its count, so one run is `sampled (1 of 1)` and reads as what it is.
+Every evidence link is always evaluated. One with nothing reported is `none`; a link can be declared not applicable only in the baseline, where the owner confirmed it. So far a kernel reads that for the first one: a criterion with `specification-code` in its `not_applicable` is about the specification itself ([decision 0099](decisions/0099-a-check-says-whether-it-judged-a-specification-or-code-and-a-model-alone-gives-the-code-no-level.md)). A result measured over several runs is `sampled` with its count, so one run is `sampled (1 of 1)` and reads as what it is.
 
 A criterion's **shown** level is its weakest evidence link. For the specification → code link, an obligation that counts as passed for the criterion (`passed`, and shown able to fail where policy asks for that) has the strongest level among the records that count for it, because each of them is a complete pass for the same key. Where policy asks for a minimum isolation, only the records that reach it are taken. Any other obligation has `none`. A criterion has the weakest level among its obligations, under the caps the [conformance kit](conformance/README.md) states, and an intent the weakest among its criteria ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)). An intent's score is a count: criteria whose shown level is at or above what policy demands for their gate, out of all criteria.
 
