@@ -20772,6 +20772,16 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertEqual(lines("sampled", "bounded", {"t": "sampled"}), ["  criterion 1 shows sampled, and policy.toml asks for bounded: check t reaches sampled"])
         self.assertEqual(lines("asserted", "proven", {"t": "bounded"}, "exception", "match-check"), [
             "  criterion 1 shows asserted, and policy.toml asks for proven: check t reaches bounded, an accepted exception allows asserted at most, a match below the policy's floor allows asserted at most"])
+        # Four of dodona's own checks out of 180 were enough to see what keeps a goal below a level, and the line named all 180.
+        def line(count: int) -> str:
+            told = {"level": "sampled", "asked": "proven", "checks": {f"c{n}": "sampled" if n > 3 else "bounded" for n in range(count)}, "capped_by": ["varying"]}
+            return self.use.status.too_low(told, "policy.toml")
+        first, last = "shows sampled, and policy.toml asks for proven: ", "a check on something that varies allows sampled at most"
+        self.assertEqual(line(5), f"{first}check c4 reaches sampled, check c0 reaches bounded, check c1 reaches bounded, check c2 reaches bounded, check c3 reaches bounded, {last}")
+        self.assertEqual(line(6), f"{first}check c4 reaches sampled, check c5 reaches sampled, check c0 reaches bounded, check c1 reaches bounded, check c2 reaches bounded, "
+                                  f"1 more check reaches less than proven, {last}")
+        self.assertEqual(line(8), f"{first}check c4 reaches sampled, check c5 reaches sampled, check c6 reaches sampled, check c7 reaches sampled, check c0 reaches bounded, "
+                                  f"3 more checks reach less than proven, {last}")
 
     def test_what_did_not_pass_names_the_file_with_what_it_printed(self):
         """Two newcomers searched every folder in out/pinned-runs/ for the one of the check that had failed (issue 490)."""

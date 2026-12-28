@@ -313,9 +313,17 @@ CAPS = {"exception": ("asserted", "an accepted exception allows asserted at most
         "no-code-checked": ("none", "none of its checks looked at code")}
 
 
+NAMED = 5  # so many checks a line names. A goal can rest on a hundred, and the report holds the name of each.
+
+
 def too_low(told: dict, policy: str) -> str:
-    """The level a criterion shows, the one that the policy, by the name given here, asks for, and what lies behind the difference."""
-    behind = [f"check {name} reaches {level}" for name, level in sorted(told["checks"].items())] + [CAPS[word][1] for word in told["capped_by"]]
+    """The level a criterion shows, the one that the policy, by the name given here, asks for, and what lies behind the difference: the weakest
+    checks by name, how many more there are, and each rule."""
+    checks = sorted(told["checks"].items(), key=lambda item: (project_status.SCALE.index(item[1]), item[0]))
+    behind, more = [f"check {name} reaches {level}" for name, level in checks[:NAMED]], len(checks) - NAMED
+    if more > 0:
+        behind.append(f"{more} more {'check reaches' if more == 1 else 'checks reach'} less than {told['asked']}")
+    behind += [CAPS[word][1] for word in told["capped_by"]]
     return f"shows {told['level']}, and {policy} asks for {told['asked']}: {', '.join(behind)}"
 
 

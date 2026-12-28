@@ -183,7 +183,7 @@ hard = "bounded"
 soft = "sampled"
 ```
 
-The words are the levels of a report, the weakest first: `none`, `asserted`, `observed`, `sampled`, `bounded`, `proven`. A criterion that shows less than its gate asks for isn't counted in the score, and a hard one keeps its intent `open`. Its checks stay `passed`, and `run` doesn't repeat them. The report names each such criterion in `below_minimum`, with what keeps it there: the checks that reach less, and the rules that allow no more. A gate that you leave out asks for nothing, and so does `none`.
+The words are the levels of a report, the weakest first: `none`, `asserted`, `observed`, `sampled`, `bounded`, `proven`. A criterion that shows less than its gate asks for isn't counted in the score, and a hard one keeps its intent `open`. Its checks stay `passed`, and `run` doesn't repeat them. The report names each such criterion in `below_minimum`, with what keeps it there: the checks that reach less, and the rules that allow no more. Where many checks do, the line that `tools/use.py` prints names the five weakest and counts the rest. A gate that you leave out asks for nothing, and so does `none`.
 
 Some levels can't be reached, whatever the checks are:
 
