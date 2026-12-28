@@ -372,6 +372,30 @@ class ProviderGuideReceipt(unittest.TestCase):
                 ("a deferred criterion where nobody expects one", "0004", {**three, "4": "asserted"}, ("4",))):
             self.assertFalse(judged(name, levels, *deferred), what)
 
+    def test_a_criterion_with_only_models_behind_it_counts_before_and_after_its_confirmation(self):
+        def judged(shown, told, met=3, name="0006", **levels):
+            return trace.counts_exactly({"score": {"met": met, "of": 3}, "criterion_levels": {"1": shown, "2": "sampled", "3": "sampled", **levels},
+                                         **({} if told is None else {"no_code_checked": told})}, name)
+        def one(level, declared):
+            return {"1": {"level": level, "declared": declared}}
+        self.assertTrue(judged("bounded", one("bounded", True)))
+        self.assertTrue(judged("none", one("bounded", False)), "a confirmation needs a trace, so there has to be one before it")
+        for what, shown, told in (
+                ("a level that nobody confirmed", "bounded", one("bounded", False)), ("no level, though it is confirmed", "none", one("bounded", True)),
+                ("models that reach less", "none", one("asserted", False)), ("less, and it is confirmed", "asserted", one("asserted", True)),
+                ("a report that names no such criterion", "bounded", None), ("a report with an empty list of them", "bounded", {}),
+                ("another criterion in its place", "none", {"2": one("bounded", False)["1"]}),
+                ("a second such criterion", "none", {**one("bounded", False), "2": {"level": "sampled", "declared": True}}),
+                ("a word in place of yes or no", "bounded", one("bounded", "yes")), ("a number in place of yes or no", "bounded", one("bounded", 1)),
+                ("a field too many", "none", {"1": {"level": "bounded", "declared": False, "why": "?"}}), ("a criterion that says nothing", "none", {"1": None}),
+                ("a criterion that says nothing, and shows nothing", None, {"1": None}), ("a list in place of an object", "none", ["1"])):
+            with self.subTest(what=what):
+                self.assertFalse(judged(shown, told))
+        self.assertFalse(judged("none", one("bounded", False), met=2), "which level it shows has no part in whether it is met")
+        self.assertFalse(judged("none", one("bounded", False), **{"2": "none"}), "another criterion without its level")
+        self.assertTrue(judged("sampled", None, name="0004"))
+        self.assertFalse(judged("sampled", one("sampled", True), name="0004"), "such a criterion where nobody expects one")
+
 
 class OutputTrialReceipt(unittest.TestCase):
     def test_output_trial_stages_under_a_disjoint_binding(self):

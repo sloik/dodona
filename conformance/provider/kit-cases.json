@@ -764,6 +764,30 @@
       "why": "A scope is named after a project. The names are the author's own, so the schema asks nothing of them, and a host refuses an empty one."
     },
     {
+      "mode": "well-behaved-with-kinds",
+      "breaks": [],
+      "exit": 0,
+      "judged": "session and wire judged; answers not judged",
+      "why": "Control: a check of a specification, and a mistake planted in it, both of the kind `specification`."
+    },
+    {
+      "mode": "defect-of-another-kind",
+      "breaks": [
+        [
+          "answer",
+          "defect-of-another-kind"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "names": "model::defect:gone is of the kind `check`, and model, in which it is planted, is of the kind `specification`",
+      "why": "A planted defect shows that its check can fail, so it is about the same thing. No schema can compare the two, and a host refuses the answer (decision 0099)."
+    },
+    {
       "mode": "final-with-a-misspelt-verdict",
       "breaks": [
         [

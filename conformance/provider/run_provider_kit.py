@@ -205,6 +205,9 @@ def index_fault(capability: str, body: dict) -> tuple[str, str] | None:
         names = [one["name"] for one in body["definitions"]]
         if len(set(names)) != len(names):
             return "definition-twice", f"{next(name for number, name in enumerate(names) if name in names[:number])!r} is listed twice"
+    if capability == "obligation.enumerate":
+        if words := project_status.planted_in_another_kind({one["name"]: (one["kind"], one.get("defect_of")) for one in body["obligations"]}):
+            return "defect-of-another-kind", words
     for intent in body["intents"] if capability == "intent.index" else ():
         for criterion in intent["criteria"]:
             place, links = f"intent {intent['name']!r}, criterion {criterion['id']!r}", criterion["links"]

@@ -408,6 +408,15 @@ def tools_given(binding: str, manifest: dict, tools: list[dict], declared: list[
     return given, ruled_out
 
 
+def planted_in_another_kind(given: dict[str, tuple[str, str | None]]) -> str | None:
+    """What is wrong if a planted defect is of another kind than the check it is planted in (decision 0099), or None. `given` holds
+    the kind of each obligation, and what it is planted in. Nobody knows what a check is about that its own provider rejects."""
+    for name, (kind, of) in given.items():
+        if of in given and given[of][0] != kind:
+            return f"{name} is of the kind `{kind}`, and {of}, in which it is planted, is of the kind `{given[of][0]}`"
+    return None
+
+
 def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims: dict, declared: list[dict]) -> tuple[dict, list, list, list]:
     """What each provider lists, what it could not make into a check, with its own words (decision 0082 rule 1), and which tools
     its checks are not given (decision 0092)."""
@@ -486,11 +495,8 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
             walk[name] = None
             name = found[name]["defect_of"]
         settled |= walk.keys()
-    # Decision 0099: a planted defect is about the same thing as the check it is planted in. Nobody knows what one is about that its provider rejects.
-    for name, planted in found.items():
-        of = planted.get("defect_of")
-        if of in found and found[of]["preimage"]["kind"] != planted["preimage"]["kind"]:
-            raise Stop("bad-answer", f"{name} is of the kind `{planted['preimage']['kind']}`, and {of}, in which it is planted, is of the kind `{found[of]['preimage']['kind']}`")
+    if wrong := planted_in_another_kind({name: (each["preimage"]["kind"], each.get("defect_of")) for name, each in found.items()}):
+        raise Stop("bad-answer", wrong)
     listed.sort(key=lambda o: (sort_key(o["binding"]), sort_key(o["name"])))
     return found, listed, canonical_set(unchecked), canonical_set(not_given)
 

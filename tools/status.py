@@ -72,6 +72,8 @@ def read_intents(bindings: dict[str, str] | None, folder: pathlib.Path | None = 
             criterion = {"words": item["words"], "gate": item["gate"], "checked_by": list(matches)}
             varying = {name: dict(counts, binding=bindings[name]) for name, counts in matches.items() if counts is not None}
             criterion.update({key: item[key] for key in ("condition", "limit_days") if key in item})
+            if "not_applicable" in item:
+                criterion["not_applicable"] = project_status.canonical_sorted(item["not_applicable"])
             if varying:
                 criterion["varying"] = varying
             criteria[item["id"]] = criterion
@@ -342,6 +344,13 @@ def not_passed_because(report: dict, criteria: dict[str, dict]) -> list[str]:
     return why or [f"the project is {report['project_status']}, and the report does not say why"]
 
 
+def says_no_code(told: object, shown: object, scale: set[str]) -> bool:
+    """Whether these are the words of a report on a criterion that no check of code stands behind (decision 0099): the level that
+    what its checks did look at reaches, and whether its owner's declaration counts. It shows that level only if it does."""
+    return (isinstance(told, dict) and told.keys() == {"level", "declared"} and isinstance(told["level"], str) and told["level"] in scale
+            and isinstance(told["declared"], bool) and shown == (told["level"] if told["declared"] else "none"))
+
+
 def native_criteria(report: dict) -> dict:
     """Summarize the effective criterion evidence already judged by a native kernel."""
     judged = report["judged"]
@@ -362,6 +371,9 @@ def native_criteria(report: dict) -> dict:
         if "criterion_levels" in result and (
                 levels.keys() != criteria.keys() or not set(levels.values()) <= levels_on_scale):
             raise ValueError(f"{ident} has an incomplete or invalid criterion level map")
+        no_code = result.get("no_code_checked", {})
+        if not isinstance(no_code, dict) or not all(says_no_code(told, levels.get(name), levels_on_scale) for name, told in no_code.items()):
+            raise ValueError(f"{ident} says of a criterion that no check of code stands behind it, and its levels say something else")
         samples = result.get("varying_samples", {})
         observations = result.get("deferred_schedule", {})
         words, checks, varying, deferred, unshown = {}, {}, {}, {}, []
@@ -398,7 +410,7 @@ def native_criteria(report: dict) -> dict:
                 unshown.append(name)
 
         row = {"intent": ident, "status": result["status"], "criteria_not_shown": unshown, "checks_by_criterion": checks}
-        for field, values in (("criterion_words", words), ("criterion_levels", levels),
+        for field, values in (("criterion_words", words), ("criterion_levels", levels), ("no_code_checked", no_code),
                               ("varying_samples", varying), ("deferred_schedule", deferred)):
             if values:
                 row[field] = values

@@ -262,8 +262,21 @@ class ModelResults(unittest.TestCase):
                         encoding="utf-8")
         status = copy.deepcopy(self.status)
         status["judged"]["intents"]["0006"] = {"criteria": {"1": {"checked_by": names}}}
-        status["report"]["intents"]["0006"] = {"criterion_levels": {"1": "bounded"}}
+        def report(shown, level, declared):
+            return {"criterion_levels": {"1": shown}, "no_code_checked": {"1": {"level": level, "declared": declared}}}
+        status["report"]["intents"]["0006"] = report("bounded", "bounded", True)
         model_results.require_trace_model_criterion(self.root, status)
+        # Decision 0099: until the owner has confirmed that it is about the models themselves, the criterion shows no level. A
+        # confirmation needs a trace, so the trace has to come about then too.
+        waiting = copy.deepcopy(status)
+        waiting["report"]["intents"]["0006"] = report("none", "bounded", False)
+        model_results.require_trace_model_criterion(self.root, waiting)
+        for label, shown in (("a level that nobody confirmed", report("bounded", "bounded", False)), ("no level, though it is confirmed", report("none", "bounded", True)),
+                             ("models that reach less", report("none", "sampled", False)), ("less, and it is confirmed", report("sampled", "sampled", True)),
+                             ("a report that names no such criterion", {"criterion_levels": {"1": "bounded"}}),
+                             ("a report that names another one", {"criterion_levels": {"1": "bounded"}, "no_code_checked": {"2": {"level": "bounded", "declared": True}}})):
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, "did not earn bounded assurance"):
+                model_results.require_trace_model_criterion(self.root, {**status, "report": {**status["report"], "intents": {"0006": shown}}})
         for label, change, reason in (
             ("missing link", lambda row: row["judged"]["intents"]["0006"]["criteria"]["1"].update(checked_by=names[:1]),
              "does not link every authored case"),

@@ -22,6 +22,7 @@ from intents import Unreadable, read as read_intent  # noqa: E402
 from judge import judge  # noqa: E402
 from model_request import git, policy_at, policy_source  # noqa: E402
 from run_run_cases import status_part  # noqa: E402
+from trace_counts import shown_for_models  # noqa: E402
 
 
 # The checker's first line ends in `(Linux 6.8.0 aarch64, ...`: the system, its version and the architecture of the machine, in Java's words.
@@ -199,8 +200,10 @@ def require_trace_model_criterion(root: pathlib.Path, status: dict) -> None:
     obligations = report["obligations"]
     if any(obligations.get(name, {}).get("status") != "passed" for name in expected):
         raise ValueError("a linked intent 0006 model case has no current passing result")
-    if report["intents"]["0006"]["criterion_levels"]["1"] != "bounded":
-        raise ValueError("the intent 0006 model criterion did not earn bounded assurance")
+    shown = shown_for_models(report["intents"]["0006"], "1")
+    if shown is None or report["intents"]["0006"]["criterion_levels"]["1"] != shown:
+        raise ValueError("the intent 0006 model criterion did not earn bounded assurance for its models, or the report shows another level "
+                         "for it than the owner's confirmation gives it (decision 0099)")
 
 
 def verify(root: pathlib.Path, run: dict, status: dict, events: list, *,

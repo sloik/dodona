@@ -106,8 +106,13 @@ def answer(request: dict, offered: list, started: dict) -> dict:
                                     "children": [], "touches": []}], "amendments": [], "rejected": []})
     if capability == "obligation.enumerate":
         paths = sorted(f["path"] for f in body["files"])
-        return result({"obligations": [{"name": path, "kind": "check", "specified_by": [paths[0]], "targets": [path],
-                                        "expect": "holds", "config": {}, "inputs": sorted({paths[0], path})} for path in paths]})
+        listed = [{"name": path, "kind": "check", "specified_by": [paths[0]], "targets": [path],
+                   "expect": "holds", "config": {}, "inputs": sorted({paths[0], path})} for path in paths]
+        if MODE in ("well-behaved-with-kinds", "defect-of-another-kind"):  # a check of a model, and a mistake planted in it
+            kind = {"kind": "specification"}
+            listed += [{**listed[0], **kind, "name": "model"},
+                       {**listed[0], **({} if MODE == "defect-of-another-kind" else kind), "name": "model::defect:gone", "expect": "violated", "defect_of": "model"}]
+        return result({"obligations": listed})
     if body["op"] == "start":
         started[ident] = body["obligation"]
         more = {"stdin": "", "user": "nobody", "priority": 1} if MODE == "run-with-three-unknown-fields" else {}

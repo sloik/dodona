@@ -135,7 +135,8 @@ def enumerate_obligations(body: dict) -> dict:
                     rejected.append({"name": f"{short}/{case['config'][:-4]}", "code": "defect-of-nothing",
                                      "detail": f"the check it names, {case['for']!r}, is not one in this model that this planted defect could be of"})
                     continue
-            item = {"name": f"{short}/{case['config'][:-4]}", "kind": "check",
+            # What a model shows holds for the model and says nothing about code (decision 0099).
+            item = {"name": f"{short}/{case['config'][:-4]}", "kind": "specification",
                     "specified_by": modules, "targets": [config],
                     "expect": "violated" if guards and (case["expect"] != "no-violation" or unreachable(case)) else "holds",
                     "config": {"root": case.get("model", spec["model"]), "config": case["config"], "folder": folder,

@@ -134,7 +134,8 @@ confirmation command, listing every attempt, the two reviews included:
 The preview prints that identity as `criteria_as_written`. Whether a check is a
 planted defect, and of which check, belongs to it wherever the check's name does
 not say it (decision 0104); the preview shows that as `defects`. So does the kind
-of each check that is not of the kind `check` (decision 0099), shown as `kinds`.
+of each check that is not of the kind `check` (decision 0099), shown as `kinds`,
+and so do the evidence links that the criterion declares not applicable.
 The command refuses a second valid review for one role and an unchanged
 criterion. It takes from the file how each attempt ended, and cannot tell
 whether the list is complete.
@@ -254,10 +255,12 @@ def record(intent_id: str, intent: dict, baseline: str, worked: str, identity: t
 
 
 def observation_lines(criterion: dict, policy: dict) -> list[str]:
-    """What the owner is shown of a deferred criterion's observation and limit before agreeing."""
+    """What the owner is shown before agreeing: the evidence links that a criterion declares not applicable (decision 0099), and
+    the observation and limit of a deferred one."""
+    lines = [f"    declared not applicable: {', '.join(criterion['not_applicable'])}"] if criterion.get("not_applicable") else []
     if criterion.get("gate") != "deferred":
-        return []
-    lines = [f"    observed after delivery, within {criterion.get('limit_days')} days: {criterion.get('condition')}"]
+        return lines
+    lines.append(f"    observed after delivery, within {criterion.get('limit_days')} days: {criterion.get('condition')}")
     longest = policy.get("gates", {}).get("max_deferred_days")
     if isinstance(longest, int) and isinstance(criterion.get("limit_days"), int) and criterion["limit_days"] > longest:
         lines.append(f"    its limit is longer than policy allows ({longest} days)")
@@ -665,8 +668,10 @@ ATTEMPT_ENDS = ("valid", "discarded", "control missed", "incomplete", "unfinishe
 
 
 def criteria_as_written(intent: dict, obligations: dict) -> dict[str, str]:
-    """What a review of a criterion stands for: its words, its gate, its bound checks and what each of them is."""
+    """What a review of a criterion stands for: its words, its gate, its bound checks and what each of them is, and the evidence
+    links that it declares not applicable (decision 0099)."""
     return {name: canonical.identity({"words": criterion.get("words", ""), "gate": criterion["gate"], "checked_by": sorted(criterion["checked_by"]),
+                                      **({"not_applicable": criterion["not_applicable"]} if "not_applicable" in criterion else {}),
                                       **project_status.checks_unsaid(criterion["checked_by"], obligations)})
             for name, criterion in sorted(intent["criteria"].items())}
 

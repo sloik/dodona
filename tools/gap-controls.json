@@ -851,6 +851,13 @@
    "says": "docs/writing-a-provider.md does not state:"
   },
   {
+   "check": "gap_markdown_declarations_are_read_alike",
+   "file": "providers/intents/provider.py",
+   "find": "                criterion[\"not_applicable\"] = item[\"not_applicable\"]\n",
+   "replace": "                criterion[\"note\"] = item[\"not_applicable\"]\n",
+   "says": "is not read alike"
+  },
+  {
    "check": "gap_markdown_scoped_checks_are_exercised",
    "file": "tools/check_intents_provider.py",
    "find": "    checks = [\"conformance/claims.test.js*\", \"out/trace/conformance/claims.test.js*\"]\n",

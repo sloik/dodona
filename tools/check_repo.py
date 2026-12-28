@@ -601,8 +601,11 @@ def gap_dodonas_own_status_is_not_overstated() -> None:
     agreed = {(act["actor"]["id"], act["target"]) for act in acts if act["kind"] == "confirm-baseline" and act["result"] == "agreed"}
     if not agreed & {(intent["owner"], intent["baseline"]) for intent in intents.values()}:
         problems.append("no intent is confirmed as it stands: either none is, or this check works out a baseline another way than the kernels")
-    if not any("defect_of" in check and "::defect:" not in name for name, check in checks_as_enumerated("dodona").items()):
+    checks = checks_as_enumerated("dodona")
+    if not any("defect_of" in check and "::defect:" not in name for name, check in checks.items()):
         problems.append("no model of dodona's own is found to be planted in another one, so this check no longer sees what a confirmation covers (decision 0104)")
+    if wrong := sorted(name for name, check in checks.items() if check["preimage"]["kind"] != ("check" if ".test.js::" in name else "specification")):
+        problems.append(f"{len(wrong)} of dodona's own checks say another kind than theirs, such as {wrong[0]}: a test looks at code, and a model at a specification (decision 0099)")
     problems.extend(shown_status_problems((ROOT / "intents/README.md").read_text(encoding="utf-8"),
                                           (ROOT / "README.md").read_text(encoding="utf-8"), intents, agreed))
     two = {"0001": {"owner": "o", "baseline": "a", "children": ["0002"]}, "0002": {"owner": "o", "baseline": "b", "children": []}}
@@ -668,10 +671,11 @@ def gap_confirmation_counts_follow_the_table() -> None:
             problems.append(f"confirmation counts: a wrong number ({what}) was not noticed")
 
 
-def own_report_when_every_check_passes() -> dict:
+def own_report_when_every_check_passes(confirmed: dict[str, bool] | None = None) -> dict:
     """The second kernel's report on dodona's own intents, policy and owner's ledger as committed, with a passing result for
     every check that a criterion names: `bounded` for a model case and `sampled` for a test, as in the protected runs. Each
-    check is taken as shown able to fail, so the policy's rule on that is left out."""
+    check is taken as shown able to fail, so the policy's rule on that is left out. `confirmed` says of an intent whether it
+    is confirmed as it stands, whatever the ledger says."""
     import canonical
     import ledger
     import policy_input
@@ -679,6 +683,11 @@ def own_report_when_every_check_passes() -> dict:
     provider = {"name": "p", "version": "1", "protocol": "0.2"}
     preimages = {name: {"obligation": canonical.identity(name), **checks[name]["preimage"], "inputs": {}, "provider": provider} for name in sorted(checks)}
     entries = [{"kind": entry["kind"], "body": entry["body"]} for entry in ledger.read(ROOT / "records/owner.ledger")["entries"]]
+    for name, wanted in (confirmed or {}).items():
+        acts = [entry for entry in entries if entry["body"].get("kind") == "confirm-baseline" and entry["body"]["lineage"]["intent"] == name]
+        entries = [entry for entry in entries if entry not in acts]
+        if wanted:
+            entries.append({"kind": "act", "body": {**acts[-1]["body"], "target": intents[name]["baseline"]}})
     entries += [{"kind": "evidence", "body": {"obligation": name, "preimage": preimage, "core_key": canonical.identity(preimage),
                                               "platform": "p", "writer": "w", "verdict": "passed",
                                               "level": "sampled" if ".test.js::" in name else "bounded"}} for name, preimage in preimages.items()]
@@ -722,11 +731,19 @@ def gap_the_trace_counts_what_the_ledger_closed() -> None:
     problems.extend(f".github/site/trace_counts.py: intent {name} is {'in neither list, so the trace would say nothing about it' if name in report['intents'] else 'not there any more'}"
                     for name in sorted(listed ^ report["intents"].keys()))
     problems.extend(f".github/site/intent_trace_status.py never asks for intent {name}, which trace_counts.py lists" for name in sorted(listed) if f'"{name}"' not in script)
-    for name in sorted(trace_counts.COUNTED.keys() & report["intents"].keys()):
-        intent = report["intents"][name]
-        if not trace_counts.counts_exactly(intent, name):
-            problems.append(f".github/site/trace_counts.py: with every check passed, intent {name} has the levels {intent['criterion_levels']} "
-                            f"and the score {intent['score']}, and the trace would refuse them, so no commit could get a trace")
+    # Decision 0099: 0006 has a criterion with nothing but models behind it. It shows no level until the owner has confirmed that it is
+    # about them, and the confirmation needs a trace. Each state is tried, whatever the committed ledger holds.
+    states = {"as the ledger is": report, "before a confirmation of 0006": own_report_when_every_check_passes({"0006": False}),
+              "after a confirmation of 0006": own_report_when_every_check_passes({"0006": True})}
+    shown = [states[state]["intents"]["0006"]["criterion_levels"]["1"] for state in list(states)[1:]]
+    if shown != ["none", "bounded"]:
+        problems.append(f"before and after a confirmation of intent 0006 its first criterion shows {shown}, not none and then bounded")
+    for state, judged in states.items():
+        for name in sorted(trace_counts.COUNTED.keys() & judged["intents"].keys()):
+            intent = judged["intents"][name]
+            if not trace_counts.counts_exactly(intent, name):
+                problems.append(f".github/site/trace_counts.py: with every check passed, {state}, intent {name} has the levels {intent['criterion_levels']} "
+                                f"and the score {intent['score']}, and the trace would refuse them, so no commit could get a trace")
 
 
 def gap_documents_give_a_decisions_present_status() -> None:
@@ -1546,6 +1563,12 @@ def gap_an_intent_reads_one_way_only() -> None:
     import confirm
     shown = "\n".join(confirm.observation_lines({"gate": "deferred", "condition": "seen on a probe", "limit_days": 120},
                                                 {"gates": {"max_deferred_days": 90}}))
+    declared = {gate: confirm.observation_lines({"gate": gate, "condition": "seen", "limit_days": 1, "not_applicable": ["specification-code", "runs-world"]}, {})
+                for gate in ("hard", "deferred")}
+    if (any("declared not applicable: specification-code, runs-world" not in "\n".join(lines) for lines in declared.values())
+            or "within 1 days" not in "\n".join(declared["deferred"]) or "declared" in shown):
+        problems.append("tools/confirm.py must show the evidence links that a criterion declares not applicable (decision 0099) before the "
+                        f"owner agrees, and only where there are any: {declared}")
     if "seen on a probe" not in shown or "120" not in shown or "longer than policy allows" not in shown:
         problems.append("tools/confirm.py must show each deferred criterion's observation and limit, and warn of a limit above policy, "
                         f"before the owner agrees: {shown!r}")
@@ -2289,8 +2312,53 @@ def gap_decisions_are_well_formed() -> None:
             problems.append(f"decisions/{path.name}: id does not match the file name")
 
 
+def constant_words(file: str, name: str) -> list[str] | None:
+    """The words of a constant list in a program, read from its text: Python, JavaScript and Rust write one alike."""
+    found = re.search(rf"^(?:pub\(crate\) )?(?:const )?{name}\b[^=\n]*= *[\[(]([^\])]*)[\])]", (ROOT / file).read_text(encoding="utf-8"), flags=re.M)
+    return re.findall(r"""["']([a-z-]+)["']""", found.group(1)) if found else None
+
+
+def kinds_and_links_problems() -> list[str]:
+    """Decision 0099: a kind or an evidence link that one list lacks is refused by one program and taken by another."""
+    def schema(name: str) -> dict:
+        return json.loads((ROOT / "protocol" / f"{name}.schema.json").read_text(encoding="utf-8"))
+
+    def allowed(node, field: str):
+        """Every list of allowed values that a schema gives for the field, with its place. The conditions of an `if` allow nothing."""
+        if isinstance(node, dict):
+            stated = node.get("properties", {}).get(field) if isinstance(node.get("properties"), dict) else None
+            if isinstance(stated, dict) and "enum" in stated.get("items", stated):
+                yield stated.get("items", stated)["enum"]
+            for key, value in node.items():
+                if key != "if":
+                    yield from allowed(value, field)
+        elif isinstance(node, list):
+            for value in node:
+                yield from allowed(value, field)
+
+    reference, first, second, reader = "tools/project_status.py", "kernel/src/status.rs", "kernel2/vocabulary.js", "providers/intents/intents_md.py"
+    kinds, links = constant_words(reference, "KINDS"), schema("messages")["$defs"]["evidence_link"]["enum"]
+    found = []
+    # A stored record may also be one of a reproducibility check, which no provider lists as an obligation.
+    for name, wanted, lists in (("evidence-record", [*(kinds or []), "reproducibility"], 2), ("messages", kinds, 2), ("project-evidence", kinds, 1)):
+        told = [values for values in allowed(schema(name), "kind") if "build" in values]
+        if len(told) != lists or any(values != wanted for values in told):
+            found.append(f"protocol/{name}.schema.json lists the kinds of an obligation as {told}, and {reference} as {kinds}")
+    if (told := list(allowed(schema("project-intent-criteria"), "not_applicable"))) != [links]:
+        found.append(f"protocol/project-intent-criteria.schema.json lists the evidence links as {told}, and the message schema as {links}")
+    for name, wanted, files in (("KINDS", kinds, (reference, first, second)), ("CHECKED_KINDS", constant_words(reference, "CHECKED_KINDS"), (reference, first, second)),
+                                ("CODE_KINDS", constant_words(second, "CODE_KINDS"), (first, second)),
+                                ("LINKS", links, (reference, first, second, reader, "tools/check_intents_provider.py"))):
+        for file in files:
+            if (told := constant_words(file, name)) is None or told != wanted or name != "LINKS" and not set(told) <= set(kinds or ()):
+                found.append(f"{file} gives {name} as {told}, and the others give {wanted}")
+    model = (ROOT / "MODEL.md").read_text(encoding="utf-8")
+    return found + [f"MODEL.md does not explain `{word}`" for word in (*(kinds or ()), "specification-code") if f"`{word}`" not in model]
+
+
 def gap_vocabulary_is_the_same_everywhere() -> None:
-    """Capability and level names drifted between the schema and the prose."""
+    """Capability and level names drifted between the schema and the prose. Kinds and evidence links stand in more lists still."""
+    problems.extend(kinds_and_links_problems())
     common = json.loads((ROOT / "protocol" / "common.schema.json").read_text(encoding="utf-8"))["$defs"]
     prose = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("ARCHITECTURE.md", "MODEL.md", "protocol/README.md"))
     for cap in common["capability"]["enum"]:
@@ -7575,6 +7643,24 @@ def gap_native_status_lists_unshown_criteria() -> None:
         empty = invoke(fully_shown)
         if empty.returncode != 0 or json.loads(empty.stdout).get("criteria_not_shown") != []:
             problems.append("tools/status.py must list an empty set for a project with every criterion shown")
+        # Decision 0099: a criterion that no check of code stands behind shows no level, although its checks passed. The readout says why.
+        def told(shown: str, named: dict) -> subprocess.CompletedProcess:
+            intent = {"status": "draft", "criterion_levels": {"2": shown}, "no_code_checked": named}
+            return invoke({**fully_shown, "report": {**native, "intents": {"i": intent}}})
+        for shown, level, declared, unshown in (("none", "bounded", False, ["2"]), ("none", "none", False, ["2"]), ("bounded", "bounded", True, [])):
+            named = {"2": {"level": level, "declared": declared}}
+            said = told(shown, named)
+            row = json.loads(said.stdout)["intents"][0] if said.returncode == 0 else {}
+            if row.get("no_code_checked") != named or row.get("criteria_not_shown") != unshown:
+                problems.append(f"tools/status.py must say of which criterion no check looked at code, and not only that it shows no level: {row}")
+        waits = {"level": "bounded", "declared": False}
+        for what, shown, named in (("a level beside no confirmation", "bounded", {"2": waits}), ("no level beside a confirmation", "none", {"2": {**waits, "declared": True}}),
+                                   ("another level than the one shown", "bounded", {"2": {"level": "sampled", "declared": True}}), ("a criterion that is not there", "none", {"3": waits}),
+                                   ("a level off the scale", "none", {"2": {**waits, "level": "certain"}}), ("a word for yes or no", "bounded", {"2": {**waits, "declared": "yes"}}),
+                                   ("a field that nobody knows", "none", {"2": {**waits, "why": "x"}}), ("nothing at all", "none", {"2": None}), ("a list of names", "none", ["2"])):
+            said = told(shown, named)
+            if said.returncode != 1 or said.stdout or "native status report refused:" not in said.stderr:
+                problems.append(f"tools/status.py took a report whose no_code_checked holds {what}")
         for focused_report, expected_pairs in ((report, project), (fully_shown, [])):
             focused = invoke(focused_report, "--unshown-only")
             if focused.returncode != 0 or json.loads(focused.stdout) != {"criteria_not_shown": expected_pairs}:
@@ -7800,7 +7886,7 @@ def gap_evidence_strength_follows_kind() -> None:
     schema = json.loads((ROOT / "protocol" / "evidence-record.schema.json").read_text(encoding="utf-8"))
     conditions = schema.get("allOf", [])
     for kinds, requirement in (
-        ({"enum": ["check", "conformance"]}, {"required": ["strength"]}),
+        ({"enum": ["check", "specification", "conformance"]}, {"required": ["strength"]}),
         ({"const": "build"}, {"not": {"required": ["strength"]}}),
     ):
         if {"if": {"properties": {"kind": kinds}}, "then": requirement} not in conditions:
@@ -7819,7 +7905,7 @@ def gap_status_strength_follows_kind() -> None:
     # No `required` on kind in the first condition: an obligation that names none is held to what a check must state.
     for name, condition in (
         ("a decided check", {"if": {"properties": {"status": {"not": {"const": "unknown"}},
-                                                   "kind": {"enum": ["check", "conformance"]}}},
+                                                   "kind": {"enum": ["check", "specification", "conformance"]}}},
                              "then": {"required": ["strength"]}}),
         ("a build", {"if": {"properties": {"kind": {"const": "build"}}, "required": ["kind"]},
                      "then": {"not": {"required": ["strength"]}}}),
@@ -9064,10 +9150,11 @@ def gap_combined_trace_requires_provider_guide() -> None:
     required = {"test_guide_stages_under_a_disjoint_binding", "test_requires_the_current_source_and_both_exact_samples",
                 "test_refuses_a_malformed_provider_guide_preimage",
                 "test_the_deferred_criterion_counts_exactly_as_its_gate_allows",
-                "test_the_deferred_criteria_are_exactly_the_expected_ones"}
+                "test_the_deferred_criteria_are_exactly_the_expected_ones",
+                "test_a_criterion_with_only_models_behind_it_counts_before_and_after_its_confirmation"}
     if not required <= names:
-        problems.append("combined intent trace: exercise the exact provider guide receipt, its deferred criterion, stale source and "
-                        "malformed preimage controls")
+        problems.append("combined intent trace: exercise the exact provider guide receipt, its deferred criterion, a criterion with only models "
+                        "behind it, stale source and malformed preimage controls")
     _, criteria, _ = intents.read(ROOT / "intents/0003-a-provider-can-be-written-from-the-documents.md")
     for row, name in zip(criteria[:2], ("provider-wire-examples.test.js", "provider-references.test.js"), strict=True):
         selector = f"conformance/project/{name}*"
@@ -11077,6 +11164,12 @@ def gap_markdown_unmatched_checks_are_named() -> None:
     """The Markdown provider must name each check pattern that nothing answers to, or a check drops out in silence (issue 488)."""
     import check_intents_provider
     problems.extend(check_intents_provider.check_unmatched_markdown())
+
+
+def gap_markdown_declarations_are_read_alike() -> None:
+    """The reader, the provider and the stage-0 view must hand on which evidence links a criterion declares not applicable, or its owner confirms what nobody showed them (decision 0099)."""
+    import check_intents_provider
+    problems.extend(check_intents_provider.check_declared_markdown())
 
 
 def gap_project_intent_criteria_have_a_schema() -> None:
@@ -14704,9 +14797,23 @@ def gap_the_fields_of_a_message_are_the_same_everywhere() -> None:
                 problems.append(f"{file}: nobody notices when the case with a field that nobody knows in `{where}` alone {what}")
 
 
+@cache
+def _known_words(root: pathlib.Path) -> dict[str, set[str]]:
+    """For each word that a schema of the protocol has in a list, the others of the lists it stands in."""
+    others: dict[str, set[str]] = {}
+    left: list = [json.loads((root / "protocol" / f"{name}.schema.json").read_text(encoding="utf-8")) for name in ("common", "messages", "provider-manifest")]
+    while left:
+        part = left.pop()
+        for word in part["enum"] if isinstance(part, dict) and isinstance(part.get("enum"), list) else ():
+            others.setdefault(word, set()).update(each for each in part["enum"] if each != word)
+        left += part.values() if isinstance(part, dict) else part if isinstance(part, list) else []
+    return others
+
+
 def _variations(value, where: tuple = (), second: bool = True):
     """Each way to change one thing in a message, with the steps that lead there: a field left out, one more, one with an empty
-    name, something else in its place, an item given twice, and, unless `second` is false, twice with one thing changed."""
+    name, something else in its place, another word that the protocol knows there, an item given twice, and, unless `second` is
+    false, twice with one thing changed."""
     if isinstance(value, dict):
         yield (*where, "with a field that nobody knows"), {**value, "nobody": 1}
         yield from (((*where, "with an empty name"), {**value, "": inside}) for inside in list(value.values())[:1])
@@ -14718,7 +14825,8 @@ def _variations(value, where: tuple = (), second: bool = True):
         if second:
             yield from (((*at[:-1], f"{at[-1]} in a second one"), [*value, changed]) for at, changed in _variations(item, (*where, number), False))
         yield from ((at, [*value[:number], changed, *value[number + 1:]]) for at, changed in _variations(item, (*where, number), second))
-    for other in (None, True, 0, -1, 2**53 - 1, "", "a b", "a/b", "../a", [], {}, ["a"], {"a": 1}) if where else ():
+    known = sorted(_known_words(ROOT).get(value, ())) if isinstance(value, str) else []
+    for other in (None, True, 0, -1, 2**53 - 1, "", "a b", "a/b", "../a", [], {}, ["a"], {"a": 1}, *known) if where else ():
         if json.dumps(other) != json.dumps(value):
             yield (*where, json.dumps(other)), other
 
@@ -14788,7 +14896,7 @@ def _past_the_provider_kit(said: str, message, judge) -> tuple[int, list[str]]:
 
 
 # What a host finds although the schema fits, each shown by one change. The comparison has to try them all.
-BEYOND_A_SCHEMA = {"definition.index": ["`definitions[]` twice"],
+BEYOND_A_SCHEMA = {"definition.index": ["`definitions[]` twice"], "obligation.enumerate": ['`obligations[].kind` "specification"'],
                    "intent.index": [f"`intents[].criteria[].links[].varying.agree` {2**53 - 1}", f"`intents[].criteria[].links[].varying.runs` {2**53 - 1} in a second one",
                                     '`intents[].criteria[].links[].patterns[]` "a b"', "`intents[].criteria[].scopes` with an empty name"]}
 
@@ -14807,8 +14915,8 @@ def gap_the_provider_kit_sees_what_a_host_refuses() -> None:
     if whole.keys() != message_schemas.SAID.keys():
         problems.append(f"the kit has no message with every field for {sorted(message_schemas.SAID.keys() - whole.keys())}")
         return
-    changes = {(where[-1], json.dumps(changed)) for where, changed in _variations({"a": ["b"]})}  # control: a kind of change that is gone is noticed
-    if missing := {("with a field that nobody knows", '{"a": ["b"], "nobody": 1}'), ("with an empty name", '{"a": ["b"], "": ["b"]}'), ("left out", "{}"), ("twice", '{"a": ["b", "b"]}'),
+    changes = {(where[-1], json.dumps(changed)) for whole_one in ({"a": ["b"]}, {"a": "holds"}) for where, changed in _variations(whole_one)}  # control: a kind of change that is gone is noticed
+    if missing := {('"violated"', '{"a": "violated"}'), ("with a field that nobody knows", '{"a": ["b"], "nobody": 1}'), ("with an empty name", '{"a": ["b"], "": ["b"]}'), ("left out", "{}"), ("twice", '{"a": ["b", "b"]}'),
                    ("null in a second one", '{"a": ["b", null]}'), ("null", '{"a": [null]}'), ("null", '{"a": null}')} - changes:
         problems.append(f"the comparison doesn't try these changes: {sorted(missing)}")
     with tempfile.TemporaryDirectory() as folder:
@@ -15087,7 +15195,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_native_status_lists_unshown_criteria, gap_reader_trial_scorer_is_strict, gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
               gap_retry_inputs_are_checked_at_start,
               gap_capture_identity_is_checked_before_passback,
-              gap_markdown_varying_checks_are_exercised, gap_markdown_scoped_checks_are_exercised, gap_markdown_unmatched_checks_are_named, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
+              gap_markdown_varying_checks_are_exercised, gap_markdown_scoped_checks_are_exercised, gap_markdown_unmatched_checks_are_named, gap_markdown_declarations_are_read_alike, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
               gap_js_project_status_renders_only_final_report,
               gap_reference_provider_writer_finishes_at_shutdown,
               gap_the_test_executor_recognises_its_directory,
@@ -20122,6 +20230,25 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertIn("ran 1 of 3 checks: 1 passed, 1 had a result already, 1 known to be unsupported", told.splitlines())
         self.assertNotIn("out/pinned-runs/", told)
 
+    def test_a_criterion_that_no_check_of_code_stands_behind_says_so(self):
+        def lines(level: str, declared: bool, **criterion) -> list[str]:
+            answer = copy.deepcopy(self.ANSWER)
+            shown = level if declared else "none"
+            answer["judged"]["intents"]["0001"]["criteria"]["1"].update(criterion)
+            answer["report"]["intents"]["0001"].update(criterion_levels={"1": shown}, no_code_checked={"1": {"level": level, "declared": declared}},
+                                                       shown={"level": shown, "weakest_criterion": "1"})
+            told = self.said("status", answer=answer)[1].splitlines()
+            self.assertEqual("intent 0001 fulfilled" + ("" if declared else ", not shown: criterion 1"), told[1])
+            return [line for line in told if line.startswith("  criterion ")]
+        links = ["specification-code"]
+        nothing = "  criterion 1 shows no level: none of its checks looked at code."
+        self.assertEqual(lines("bounded", False), [f'{nothing} What they did look at reaches bounded. If the criterion is not about code, its owner can declare that and confirm it: "not_applicable": ["specification-code"]'])
+        self.assertEqual(lines("bounded", False, not_applicable=links),
+                         [f"{nothing} What they did look at reaches bounded. The criterion declares that it is not about code, and that counts once its owner has confirmed it"])
+        self.assertEqual(lines("bounded", False, not_applicable=["code-runs"])[0], lines("bounded", False)[0])  # another link says nothing about the code
+        self.assertEqual(lines("none", False), [f'{nothing} If the criterion is not about code, its owner can declare that and confirm it: "not_applicable": ["specification-code"]'])
+        self.assertEqual(lines("bounded", True, not_applicable=links), ["  criterion 1 is not about code, as its owner has confirmed, and none of its checks looked at any"])
+
     def test_what_did_not_pass_names_the_file_with_what_it_printed(self):
         """Two newcomers searched every folder in out/pinned-runs/ for the one of the check that had failed (issue 490)."""
         runs = self.project / "out/pinned-runs"
@@ -23316,6 +23443,7 @@ class AttemptListTests(unittest.TestCase):
     def as_written(self, name, defects=None, kinds=None, **changed):
         criterion = {**self.criteria[name], **changed}
         return self.confirm.canonical.identity({"words": criterion["words"], "gate": criterion["gate"], "checked_by": sorted(criterion["checked_by"]),
+                                                **{field: criterion[field] for field in ("not_applicable",) if field in criterion},
                                                 **({"defects": defects} if defects else {}), **({"kinds": kinds} if kinds else {})})
 
     def attempt(self, role, session, judged=None, ended="valid", report=""):
@@ -23400,6 +23528,28 @@ class AttemptListTests(unittest.TestCase):
         first = self.attempt("checks", "local-First", {"1": self.as_written("1"), "2": then})
         self.assertNotIn("as it is written now", self.recorded(*self.both(), *self.listing(first, named=named), "--check-only"))
         self.refused("second valid review", *self.both(), *self.listing(dict(first, judged={"2": now}), named=named))
+
+    def test_a_declaration_is_a_change_too(self):
+        # Decision 0099. The owner declares now that criterion 1 is about a specification. The reviews from before the declaration
+        # still stand for criterion 2 alone, and the declaration of another link is another change.
+        before = self.named()
+        for links in (["specification-code"], ["code-runs", "specification-code"]):
+            with self.subTest(links=links):
+                self.criteria["1"]["not_applicable"] = links
+                self.publish()
+                output = self.recorded(*self.both(), *self.listing(named=before), "--check-only")
+                shown = json.loads(output[output.index("{"):output.rindex("\n}") + 2])
+                self.assertEqual(shown["criteria_as_written"], {name: self.as_written(name) for name in self.criteria})
+                self.assertEqual(shown["scope"]["criteria"]["1"]["not_applicable"], links)
+                for role in ("purpose", "checks"):
+                    self.assertIn(f"no listed {role} review judged criterion 1 as it is written now", output)
+                    self.assertNotIn(f"no listed {role} review judged criterion 2", output)
+                fresh = [before[0], self.attempt("checks", self.REVIEWERS[1], {"1": self.as_written("1")}, report=self.REPORTS[1])]
+                self.recorded(*self.both(), *self.listing(dict(before[1], session="local-First", report="https://example.invalid/reports/first"),
+                                                          named=fresh), "--check-only")
+                second = self.attempt("checks", "local-First", {"1": self.as_written("1")})
+                self.refused("second valid review", *self.both(), *self.listing(second, named=fresh))
+                before = [dict(item, judged={**item["judged"], "1": self.as_written("1")}) for item in before]
 
     def test_a_review_of_the_pairings_alone_is_no_second_review(self):
         self.recorded(*self.both(), *self.listing(self.attempt("pairings", "local-Pairs")))
