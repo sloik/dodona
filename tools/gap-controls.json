@@ -804,8 +804,8 @@
   {
    "check": "gap_ledger_guards_have_named_witnesses",
    "file": "kernel2/defects.json",
-   "find": "a conditional append against a stale head preserves the ledger bytes",
-   "replace": "a conditional append against a stale head preserves the ledger byteq",
+   "find": "\"witness\": \"run_ledger_cases: a conditional append against a stale head preserves the ledger bytes",
+   "replace": "\"witness\": \"run_ledger_cases: a conditional append against a stale head preserves the ledger byteq",
    "says": "kernel2: ledger: a conditional append ignores the reviewed head needs the witness run_ledger_cases: a conditional append against a stale head preserves the ledger bytes"
   },
   {

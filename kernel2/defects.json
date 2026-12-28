@@ -706,7 +706,10 @@
       "model_case": "(round 2 kit)",
       "file": "status.js",
       "find": "      && writers.includes(body.writer)\n",
-      "replace": ""
+      "replace": "",
+      "model_witnesses": {
+        "ledger/mutant_count_a_stranger": "run_kit: status/records_from_elsewhere_do_not_count"
+      }
     },
     {
       "name": "status: another platform's records count",
@@ -922,7 +925,10 @@
       "model_case": "(round 3)",
       "file": "ledger-file.js",
       "find": "    if (read.torn) syncedWrite(path, 'r+', null, read.keep);\n",
-      "replace": ""
+      "replace": "",
+      "model_witnesses": {
+        "ledger/mutant_append_behind_torn": "run_ledger_cases: torn at every byte of the last entry"
+      }
     },
     {
       "name": "ledger: an append to a corrupt ledger is allowed",
@@ -938,7 +944,10 @@
       "file": "ledger-file.js",
       "find": "  const waitMs = Number(request.wait_ms) || 0;\n  const lockPath = `${path}.lock`;\n  const taken = takeLock(lockPath, waitMs);\n  if (taken.refused !== undefined) return { refused: taken.refused };\n  const lock = taken.descriptor;\n  try {\n    const read = ledger.readLedger(readBytes(path));\n    if (read.refused) return { refused: 'corrupt' };\n    if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };\n    const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });\n    if (read.torn) syncedWrite(path, 'r+', null, read.keep);\n    try {\n      syncedWrite(path, 'a', entry.line, undefined, io);\n    } catch (failure) {\n      try {\n        syncedWrite(path, 'r+', null, read.keep, io);\n      } catch (undo) {\n        throw new Error(`the entry was not written (${failure.message}), and the ledger could not be cut back: ${undo.message}`, { cause: undo });\n      }\n      throw new Error(`the entry was not written: ${failure.message}`, { cause: failure });\n    }\n    return { appended: entry.identity };\n  } finally {\n    releaseLock(lock, lockPath);\n  }",
       "replace": "  const read = ledger.readLedger(readBytes(path));\n  if (read.refused) return { refused: 'corrupt' };\n  if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };\n  const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });\n  if (read.torn) syncedWrite(path, 'r+', null, read.keep);\n  try {\n    syncedWrite(path, 'a', entry.line, undefined, io);\n  } catch (failure) {\n    try {\n      syncedWrite(path, 'r+', null, read.keep, io);\n    } catch (undo) {\n      throw new Error(`the entry was not written (${failure.message}), and the ledger could not be cut back: ${undo.message}`, { cause: undo });\n    }\n    throw new Error(`the entry was not written: ${failure.message}`, { cause: failure });\n  }\n  return { appended: entry.identity };",
-      "witness": "run_ledger_cases: a held lock refuses an append"
+      "witness": "run_ledger_cases: a held lock refuses an append",
+      "model_witnesses": {
+        "ledger/mutant_no_lock": "run_ledger_cases: a held lock refuses an append"
+      }
     },
     {
       "name": "ledger: the lock is not released",
@@ -3905,7 +3914,10 @@
       "model_case": null,
       "file": "ledger-file.js",
       "find": "      written += count;\n",
-      "replace": "      written = bytes.length;\n"
+      "replace": "      written = bytes.length;\n",
+      "model_witnesses": {
+        "ledger/mutant_leave_the_piece": "run_ledger_cases: a short write leaves only whole entries and a guarded retry works"
+      }
     },
     {
       "name": "ledger: a conditional append ignores the reviewed head",
@@ -3913,7 +3925,10 @@
       "file": "ledger-file.js",
       "find": "    if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };",
       "replace": "    if (guarded && read.torn) return { refused: 'changed' };",
-      "witness": "run_ledger_cases: a conditional append against a stale head preserves the ledger bytes"
+      "witness": "run_ledger_cases: a conditional append against a stale head preserves the ledger bytes",
+      "model_witnesses": {
+        "ledger/mutant_ignore_the_guard": "run_ledger_cases: a conditional append against a stale head preserves the ledger bytes"
+      }
     },
     {
       "name": "status: a deferred observation ignores its exact target",
@@ -7142,6 +7157,61 @@
       "file": "acts.js",
       "find": "otherMake: actorMake !== null && workerMake !== null\n      && groupOf(makes, actorMake) >= 0 && groupOf(makes, workerMake) >= 0\n",
       "replace": "otherMake: workerMake !== null\n      && (actorMake === null || groupOf(makes, actorMake) >= 0) && groupOf(makes, workerMake) >= 0\n"
+    },
+    {
+      "name": "ledger-append: the ledger is read before its lock is held",
+      "witness": "run_ledger_cases: an entry written while an append waits for the lock is followed",
+      "model_case": null,
+      "file": "ledger-file.js",
+      "find": "  const taken = takeLock(lockPath, waitMs);\n  if (taken.refused !== undefined) return { refused: taken.refused };\n  const lock = taken.descriptor;\n  try {\n    const read = ledger.readLedger(readBytes(path));\n",
+      "replace": "  const read = ledger.readLedger(readBytes(path));\n  const taken = takeLock(lockPath, waitMs);\n  if (taken.refused !== undefined) return { refused: taken.refused };\n  const lock = taken.descriptor;\n  try {\n",
+      "model_witnesses": {
+        "ledger/mutant_read_before_lock": "run_ledger_cases: an entry written while an append waits for the lock is followed"
+      }
+    },
+    {
+      "name": "ledger-append: a write that failed is answered as written",
+      "witness": "run_ledger_cases: a short write leaves only whole entries and a guarded retry works",
+      "model_case": null,
+      "file": "ledger-file.js",
+      "find": "      throw new Error(`the entry was not written: ${failure.message}`, { cause: failure });\n",
+      "replace": "",
+      "model_witnesses": {
+        "ledger/mutant_tell_a_failure": "run_ledger_cases: a short write leaves only whole entries and a guarded retry works"
+      }
+    },
+    {
+      "name": "ledger-append: a write that failed takes entries before it along",
+      "witness": "run_ledger_cases: a short write leaves only whole entries and a guarded retry works",
+      "model_case": null,
+      "file": "ledger-file.js",
+      "find": "        syncedWrite(path, 'r+', null, read.keep, io);\n",
+      "replace": "        syncedWrite(path, 'r+', null, Math.max(0, read.keep - entry.line.length), io);\n",
+      "model_witnesses": {
+        "ledger/mutant_undo_too_much": "run_ledger_cases: a short write leaves only whole entries and a guarded retry works"
+      }
+    },
+    {
+      "name": "ledger: a torn ending is not said",
+      "witness": "run_ledger_cases: torn at every byte of the last entry",
+      "model_case": null,
+      "file": "ledger-file.js",
+      "find": "torn: result.torn };",
+      "replace": "torn: false };",
+      "model_witnesses": {
+        "ledger/mutant_hide_the_torn_end": "run_ledger_cases: torn at every byte of the last entry"
+      }
+    },
+    {
+      "name": "ledger: a last line without its line feed counts",
+      "witness": "run_ledger_cases: torn at every byte of the last entry",
+      "model_case": null,
+      "file": "ledger.js",
+      "find": "  return { entries, torn, keep, last: previous };\n",
+      "replace": "  const rest = torn ? decodeLine(bytes.subarray(keep)) : null;\n  if (rest !== null && rest.entry.previous === previous) {\n    return { entries: [...entries, rest.entry], torn: false, keep: bytes.length, last: rest.identity };\n  }\n  return { entries, torn, keep, last: previous };\n",
+      "model_witnesses": {
+        "ledger/mutant_count_the_torn_entry": "run_ledger_cases: torn at every byte of the last entry"
+      }
     }
   ],
   "unit_defects": [
@@ -7298,6 +7368,43 @@
       "find": "ledgers.indexOf(ledger) !== ledgers.length - 1",
       "replace": "ledgers.lastIndexOf(ledger) !== ledgers.length - 1",
       "unit_witness": "test-run.js: ledger: the last of ledgers, relative, and never the owner's by name"
+    },
+    {
+      "name": "ledger-append: an append is confirmed before its entry is on the disk",
+      "model_case": "ledger/mutant_tell_before_flush",
+      "file": "ledger-file.js",
+      "find": "    io.fsyncSync(descriptor);\n  } finally {\n",
+      "replace": "  } finally {\n",
+      "unit_witness": "test.js: ledger-append: a flush that fails reports nothing, and what was written is cut off and flushed"
+    },
+    {
+      "name": "ledger-append: the cut after a failed write is not flushed",
+      "file": "ledger-file.js",
+      "find": "        syncedWrite(path, 'r+', null, read.keep, io);\n",
+      "replace": "        syncedWrite(path, 'r+', null, read.keep, { ...io, fsyncSync: () => {} });\n",
+      "unit_witness": "test.js: ledger-append: a flush that fails reports nothing, and what was written is cut off and flushed"
+    },
+    {
+      "name": "run: an append is confirmed before its entries are on the disk",
+      "model_case": "ledger/mutant_tell_before_flush",
+      "file": "ledger-file.js",
+      "find": "        io.fsyncSync(descriptor);\n        return { appended: identities };\n",
+      "replace": "        return { appended: identities };\n",
+      "unit_witness": "test-run.js: batch append: a write or flush that fails leaves the ledger as it was, its entries whole"
+    },
+    {
+      "name": "run: the cut after a failed write is not flushed",
+      "file": "ledger-file.js",
+      "find": "          io.ftruncateSync(descriptor, whole);\n          io.fsyncSync(descriptor);\n",
+      "replace": "          io.ftruncateSync(descriptor, whole);\n",
+      "unit_witness": "test-run.js: batch append: a write or flush that fails leaves the ledger as it was, its entries whole"
+    },
+    {
+      "name": "run: the ledger is read before its lock is held",
+      "file": "ledger-file.js",
+      "find": "  const taken = takeLock(lockPath, waitMs);\n  if (taken.refused !== undefined) return { refused: taken.refused };\n  const held = taken.descriptor;\n  let done;\n  try {\n    done = appendHeld(path, entries, check, io);\n  } catch (failure) {\n    try {\n      release(held, lockPath);\n    } catch (unlock) {\n      failure.message = `${failure.message}; and the lock not released: ${unlock.message}`;\n    }\n    throw failure;\n  }\n  try {\n    release(held, lockPath);\n  } catch (unlock) {\n    return { refused: 'not-unlocked', detail: unlock.message, held: done };\n  }\n  return done;\n}\n\nfunction appendHeld(path, entries, check, io) {\n  {\n    const unsafe = check();\n    if (unsafe !== null) return { refused: 'unsafe', detail: unsafe };\n    const before = ledger.readLedger(readBytes(path));\n",
+      "replace": "  const before = ledger.readLedger(readBytes(path));\n  const taken = takeLock(lockPath, waitMs);\n  if (taken.refused !== undefined) return { refused: taken.refused };\n  const held = taken.descriptor;\n  let done;\n  try {\n    done = appendHeld(path, entries, check, io, before);\n  } catch (failure) {\n    try {\n      release(held, lockPath);\n    } catch (unlock) {\n      failure.message = `${failure.message}; and the lock not released: ${unlock.message}`;\n    }\n    throw failure;\n  }\n  try {\n    release(held, lockPath);\n  } catch (unlock) {\n    return { refused: 'not-unlocked', detail: unlock.message, held: done };\n  }\n  return done;\n}\n\nfunction appendHeld(path, entries, check, io, before) {\n  {\n    const unsafe = check();\n    if (unsafe !== null) return { refused: 'unsafe', detail: unsafe };\n",
+      "unit_witness": "test-run.js: batch append: an entry written before the lock was held stays, and is followed"
     }
   ]
 }

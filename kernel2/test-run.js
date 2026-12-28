@@ -1638,6 +1638,18 @@ test('batch append: the target is judged again once the lock is held, before the
   });
 });
 
+test('batch append: an entry written before the lock was held stays, and is followed', () => {
+  heldLedger(({ ledger, first }) => {
+    const other = require('./ledger').encodeEntry({ previous: first, kind: 'note', body: { n: 'other' } });
+    // `check` is asked as soon as the lock is held. A kernel that had read the ledger before that would write over this entry.
+    const got = ledgerFile.appendAll(ledger, TWO, 1000, { check: () => { fs.appendFileSync(ledger, other.line); return null; } });
+    assert.equal(got.appended.length, 2);
+    const { entries, torn } = ledgerFile.read({ ledger });
+    assert.deepEqual(entries.map((entry) => entry.body), [{ n: 0 }, { n: 'other' }, { n: 1 }, { n: 2 }]);
+    assert.deepEqual([entries[2].previous, torn], [other.identity, false]);
+  });
+});
+
 test('planted: a short write taken as the whole of it', () => {
   const source = fs.readFileSync(path.join(__dirname, 'ledger-file.js'), 'utf8');
   const needle = '    done += wrote;\n';

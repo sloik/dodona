@@ -51,7 +51,7 @@ test('a runner can exist without the specific sampled scenario', () => {
 
 test('a kernel scenario must belong to the claim it supports', () => {
   const catalogues = JSON.parse(read(SCENARIOS));
-  catalogues.sampled.C32 = catalogues.sampled.C18;
+  catalogues.sampled.C32 = catalogues.sampled.C36;
   const changed = withFile(SCENARIOS, JSON.stringify(catalogues));
   assert.throws(() => checkClaimCoverage(changed), /C32: .*scenario belongs to another claim/u);
 });

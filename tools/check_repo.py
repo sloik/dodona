@@ -305,7 +305,7 @@ def gap_a_run_note_names_the_versions_it_recorded() -> None:
 
 
 # The ledger checks every system runs. LedgerJudgeTests holds the judge to this number.
-LEDGER_CHECKS_EVERYWHERE = 118
+LEDGER_CHECKS_EVERYWHERE = 119
 COUNT_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4}
 
 
@@ -333,7 +333,7 @@ def gap_the_readme_counts_the_ledger_checks() -> None:
     two = "skipped.append((a, b))\nskipped.append((c, d))\n"
     if ledger_count_problems(right, two):
         problems.append("the ledger-count check refuses a README with the right counts")
-    for text, source in ((right, two + "skipped.append((e, f))\n"), (right.replace("118", "119"), two), ("119 ledger checks", two)):
+    for text, source in ((right, two + "skipped.append((e, f))\n"), (right.replace("119", "120"), two), ("120 ledger checks", two)):
         if len(ledger_count_problems(text, source)) != 1:
             problems.append(f"the ledger-count check misses a wrong count: {text}")
 
@@ -4894,12 +4894,13 @@ def gap_named_witnesses_are_judged() -> None:
     status = {case["name"] for case in cases_in("project/cases.json")["cases"]}
     runs = {case["name"] for case in project_cases(cases_in("project/run-cases.json"), receipts_only=True)}
     hosts = {f"{case['mode']} ({case['run']}) [{run_check_cases.case_id(case)}]" for case in cases_in("provider/check-cases.json")["cases"]}
+    ledger = ledger_case_names()
     planter = (ROOT / "kernel2/plant.js").read_text(encoding="utf-8")
     for kernel, judges, cases in (
         ("kernel", {"", *(f"{label}-judge" for label, *_ in kit_adequacy.JUDGES)},
-         {"": kit, "status-judge": status, "run-receipts-judge": runs, "host-check-judge": hosts}),
+         {"": kit, "status-judge": status, "run-receipts-judge": runs, "host-check-judge": hosts, "ledger-judge": ledger}),
         ("kernel2", set(re.findall(r"^  \{ name: '([\w-]+)', ", planter, re.M)),
-         {"run_kit": kit, "run_status_cases": status, "run_run_cases": runs, "run_check_cases": hosts}),
+         {"run_kit": kit, "run_status_cases": status, "run_run_cases": runs, "run_check_cases": hosts, "run_ledger_cases": ledger}),
     ):
         defects = json.loads((ROOT / kernel / "defects.json").read_text(encoding="utf-8"))["defects"]
         problems.extend(unjudged_witnesses(kernel, defects, judges, cases))
@@ -5286,6 +5287,49 @@ def project_model_cases(index: dict) -> set[str]:
     return check_project_witnesses(bindings, selected, prefixes, "receipt judge")
 
 
+def ledger_case_names() -> set[str]:
+    """Every case of the ledger judge, by its name: the judge runs them all here, on a kernel that answers each request with an empty object."""
+    import run_ledger_cases
+
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output), mock.patch.object(sys, "argv", ["run_ledger_cases.py", "--", "kernel"]), \
+            mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess(["kernel"], 0, b"{}", b"")), \
+            mock.patch.object(subprocess, "Popen", return_value=mock.Mock(wait=lambda timeout: run_ledger_cases.WRITER_MISMATCH)):
+        run_ledger_cases.main()
+    said = output.getvalue().splitlines()
+    summary = json.loads(said[-1])
+    if summary["unfinished"]:
+        problems.append("the ledger judge does not name all its cases: it did not finish on a kernel that answers nothing it asks for")
+    return {line.removeprefix("match    ") for line in said if line.startswith("match    ")} | {*summary["rejected"], *summary["skipped"]}
+
+
+def ledger_model_cases(index: dict) -> set[str]:
+    """Model cases that a case of the ledger judge stands for."""
+    bindings = index.get("ledger_cases", {})
+    if not isinstance(bindings, dict):
+        problems.append("conformance/kernel/index.json: ledger_cases must map a model case to a case of the ledger judge")
+        return set()
+    if not bindings:
+        return set()
+    return check_project_witnesses(bindings, ledger_case_names(), (("kernel", "ledger-judge: "), ("kernel2", "run_ledger_cases: ")), "ledger judge")
+
+
+def unit_test_model_cases(index: dict) -> set[str]:
+    """Model defects that no judge can see from outside. In each kernel a planted defect names the model case and the unit test that has to reject it."""
+    reasons = index.get("unit_tests", {})
+    if not isinstance(reasons, dict):
+        problems.append("conformance/kernel/index.json: unit_tests must map a model case to the reason why only a unit test can see it")
+        return set()
+    for case, reason in reasons.items():
+        if not isinstance(reason, str) or not reason.strip():
+            problems.append(f"model case {case} is left to unit tests without a stated reason")
+        for directory in ("kernel", "kernel2") if case.rsplit("/", 1)[-1].startswith("mutant_") else ():
+            planted = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8")).get("unit_defects", [])
+            if not any(defect.get("model_case") == case for defect in planted):
+                problems.append(f"{directory}: {case} needs a planted defect that names it and the unit test that rejects it")
+    return set(reasons)
+
+
 def project_status_model_cases(index: dict) -> set[str]:
     bindings = index.get("project_statuses", {})
     if not isinstance(bindings, dict):
@@ -5373,7 +5417,7 @@ def gap_every_modelled_case_has_a_scenario() -> None:
         if not isinstance(reason, str) or not reason.strip():
             problems.append(f"model case {case} is listed as not covered without a stated reason")
     excused = reasons.keys()
-    covered = project_model_cases(index) | project_status_model_cases(index) | native_executor_model_cases(index)
+    covered = project_model_cases(index) | project_status_model_cases(index) | native_executor_model_cases(index) | ledger_model_cases(index) | unit_test_model_cases(index)
     for path in sorted(kit.glob("*/*.json")):
         scenario = json.loads(path.read_text(encoding="utf-8"))
         for key in ("kind", "name", "claim", "covers", "why", "steps"):
@@ -5484,6 +5528,43 @@ class ModelCoverageExceptionsTests(unittest.TestCase):
                 else:
                     self.assertEqual(len(found), 1)
                     self.assertIn(error, found[0])
+
+    def test_ledger_coverage_requires_a_case_of_the_judge_and_both_plants(self):
+        case = "ledger/mutant_no_lock"
+        for name, js_witness, error in (
+            ("a held lock refuses an append", True, None),
+            ("a held lock refuses a reader", True, "is not selected by the ledger judge"),
+            ("a held lock refuses an append", False, "kernel2: ledger/mutant_no_lock needs a planted defect"),
+        ):
+            with self.subTest(name=name, js_witness=js_witness), tempfile.TemporaryDirectory() as temp:
+                root = pathlib.Path(temp)
+                for directory, witness in (("kernel", f"ledger-judge: {name}"), ("kernel2", f"run_ledger_cases: {name}" if js_witness else "run_ledger_cases: another case")):
+                    (root / directory).mkdir()
+                    (root / directory / "defects.json").write_text(json.dumps({"defects": [{"model_witnesses": {case: witness}}]}), encoding="utf-8")
+                with patch(__name__ + ".ROOT", root), patch(__name__ + ".problems", []) as found:
+                    self.assertEqual(ledger_model_cases({"ledger_cases": {case: name}}), {case})
+                self.assertEqual([error in problem for problem in found], [True] if error else [], found)
+        with patch(__name__ + ".problems", []) as found:
+            self.assertEqual((ledger_model_cases({}), ledger_model_cases({"ledger_cases": [case]}), len(found)), (set(), set(), 1))
+
+    def test_a_model_defect_left_to_unit_tests_needs_a_reason_and_one_in_each_kernel(self):
+        case, other = "ledger/mutant_tell_before_flush", "ledger/mutant_another"
+        for reason, planted, error in (
+            ("Nothing shows from outside.", (case, case), None),
+            (" ", (case, case), "without a stated reason"),
+            ("Nothing shows from outside.", (case, other), "kernel2: ledger/mutant_tell_before_flush needs a planted defect"),
+            ("Nothing shows from outside.", (None, case), "kernel: ledger/mutant_tell_before_flush needs a planted defect"),
+        ):
+            with self.subTest(reason=reason, planted=planted), tempfile.TemporaryDirectory() as temp:
+                root = pathlib.Path(temp)
+                for directory, named in zip(("kernel", "kernel2"), planted, strict=True):
+                    (root / directory).mkdir()
+                    (root / directory / "defects.json").write_text(json.dumps({"unit_defects": [{"model_case": named} if named else {}]}), encoding="utf-8")
+                with patch(__name__ + ".ROOT", root), patch(__name__ + ".problems", []) as found:
+                    self.assertEqual(unit_test_model_cases({"unit_tests": {case: reason}}), {case})
+                self.assertEqual([error in problem for problem in found], [True] if error else [], found)
+        with patch(__name__ + ".problems", []) as found:
+            self.assertEqual((unit_test_model_cases({}), unit_test_model_cases({"unit_tests": [case]}), len(found)), (set(), set(), 1))
 
     def test_project_status_coverage_requires_a_selected_fixture_and_both_plants(self):
         case = "reference-policy/mutant_ignore_bound"
@@ -15948,13 +16029,43 @@ class LedgerJudgeTests(unittest.TestCase):
         windows = sys.platform == "win32"
         elsewhere = [] if windows else [run_ledger_cases.BEING_REMOVED]
         elsewhere.append(run_ledger_cases.SHORT_WRITE)
-        self.assertEqual((report["checks"], report["unfinished"], report.get("skipped")), (118 + windows, 0, [name, *elsewhere]))
+        self.assertEqual((report["checks"], report["unfinished"], report.get("skipped")), (LEDGER_CHECKS_EVERYWHERE + windows, 0, [name, *elsewhere]))
         self.assertNotIn(name, report["rejected"])
         self.assertNotIn(run_ledger_cases.SHORT_WRITE, report["rejected"])
         self.assertEqual(code, 1)
         with patch.object(run_ledger_cases, "seal", return_value=None), patch.object(run_ledger_cases, "file_size_limit", return_value=None):
             _, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
-        self.assertEqual((report["checks"], report.get("skipped")), (119 + windows, elsewhere))
+        self.assertEqual((report["checks"], report.get("skipped")), (LEDGER_CHECKS_EVERYWHERE + 1 + windows, elsewhere))
+
+    def test_an_append_that_waited_has_to_follow_what_was_written_meanwhile(self):
+        """A kernel that read the ledger before the lock was its own cuts off another kernel's entry, or names the wrong entry before its own."""
+        import canonical
+
+        spec = json.loads((ROOT / "conformance/ledger/cases.json").read_text(encoding="utf-8"))
+        good, head = spec["file"].encode("utf-8"), spec["entries"][-1]["identity"]
+
+        def kernel(fault):
+            def answer(command, subcommand, request):
+                path = pathlib.Path(request["ledger"])
+                lock, before = path.with_name(path.name + ".lock"), path.read_bytes()
+                for _ in range(5000):
+                    if not lock.exists():
+                        break
+                    time.sleep(0.002)
+                now = path.read_bytes()
+                known = before if fault in ("writes over the entry", "names the wrong entry") else now
+                last = canonical.identity(json.loads(known.splitlines()[-1].split(b" ", 3)[3]))
+                entry = {"previous": last, "kind": request["kind"], "body": request["body"]}
+                path.write_bytes((now if fault == "names the wrong entry" else known) + run_ledger_cases.line(entry) * (2 if fault == "writes its entry twice" else 1))
+                if fault == "keeps the lock":
+                    lock.touch()
+                return {"appended": head if fault == "answers another identity" else canonical.identity(entry)}
+            return answer
+
+        for fault in (None, "writes over the entry", "names the wrong entry", "writes its entry twice", "keeps the lock", "answers another identity"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temp, patch.object(run_ledger_cases, "ask", side_effect=kernel(fault)):
+                held, detail = run_ledger_cases.follows(["kernel"], pathlib.Path(temp) / "followed.ledger", good, head, 0.1)
+                self.assertEqual(held, fault is None, detail)
 
     def test_the_short_write_must_reach_the_ledger_and_allow_a_guarded_retry(self):
         import canonical

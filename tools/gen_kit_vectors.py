@@ -561,9 +561,9 @@ def status() -> None:
               "floors": {"confirm-baseline": "helper", "match-check": "self"},
               "attestors": POLICY["attestors"], "makes": POLICY["makes"]}
 
-    def scenario(name, claim, why, steps, intents=None, pol=None, obligations=None, amendments=None, as_of=None):
+    def scenario(name, claim, why, steps, intents=None, pol=None, obligations=None, amendments=None, as_of=None, covers=()):
         put(f"conformance/kernel/status/{name}.json", {
-            "kind": "status", "name": name, "claim": claim, "covers": [], "why": why,
+            "kind": "status", "name": name, "claim": claim, "covers": list(covers), "why": why,
             **({"amendments": amendments} if amendments is not None else {}),
             "self": {"writer": "kernel-a", "platform": "p1"}, **({"as_of": as_of} if as_of is not None else {}), "policy": pol or policy,
             "obligations": obligations or {"ob-a": {"preimage": A}, "ob-b": {"preimage": B}},
@@ -625,7 +625,7 @@ def status() -> None:
     scenario("records_from_elsewhere_do_not_count", "C18", "A record written by another kernel, or on another platform, is not this kernel's evidence. It is not rejected as damaged; it simply does not count.",
              [(evidence("ob-a", A, writer="kernel-b"), {"obligations": {"ob-a": U}, "rejected": 0}),
               (evidence("ob-a", A, platform="p2"), {"obligations": {"ob-a": U}, "rejected": 0}),
-              (evidence("ob-a", A, verdict="failed"), {"obligations": {"ob-a": F}})])
+              (evidence("ob-a", A, verdict="failed"), {"obligations": {"ob-a": F}})], covers=["ledger/mutant_count_a_stranger"])
     scenario("a_writer_policy_names_is_accepted", "C18", "Policy can name another writer whose records count.",
              [(evidence("ob-a", A, writer="kernel-b"), {"obligations": {"ob-a": P}}),
               (evidence("ob-a", A, writer="kernel-c"), {"obligations": {"ob-a": P}}),

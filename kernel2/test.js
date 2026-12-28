@@ -1745,6 +1745,25 @@ test('ledger-append: a write that stops short reports nothing and leaves the led
   });
 });
 
+test('ledger-append: a flush that fails reports nothing, and what was written is cut off and flushed', () => {
+  withLedger((file, whole) => {
+    const done = [];
+    const io = {
+      ...ledgerIo(fs.writeSync),
+      ftruncateSync: (descriptor, length) => { done.push('cut'); fs.ftruncateSync(descriptor, length); },
+      fsyncSync: (descriptor) => {
+        done.push('flush');
+        if (done.length === 1) throw new Error('EIO');
+        fs.fsyncSync(descriptor);
+      },
+    };
+    assert.throws(() => ledgerFile.append({ ledger: file, kind: 'note', body: { n: 1 }, wait_ms: 1000 }, { io }), /the entry was not written: EIO/);
+    assert.deepEqual(done, ['flush', 'cut', 'flush']);
+    assert.deepEqual(fs.readFileSync(file), whole);
+    assert.equal(fs.existsSync(`${file}.lock`), false);
+  });
+});
+
 test('planted: ledger-append takes one short write for the whole entry', () => {
   plantedCopy('ledger-file.js', '    while (bytes && written < bytes.length) {\n', '    if (bytes && written < bytes.length) {\n', (copy) => {
     withLedger((file) => {
