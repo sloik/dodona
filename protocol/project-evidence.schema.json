@@ -118,7 +118,7 @@
       "additionalProperties": false,
       "properties": {
         "obligation": { "$ref": "common.schema.json#/$defs/identity" },
-        "kind": { "enum": ["check", "build", "conformance"] },
+        "kind": { "enum": ["check", "specification", "build", "conformance"] },
         "inputs": {
           "type": "object",
           "required": ["specified_by", "targets", "closure", "config", "expect", "tools"],

@@ -77,6 +77,15 @@
       "limit_days": {
         "type": "integer",
         "minimum": 1
+      },
+      "not_applicable": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "description": "Evidence links that the owner declares not applicable. With specification-code the criterion is about the specification itself, so a check of a specification gives it a level (decision 0099).",
+        "items": {
+          "enum": ["specification-code", "code-runs", "runs-world"]
+        }
       }
     },
     "dependentRequired": { "varying": ["checks"], "scopes": ["checks"] },

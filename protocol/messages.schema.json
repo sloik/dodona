@@ -258,10 +258,11 @@
         "kind": {
           "enum": [
             "check",
+            "specification",
             "build",
             "conformance"
           ],
-          "description": "reproducibility obligations are derived by the kernel and never enumerated by a provider."
+          "description": "What the answer is about: check for files that the project runs or delivers, specification for a specification alone (decision 0099). A planted defect has the kind of its check. reproducibility obligations are derived by the kernel and never enumerated by a provider."
         },
         "specified_by": {
           "type": "array",
@@ -350,6 +351,7 @@
         "kind": {
           "enum": [
             "check",
+            "specification",
             "build",
             "conformance"
           ]
@@ -1016,10 +1018,12 @@
         },
         "not_applicable": {
           "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
           "items": {
             "$ref": "#/$defs/evidence_link"
           },
-          "description": "Evidence links the owner declared not applicable. Honoured only in a confirmed baseline."
+          "description": "Evidence links the owner declared not applicable. Honoured only in a confirmed baseline. So far a kernel reads specification-code alone: the criterion is about the specification itself (decision 0099)."
         },
         "unmatched": {
           "type": "array",

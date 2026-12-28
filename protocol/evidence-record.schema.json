@@ -23,7 +23,7 @@
       "if": {
         "properties": {
           "kind": {
-            "enum": ["check", "conformance"]
+            "enum": ["check", "specification", "conformance"]
           }
         }
       },
@@ -295,6 +295,7 @@
     "kind": {
       "enum": [
         "check",
+        "specification",
         "build",
         "conformance",
         "reproducibility"
@@ -357,6 +358,7 @@
         "kind": {
           "enum": [
             "check",
+            "specification",
             "build",
             "conformance",
             "reproducibility"
