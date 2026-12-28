@@ -13354,6 +13354,10 @@ def whose_work_problems(entries: list[dict], page: str) -> list[str]:
     import check_docs
     import sessions
 
+    def named(act: dict, who: str) -> str:
+        session = act.get(who, {}).get("session", "")
+        return session if isinstance(session, str) else f"no text: {session!r}"
+
     found: list[str] = []
     acts = {entry["body"]["ticket"]: entry["body"] for entry in entries if entry["kind"] == "act"}
     order = list(acts)
@@ -13376,7 +13380,11 @@ def whose_work_problems(entries: list[dict], page: str) -> list[str]:
                 (acts[first]["kind"], cells[1], str(acts[first].get("worker")))}) != 1:
             found.append(f"the row from {first} covers entries of another kind, intent or worker")
     for ticket, act in acts.items():
-        worker, shown = act.get("worker", {}).get("session", ""), said[ticket]
+        worker, shown, by = named(act, "worker"), said[ticket], named(act, "actor")
+        several = sessions.listed(by, "reviewers:") or [] if act["kind"] == "confirm-baseline" else []
+        judges = [by] if sessions.is_name(by) else several if len(several) > 1 else []
+        if not judges:
+            found.append(f"{ticket} is by {by!r}, which is neither a session nor the list of a confirmation's reviewers")
         if worker == "":
             if shown:
                 found.append(f"{ticket} names nobody whose work it judges, so it needs no row")
@@ -13388,11 +13396,6 @@ def whose_work_problems(entries: list[dict], page: str) -> list[str]:
         elif (names := sessions.listed(worker)) is None:
             found.append(f"{ticket} says {worker!r} where the sessions stand that did the work, and that is no list of sessions")
         else:
-            by = act["actor"]["session"]
-            several = sessions.listed(by, "reviewers:") or [] if act["kind"] == "confirm-baseline" else []
-            judges = [by] if sessions.is_name(by) else several if len(several) > 1 else []
-            if not judges:
-                found.append(f"{ticket} is by {by!r}, which is neither a session nor the list of a confirmation's reviewers")
             if own := sorted(set(judges) & set(names)):
                 found.append(f"{ticket} is by {own[0]}, which did some of the work it judges")
             if len(shown) != 1 or not re.fullmatch(r"\d+", shown[0], re.ASCII):
@@ -13436,6 +13439,11 @@ def gap_every_entry_says_whose_work_it_judges() -> None:
             ("a list of one reviewer", "neither a session nor", [act("owner-1", actor="reviewers:c"), *matches], [one, two]),
             ("one reviewer named twice", "neither a session nor", [act("owner-1", actor="reviewers:c+c"), *matches], [one, two]),
             ("a match checked by a list", "neither a session nor", [act("owner-1", actor="reviewers:c+d", kind="match-check")], [one]),
+            ("one reviewer named twice, for nobody's work", "neither a session nor", [act("owner-1"), *matches, act("owner-2", "", "reviewers:c+c")], [one, two]),
+            ("an old entry by a list of one reviewer", "neither a session nor", [*sound, act(old, "not-recorded", "reviewers:c")], [one, two, former]),
+            ("an entry by a number", "neither a session nor", [act("owner-1", actor=5), *matches], [one, two]),
+            ("an entry by nobody", "neither a session nor", [act("owner-1", actor=""), *matches], [one, two]),
+            ("a number where sessions stand", "no list of sessions", [act("owner-1", 5), *matches], [one, two]),
             ("a reviewer among the workers", "is by c", [act("owner-1", "workers:a+c"), *matches], [one, two]),
             ("a checks reviewer alone among the workers", "is by b", [act("owner-1", actor="b", kind="match-check")], [one]),
             ("an entry without a row", "owner-1 needs one row", sound, [two]),
