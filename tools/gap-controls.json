@@ -15,6 +15,13 @@
    "says": "decision 0080 changed a rule for a project's status"
   },
   {
+   "check": "gap_a_citation_does_not_skip_later_jobs",
+   "file": ".github/workflows/checks.yml",
+   "find": "!cancelled() && needs.checks.result == 'success'",
+   "replace": "needs.checks.result == 'success'",
+   "says": "mutation-evidence must use a status function and check every direct result when a run cites another"
+  },
+  {
    "check": "gap_a_claim_needs_every_run_it_cites",
    "file": "spec/decisions/Decisions.tla",
    "find": "\nFlagIsExact ==",

@@ -1540,6 +1540,9 @@ UNCITED_ROUTE = ("${{ !cancelled() && needs.scope.result == 'success' && needs.s
                  "&& !(needs.cite.result == 'success' && needs.cite.outputs.cited == 'true') }}")
 LOOKUP_ROUTE = "${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' && github.event_name != 'workflow_dispatch' }}"
 MAIN_ROUTE = "${{ needs.scope.outputs.route != 'docs' && github.event_name == 'push' }}"
+COUNT_EVENTS = "(github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))"
+COUNT_ROUTE = ("${{ !cancelled() && needs.checks.result == 'success' && needs.windows-check.result == 'success' && "
+               "needs.planted-defects-rust.result == 'success' && needs.planted-defects-js.result == 'success' && " + COUNT_EVENTS + " }}")
 WORKER_ROUTES = {"first-run-macos": MAIN_ROUTE, "cite": LOOKUP_ROUTE, "unchanged-kernels": UNCITED_ROUTE, "planted-defects-rust-shards": UNCITED_ROUTE,
                  "planted-defects-js-shards": UNCITED_ROUTE}
 PULL_REQUEST_TYPES = ["opened", "synchronize", "reopened", "ready_for_review"]
@@ -1550,6 +1553,87 @@ DRAFT_WORKFLOWS = {
     "metrics-self-test": (("self-test",), ()),
     "first-run": (("first-run", "first-run-macos"), ("first-run-all",)),
 }
+
+
+def direct_needs(job: dict) -> set[str]:
+    needs = job.get("needs") or []
+    return {needs} if isinstance(needs, str) else set(needs)
+
+
+def required_successes(condition: str) -> set[str]:
+    """The jobs whose success the condition requires. Recognise only a conjunction, optionally limited to the two
+    events we count. A mention inside a disjunction, a string or a negation needn't hold for a job to start."""
+    body = condition.removeprefix("${{ ").removesuffix(" }}").removesuffix(" && " + COUNT_EVENTS)
+    status, *tests = body.split(" && ")
+    if status not in ("!cancelled()", "always()"):
+        return set()
+    required = set()
+    for test in tests:
+        match = re.fullmatch(r"needs\.([\w-]+)\.result == 'success'", test)
+        if not match:
+            return set()
+        required.add(match[1])
+    return required
+
+
+def results_after_citation(job: dict) -> set[str]:
+    """The summaries must run even on failure. They read the classifier in their condition, the lookup in CITED and
+    the two jobs that may skip in their gate. Other jobs must require success in their condition."""
+    condition = str(job.get("if", ""))
+    if condition != SUMMARY_ROUTE:
+        return required_successes(condition)
+    results = {"scope"}
+    if (job.get("env") or {}).get("CITED") == CITED:
+        results.add("cite")
+    for step in job.get("steps") or []:
+        if step.get("run") != CITED_GATE or "if" in step or "continue-on-error" in step:
+            continue
+        for key in ("SHARDS_RESULT", "UNCHANGED_RESULT"):
+            value = (step.get("env") or {}).get(key)
+            if match := re.fullmatch(r"\$\{\{ needs\.([\w-]+)\.result \}\}", str(value)):
+                results.add(match[1])
+    return results
+
+
+def citation_route_problems(workflow: dict) -> list[str]:
+    """GitHub's implicit success() looks past a successful summary to a skipped grandparent (decision 0067)."""
+    jobs = workflow_jobs(workflow)
+    waits = {name: direct_needs(job) for name, job in jobs.items()}
+    # Either outcome of the lookup can skip a job whose condition reads its output. Follow both spellings of a field.
+    affected = set()
+    for name, job in jobs.items():
+        condition = re.sub(r"\[\s*'([\w-]+)'\s*\]", r".\1", str(job.get("if", "")))
+        if re.search(r"\.outputs\.cited\b", condition, re.I):
+            affected.add(name)
+    while more := {name for name, needs in waits.items() if needs & affected} - affected:
+        affected.update(more)
+    return [f"{name} must use a status function and check every direct result when a run cites another"
+            for name, needs in waits.items() if needs & affected and results_after_citation(jobs[name]) != needs]
+
+
+def gap_a_citation_does_not_skip_later_jobs() -> None:
+    """A citing run passed without counting conformance evidence, although all four jobs the count needs passed."""
+    for path in repo_files(".github/workflows/*"):
+        if path.suffix in (".yml", ".yaml"):
+            workflow = pinned_workflow_reader()().load(path.read_text(encoding="utf-8"))
+            problems.extend(f"{path.name}: {error}" for error in citation_route_problems(workflow))
+
+    # A new chain, in reverse order, with a second prerequisite off the chain. Either spelling of needs may occur.
+    jobs = {
+        "last": {"needs": ["middle", "other"], "if": "${{ !cancelled() && needs.middle.result == 'success' && needs.other.result == 'success' }}"},
+        "middle": {"needs": "first", "if": "${{ !cancelled() && needs.first.result == 'success' }}"},
+        "first": {"needs": "lookup", "if": "needs.lookup.outputs['cited'] != 'true'"},
+        "lookup": {},
+        "other": {},
+    }
+    if citation_route_problems({"jobs": jobs}):
+        problems.append("the citation guard refuses a job that checks both results")
+    for condition in ("needs.middle.result == 'success' && needs.other.result == 'success'", "!cancelled()",
+                      "!cancelled() && needs.middle.result == 'success'", "!cancelled() && needs.other.result == 'success'",
+                      "always() || needs.middle.result == 'success' && needs.other.result == 'success'"):
+        jobs["last"]["if"] = condition
+        if not citation_route_problems({"jobs": jobs}):
+            problems.append(f"the citation guard missed a job two steps on with {condition!r}")
 
 
 def draft_route_problems(filename: str, workflow: dict) -> list[str]:
@@ -1574,10 +1658,11 @@ def draft_route_problems(filename: str, workflow: dict) -> list[str]:
             found.append(f"{job_id} takes a required name with no summary that fails on a draft")
         if job_id in ("scope", *workers, *summaries):
             continue
-        # Any other job must wait, without a status function, for one that a draft skips or fails, or name the route.
-        condition, needs = str(job.get("if", "")), job.get("needs") or []
-        waits = {needs} if isinstance(needs, str) else set(needs)
-        held = waits & {*workers, *summaries} and not re.search(r"\b(?:always|failure|cancelled)\s*\(", condition)
+        # A status function overrides the implicit success(). Require the success of a job a draft skips or fails.
+        condition, waits = str(job.get("if", "")), direct_needs(job)
+        held = waits & {*workers, *summaries}
+        if re.search(r"\b(?:always|failure|cancelled|success)\s*\(", condition, re.I):
+            held &= required_successes(condition)
         if not held and not (condition == EVIDENCE_ROUTE and "scope" in waits):
             found.append(f"{job_id} must not start on a draft pull request")
     return found
@@ -1616,6 +1701,8 @@ def gap_draft_pull_requests_run_no_heavy_checks() -> None:
             plants[f"{summary} ignoring its failure"] = lambda w, job=summary: w["jobs"][job].update({"continue-on-error": True})
         for job_id in workflow_jobs(loaded[filename]).keys() - {"scope", *workers, *summaries}:
             plants[f"{job_id} starting on a draft"] = lambda w, job=job_id: w["jobs"][job].update({"if": "always()"})
+            plants[f"{job_id} asking only about cancellation"] = lambda w, job=job_id: w["jobs"][job].update(
+                {"if": "${{ !cancelled() && " + COUNT_EVENTS + " }}"})
         plants["another heavy job"] = lambda w: w["jobs"].update(planted={"needs": "scope", "runs-on": "ubuntu-26.04"})
         plants["a required name with no summary"] = lambda w: w["jobs"].update(planted={"name": min(REQUIRED_CHECK_NAMES)})
         for label, change in plants.items():
@@ -7755,7 +7842,7 @@ def gap_provider_receipts_stay_with_their_producers() -> None:
     counted = jobs.get("mutation-evidence", {})
     if set(counted.get("needs", [])) != {"checks", "windows-check", "planted-defects-rust", "planted-defects-js"}:
         problems.append("checks.yml: counting evidence must wait for all platform and mutation results")
-    if counted.get("if") != "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')":
+    if counted.get("if") != COUNT_ROUTE:
         problems.append("checks.yml: count evidence on the pull request test merge and on protected main")
 
 
@@ -7851,8 +7938,7 @@ def gap_self_grant_evidence_is_bound() -> None:
     command = ('"$RUNNER_TEMP/venv-mutation/bin/python" .github/site/self_grant_status.py '
                '--artifacts "$RUNNER_TEMP/mutation-inputs" --kernel kernel/target/release/dodona-kernel '
                '--output out/self-grant-evidence')
-    qualification = "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
-    if (job.get("if") != qualification or job.get("continue-on-error", False)
+    if (job.get("if") != COUNT_ROUTE or job.get("continue-on-error", False)
             or len(guards) != 1 or len(collectors) != 1 or len(archives) != 1
             or not guards[0] < collectors[0] < archives[0]
             or any("if" in steps[index] or steps[index].get("continue-on-error", False)
@@ -13533,6 +13619,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
               gap_vocabulary_is_the_same_everywhere, gap_nothing_private_or_unportable,
               gap_workflows_are_safe, gap_pull_request_scope, gap_draft_pull_requests_run_no_heavy_checks,
+              gap_a_citation_does_not_skip_later_jobs,
               gap_lint_aggregate_needs_every_job, gap_required_checks_are_the_ones_github_requires, gap_abandoned_runs_are_rerun_once,
               gap_ruff_f401_stays_enabled,
               gap_eslint_no_redeclare_stays_enabled,
