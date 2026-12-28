@@ -1675,8 +1675,8 @@
       "witness": "run_check_cases: next-and-final (exited) [1d80487ec43eed10]",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "  if (Object.hasOwn(body, 'next') === Object.hasOwn(body, 'final')) return 'neither-or-both';\n",
-      "replace": "  if (!Object.hasOwn(body, 'next') && !Object.hasOwn(body, 'final')) return 'neither-or-both';\n"
+      "find": "  return names.length === 1 && ['next', 'final'].includes(names[0]) ? null : 'neither-or-both';\n",
+      "replace": "  return names.length > 0 && names.every((name) => ['next', 'final'].includes(name)) ? null : 'neither-or-both';\n"
     },
     {
       "name": "check: messages are read leniently",
@@ -4284,8 +4284,8 @@
       "witness": "run_check_cases: declares-inputs (exited) [eff778e510ca7759]",
       "model_case": "(issue 225 kit)",
       "file": "check.js",
-      "find": "  if (Object.hasOwn(body, 'declared')) return 'neither-or-both';\n",
-      "replace": ""
+      "find": "  const names = Object.keys(body);\n",
+      "replace": "  const names = Object.keys(body).filter((name) => name !== 'declared');\n"
     },
     {
       "name": "an over-cap executor report is read whole",
@@ -7142,6 +7142,422 @@
       "file": "acts.js",
       "find": "otherMake: actorMake !== null && workerMake !== null\n      && groupOf(makes, actorMake) >= 0 && groupOf(makes, workerMake) >= 0\n",
       "replace": "otherMake: workerMake !== null\n      && (actorMake === null || groupOf(makes, actorMake) >= 0) && groupOf(makes, workerMake) >= 0\n"
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a manifest",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-in-a-manifest (exited) [603fb89c93d64a03]",
+      "file": "fields.js",
+      "find": "  'manifest': ['protocol', 'name', 'version', 'capabilities', 'tools', 'trusted_base'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a capability",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-in-a-capability (exited) [112c25940fccfbe1]",
+      "file": "fields.js",
+      "find": "  'manifest.capabilities[]': ['capability', 'granularity', 'text_files', 'determinism', 'platform_independent', 'max_reproducibility', 'comparable_summary', 'strength'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a manifest's strength",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-in-a-declared-strength (exited) [718bde3857be5f2d]",
+      "file": "fields.js",
+      "find": "  'manifest.capabilities[].strength': ['class', 'rank'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a named tool",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-in-a-named-tool (exited) [b0d4dc12171b11f2]",
+      "file": "fields.js",
+      "find": "  'manifest.tools[]': ['name', 'constraint', 'in_project'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in an index of definitions",
+      "model_case": null,
+      "witness": "run_status_cases: a field that nobody knows in an index of definitions",
+      "file": "fields.js",
+      "find": "  'definition.index': ['definitions', 'rejected'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a definition",
+      "model_case": null,
+      "witness": "run_status_cases: a field that nobody knows in a definition",
+      "file": "fields.js",
+      "find": "  'definition.index.definitions[]': ['name', 'identity', 'depends_on', 'granularity', 'files'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a rejected definition",
+      "model_case": null,
+      "witness": "run_status_cases: a field that nobody knows in a rejected definition",
+      "file": "fields.js",
+      "find": "  'definition.index.rejected[]': ['path', 'code', 'detail'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a list of checks",
+      "model_case": null,
+      "witness": "run_status_cases: an answer whose list of rejected checks is misspelt",
+      "file": "fields.js",
+      "find": "  'obligation.enumerate': ['obligations', 'rejected'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a check",
+      "model_case": null,
+      "witness": "run_status_cases: a field that nobody knows in a check",
+      "file": "fields.js",
+      "find": "  'obligation.enumerate.obligations[]': ['name', 'kind', 'specified_by', 'targets', 'expect', 'defect_of', 'config', 'inputs'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a rejected check",
+      "model_case": null,
+      "witness": "run_status_cases: a field that nobody knows in a rejected check",
+      "file": "fields.js",
+      "find": "  'obligation.enumerate.rejected[]': ['name', 'code', 'detail'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a list of intents",
+      "model_case": null,
+      "witness": "run_status_cases: an answer whose list of amendments is misspelt",
+      "file": "fields.js",
+      "find": "  'intent.index': ['intents', 'amendments', 'rejected'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in an intent",
+      "model_case": null,
+      "witness": "run_status_cases: a field that nobody knows in an intent",
+      "file": "fields.js",
+      "find": "  'intent.index.intents[]': ['name', 'file', 'statement', 'text', 'owner', 'worker', 'criteria', 'children', 'touches'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in an intent's owner",
+      "model_case": null,
+      "witness": "run_status_cases: a field that nobody knows in an intent's owner",
+      "file": "fields.js",
+      "find": "  'intent.index.intents[].owner': ['id', 'kind'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in an intent's worker",
+      "model_case": null,
+      "witness": "run_status_cases: a field that nobody knows in an intent's worker",
+      "file": "fields.js",
+      "find": "  'intent.index.intents[].worker': ['id', 'kind'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a criterion",
+      "model_case": null,
+      "witness": "run_status_cases: a criterion whose list of unmatched patterns is misspelt",
+      "file": "fields.js",
+      "find": "  'intent.index.intents[].criteria[]': ['id', 'statement', 'gate', 'links', 'condition', 'limit_days', 'not_applicable', 'unmatched', 'scopes'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a criterion's link",
+      "model_case": null,
+      "witness": "run_status_cases: a link whose plan for a check that varies is misspelt",
+      "file": "fields.js",
+      "find": "  'intent.index.intents[].criteria[].links[]': ['binding', 'obligation', 'varying', 'patterns'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a plan for a check that varies",
+      "model_case": null,
+      "witness": "run_status_cases: a field that nobody knows in a plan for a check that varies",
+      "file": "fields.js",
+      "find": "  'intent.index.intents[].criteria[].links[].varying': ['runs', 'agree'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in an amendment",
+      "model_case": null,
+      "witness": "run_status_cases: a field that nobody knows in an amendment",
+      "file": "fields.js",
+      "find": "  'intent.index.amendments[]': ['name', 'intent', 'changes', 'reason', 'granted_by', 'ticket'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a change that an amendment makes",
+      "model_case": null,
+      "witness": "run_status_cases: a field that nobody knows in a change that an amendment makes",
+      "file": "fields.js",
+      "find": "  'intent.index.amendments[].changes[]': ['what', 'from', 'to'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a rejected intent",
+      "model_case": null,
+      "witness": "run_status_cases: a field that nobody knows in a rejected intent",
+      "file": "fields.js",
+      "find": "  'intent.index.rejected[]': ['path', 'code', 'detail'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a run",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-in-a-run (exited) [b71507c1ff61993a]",
+      "file": "fields.js",
+      "find": "  'next': ['program', 'args', 'inputs', 'outputs', 'limits', 'platform', 'tools', 'env', 'cwd'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a run's program",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-in-a-program (exited) [c0c60e151b9b7891]",
+      "file": "fields.js",
+      "find": "  'next.program': ['tool', 'path'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a run's input",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-in-an-input (exited) [fbad4b787c77b712]",
+      "file": "fields.js",
+      "find": "  'next.inputs[]': ['path', 'identity', 'name'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a run's output",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-in-an-output (exited) [cf9626d7b0229804]",
+      "file": "fields.js",
+      "find": "  'next.outputs[]': ['path', 'optional', 'directory'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a run's limits",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-in-limits (exited) [2e24470b2268f9f5]",
+      "file": "fields.js",
+      "find": "  'next.limits': ['wall_ms', 'memory_bytes', 'output_bytes'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a run's platform",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-in-a-platform (exited) [07456cd3a00cc93b]",
+      "file": "fields.js",
+      "find": "  'next.platform': ['os', 'arch', 'libc', 'emulated_on'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a run's tool",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-in-a-tool-of-a-run (exited) [40b5d031f171d0d9]",
+      "file": "fields.js",
+      "find": "  'next.tools[]': ['name', 'digest'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a final",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-in-a-final (exited) [ab16f39ccafa0479]",
+      "file": "fields.js",
+      "find": "  'final': ['verdict', 'reason', 'trusted_base', 'summary', 'attachments', 'strength', 'reach'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in an attachment",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-in-an-attachment (exited) [f8460099262a1758]",
+      "file": "fields.js",
+      "find": "  'final.attachments[]': ['path', 'identity', 'name'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a final's strength",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-in-a-strength (exited) [b5e3fa3513047d84]",
+      "file": "fields.js",
+      "find": "  'final.strength': ['class', 'rank'],\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: `max_reproducibility` is refused",
+      "model_case": null,
+      "witness": "run_check_cases: every-field-of-a-manifest (exited) [0faead374d207537]",
+      "file": "fields.js",
+      "find": "  'manifest.capabilities[]': ['capability', 'granularity', 'text_files', 'determinism', 'platform_independent', 'max_reproducibility', 'comparable_summary', 'strength'],\n",
+      "replace": "  'manifest.capabilities[]': ['capability', 'granularity', 'text_files', 'determinism', 'platform_independent', 'comparable_summary', 'strength'],\n"
+    },
+    {
+      "name": "fields: `touches` is refused",
+      "model_case": null,
+      "witness": "run_status_cases: every field that the protocol names is taken",
+      "file": "fields.js",
+      "find": "  'intent.index.intents[]': ['name', 'file', 'statement', 'text', 'owner', 'worker', 'criteria', 'children', 'touches'],\n",
+      "replace": "  'intent.index.intents[]': ['name', 'file', 'statement', 'text', 'owner', 'worker', 'criteria', 'children'],\n"
+    },
+    {
+      "name": "fields: `cwd` is refused",
+      "model_case": null,
+      "witness": "run_check_cases: every-field-of-a-run (exited) [bd17188800f9182b]",
+      "file": "fields.js",
+      "find": "  'next': ['program', 'args', 'inputs', 'outputs', 'limits', 'platform', 'tools', 'env', 'cwd'],\n",
+      "replace": "  'next': ['program', 'args', 'inputs', 'outputs', 'limits', 'platform', 'tools', 'env'],\n"
+    },
+    {
+      "name": "fields: `summary` is refused",
+      "model_case": null,
+      "witness": "run_check_cases: every-field-of-a-final (exited) [770268e5dc2cba02]",
+      "file": "fields.js",
+      "find": "  'final': ['verdict', 'reason', 'trusted_base', 'summary', 'attachments', 'strength', 'reach'],\n",
+      "replace": "  'final': ['verdict', 'reason', 'trusted_base', 'attachments', 'strength', 'reach'],\n"
+    },
+    {
+      "name": "fields: one that begins with `x-` is refused in a manifest",
+      "model_case": null,
+      "witness": "run_check_cases: every-field-of-a-manifest (exited) [0faead374d207537]",
+      "file": "fields.js",
+      "find": "const EXTENSIBLE = ['manifest', 'manifest.capabilities[]', 'manifest.tools[]'];",
+      "replace": "const EXTENSIBLE = ['manifest.capabilities[]', 'manifest.tools[]'];"
+    },
+    {
+      "name": "fields: one that begins with `x-` is refused in a capability",
+      "model_case": null,
+      "witness": "run_check_cases: every-field-of-a-manifest (exited) [0faead374d207537]",
+      "file": "fields.js",
+      "find": "const EXTENSIBLE = ['manifest', 'manifest.capabilities[]', 'manifest.tools[]'];",
+      "replace": "const EXTENSIBLE = ['manifest', 'manifest.tools[]'];"
+    },
+    {
+      "name": "fields: one that begins with `x-` is refused in a named tool",
+      "model_case": null,
+      "witness": "run_check_cases: every-field-of-a-manifest (exited) [0faead374d207537]",
+      "file": "fields.js",
+      "find": "const EXTENSIBLE = ['manifest', 'manifest.capabilities[]', 'manifest.tools[]'];",
+      "replace": "const EXTENSIBLE = ['manifest', 'manifest.capabilities[]'];"
+    },
+    {
+      "name": "fields: a list is not looked into",
+      "model_case": null,
+      "witness": "run_status_cases: a field that nobody knows in a check",
+      "file": "fields.js",
+      "find": "    if (Array.isArray(value)) found = unknownField(`${place}[]`, inside, `${where}[${name}]`);\n",
+      "replace": "    if (Array.isArray(value)) found = null;\n"
+    },
+    {
+      "name": "fields: only the first item of a list is looked at",
+      "model_case": null,
+      "witness": "run_status_cases: a field that nobody knows, after a check whose files aren't sorted",
+      "file": "fields.js",
+      "find": "    if (Array.isArray(value)) found = unknownField(`${place}[]`, inside, `${where}[${name}]`);\n",
+      "replace": "    if (Array.isArray(value)) found = name === '0' ? unknownField(`${place}[]`, inside, `${where}[${name}]`) : null;\n"
+    },
+    {
+      "name": "fields: an object inside an object is not looked into",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-in-a-program (exited) [c0c60e151b9b7891]",
+      "file": "fields.js",
+      "find": "found = unknownField(`${place}.${name}`, inside, `${where}.${name}`);\n",
+      "replace": "found = Array.isArray(inside) ? unknownField(`${place}.${name}`, inside, `${where}.${name}`) : null;\n"
+    },
+    {
+      "name": "fields: one that begins with `x-` may stand anywhere",
+      "model_case": null,
+      "witness": "run_status_cases: a field `x-` in a check",
+      "file": "fields.js",
+      "find": "name.startsWith('x-') && EXTENSIBLE.includes(place)",
+      "replace": "name.startsWith('x-')"
+    },
+    {
+      "name": "fields: the refusal does not say which item of a list it is",
+      "model_case": null,
+      "witness": "run_status_cases: a field that nobody knows in a check",
+      "file": "fields.js",
+      "find": "`${where}[${name}]`",
+      "replace": "`${where}[]`"
+    },
+    {
+      "name": "fields: the refusal does not name the field",
+      "model_case": null,
+      "witness": "run_status_cases: a field that nobody knows in a check",
+      "file": "fields.js",
+      "find": "holds \\`${name}\\`, a field",
+      "replace": "holds a field"
+    },
+    {
+      "name": "fields: a manifest is not looked at",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-in-a-manifest (exited) [603fb89c93d64a03]",
+      "file": "host-rules.js",
+      "find": "  if (unknownField('manifest', manifest) !== null) return 'bad-manifest';\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: a run is not looked at",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-in-a-run (exited) [b71507c1ff61993a]",
+      "file": "host-rules.js",
+      "find": "  return isObject(run) && unknownField('next', run) === null\n",
+      "replace": "  return isObject(run)\n"
+    },
+    {
+      "name": "fields: a final is not looked at",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-in-a-final (exited) [ab16f39ccafa0479]",
+      "file": "host-rules.js",
+      "find": "  if (unknownField('final', final) !== null) return 'bad-final';\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: an index is not looked at",
+      "model_case": null,
+      "witness": "run_status_cases: an answer whose list of rejected checks is misspelt",
+      "file": "project-status.js",
+      "find": "  if (unknown !== null) throw new Stop('bad-answer', `binding ${binding.name}: ${unknown}`);\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one beside `next` or `final` is passed over",
+      "model_case": null,
+      "witness": "run_check_cases: unknown-field-beside-a-run (exited) [bfd9859c23bc8ffa]",
+      "file": "check.js",
+      "find": "  const names = Object.keys(body);\n",
+      "replace": "  const names = Object.keys(body).filter((name) => ['next', 'final'].includes(name));\n"
+    },
+    {
+      "name": "fields: a manifest's refusal does not say what is wrong",
+      "model_case": null,
+      "witness": "run_status_cases: a field that nobody knows in a manifest",
+      "file": "project-status.js",
+      "find": "unknown === null ? 'the manifest does not have its shape' : `${subject}: ${unknown}`",
+      "replace": "'the manifest does not have its shape'"
+    },
+    {
+      "name": "fields: an index's refusal does not say what is wrong",
+      "model_case": null,
+      "witness": "run_status_cases: an answer whose list of rejected checks is misspelt",
+      "file": "project-status.js",
+      "find": "throw new Stop('bad-answer', `binding ${binding.name}: ${unknown}`);",
+      "replace": "throw new Stop('bad-answer', `binding ${binding.name}`);"
+    },
+    {
+      "name": "fields: the platform of a run is compared before its fields are looked at",
+      "model_case": null,
+      "witness": "run_check_cases: two-faults-unknown-field-and-platform (exited) [1856fadcf7f953a2]",
+      "file": "host-rules.js",
+      "find": "  if (!hasShape(description)) return 'bad-description';\n",
+      "replace": "  if (isObject(description) && identityOf(description.platform ?? null) !== identityOf(check.platform)) return 'platform-mismatch';\n  if (!hasShape(description)) return 'bad-description';\n"
+    },
+    {
+      "name": "fields: the path of an attachment is looked at before a final's fields",
+      "model_case": null,
+      "witness": "run_check_cases: two-faults-unknown-field-and-attachment (exited) [f2a57ba5fffec4db]",
+      "file": "host-rules.js",
+      "find": "  if (unknownField('final', final) !== null) return 'bad-final';\n",
+      "replace": "  if (list(final.attachments).some((kept) => isObject(kept) && isString(kept.path) && !passesPathCheck(kept.path))) return 'bad-path';\n  if (unknownField('final', final) !== null) return 'bad-final';\n"
     }
   ],
   "unit_defects": [

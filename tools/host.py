@@ -406,8 +406,8 @@ def manifest_has_its_shape(manifest) -> bool:
 def description_has_its_shape(run) -> bool:
     def objects(value, *fields):
         return isinstance(value, list) and all(isinstance(v, dict) and all(isinstance(v.get(f), str) for f in fields) for v in value)
-    if not isinstance(run, dict) or message_schemas.unknown_field("next", {name: value for name, value in run.items() if name != "env"}):
-        return False  # a field that nobody knows would go unread (decision 0103); an `env` has a rule of its own
+    if not isinstance(run, dict) or message_schemas.unknown_field("next", run):
+        return False  # a field that nobody knows would go unread (decision 0103)
     program = run.get("program")
     return (isinstance(program, dict) and isinstance(program.get("tool"), str) and isinstance(program.get("path"), str)
             and isinstance(run.get("args"), list) and objects(run.get("inputs"), "path", "identity") and objects(run.get("outputs"), "path")

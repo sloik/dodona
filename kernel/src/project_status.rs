@@ -14,6 +14,7 @@
 //! project file and every claimed file have been read. Every answer, a refusal
 //! included, is one JSON object and the exit status is 0.
 use crate::canonical;
+use crate::fields;
 use crate::host;
 use crate::json::{self, key_order, Value};
 use crate::ledger;
@@ -1138,8 +1139,16 @@ impl Session {
             Err(reason) => {
                 // The reason the session broke with stands, whatever the teardown.
                 let _ = s.close();
-                stop(reason, subject.to_owned())
+                s.not_opened(reason, subject)
             }
+        }
+    }
+    /// The refusal of a session whose provider was not greeted, for `reason`. The words
+    /// name a field in its manifest that nobody knows (decision 0103).
+    fn not_opened<T>(&self, reason: &'static str, subject: &str) -> Step<T> {
+        match fields::unknown("manifest", &self.manifest) {
+            Some(what) if reason == "bad-manifest" => stop(reason, format!("{subject}: {what}")),
+            _ => stop(reason, subject.to_owned()),
         }
     }
 
@@ -1199,10 +1208,11 @@ impl Session {
         )?;
         let m = self.peer.read(Instant::now() + self.wait)?;
         self.note("kernel", &m);
+        self.manifest = m.opt("manifest").cloned().unwrap_or(Value::Null);
         if !manifest_ok(&m) || host::manifest(&m).is_none() {
             return Err("bad-manifest");
         }
-        let manifest = m.get("manifest");
+        let manifest = &self.manifest;
         let strings = ["name", "version", "protocol"]
             .iter()
             .all(|k| manifest.text(k).is_some());
@@ -1212,7 +1222,6 @@ impl Session {
         if expected_name.is_some_and(|name| manifest.text("name") != Some(name)) {
             return Err("provider-mismatch");
         }
-        self.manifest = manifest.clone();
         Ok(())
     }
     /// The request this session sends next, with its own id: "1" for the first.
@@ -1252,6 +1261,18 @@ impl Session {
             return Err("wrong-capability");
         }
         Ok(a.get("body").clone())
+    }
+    /// What this provider lists for `binding`: one request, and its answer, which holds
+    /// the fields that the protocol names for it and no others (decision 0103).
+    fn ask_index(&mut self, binding: &Binding, capability: &str, body: Value) -> Step<Value> {
+        let answer = match self.ask(capability, body) {
+            Ok(answer) => answer,
+            Err(reason) => return stop(reason, format!("{}: {capability}", binding.provider)),
+        };
+        match fields::unknown(capability, &answer) {
+            None => Ok(answer),
+            Some(what) => stop("bad-answer", format!("binding {}: {what}", binding.name)),
+        }
     }
     /// `shutdown`, a second to exit, and every process the provider started
     /// ended, and whether that is confirmed (proc.rs). What it writes after
@@ -1313,7 +1334,7 @@ fn consult(
     granted: &mut Vec<Value>,
 ) -> Step<(Value, Value)> {
     let s = Session::open(input, binding, granted)?;
-    asked_once(s, &binding.provider, capability, body)
+    asked_once(s, binding, capability, body)
 }
 
 /// One request on an open session, then the session closed. An answer read
@@ -1321,18 +1342,16 @@ fn consult(
 /// command is refused with `teardown`. A reason the session broke with stands.
 fn asked_once(
     mut s: Session,
-    provider: &str,
+    binding: &Binding,
     capability: &str,
     body: Value,
 ) -> Step<(Value, Value)> {
-    let answer = s.ask(capability, body);
+    let answer = s.ask_index(binding, capability, body);
     let ended = s.close();
-    match answer {
-        Ok(body) => match ended {
-            Ok(()) => Ok((body, std::mem::replace(&mut s.manifest, Value::Null))),
-            Err(teardown) => stop("teardown", format!("{provider}: {capability}: {teardown}")),
-        },
-        Err(reason) => stop(reason, format!("{provider}: {capability}")),
+    let answer = answer?;
+    match ended {
+        Ok(()) => Ok((answer, std::mem::replace(&mut s.manifest, Value::Null))),
+        Err(teardown) => stop("teardown", format!("{}: {capability}: {teardown}", binding.provider)),
     }
 }
 
@@ -1348,12 +1367,12 @@ fn consult_and_keep(
     granted: &mut Vec<Value>,
 ) -> Step<(Value, Session)> {
     let mut s = Session::open(input, binding, granted)?;
-    match s.ask(capability, body) {
-        Ok(body) => Ok((body, s)),
-        Err(reason) => {
+    match s.ask_index(binding, capability, body) {
+        Ok(answer) => Ok((answer, s)),
+        Err(refused) => {
             // The reason the session broke with stands, whatever the teardown.
             let _ = s.close();
-            stop(reason, format!("{}: {capability}", binding.provider))
+            Err(refused)
         }
     }
 }
@@ -3213,11 +3232,12 @@ mod run_cli_tests {
         };
         let reply =
             b"{\"type\":\"result\",\"id\":\"1\",\"capability\":\"intent.index\",\"body\":{}}\n";
+        let binding = Binding { name: "b".into(), provider: "p".into(), capabilities: vec![], patterns: vec![] };
         let ask = |role: &str, script: &[u8]| {
             let tree = proc::testing::tree(role);
             let peer = Peer::scripted(tree, script, Default::default(), host::MAX_LINE, true);
             let session = Session::on(&input, peer, Log::drain(std::io::empty(), 0));
-            asked_once(session, "p", "intent.index", json::object(vec![]))
+            asked_once(session, &binding, "intent.index", json::object(vec![]))
         };
         assert!(ask("consult-good", reply).is_ok());
         let _planted = proc::testing::unconfirm("stand-in-consult-torn");
@@ -5854,17 +5874,18 @@ mod run_input {
                 pass_back(&mut ch, &mut check, 1, Value::Object(vec![])).unwrap();
                 answer(&mut ch, &mut check, Path::new("."))
             };
-            // A rank below the ceiling is kept exactly, fields the rules do not read included.
-            let lower = r#"{"final":{"verdict":"failed","strength":{"class":"model","rank":"sampled","note":"n"}}}"#;
+            // A rank below the ceiling is kept exactly.
+            let lower = r#"{"final":{"verdict":"failed","strength":{"class":"model","rank":"sampled"}}}"#;
             match after_one_run(lower) {
                 Ok(Answer::Verdict { verdict, strength, .. }) => {
                     assert_eq!(verdict, "failed");
-                    assert_eq!(strength.text("rank"), Some("sampled"));
-                    assert_eq!(strength.text("class"), Some("model"));
-                    assert_eq!(strength.text("note"), Some("n"));
+                    assert_eq!(json::encode(&strength), r#"{"class":"model","rank":"sampled"}"#);
                 }
                 other => panic!("{other:?}"),
             }
+            // A strength that holds a field nobody knows is refused, not kept without it (decision 0103).
+            let noted = r#"{"final":{"verdict":"failed","strength":{"class":"model","rank":"sampled","note":"n"}}}"#;
+            assert_eq!(after_one_run(noted), Ok(Answer::Refused("bad-final")));
             // A strength the rules refuse gives no verdict, so none is kept.
             let above = r#"{"final":{"verdict":"passed","strength":{"class":"model","rank":"exhaustive"}}}"#;
             assert_eq!(after_one_run(above), Ok(Answer::Refused("strength-above-ceiling")));

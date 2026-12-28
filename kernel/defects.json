@@ -1971,8 +1971,8 @@
       "witness": "host-check-judge: manifest-without-tools (exited) [a7515b6c56545e58]",
       "model_case": null,
       "file": "src/host.rs",
-      "find": "    let manifest = m.opt(\"manifest\")?;\n    if !objects_with(manifest.opt(\"capabilities\"), &[\"capability\"]) {\n",
-      "replace": "    let mut whole = m.opt(\"manifest\")?.clone();\n    if let Value::Object(members) = &mut whole {\n        if !members.iter().any(|(key, _)| key == \"tools\") {\n            members.push((\"tools\".to_owned(), Value::Array(Vec::new())));\n        }\n    }\n    let manifest = &whole;\n    if !objects_with(manifest.opt(\"capabilities\"), &[\"capability\"]) {\n"
+      "find": "    let manifest = m.opt(\"manifest\")?;\n    if fields::unknown(\"manifest\", manifest).is_some() {\n",
+      "replace": "    let mut whole = m.opt(\"manifest\")?.clone();\n    if let Value::Object(members) = &mut whole {\n        if !members.iter().any(|(key, _)| key == \"tools\") {\n            members.push((\"tools\".to_owned(), Value::Array(Vec::new())));\n        }\n    }\n    let manifest = &whole;\n    if fields::unknown(\"manifest\", manifest).is_some() {\n"
     },
     {
       "name": "host executor: a report ended by CR LF taken",
@@ -2322,8 +2322,8 @@
       "name": "status step 5: a manifest whose version is not a string is taken",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "        let m = self.peer.read(Instant::now() + self.wait)?;\n        self.note(\"kernel\", &m);\n        if !manifest_ok(&m) || host::manifest(&m).is_none() {",
-      "replace": "        let mut m = self.peer.read(Instant::now() + self.wait)?;\n        self.note(\"kernel\", &m);\n        if let Some(manifest) = m.opt_mut(\"manifest\") {\n            if let Some(version @ Value::Number(_)) = manifest.opt_mut(\"version\") {\n                *version = json::string(\"0.0.0\");\n            }\n        }\n        if !manifest_ok(&m) || host::manifest(&m).is_none() {",
+      "find": "        let m = self.peer.read(Instant::now() + self.wait)?;\n        self.note(\"kernel\", &m);\n        self.manifest = ",
+      "replace": "        let mut m = self.peer.read(Instant::now() + self.wait)?;\n        self.note(\"kernel\", &m);\n        if let Some(manifest) = m.opt_mut(\"manifest\") {\n            if let Some(version @ Value::Number(_)) = manifest.opt_mut(\"version\") {\n                *version = json::string(\"0.0.0\");\n            }\n        }\n        self.manifest = ",
       "witness": "status-judge: a manifest whose version is a number"
     },
     {
@@ -3916,8 +3916,8 @@
       "model_case": null,
       "witness": "host-check-judge: declares-inputs (exited) [eff778e510ca7759]",
       "file": "src/host.rs",
-      "find": "    if body.opt(\"declared\").is_some() {\n        return None;\n    }\n",
-      "replace": ""
+      "find": "    let [(name, said)] = fields.as_slice() else { return None };\n",
+      "replace": "    let read: Vec<_> = fields.iter().filter(|(name, _)| name != \"declared\").collect();\n    let [(name, said)] = read.as_slice() else { return None };\n"
     },
     {
       "name": "status: not_applicable left out of the baseline",
@@ -6782,6 +6782,422 @@
       "file": "src/acts.rs",
       "find": "matches!((group(a), group(w)), (Some(x), Some(y)) if x != y);",
       "replace": "match (group(a), group(w)) {\n        (Some(x), Some(y)) => x != y,\n        (None, Some(_)) => a.opt(\"make\").is_none(),\n        _ => false,\n    };"
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a manifest",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-in-a-manifest (exited) [603fb89c93d64a03]",
+      "file": "src/fields.rs",
+      "find": "    (\"manifest\", &[\"protocol\", \"name\", \"version\", \"capabilities\", \"tools\", \"trusted_base\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a capability",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-in-a-capability (exited) [112c25940fccfbe1]",
+      "file": "src/fields.rs",
+      "find": "    (\"manifest.capabilities[]\", &[\"capability\", \"granularity\", \"text_files\", \"determinism\", \"platform_independent\", \"max_reproducibility\", \"comparable_summary\", \"strength\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a manifest's strength",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-in-a-declared-strength (exited) [718bde3857be5f2d]",
+      "file": "src/fields.rs",
+      "find": "    (\"manifest.capabilities[].strength\", &[\"class\", \"rank\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a named tool",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-in-a-named-tool (exited) [b0d4dc12171b11f2]",
+      "file": "src/fields.rs",
+      "find": "    (\"manifest.tools[]\", &[\"name\", \"constraint\", \"in_project\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in an index of definitions",
+      "model_case": null,
+      "witness": "status-judge: a field that nobody knows in an index of definitions",
+      "file": "src/fields.rs",
+      "find": "    (\"definition.index\", &[\"definitions\", \"rejected\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a definition",
+      "model_case": null,
+      "witness": "status-judge: a field that nobody knows in a definition",
+      "file": "src/fields.rs",
+      "find": "    (\"definition.index.definitions[]\", &[\"name\", \"identity\", \"depends_on\", \"granularity\", \"files\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a rejected definition",
+      "model_case": null,
+      "witness": "status-judge: a field that nobody knows in a rejected definition",
+      "file": "src/fields.rs",
+      "find": "    (\"definition.index.rejected[]\", &[\"path\", \"code\", \"detail\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a list of checks",
+      "model_case": null,
+      "witness": "status-judge: an answer whose list of rejected checks is misspelt",
+      "file": "src/fields.rs",
+      "find": "    (\"obligation.enumerate\", &[\"obligations\", \"rejected\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a check",
+      "model_case": null,
+      "witness": "status-judge: a field that nobody knows in a check",
+      "file": "src/fields.rs",
+      "find": "    (\"obligation.enumerate.obligations[]\", &[\"name\", \"kind\", \"specified_by\", \"targets\", \"expect\", \"defect_of\", \"config\", \"inputs\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a rejected check",
+      "model_case": null,
+      "witness": "status-judge: a field that nobody knows in a rejected check",
+      "file": "src/fields.rs",
+      "find": "    (\"obligation.enumerate.rejected[]\", &[\"name\", \"code\", \"detail\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a list of intents",
+      "model_case": null,
+      "witness": "status-judge: an answer whose list of amendments is misspelt",
+      "file": "src/fields.rs",
+      "find": "    (\"intent.index\", &[\"intents\", \"amendments\", \"rejected\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in an intent",
+      "model_case": null,
+      "witness": "status-judge: a field that nobody knows in an intent",
+      "file": "src/fields.rs",
+      "find": "    (\"intent.index.intents[]\", &[\"name\", \"file\", \"statement\", \"text\", \"owner\", \"worker\", \"criteria\", \"children\", \"touches\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in an intent's owner",
+      "model_case": null,
+      "witness": "status-judge: a field that nobody knows in an intent's owner",
+      "file": "src/fields.rs",
+      "find": "    (\"intent.index.intents[].owner\", &[\"id\", \"kind\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in an intent's worker",
+      "model_case": null,
+      "witness": "status-judge: a field that nobody knows in an intent's worker",
+      "file": "src/fields.rs",
+      "find": "    (\"intent.index.intents[].worker\", &[\"id\", \"kind\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a criterion",
+      "model_case": null,
+      "witness": "status-judge: a criterion whose list of unmatched patterns is misspelt",
+      "file": "src/fields.rs",
+      "find": "    (\"intent.index.intents[].criteria[]\", &[\"id\", \"statement\", \"gate\", \"links\", \"condition\", \"limit_days\", \"not_applicable\", \"unmatched\", \"scopes\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a criterion's link",
+      "model_case": null,
+      "witness": "status-judge: a link whose plan for a check that varies is misspelt",
+      "file": "src/fields.rs",
+      "find": "    (\"intent.index.intents[].criteria[].links[]\", &[\"binding\", \"obligation\", \"varying\", \"patterns\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a plan for a check that varies",
+      "model_case": null,
+      "witness": "status-judge: a field that nobody knows in a plan for a check that varies",
+      "file": "src/fields.rs",
+      "find": "    (\"intent.index.intents[].criteria[].links[].varying\", &[\"runs\", \"agree\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in an amendment",
+      "model_case": null,
+      "witness": "status-judge: a field that nobody knows in an amendment",
+      "file": "src/fields.rs",
+      "find": "    (\"intent.index.amendments[]\", &[\"name\", \"intent\", \"changes\", \"reason\", \"granted_by\", \"ticket\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a change that an amendment makes",
+      "model_case": null,
+      "witness": "status-judge: a field that nobody knows in a change that an amendment makes",
+      "file": "src/fields.rs",
+      "find": "    (\"intent.index.amendments[].changes[]\", &[\"what\", \"from\", \"to\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a rejected intent",
+      "model_case": null,
+      "witness": "status-judge: a field that nobody knows in a rejected intent",
+      "file": "src/fields.rs",
+      "find": "    (\"intent.index.rejected[]\", &[\"path\", \"code\", \"detail\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a run",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-in-a-run (exited) [b71507c1ff61993a]",
+      "file": "src/fields.rs",
+      "find": "    (\"next\", &[\"program\", \"args\", \"inputs\", \"outputs\", \"limits\", \"platform\", \"tools\", \"env\", \"cwd\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a run's program",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-in-a-program (exited) [c0c60e151b9b7891]",
+      "file": "src/fields.rs",
+      "find": "    (\"next.program\", &[\"tool\", \"path\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a run's input",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-in-an-input (exited) [fbad4b787c77b712]",
+      "file": "src/fields.rs",
+      "find": "    (\"next.inputs[]\", &[\"path\", \"identity\", \"name\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a run's output",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-in-an-output (exited) [cf9626d7b0229804]",
+      "file": "src/fields.rs",
+      "find": "    (\"next.outputs[]\", &[\"path\", \"optional\", \"directory\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a run's limits",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-in-limits (exited) [2e24470b2268f9f5]",
+      "file": "src/fields.rs",
+      "find": "    (\"next.limits\", &[\"wall_ms\", \"memory_bytes\", \"output_bytes\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a run's platform",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-in-a-platform (exited) [07456cd3a00cc93b]",
+      "file": "src/fields.rs",
+      "find": "    (\"next.platform\", &[\"os\", \"arch\", \"libc\", \"emulated_on\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a run's tool",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-in-a-tool-of-a-run (exited) [40b5d031f171d0d9]",
+      "file": "src/fields.rs",
+      "find": "    (\"next.tools[]\", &[\"name\", \"digest\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a final",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-in-a-final (exited) [ab16f39ccafa0479]",
+      "file": "src/fields.rs",
+      "find": "    (\"final\", &[\"verdict\", \"reason\", \"trusted_base\", \"summary\", \"attachments\", \"strength\", \"reach\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in an attachment",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-in-an-attachment (exited) [f8460099262a1758]",
+      "file": "src/fields.rs",
+      "find": "    (\"final.attachments[]\", &[\"path\", \"identity\", \"name\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: one that nobody knows is passed over in a final's strength",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-in-a-strength (exited) [b5e3fa3513047d84]",
+      "file": "src/fields.rs",
+      "find": "    (\"final.strength\", &[\"class\", \"rank\"]),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: `max_reproducibility` is refused",
+      "model_case": null,
+      "witness": "host-check-judge: every-field-of-a-manifest (exited) [0faead374d207537]",
+      "file": "src/fields.rs",
+      "find": "    (\"manifest.capabilities[]\", &[\"capability\", \"granularity\", \"text_files\", \"determinism\", \"platform_independent\", \"max_reproducibility\", \"comparable_summary\", \"strength\"]),\n",
+      "replace": "    (\"manifest.capabilities[]\", &[\"capability\", \"granularity\", \"text_files\", \"determinism\", \"platform_independent\", \"comparable_summary\", \"strength\"]),\n"
+    },
+    {
+      "name": "fields: `touches` is refused",
+      "model_case": null,
+      "witness": "status-judge: every field that the protocol names is taken",
+      "file": "src/fields.rs",
+      "find": "    (\"intent.index.intents[]\", &[\"name\", \"file\", \"statement\", \"text\", \"owner\", \"worker\", \"criteria\", \"children\", \"touches\"]),\n",
+      "replace": "    (\"intent.index.intents[]\", &[\"name\", \"file\", \"statement\", \"text\", \"owner\", \"worker\", \"criteria\", \"children\"]),\n"
+    },
+    {
+      "name": "fields: `cwd` is refused",
+      "model_case": null,
+      "witness": "host-check-judge: every-field-of-a-run (exited) [bd17188800f9182b]",
+      "file": "src/fields.rs",
+      "find": "    (\"next\", &[\"program\", \"args\", \"inputs\", \"outputs\", \"limits\", \"platform\", \"tools\", \"env\", \"cwd\"]),\n",
+      "replace": "    (\"next\", &[\"program\", \"args\", \"inputs\", \"outputs\", \"limits\", \"platform\", \"tools\", \"env\"]),\n"
+    },
+    {
+      "name": "fields: `summary` is refused",
+      "model_case": null,
+      "witness": "host-check-judge: every-field-of-a-final (exited) [770268e5dc2cba02]",
+      "file": "src/fields.rs",
+      "find": "    (\"final\", &[\"verdict\", \"reason\", \"trusted_base\", \"summary\", \"attachments\", \"strength\", \"reach\"]),\n",
+      "replace": "    (\"final\", &[\"verdict\", \"reason\", \"trusted_base\", \"attachments\", \"strength\", \"reach\"]),\n"
+    },
+    {
+      "name": "fields: one that begins with `x-` is refused in a manifest",
+      "model_case": null,
+      "witness": "host-check-judge: every-field-of-a-manifest (exited) [0faead374d207537]",
+      "file": "src/fields.rs",
+      "find": "const EXTENSIBLE: [&str; 3] = [\"manifest\", \"manifest.capabilities[]\", \"manifest.tools[]\"];",
+      "replace": "const EXTENSIBLE: [&str; 2] = [\"manifest.capabilities[]\", \"manifest.tools[]\"];"
+    },
+    {
+      "name": "fields: one that begins with `x-` is refused in a capability",
+      "model_case": null,
+      "witness": "host-check-judge: every-field-of-a-manifest (exited) [0faead374d207537]",
+      "file": "src/fields.rs",
+      "find": "const EXTENSIBLE: [&str; 3] = [\"manifest\", \"manifest.capabilities[]\", \"manifest.tools[]\"];",
+      "replace": "const EXTENSIBLE: [&str; 2] = [\"manifest\", \"manifest.tools[]\"];"
+    },
+    {
+      "name": "fields: one that begins with `x-` is refused in a named tool",
+      "model_case": null,
+      "witness": "host-check-judge: every-field-of-a-manifest (exited) [0faead374d207537]",
+      "file": "src/fields.rs",
+      "find": "const EXTENSIBLE: [&str; 3] = [\"manifest\", \"manifest.capabilities[]\", \"manifest.tools[]\"];",
+      "replace": "const EXTENSIBLE: [&str; 2] = [\"manifest\", \"manifest.capabilities[]\"];"
+    },
+    {
+      "name": "fields: a list is not looked into",
+      "model_case": null,
+      "witness": "status-judge: a field that nobody knows in a check",
+      "file": "src/fields.rs",
+      "find": "        Value::Array(items) => {\n            return items.iter().enumerate().find_map(|(at, item)| {\n                first_unknown(&format!(\"{place}[]\"), &format!(\"{stands}[{at}]\"), item)\n            })\n        }\n",
+      "replace": "        Value::Array(_) => return None,\n"
+    },
+    {
+      "name": "fields: only the first item of a list is looked at",
+      "model_case": null,
+      "witness": "status-judge: a field that nobody knows, after a check whose files aren't sorted",
+      "file": "src/fields.rs",
+      "find": "items.iter().enumerate().find_map(",
+      "replace": "items.iter().enumerate().take(1).find_map("
+    },
+    {
+      "name": "fields: an object inside an object is not looked into",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-in-a-program (exited) [c0c60e151b9b7891]",
+      "file": "src/fields.rs",
+      "find": "        if names.contains(&name.as_str()) {\n",
+      "replace": "        if matches!(inside, Value::Object(_)) && names.contains(&name.as_str()) {\n            None\n        } else if names.contains(&name.as_str()) {\n"
+    },
+    {
+      "name": "fields: one that begins with `x-` may stand anywhere",
+      "model_case": null,
+      "witness": "status-judge: a field `x-` in a check",
+      "file": "src/fields.rs",
+      "find": "name.starts_with(\"x-\") && EXTENSIBLE.contains(&place)",
+      "replace": "name.starts_with(\"x-\")"
+    },
+    {
+      "name": "fields: the refusal does not say which item of a list it is",
+      "model_case": null,
+      "witness": "status-judge: a field that nobody knows in a check",
+      "file": "src/fields.rs",
+      "find": "find_map(|(at, item)| {\n                first_unknown(&format!(\"{place}[]\"), &format!(\"{stands}[{at}]\"), item)",
+      "replace": "find_map(|(_, item)| {\n                first_unknown(&format!(\"{place}[]\"), &format!(\"{stands}[]\"), item)"
+    },
+    {
+      "name": "fields: the refusal does not name the field",
+      "model_case": null,
+      "witness": "status-judge: a field that nobody knows in a check",
+      "file": "src/fields.rs",
+      "find": "holds `{name}`, a field",
+      "replace": "holds a field"
+    },
+    {
+      "name": "fields: a manifest is not looked at",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-in-a-manifest (exited) [603fb89c93d64a03]",
+      "file": "src/host.rs",
+      "find": "    if fields::unknown(\"manifest\", manifest).is_some() {\n        return None;\n    }\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: a run is not looked at",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-in-a-run (exited) [b71507c1ff61993a]",
+      "file": "src/host.rs",
+      "find": "        && fields::unknown(\"next\", run).is_none()\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: a final is not looked at",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-in-a-final (exited) [ab16f39ccafa0479]",
+      "file": "src/host.rs",
+      "find": "        && fields::unknown(\"final\", f).is_none()\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: an index is not looked at",
+      "model_case": null,
+      "witness": "status-judge: an answer whose list of rejected checks is misspelt",
+      "file": "src/project_status.rs",
+      "find": "            Some(what) => stop(\"bad-answer\", format!(\"binding {}: {what}\", binding.name)),\n",
+      "replace": "            Some(_) => Ok(answer),\n"
+    },
+    {
+      "name": "fields: one beside `next` or `final` is passed over",
+      "model_case": null,
+      "witness": "host-check-judge: unknown-field-beside-a-run (exited) [bfd9859c23bc8ffa]",
+      "file": "src/host.rs",
+      "find": "    let [(name, said)] = fields.as_slice() else { return None };\n",
+      "replace": "    let read: Vec<_> = fields.iter().filter(|(name, _)| name == \"next\" || name == \"final\").collect();\n    let [(name, said)] = read.as_slice() else { return None };\n"
+    },
+    {
+      "name": "fields: a manifest's refusal does not say what is wrong",
+      "model_case": null,
+      "witness": "status-judge: a field that nobody knows in a manifest",
+      "file": "src/project_status.rs",
+      "find": "            Some(what) if reason == \"bad-manifest\" => stop(reason, format!(\"{subject}: {what}\")),\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: an index's refusal does not say what is wrong",
+      "model_case": null,
+      "witness": "status-judge: an answer whose list of rejected checks is misspelt",
+      "file": "src/project_status.rs",
+      "find": "            Some(what) => stop(\"bad-answer\", format!(\"binding {}: {what}\", binding.name)),\n",
+      "replace": "            Some(_) => stop(\"bad-answer\", format!(\"binding {}\", binding.name)),\n"
+    },
+    {
+      "name": "fields: the platform of a run is compared before its fields are looked at",
+      "model_case": null,
+      "witness": "host-check-judge: two-faults-unknown-field-and-platform (exited) [1856fadcf7f953a2]",
+      "file": "src/host.rs",
+      "find": "    if !described(run) {\n        return Some(\"bad-description\");\n    }\n",
+      "replace": "    if matches!(run, Value::Object(_)) && !same(run.opt(\"platform\"), Some(&g.platform)) {\n        return Some(\"platform-mismatch\");\n    }\n    if !described(run) {\n        return Some(\"bad-description\");\n    }\n"
+    },
+    {
+      "name": "fields: the path of an attachment is looked at before a final's fields",
+      "model_case": null,
+      "witness": "host-check-judge: two-faults-unknown-field-and-attachment (exited) [f2a57ba5fffec4db]",
+      "file": "src/host.rs",
+      "find": "    let shaped = matches!(f, Value::Object(_))\n        && fields::unknown(\"final\", f).is_none()\n",
+      "replace": "    if let Some(Value::Array(kept)) = f.opt(\"attachments\") {\n        if kept.iter().any(|a| a.text(\"path\").is_some_and(|path| !passes(path))) {\n            return Err(\"bad-path\");\n        }\n    }\n    let shaped = matches!(f, Value::Object(_))\n        && fields::unknown(\"final\", f).is_none()\n"
     }
   ],
   "unit_defects": [
@@ -6893,8 +7309,8 @@
     {
       "name": "teardown: a status answer stands after its provider could not be confirmed gone",
       "file": "src/project_status.rs",
-      "find": "            Err(teardown) => stop(\"teardown\", format!(\"{provider}: {capability}: {teardown}\")),",
-      "replace": "            Err(_) => Ok((body, std::mem::replace(&mut s.manifest, Value::Null))),",
+      "find": "        Err(teardown) => stop(\"teardown\", format!(\"{}: {capability}: {teardown}\", binding.provider)),\n",
+      "replace": "        Err(_) => Ok((answer, std::mem::replace(&mut s.manifest, Value::Null))),\n",
       "unit_witness": "project_status::run_cli_tests::a_status_answer_is_teardown_when_its_provider_is_not_confirmed_gone"
     },
     {

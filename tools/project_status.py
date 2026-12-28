@@ -308,15 +308,12 @@ def session(root: pathlib.Path, site: dict, binding: dict):
 
 def ask(sess, capability: str, body: dict) -> dict:
     try:
-        return sess.ask(capability, body)
+        answer = sess.ask(capability, body)
     except host.Refused as err:
         raise Stop(str(err), capability) from None
-
-
-def refuse_unknown(capability: str, binding: str, body: dict) -> None:
-    """An answer holds the fields that its schema names, and no others (decision 0103)."""
-    if unknown := message_schemas.unknown_field(capability, body):
-        raise Stop("bad-answer", f"binding {binding}: {unknown}")
+    if unknown := message_schemas.unknown_field(capability, answer):  # decision 0103
+        raise Stop("bad-answer", f"binding {body['binding']}: {unknown}")
+    return answer
 
 
 def code_digest(root: pathlib.Path, paths: list[str]) -> str:
@@ -347,7 +344,6 @@ def definitions_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
             body = ask(sess, "definition.index", {"binding": name, "files": files})
         finally:
             sess.close()
-        refuse_unknown("definition.index", name, body)
         definitions, rejected = body.get("definitions"), body.get("rejected")
         if not isinstance(definitions, list) or not isinstance(rejected, list) or not all(
             isinstance(d, dict) and isinstance(d.get("name"), str) and d["name"]
@@ -422,7 +418,6 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
             KEEP_OPEN[binding["name"]] = sess  # a run command checks with this same session: the provider cannot change
         else:
             sess.close()
-        refuse_unknown("obligation.enumerate", binding["name"], body)
         items, rejected = body.get("obligations"), body.get("rejected", [])
         # Each rule over every obligation of the answer, before the next rule.
         if not isinstance(items, list) or not isinstance(rejected, list) \
@@ -569,7 +564,6 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
             body = ask(sess, "intent.index", {"binding": binding["name"], "files": claims[binding["name"]], "obligations": listed})
         finally:
             sess.close()
-        refuse_unknown("intent.index", binding["name"], body)
         items, rejected = body.get("intents"), body.get("rejected", [])
         amendments = body.get("amendments", [])
         if not isinstance(items, list) or not isinstance(rejected, list) or not isinstance(amendments, list) \

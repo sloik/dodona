@@ -94093,7 +94093,8 @@
    "name": "a manifest whose constraint for a tool is misspelt",
    "why": "Decision 0103. The provider can't use version 1.2.3 and says so as `constrain`. Read past, that would set no limit, and the pass would count.",
    "expect": {
-    "refused": "bad-manifest"
+    "refused": "bad-manifest",
+    "names": "manifest.tools[0] holds `constrain`"
    }
   },
   {
@@ -94514,7 +94515,8 @@
    "name": "an answer whose list of rejected checks is misspelt",
    "why": "Decision 0103. The provider gives no check for o3 and says so as `rejectd`. Read past, the report would name nothing that is missing, and the project would be `passed`.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "obligation.enumerate holds `rejectd`"
    }
   },
   {
@@ -94935,7 +94937,8 @@
    "name": "an answer whose list of rejected intents is misspelt",
    "why": "Decision 0103. The provider couldn't read an intent and says so as `rejectd`. Read past, the project would be `passed` without that intent.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "intent.index holds `rejectd`"
    }
   },
   {
@@ -95365,7 +95368,8 @@
    "name": "an answer whose list of amendments is misspelt",
    "why": "Decision 0103. One of these changes was never granted. Read past, `amendment` would name no change at all, and nothing would hold the project back.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "intent.index holds `amendment`"
    }
   },
   {
@@ -95783,7 +95787,8 @@
    "name": "a criterion whose list of unmatched patterns is misspelt",
    "why": "Decision 0103. No check fits the pattern `o7*`, and the provider says so as `unmatchd`. Read past, the project would be `passed` without that check.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "intent.index.intents[0].criteria[0] holds `unmatchd`"
    }
   },
   {
@@ -96202,7 +96207,8 @@
    "name": "a criterion whose evidence links that aren't applicable are misspelt",
    "why": "Decision 0103. The intent leaves out a kind of evidence. Read past, `not_aplicable` would raise no doubt about it.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "intent.index.intents[0].criteria[0] holds `not_aplicable`"
    }
   },
   {
@@ -96622,7 +96628,8 @@
    "name": "a link whose plan for a check that varies is misspelt",
    "why": "Decision 0103. The criterion asks for three runs, of which two must agree, and says so as `varyng`. Read past, the one pass in the ledger would do.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "intent.index.intents[0].criteria[0].links[0] holds `varyng`"
    }
   },
   {
@@ -97041,7 +97048,8 @@
    "name": "a field that nobody knows in a manifest",
    "why": "Decision 0103. The provider takes something for granted, under a name that no report would show.",
    "expect": {
-    "refused": "bad-manifest"
+    "refused": "bad-manifest",
+    "names": "manifest holds `assumptions`"
    }
   },
   {
@@ -97458,7 +97466,8 @@
    "name": "a field that nobody knows in a capability",
    "why": "Decision 0103. A misspelt field of a capability says nothing to a kernel.",
    "expect": {
-    "refused": "bad-manifest"
+    "refused": "bad-manifest",
+    "names": "manifest.capabilities[1] holds `max_reproducability`"
    }
   },
   {
@@ -97875,7 +97884,8 @@
    "name": "a field that nobody knows in a manifest's strength",
    "why": "Decision 0103. The provider limits what its results show, under a name that no report would show.",
    "expect": {
-    "refused": "bad-manifest"
+    "refused": "bad-manifest",
+    "names": "manifest.capabilities[1].strength holds `up_to`"
    }
   },
   {
@@ -98297,7 +98307,8 @@
    "name": "a field that nobody knows in an index of definitions",
    "why": "Decision 0103. The provider couldn't read a file, and says it under a name that nobody reads.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "definition.index holds `incomplete`"
    }
   },
   {
@@ -98714,7 +98725,8 @@
    "name": "a field that nobody knows in a definition",
    "why": "Decision 0103. The provider read only a part of this definition, and says it under a name that nobody reads.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "definition.index.definitions[0] holds `partial`"
    }
   },
   {
@@ -99131,7 +99143,8 @@
    "name": "a field that nobody knows in a check",
    "why": "Decision 0103. The provider says that this check's result varies, under a name that nobody reads. One pass would do.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "obligation.enumerate.obligations[0] holds `flaky`"
    }
   },
   {
@@ -99548,7 +99561,8 @@
    "name": "a field that nobody knows in an intent",
    "why": "Decision 0103. The intent has a date that no kernel would watch.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "intent.index.intents[0] holds `due`"
    }
   },
   {
@@ -99965,7 +99979,8 @@
    "name": "a field that nobody knows in an intent's owner",
    "why": "Decision 0103. The provider names who may stand in for the owner, and no kernel would ask them.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "intent.index.intents[0].owner holds `deputy`"
    }
   },
   {
@@ -100382,7 +100397,8 @@
    "name": "a field that nobody knows in an intent's worker",
    "why": "Decision 0103. The provider names who else did the work, and no kernel would keep them from judging it.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "intent.index.intents[0].worker holds `team`"
    }
   },
   {
@@ -100807,7 +100823,8 @@
    "name": "a field that nobody knows in a plan for a check that varies",
    "why": "Decision 0103. The plan names the seeds to use, and no kernel would use them.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "intent.index.intents[0].criteria[0].links[0].varying holds `seeds`"
    }
   },
   {
@@ -101226,7 +101243,8 @@
    "name": "a field that nobody knows in an amendment",
    "why": "Decision 0103. The change was granted for a time, and no kernel would end it.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "intent.index.amendments[0] holds `expires`"
    }
   },
   {
@@ -101645,7 +101663,8 @@
    "name": "a field that nobody knows in a change that an amendment makes",
    "why": "Decision 0103. The change was granted for a time, and no kernel would end it.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "intent.index.amendments[0].changes[0] holds `until`"
    }
   },
   {
@@ -102067,7 +102086,8 @@
    "name": "a field that nobody knows in a rejected check",
    "why": "Decision 0103. Without `line` this answer is taken, and the report lists o3.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "obligation.enumerate.rejected[0] holds `line`"
    }
   },
   {
@@ -102490,7 +102510,8 @@
    "name": "a field that nobody knows in a rejected definition",
    "why": "Decision 0103. Without `line` the reason is `definition-index-incomplete`, as the case after this one shows.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "definition.index.rejected[0] holds `line`"
    }
   },
   {
@@ -103335,7 +103356,8 @@
    "name": "a field that nobody knows in a rejected intent",
    "why": "Decision 0103. Without `line` the reason is `intent-unreadable`, as the case after this one shows.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "intent.index.rejected[0] holds `line`"
    }
   },
   {
@@ -104176,7 +104198,8 @@
    "name": "a field `x-` in a check",
    "why": "Decision 0103. A field `x-` may stand in a manifest, a capability and a named tool, and nowhere else.",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "obligation.enumerate.obligations[0] holds `x-note`"
    }
   },
   {
@@ -104593,7 +104616,8 @@
    "name": "a field that nobody knows, after a check whose files aren't sorted",
    "why": "Decision 0103. The fields of the whole answer belong to its shape, which is looked at before any list of files (`bad-inputs`).",
    "expect": {
-    "refused": "bad-answer"
+    "refused": "bad-answer",
+    "names": "obligation.enumerate.obligations[2] holds `flaky`"
    }
   }
  ]

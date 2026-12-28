@@ -233,7 +233,7 @@ impl Resumable<'_> {
                 Err("closed" | "deadline") => ended = s.close(),
                 Err(reason) => {
                     let _ = s.close();
-                    return stop(reason, CAPABILITY);
+                    return s.not_opened(reason, CAPABILITY);
                 }
             }
         }
