@@ -38,7 +38,7 @@ a case whose records cannot be observed: a transcript, run record or
 process-id file that is not a regular file the judge created, too large, or
 malformed; a missing transcript or process id, except for the cases whose
 curated expectation is a refusal before the provider starts (outcome
-`refused`, reason `bad-input` or `unknown-file`, zero runs: ten cases), where
+`refused`, reason `bad-input` or `unknown-file`, zero runs), where
 the provider must never have been started; this is read from the curated case,
 never from the answer. An empty run record, created by the judge, proves that
 no run was given. The host reads its standard input from a private regular

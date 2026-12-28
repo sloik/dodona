@@ -17704,7 +17704,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     """The host-check judge (tools/run_check_cases.py) judges only an answer the host completed with exit 0 (issue 41).
     A host that exited other than 0 after printing a valid refusal, could not start or ran out of time, printed no
     JSON object, or left records that cannot be read is unfinished, never a match or a mismatch. A completed wrong
-    answer is a mismatch named in `rejected` by its label and content digest. Only the ten curated preflight refusals
+    answer is a mismatch named in `rejected` by its label and content digest. Only the curated preflight refusals
     may leave no transcript and no process id. Every host is a stand-in: no process is started, probed or signalled.
     The stand-in also answers the judge before issue 41, which started the host through Popen and a pipe."""
 
@@ -17811,9 +17811,9 @@ class CheckHostJudgeTests(unittest.TestCase):
                 ("deep-line-complete", "too-deep"), ("deep-line-cut-short", "malformed"),
                 ("deep-line-after-a-fraction", "not-an-integer"), ("deep-line-before-a-repeated-key", "duplicate-key")):
             self.assertEqual(by_mode[mode], reason)
-        self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
+        self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 9 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
-        # The judge's own preflight is read from the curated case alone, and names exactly these ten.
+        # The judge's own preflight is read from the curated case alone, and names exactly these.
         self.assertEqual([i for i, c in enumerate(cases) if run_check_cases.preflight(c)], pre)
         self.assertFalse(run_check_cases.preflight(dict(cases[pre[0]], outcome="verdict")))
         self.assertFalse(run_check_cases.preflight(dict(cases[pre[0]], runs=1)))
@@ -17841,9 +17841,11 @@ class CheckHostJudgeTests(unittest.TestCase):
                 self.assertIn(f"{judge}: {self.label(case)}", [entry.get("witness") for entry in defects])
 
     def test_valid_refusals_with_exit_0_match_and_the_report_is_typed(self):
-        code, summary, lines, _, destructive = self.judge(self.only_preflight())
-        self.assertEqual((code, summary), (0, {"cases": 10, "judged": 10, "skipped": 0, "matched": 10,
-                                               "all_matched": True, "unfinished": 0, "rejected": []}))
+        cases = self.only_preflight()
+        code, summary, lines, _, destructive = self.judge(cases)
+        self.assertEqual((code, summary), (0, {"cases": len(cases), "judged": len(cases), "skipped": 0,
+                                               "matched": len(cases), "all_matched": True, "unfinished": 0,
+                                               "rejected": []}))
         self.assertEqual(lines, [f"match    {self.label(c)}" for c in self.only_preflight()])
         self.assertEqual(destructive, [])
 
@@ -17851,9 +17853,10 @@ class CheckHostJudgeTests(unittest.TestCase):
         # The red of issue 41 here: a valid refusal printed by a host that exited 1 was a match.
         for exit_code in (1, 2, -9, 0xC0000005):
             with self.subTest(exit_code=exit_code):
-                code, summary, lines, _, _ = self.judge(self.only_preflight(), {0: {"code": exit_code}})
+                cases = self.only_preflight()
+                code, summary, lines, _, _ = self.judge(cases, {0: {"code": exit_code}})
                 self.assertEqual((code, summary.get("unfinished"), summary.get("rejected"), summary.get("matched")),
-                                 (2, 1, [], 9))
+                                 (2, 1, [], len(cases) - 1))
                 self.assertTrue(lines[0].startswith("UNFINISHED "))
 
     def test_exit_0_without_a_json_object_naming_an_outcome_is_unfinished(self):
@@ -17870,7 +17873,7 @@ class CheckHostJudgeTests(unittest.TestCase):
             with self.subTest(answer=answer):
                 code, summary, lines, _, _ = self.judge(cases, {0: {"stdout": json.dumps(answer).encode("utf-8")}})
                 self.assertEqual((code, summary.get("unfinished"), summary.get("rejected"), summary.get("matched")),
-                                 (1, 0, [self.label(cases[0])], 9))
+                                 (1, 0, [self.label(cases[0])], len(cases) - 1))
                 self.assertTrue(lines[0].startswith(f"MISMATCH {self.label(cases[0])}: "))
 
     def test_a_host_that_could_not_start_or_ran_out_of_time_is_unfinished(self):
@@ -17908,7 +17911,7 @@ class CheckHostJudgeTests(unittest.TestCase):
         self.assertEqual((code, summary.get("unfinished")), (1, 0))
 
     def test_the_whole_census_on_each_platform(self):
-        total = len(self.spec["cases"])
+        total, before = len(self.spec["cases"]), len(self.preflight())
         for platform, skipped in (("linux", 0), ("darwin", 0), ("win32", 3)):
             with self.subTest(platform=platform):
                 code, summary, lines, sent, destructive = self.judge(self.spec["cases"], platform=platform)
@@ -17917,7 +17920,7 @@ class CheckHostJudgeTests(unittest.TestCase):
                                  (total, judged, skipped))
                 self.assertEqual((len(sent), destructive), (judged, []))
                 self.assertEqual(summary["matched"] + summary["unfinished"] + len(summary["rejected"]), judged)
-                self.assertEqual((summary["matched"], summary["unfinished"], code), (10, judged - 10, 2))
+                self.assertEqual((summary["matched"], summary["unfinished"], code), (before, judged - before, 2))
                 self.assertEqual(sum(line.startswith("skip     ") for line in lines), skipped)
 
     def test_the_exact_text_is_given_through_private_files_not_pipes(self):
