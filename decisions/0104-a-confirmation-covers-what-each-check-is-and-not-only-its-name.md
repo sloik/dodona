@@ -49,7 +49,7 @@ That can turn a project from `unknown` to `passed`. Say a policy asks that each 
 
 ## What this costs
 
-- **Two of dodona's six goals have to be confirmed again:** 0002, for 163 of its 245 checks, and 0006, for 49 of its 73 (counted in `main` on 28 December 2026). These are the planted defects among the model checks. They stand behind three criteria: 0002/2, 0002/3 and 0006/1. The other four goals keep their baselines, and with them their confirmations, their deliveries and the observation of 0003/3.
+- **Two of dodona's six goals have to be confirmed again:** 0002, for 163 of its 245 checks, and 0006, for 49 of its 73 (counted in `main` on 28 December 2026). The model of the ledger file comes in the same change, and with it 0002 has 273 checks, 184 of them of this sort. These are the planted defects among the model checks. They stand behind three criteria: 0002/2, 0002/3 and 0006/1. The other four goals keep their baselines, and with them their confirmations, their deliveries and the observation of 0003/3.
 - **No check runs again.** In a goal whose baseline changes, the samples of a varying criterion would, because they are bound to it. dodona has no such criterion.
 - **A project elsewhere notices nothing** if its planted defects are named after their checks. Otherwise it confirms the goal once more.
 
@@ -65,7 +65,7 @@ That can turn a project from `unknown` to `passed`. Say a policy asks that each 
 - **Let earlier confirmations count, and show in the report what they leave out.** The hole would stay open for them, and both kernels would have to know two kinds of baseline.
 - **Refuse a planted defect that isn't named after its check.** Then the name would always say it. But a provider elsewhere may name them in its own way, and dodona's goals ask for `*/mutant_*`.
 - **Only the names, without the check that each was planted in.** Then a mistake planted in the check of one goal could move to another check, and the goal would still say that it was noticed.
-- **Every criterion needs an ordinary check.** That notices the change only where the check stands alone. And 0002/2, "Every modelled claim has a planted defect that is caught", rests on planted defects on purpose: 162 of its 163 checks.
+- **Every criterion needs an ordinary check.** That notices the change only where the check stands alone. And 0002/2, "Every modelled claim has a planted defect that is caught", rests on planted defects on purpose: 162 of its 163 checks in `main` on that day.
 - **A planted defect counts only if its check stands in the same goal.** Say a goal has the checks `a` and `b`, each for its own criterion. If `b` becomes a planted defect of `a`, both stand in the same goal, and nothing is said. But nobody checks any more what `b` stood for.
 
 ## Cases and planted defects
