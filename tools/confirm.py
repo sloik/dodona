@@ -795,29 +795,56 @@ def match_act(intent_id: str, intent: dict, pairing: Pairing, session: str, work
         "worker": {"id": intent["worker"], "session": worked}}}
 
 
-def checked_files(snapshot: dict, commit: str, listed: list[Pairing]) -> tuple[dict[Pairing, list[str]], int]:
-    """The commit's files that each listed check names, and how many of the files named a run made instead.
+def files_of_checks(listed: list[Pairing], published: dict, rebuilt: dict, enumerated: dict) -> dict[Pairing, set[str]]:
+    """Use the providers' names only if they reproduced the published checks (decisions 0086 and 0104)."""
+    if published.keys() != rebuilt.keys():
+        raise DeliveryRefused("the rebuilt project and the published trace list different checks")
+    for check, key in rebuilt.items():
+        if published.get(check) != key:
+            raise DeliveryRefused("the published trace does not say which files its checks name: "
+                                  f"the rebuilt check {check} differs from the published one")
+    files: dict[Pairing, set[str]] = {}
+    for pairing in listed:
+        files[pairing] = set()
+        checks = with_the_checks_they_are_planted_in([pairing[1]], rebuilt)
+        for check, key in checks.items():
+            if "defect_of" in key and key["defect_of"] not in checks:
+                raise DeliveryRefused(f"the rebuilt project lacks the check {check} is planted in")
+            if check not in enumerated:
+                raise DeliveryRefused(f"the providers did not list the files of {check}")
+            item = enumerated[check]["item"]
+            files[pairing].update(item["specified_by"], item["targets"])
+    return files
 
-    A status names a check's files by their content. A file that was staged with other content than the commit's is found
-    by its path, without the folder it was staged under."""
+
+def checked_files(request: dict, published: bytes, commit: str, listed: list[Pairing]) -> tuple[dict[Pairing, list[str]], int]:
+    """Ask the rebuilt project's providers for the files. A published key has only one digest for each list.
+
+    A file staged under out/ may differ from its original in the commit. A path with no original belongs to a run."""
     try:
-        obligations = host.strict_load(snapshot["status.json"])["judged"]["obligations"]
-        staged = host.strict_load(snapshot["inputs.json"])["files"]
-        contents = {pairing: {*inputs["specified_by"], *inputs["targets"]} for pairing in listed if pairing[1] in obligations
-                    for inputs in [obligations[pairing[1]]["preimage"]["inputs"]]}
+        obligations = host.strict_load(published)["judged"]["obligations"]
+        if not isinstance(obligations, dict):
+            raise TypeError("obligations is not an object")
+        if missing := [pairing for pairing in listed if pairing[1] not in obligations]:
+            raise DeliveryRefused(f"a pairing does not resolve in the project: {named(missing[0])}")
+        project_status.ENUMERATED.clear()
+        rebuilt = project_status.run(request)["judged"]["obligations"]
+        paths = files_of_checks(listed, obligations, rebuilt, project_status.ENUMERATED)
+    except project_status.Stop as err:
+        raise DeliveryRefused(f"could not list the checks of the rebuilt project: {err.reason} {err.detail}") from err
     except (KeyError, TypeError) as err:
         raise DeliveryRefused(f"the published trace does not say which files its checks name: {err}") from err
-    if missing := [pairing for pairing in listed if pairing not in contents]:
-        raise DeliveryRefused(f"a pairing does not resolve in the project: {named(missing[0])}")
     with tarfile.open(fileobj=io.BytesIO(git_archive(commit))) as source:
-        own = {member.name: "sha256:" + hashlib.sha256(source.extractfile(member).read()).hexdigest() for member in source if member.isfile()}
-    where: dict[str, set[str]] = {}
-    for path, identity in [*own.items(), *staged.items()]:
-        original = path if path in own or not path.startswith("out/") else path.split("/", 2)[-1]
-        if original in own:
-            where.setdefault(identity, set()).add(original)
-    files = {pairing: sorted(set().union(*(where.get(content, ()) for content in contents[pairing]))) for pairing in listed}
-    return files, len(set().union(*contents.values()) - set(where))
+        own = {member.name for member in source if member.isfile()}
+    all_paths = set().union(*paths.values())
+    original = {}
+    for path in all_paths:
+        parts = path.split("/", 2)
+        candidate = parts[2] if path not in own and len(parts) == 3 and parts[0] == "out" else path
+        if candidate in own:
+            original[path] = candidate
+    files = {pairing: sorted({original[path] for path in names if path in original}) for pairing, names in paths.items()}
+    return files, len(all_paths) - len(original)
 
 
 def match_checks(steps: list) -> list[dict]:
@@ -1076,15 +1103,9 @@ def record_trace_confirmation_at_terminal(args) -> int:
     # Decision 0079: who did the work comes before anything is asked of a kernel, and every commit is asked about at once.
     head_commit = git_head()
     history, judged_file = work_history(args, head_commit), intent_path(args.intent, head_commit)
-    files, by_a_run = checked_files(before, head_commit, listed) if listed is not None else ({}, 0)
-    history.work({judged_file, *itertools.chain(*files.values())})
-    done_by = work_by(history, [judged_file], reviewers or ())
-    works = {pairing: work_by(history, [judged_file, *files[pairing]], [reviewers[1] if reviewers else args.checks_reviewer]) for pairing in files}
     ledger = ROOT / "records" / "owner.ledger"
     if not ledger.parent.is_dir() or (ledger.exists() and (ledger.is_symlink() or not ledger.is_file())):
         raise DeliveryRefused("recording needs a regular owner ledger reached without links")
-    head = delivery_ledger_head(args.kernel, ledger, allow_first=True)
-    reviewed = ledger.read_bytes() if ledger.exists() else None
     with tempfile.TemporaryDirectory(prefix="dodona-trace-review-") as work:
         request, published, commit, interpreter = rebuild_trace(trace, pathlib.Path(work))
         if commit != head_commit:
@@ -1092,6 +1113,12 @@ def record_trace_confirmation_at_terminal(args) -> int:
         if interpreter:
             print(f"status will start the trace's providers under {sys.executable} (the trace ran them under {interpreter})",
                   flush=True)
+        files, by_a_run = checked_files(request, published, commit, listed) if listed is not None else ({}, 0)
+        history.work({judged_file, *itertools.chain(*files.values())})
+        done_by = work_by(history, [judged_file], reviewers or ())
+        works = {pairing: work_by(history, [judged_file, *files[pairing]], [reviewers[1] if reviewers else args.checks_reviewer]) for pairing in files}
+        head = delivery_ledger_head(args.kernel, ledger, allow_first=True)
+        reviewed = ledger.read_bytes() if ledger.exists() else None
         # The trace judged the commit's own owner ledger: reproduce that first, byte for byte.
         view = host.kernel(args.kernel, "status", request)
         if (canonical.encode(view) + "\n").encode() != published:
