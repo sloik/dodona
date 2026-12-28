@@ -99,6 +99,8 @@ The links that evidence can show (the last three) get a level from one scale, st
 
 **The score is the weakest link, never an average.** A chain is as strong as its weakest part, and dodona shows which part that is.
 
+**A model alone says nothing about the code.** Each check says whether it looked at code or only at a specification. A criterion with nothing but models behind it shows `none`, unless its owner has confirmed that it is about the model itself ([decision 0099](decisions/0099-a-check-says-whether-it-judged-a-specification-or-code-and-a-model-alone-gives-the-code-no-level.md)).
+
 The first two links are judgements no tool can make: whether the criteria say what was meant, and whether a check really tests its criterion. dodona does not pretend to. It records whose word each one is and whether that party is independent of the work.
 
 The status is never one word. Every result leads with the whole picture:
