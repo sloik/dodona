@@ -796,7 +796,7 @@ def self_test_part_problems(workflow: dict, awaited: tuple[str, ...]) -> list[st
     return found
 
 
-def gap_the_metrics_self_test_runs_in_full() -> None:
+def gap_metrics_self_test_runs_in_full() -> None:
     """The metrics self-test outgrew its time limit on Windows and now runs there in parts. A part that no job runs would leave its
     planted faults unjudged, and every job would still be green. The site's list of these jobs was compared with nothing."""
     text = (ROOT / ".github/workflows/metrics-self-test.yml").read_text(encoding="utf-8")
@@ -15100,13 +15100,13 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
               gap_rust_planted_defect_anchors_exist, gap_metrics_self_test_anchors_exist,
+              gap_metrics_self_test_runs_in_full,
               gap_unit_planted_defects_are_counted,
               gap_state_dump_defects_are_plantable,
               gap_js_status_exercises_retained_ledger_work,
               gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_shards_run_on_their_declared_inputs, gap_no_file_stands_in_for_a_module, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses, gap_check_case_witnesses_name_a_printed_case,
               gap_site_driver_applies_case_timeouts,
               gap_site_start_observation_counts_attempts, gap_a_late_test_of_the_site_runs_here_too,
-              gap_the_metrics_self_test_runs_in_full,
               gap_site_model_requests_use_protected_policy,
               gap_native_model_results_need_raw_evidence,
               gap_every_check_is_listed,
