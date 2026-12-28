@@ -36,6 +36,13 @@
    "says": "tools/host.py: send_job cannot fill a site command's"
   },
   {
+   "check": "gap_a_job_says_where_it_ran",
+   "file": "tools/host.py",
+   "find": "        return \"platform-mismatch\"",
+   "replace": "        return None",
+   "says": "must give platform-mismatch, not None"
+  },
+  {
    "check": "gap_a_named_defect_runs_under_its_checks_constants",
    "file": "providers/tlc/provider.py",
    "find": "defect_of",
@@ -429,8 +436,8 @@
   {
    "check": "gap_driver_refuses_outside_the_queue",
    "file": ".github/site/batch_driver.py",
-   "find": "        return 78\n",
-   "replace": "        return 0\n",
+   "find": "        return 78\n    manifest = ",
+   "replace": "        return 0\n    manifest = ",
    "says": "did not refuse to run outside a job of the queue"
   },
   {

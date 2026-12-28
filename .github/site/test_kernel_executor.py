@@ -25,6 +25,9 @@ sys.path.insert(0, str(HERE.parents[1] / "tools"))
 import batch_driver  # noqa: E402
 import host  # noqa: E402
 
+# The kind of machine that this site doesn't ask for.
+ELSEWHERE = dict(host.PLATFORM, arch="x86_64" if host.PLATFORM["arch"] == "aarch64" else "aarch64")
+
 FAKE_QUEUE = '''
 import json, pathlib, sys
 src, dest = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
@@ -44,6 +47,8 @@ if mode == "other-jar":
     pins["/site/tla2tools.jar"] = "b" * 64
 (out / "measured.json").write_text(json.dumps({p: pins.get(p) for p in m["measure"]}))
 (out / "versions.json").write_text(json.dumps({p: ("21.0.9" if mode == "old-java" else "21.0.15") for p in m["versions"]}))
+if mode != "says-not-where":
+    (out / "platform.json").write_text(json.dumps(ELSEWHERE if mode == "elsewhere" else SITE_PLATFORM))
 for i, c in enumerate(m["cases"]):
     if not (src / c["cwd"] / "a.tla").exists():
         sys.exit(3)  # the run's input was not sent
@@ -68,7 +73,8 @@ class FakeQueueProject:
         model_bytes = b"---- a\n"
         (self.project / "spec" / "m" / "a.tla").write_bytes(model_bytes)
         _, pinned = host.lock_tools()
-        (self.where / "queue.py").write_text(FAKE_QUEUE.replace("PINNED_JAR", repr(pinned["tla2tools"]["sha256"])), encoding="utf-8")
+        (self.where / "queue.py").write_text(FAKE_QUEUE.replace("PINNED_JAR", repr(pinned["tla2tools"]["sha256"]))
+                                             .replace("ELSEWHERE", repr(ELSEWHERE)).replace("SITE_PLATFORM", repr(host.PLATFORM)), encoding="utf-8")
         tools, _ = host.lock_tools()
         self.asked = [{"name": t["name"], "digest": t["digest"]} for t in tools]
         identity = "sha256:" + hashlib.sha256(model_bytes).hexdigest()
@@ -503,6 +509,7 @@ class QueueSessionBundle(unittest.TestCase):
         (kept / "measured.json").write_text(json.dumps({self.where[pin["file"]]: pin.get("sha256") or "a" * 64
                                                        for pin in self.pins.values()}))
         (kept / "versions.json").write_text(json.dumps({self.where["java/bin/java"]: "21.0.15"}))
+        (kept / "platform.json").write_text(json.dumps(host.PLATFORM))
 
         with self.assertRaises(host.Refused):
             finished_report(self.root, self.root / "fetched", self.where, self.key, self.job)
@@ -552,6 +559,7 @@ class QueueSessionBundle(unittest.TestCase):
                 (destination / "measured.json").write_text(json.dumps({
                     self.where[pin["file"]]: pin.get("sha256") or "a" * 64 for pin in self.pins.values()}))
                 (destination / "versions.json").write_text(json.dumps({self.where["java/bin/java"]: "21.0.15"}))
+                (destination / "platform.json").write_text(json.dumps(host.PLATFORM))
                 (destination / f"{marker}.exit").write_bytes(b"0")
                 (destination / f"{marker}.txt").write_bytes(b"one test-double start")
                 answer = accepted
@@ -643,6 +651,7 @@ out = dest / "out"
 out.mkdir(parents=True)
 (out / "measured.json").write_text(json.dumps({p: "a" * 64 for p in m["measure"]}))
 (out / "versions.json").write_text(json.dumps({p: "21.0.15" for p in m["versions"]}))
+(out / "platform.json").write_text(json.dumps(SITE_PLATFORM))
 for c in m["cases"]:
     (out / c["name"]).parent.mkdir(parents=True, exist_ok=True)
     (out / (c["name"] + ".txt")).write_text("ran\\n")
@@ -661,7 +670,7 @@ class DroppedWait(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.where = pathlib.Path(self.tmp.name)
-        (self.where / "queue.py").write_text(DROPPING_QUEUE, encoding="utf-8")
+        (self.where / "queue.py").write_text(DROPPING_QUEUE.replace("SITE_PLATFORM", repr(host.PLATFORM)), encoding="utf-8")
         self.bundle = self.where / "bundle"
         self.bundle.mkdir()
         pause = mock.patch.object(host, "JOB_RETRY_PAUSE_SECONDS", 0)
@@ -722,6 +731,103 @@ class DroppedWait(unittest.TestCase):
         self.assertEqual((job["complete"], self.keys()), (False, ["no-key"]))
 
 
+THIS_SYSTEM = {"linux": "linux", "darwin": "macos", "win32": "windows"}[sys.platform]
+
+
+class WhereAJobRan(FakeQueueProject, unittest.TestCase):
+    """The queue got machines of a second kind, and every report went on naming the platform in the site's file (issue 544)."""
+
+    def sent(self, mode: str) -> tuple[dict, list[str]]:
+        """A job of one case that the queue ran in this mode, and the last words of the command that sent it."""
+        asked = self.where / "asked.json"
+        client = ("import json, pathlib, runpy, sys\n"
+                  f"pathlib.Path({str(asked)!r}).write_text(json.dumps(sys.argv[4:]))\n"
+                  f"runpy.run_path({str(self.where / 'queue.py')!r}, run_name='__main__')\n")
+        (self.where / "client.py").write_text(client, encoding="utf-8")
+        bundle = self.where / mode / "bundle"
+        shutil.copytree(self.project / "spec", bundle / "spec")
+        site = {"batch_command": [sys.executable, str(self.where / "client.py"), "{source}", "{dest}", mode, "{platform}"],
+                "tool_files": {"java/bin/java": "/site/java", "tla2tools/tla2tools.jar": "/site/tla2tools.jar"}}
+        with mock.patch("sys.stdout", new=io.StringIO()):
+            job = host.send_job(site, bundle, [{"name": "m/c", "cwd": "spec/m", "argv": ["x"]}])
+        return job, json.loads(asked.read_text(encoding="utf-8"))
+
+    def test_a_report_names_the_machine_that_its_job_measured(self):
+        for mode, ran_on in (("ok", host.PLATFORM), ("elsewhere", ELSEWHERE)):
+            with self.subTest(mode=mode):
+                report = self.answer(mode)["1"]
+                self.assertEqual((report["end"], report["platform"]), ("exited", ran_on))
+
+    def test_a_job_that_does_not_say_where_it_ran_gives_no_result(self):
+        report = self.answer("says-not-where")["1"]
+        self.assertEqual((report["end"], report.get("exit_status")), ("cancelled", None))
+
+    def test_only_a_job_on_the_platform_asked_for_can_be_judged(self):
+        for mode, fault in (("ok", None), ("elsewhere", "platform-mismatch"), ("says-not-where", "job-incomplete")):
+            with self.subTest(mode=mode):
+                job, asked = self.sent(mode)
+                self.assertEqual((host.job_fault(job), asked), (fault, [host.platform_name()]))
+
+    def test_a_session_asks_for_the_platform_and_names_the_one_measured(self):
+        import queue_session
+
+        tools, pins = host.lock_tools()
+        where = {"java/bin/java": "/site/java", "tla2tools/tla2tools.jar": "/site/tla2tools.jar"}
+        with mock.patch.object(queue_session, "submit_bundle", return_value={}) as sent:
+            queue_session.answer_request(self.project, {"tool_files": where}, {"enrollment": {"project": "team/project"}, "worker_python": "python"}, ("queue", "", ""),
+                                         {"op": "submit", "key": self.batch["runs"][0]["run_key"], "run": self.batch["runs"][0]["run"]})
+        self.assertEqual(sent.call_args.args[4], ("python", "-I", "batch_driver.py", "manifest.json", host.platform_name()))
+        key, job = "1" * 64, "4" * 32
+        out = self.where / "fetched" / "out"
+        (out / "runs").mkdir(parents=True)
+        for name, body in (("complete.json", {"cases": [f"runs/{key}"]}), ("versions.json", {"/site/java": "21.0.15"}),
+                           ("measured.json", {where[pin["file"]]: pin.get("sha256") or "a" * 64 for pin in pins.values()})):
+            (out / name).write_text(json.dumps(body), encoding="utf-8")
+        (out / "runs" / f"{key}.txt").write_bytes(b"ran")
+        (out / "runs" / f"{key}.exit").write_bytes(b"0")
+        with self.assertRaises(host.Refused):
+            queue_session.finished_report(self.project, out.parent, where, key, job)
+        for ran_on in (host.PLATFORM, ELSEWHERE):
+            (out / "platform.json").write_text(json.dumps(ran_on), encoding="utf-8")
+            self.assertEqual(queue_session.finished_report(self.project, out.parent, where, key, job)["platform"], ran_on)
+
+
+class TheDriversMachine(unittest.TestCase):
+    """The driver measures the machine it runs on, and starts nothing on a kind that its job doesn't ask for (issue 544)."""
+
+    def drive(self, machine: str, *asked: str, libc: tuple[str, str] = ("glibc", "2.39")) -> tuple[int, int, dict | None, bool, str]:
+        """How the driver ended, how many cases it started, what it measured, whether it marked its end, and what it said."""
+        with tempfile.TemporaryDirectory() as directory:
+            where = pathlib.Path(directory)
+            manifest, out = where / "manifest.json", where / "out"
+            manifest.write_text(json.dumps({"out": str(out), "cases": [{"name": "cases/only", "cwd": str(where), "argv": ["only"]}]}), encoding="utf-8")
+            ran = subprocess.CompletedProcess(["only"], 0, stdout=b"finished", stderr=b"")
+            with mock.patch("platform.machine", return_value=machine), mock.patch("platform.libc_ver", return_value=libc), \
+                    mock.patch.object(batch_driver, "inside_the_executor", return_value=True), \
+                    mock.patch.object(batch_driver.sys, "argv", ["batch_driver.py", str(manifest), *asked]), \
+                    mock.patch("sys.stderr", new=io.StringIO()) as said, \
+                    mock.patch.object(batch_driver.subprocess, "run", return_value=ran) as started:
+                status = batch_driver.main()
+            measured = out / "platform.json"
+            return (status, started.call_count, json.loads(measured.read_text(encoding="utf-8")) if measured.is_file() else None,
+                    (out / "complete.json").exists(), said.getvalue())
+
+    def test_it_says_which_machine_ran_the_cases(self):
+        for machine, arch in (("aarch64", "aarch64"), ("arm64", "aarch64"), ("x86_64", "x86_64"), ("AMD64", "x86_64")):
+            for libc, named in ((("glibc", "2.39"), {"libc": "gnu"}), (("musl", "1.2"), {"libc": "musl"}), (("", ""), {})):
+                with self.subTest(machine=machine, libc=libc):
+                    status, started, ran_on, ended, _ = self.drive(machine, f"{THIS_SYSTEM}/{arch}", libc=libc)
+                    self.assertEqual((status, started, ran_on, ended), (0, 1, {"os": THIS_SYSTEM, "arch": arch, **named}, True))
+
+    def test_it_starts_nothing_on_a_machine_of_another_kind(self):
+        for asked in ([f"{THIS_SYSTEM}/x86_64"], ["another/aarch64"], []):
+            with self.subTest(asked=asked):
+                status, started, ran_on, ended, said = self.drive("aarch64", *asked)
+                self.assertEqual((status, started, ended), (78, 0, False))
+                self.assertEqual(ran_on, {"os": THIS_SYSTEM, "arch": "aarch64", "libc": "gnu"})  # what it measured still comes back
+                self.assertIn(f"{THIS_SYSTEM}/aarch64", said)
+
+
 class BatchDriver(unittest.TestCase):
     def test_timeout_does_not_publish_partial_artifacts_or_stop_the_batch(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -744,7 +850,8 @@ class BatchDriver(unittest.TestCase):
                 return subprocess.CompletedProcess(argv, 0, stdout=b"finished", stderr=b"")
 
             with mock.patch.object(batch_driver, "inside_the_executor", return_value=True), \
-                    mock.patch.object(batch_driver.sys, "argv", ["batch_driver.py", str(manifest)]), \
+                    mock.patch.object(batch_driver.sys, "argv", ["batch_driver.py", str(manifest), f"{THIS_SYSTEM}/aarch64"]), \
+                    mock.patch("platform.machine", return_value="aarch64"), \
                     mock.patch.object(batch_driver.subprocess, "run", side_effect=run) as spawned:
                 self.assertEqual(batch_driver.main(), 0)
             self.assertEqual(spawned.call_args_list[0].kwargs.get("timeout"), 1.25)

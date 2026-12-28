@@ -869,9 +869,9 @@ def gap_an_unfinished_job_proves_nothing() -> None:
     cases = [({"reachable": False, "complete": False}, [], [], "unavailable"),
              ({"reachable": True, "complete": False}, [], [], "job-incomplete"),
              ({"reachable": True}, [], [], "job-incomplete"),
-             ({"reachable": True, "complete": True}, ["java"], [], "tool-unmeasured"),
-             ({"reachable": True, "complete": True}, [], ["java"], "tool-mismatch"),
-             ({"reachable": True, "complete": True}, [], [], None)]
+             ({"reachable": True, "complete": True, "platform": host.PLATFORM}, ["java"], [], "tool-unmeasured"),
+             ({"reachable": True, "complete": True, "platform": host.PLATFORM}, [], ["java"], "tool-mismatch"),
+             ({"reachable": True, "complete": True, "platform": host.PLATFORM}, [], [], None)]
     for runs, unmeasured, mismatched, want in cases:
         if host.proves_nothing(runs, unmeasured, mismatched) != want:
             problems.append(f"tools/host.py: a job with {runs}, unmeasured {unmeasured}, mismatched {mismatched} must give {want}")
@@ -881,6 +881,7 @@ def gap_an_unfinished_job_proves_nothing() -> None:
             "(dest / 'm').mkdir(parents=True)\n"
             "(dest / 'm' / 'c.txt').write_text('x'); (dest / 'm' / 'c.exit').write_text('0')\n"
             "(dest / 'measured.json').write_text(json.dumps({'/j': 'aa', '/t': 'bb'}))\n"
+            f"(dest / 'platform.json').write_text({json.dumps(host.PLATFORM)!r})\n"
             "if marker: (dest / 'complete.json').write_text(json.dumps({'cases': ['m/c']}))\n"
             "sys.exit(code)\n")
     for code, marker, want in ((0, "marker", True), (75, "marker", False), (0, "none", False)):
@@ -906,6 +907,25 @@ def gap_an_unfinished_job_proves_nothing() -> None:
         problems.append(".github/site/batch_driver.py must measure its tools before the first case and write its marker after the last")
 
 
+def gap_a_job_says_where_it_ran() -> None:
+    """The evidence for 240 model checks said `linux/aarch64`, the platform in the site's file. They had run on an x86-64 machine that the queue had got
+    in the meantime (issue 544). Nobody had measured it, and nothing could notice: each report named the very value that it was then compared with."""
+    import host
+    here = host.PLATFORM
+    elsewhere = dict(here, arch="x86_64" if here["arch"] == "aarch64" else "aarch64")
+    for ran_on, want in ((here, None), (elsewhere, "platform-mismatch"), (None, "platform-mismatch")):
+        said = host.proves_nothing({"reachable": True, "complete": True, "platform": ran_on}, [], [])
+        if said != want:
+            problems.append(f"tools/host.py: a finished job that says it ran on {ran_on} must give {want}, not {said}")
+    command = json.loads((ROOT / ".github" / "site" / "executor.json").read_text(encoding="utf-8")).get("batch_command", [])
+    if "{platform}" not in command:
+        problems.append(".github/site/executor.json: batch_command must pass {platform}, so that the queue and the driver know which kind of machine a job needs")
+    tests = ROOT / ".github" / "site" / "test_kernel_executor.py"
+    done = subprocess.run([sys.executable, str(tests), "WhereAJobRan", "TheDriversMachine"], cwd=ROOT, capture_output=True, text=True)
+    if done.returncode:
+        problems.append("where a job ran is not measured, asked for or told: " + done.stderr.strip())
+
+
 def gap_a_dropped_wait_is_reattached() -> None:
     """A job the queue kept and finished after its client lost the wait was never collected, and its cases ended cancelled (issue 345)."""
     import host
@@ -921,6 +941,7 @@ def gap_a_dropped_wait_is_reattached() -> None:
             "if key not in seen: sys.exit(75)\n"
             "(dest / 'out' / 'm').mkdir(parents=True)\n"
             "(dest / 'out' / 'm' / 'c.exit').write_text('0')\n"
+            f"(dest / 'out' / 'platform.json').write_text({json.dumps(host.PLATFORM)!r})\n"
             "(dest / 'out' / 'complete.json').write_text(json.dumps({'cases': ['m/c']}))\n")
 
     def attempt() -> tuple[bool, list[str]]:
@@ -4097,6 +4118,7 @@ SPLIT_FAKE_QUEUE = (
     "    (out / (name + '.txt')).write_text('ran\\n', encoding='utf-8')\n"
     "    (out / (name + '.exit')).write_text('0', encoding='ascii')\n"
     "    (out / (name + '.seconds')).write_text('1.5', encoding='ascii')\n"
+    "(out / 'platform.json').write_text(SITE_PLATFORM, encoding='utf-8')\n"
     "(out / 'complete.json').write_text(json.dumps({'cases': names}), encoding='utf-8')\n")
 
 
@@ -4116,7 +4138,7 @@ def gap_site_executor_splits_long_batches() -> None:
         where = pathlib.Path(scratch)
         project, log = where / "project", where / "jobs.log"
         project.mkdir()
-        (where / "queue.py").write_text(SPLIT_FAKE_QUEUE, encoding="utf-8")
+        (where / "queue.py").write_text(SPLIT_FAKE_QUEUE.replace("SITE_PLATFORM", repr(json.dumps(host.PLATFORM))), encoding="utf-8")
         described, table = {}, {}
         for number, took in seconds.items():
             args = ["-cp", "${tool:tla2tools}/tla2tools.jar", "tlc2.TLC", "-config", f"c{number}.cfg", "a.tla"]
@@ -11847,7 +11869,7 @@ def gap_stage0_platform_comes_from_the_site() -> None:
         problems.append("tools/host.py: PLATFORM is not the platform in .github/site/executor.json")
     name = getattr(host, "platform_name", None)
     if name is None or not isinstance(site, dict) or name() != f"{site.get('os')}/{site.get('arch')}":
-        problems.append("tools/host.py: the evidence's platform is not made from the site's platform")
+        problems.append("tools/host.py: the name of the platform that is asked for is not made from the site's file")
 
 
 def gap_trusted_base_names_processes_beyond_the_host():
@@ -13579,7 +13601,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_every_check_is_listed,
               gap_kit_shown_claims_are_exercised, gap_kit_judge_hides_the_answers, gap_generated_kit_files_are_current,
               gap_driver_refuses_outside_the_queue, gap_one_reader_of_checker_output,
-              gap_an_unfinished_job_proves_nothing, gap_a_dropped_wait_is_reattached, gap_tool_tree_digest_matches_its_vectors,
+              gap_an_unfinished_job_proves_nothing, gap_a_job_says_where_it_ran, gap_a_dropped_wait_is_reattached, gap_tool_tree_digest_matches_its_vectors,
               gap_vectors_distinguish_extensions_and_repeated_paths, gap_tool_tree_refuses_an_incomplete_listing, gap_every_tool_compiles,
               gap_checkout_requires_paid_reachability, gap_checkout_evidence_is_available,
               gap_an_intent_reads_one_way_only, gap_runner_versions_agree, gap_native_vectors_run_on_every_platform,
@@ -13745,7 +13767,7 @@ class ToolPinTests(unittest.TestCase):
     def test_a_job_on_java_below_the_floor_proves_nothing(self):
         import host
         _, pinned = host.lock_tools()
-        good = {"reachable": True, "complete": True,
+        good = {"reachable": True, "complete": True, "platform": host.PLATFORM,
                 "measured": {t["file"]: (t["sha256"] or "x") for t in pinned.values()},
                 "versions": {t["file"]: t["floor"] for t in pinned.values() if t.get("floor")}}
         self.assertIsNone(host.job_fault(good))
@@ -18833,6 +18855,55 @@ class SiteFileTests(unittest.TestCase):
                 self.assertEqual(misfit(wrong), told)
 
 
+class Stage0EvidenceTests(unittest.TestCase):
+    """`tools/host.py conclude` says where a job ran by the job's own word (issue 544)."""
+
+    def test_the_evidence_names_the_platform_that_the_job_measured(self):
+        from contextlib import redirect_stdout
+        import host
+        written = []
+
+        def kernel(_command, sub, asked):
+            if sub == "ledger-append":
+                written.append(asked["body"])
+            return {"core_key": "k"}
+
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()):
+            root = pathlib.Path(folder).resolve()
+            (root / "runs.json").write_text(json.dumps({"platform": {"os": "linux", "arch": "x86_64"}, "measured": {}, "pending": [], "executor": "e"}), encoding="utf-8")
+            with patch.multiple(host, ROOT=root, lock_tools=lambda: ([], {}), Session=mock.MagicMock(), kernel=kernel, inputs_of=lambda obligation, files: [], preimage=lambda *given: {},
+                                list_project=lambda session, root: ([{"name": "m/c"}], []),
+                                drive_check=lambda *given: {"final": {"verdict": "passed", "strength": {"rank": 3}}}):
+                host.conclude(argparse.Namespace(runs=root, ledger="l", writer="w", kernel=[]))
+        self.assertEqual([body["platform"] for body in written], ["linux/x86_64"])
+
+    def test_a_report_names_the_platform_that_the_job_measured(self):
+        from contextlib import redirect_stdout
+        import canonical
+        import host
+        obligation, run, here = {"name": "m/c"}, {"args": ["x"]}, host.PLATFORM
+        key = host.run_key(canonical.identity({"obligation": obligation, "inputs": []}), 1, run)
+        for ran_on, told in ((here, here), (dict(here, arch="another"), "platform-mismatch"), (None, "platform-mismatch")):
+            given = []
+
+            def drive_check(session, obligation, inputs, tools, report_for, given=given):
+                given.append(report_for(1, run))
+                return {"final": {"verdict": "error", "reason": "seen"}}
+
+            with self.subTest(ran_on=ran_on), tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()):
+                root = pathlib.Path(folder).resolve()
+                (root / "outputs" / "m").mkdir(parents=True)
+                (root / "outputs" / "m" / "c.txt").write_text("ran", encoding="utf-8")
+                (root / "outputs" / "m" / "c.exit").write_text("0", encoding="utf-8")
+                (root / "runs.json").write_text(json.dumps({"reachable": True, "complete": True, "platform": ran_on, "measured": {}, "executor": "e",
+                                                            "pending": [{"obligation": obligation, "run": run, "run_key": key}]}), encoding="utf-8")
+                with patch.multiple(host, ROOT=root, lock_tools=lambda: ([], {}), Session=mock.MagicMock(), kernel=lambda *given: {}, inputs_of=lambda obligation, files: [],
+                                    preimage=lambda *given: {}, list_project=lambda session, root: ([obligation], []), drive_check=drive_check):
+                    host.conclude(argparse.Namespace(runs=root, ledger="l", writer="w", kernel=[]))
+                report, = given
+                self.assertEqual(report.get("platform", report["end"]), told)
+
+
 class PinnedExecutorTests(unittest.TestCase):
     """The provider kit's executor for any pinned tool (issue 475), at its own interface: a batch in, reports out."""
 
@@ -21387,6 +21458,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KitSupervisorTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantRecoveryTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(SomeCasesTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(Stage0EvidenceTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KitAdequacyTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ModelCoverageExceptionsTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(LedgerJudgeTests))
