@@ -1,7 +1,7 @@
 ---
 id: "0094"
 title: A result keeps how its runs were isolated, and a policy can ask for more
-status: proposed
+status: accepted
 date: 2026-12-27
 governs:
   - conformance/README.md
@@ -92,3 +92,7 @@ That word is worth nothing today:
 - The result of a `best-effort` run changes because of a project file that the run didn't list and that its tool found without an absolute path.
 - A project sets a minimum that its executor never reaches, each run repeats all its checks, and the report doesn't say why.
 - Every project ends up with the same word, and nobody ever asks for more.
+
+## Acceptance
+
+Accepted as written at `2490a662c41ca155491c496face0f790dbfee48a` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/kernel-four` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "`isolation` is the strongest level among the runs of that check." The key was sealed on #165 before the reviewer started (comment 8150766008, SHA-256 `16b182c45de3fb54666e8512888a1ce60bb95604b7802821f7d50c0ddff80835`) and revealed with the full review after it (comment 8150835431).
