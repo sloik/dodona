@@ -42,8 +42,8 @@ jobs:
           - os: ubuntu-26.04
             python: python3
           # Windows starts programs and copies folders so much slower that the
-          # whole self-test took 48 to 89 minutes there, and then ran into the
-          # limit below. So it runs there in parts, side by side.
+          # whole self-test took up to 89 minutes there, and seven times it ran
+          # into the limit below. So it runs there in parts, side by side.
           - os: windows-2025
             python: python
             part: 1/4

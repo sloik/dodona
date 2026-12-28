@@ -904,19 +904,28 @@ def self_test_part_problems(workflow: dict, awaited: tuple[str, ...]) -> list[st
         systems.setdefault(str(row.get("os")), []).append(row.get("part"))
     if {system.partition("-")[0] for system in systems} != {"macos", "ubuntu", "windows"}:
         found.append(f"it runs on {sorted(systems)}, and dodona supports macOS, Linux and Windows")
+    if job.get("runs-on") != "${{ matrix.os }}":
+        found.append("the job doesn't run on the system the matrix names")
+    if "name" in job:
+        found.append("the job overrides the name the matrix gives it")
     for system, parts in systems.items():
         if parts != [None] and sorted(map(str, parts)) != sorted(f"{number}/{len(parts)}" for number in range(1, len(parts) + 1)):
             found.append(f"{system} runs the parts {[str(part) for part in parts]}, and they aren't the whole self-test")
     command = "${{ matrix.python }} -I tools/metrics.py self-test ${{ matrix.part && format('--part {0}', matrix.part) }}"
-    if [step["run"] for step in job.get("steps") or [] if "run" in step] != [command]:
+    steps = [step for step in job.get("steps") or [] if "run" in step]
+    if [step["run"] for step in steps] != [command]:
         found.append("its one command isn't the self-test with the part that the matrix names")
+    if any("if" in step for step in steps):
+        found.append("a condition on the step can skip the self-test")
+    if any(step.get("continue-on-error", False) is not False for step in steps):
+        found.append("the step can ignore a failed self-test")
     names = [f"self-test ({', '.join(str(value) for value in row.values())})" for row in rows]
     if sorted(names) != sorted(awaited):
         found.append(f".github/site/renovate_shadow.py waits for other jobs than it has: {sorted(set(names) ^ set(awaited))}")
     return found
 
 
-def gap_the_metrics_self_test_runs_in_full() -> None:
+def gap_metrics_self_test_runs_in_full() -> None:
     """The metrics self-test outgrew its time limit on Windows and now runs there in parts. A part that no job runs would leave its
     planted faults unjudged, and every job would still be green. The site's list of these jobs was compared with nothing."""
     text = (ROOT / ".github/workflows/metrics-self-test.yml").read_text(encoding="utf-8")
@@ -935,7 +944,10 @@ def gap_the_metrics_self_test_runs_in_full() -> None:
         workflow = pinned_workflow_reader()().load(text)
         if change:
             job = workflow["jobs"]["self-test"]
-            change(job["strategy"]["matrix"]["include"], job)
+            rows = job["strategy"]["matrix"]["include"]
+            # Only the controls need a whole system first and two parts of one system last.
+            rows.sort(key=lambda row: ("part" in row, row["os"]))
+            change(rows, job)
         return self_test_part_problems(workflow, awaited)
 
     problems.extend(f"metrics-self-test.yml: {problem}" for problem in found())
@@ -944,6 +956,10 @@ def gap_the_metrics_self_test_runs_in_full() -> None:
             ("a part that two jobs run", lambda rows, job: rows[-1].update(part=rows[-2]["part"]), "they aren't the whole self-test"),
             ("a part beside the whole", lambda rows, job: rows[-1].pop("part"), "they aren't the whole self-test"),
             ("a system left out", lambda rows, job: rows.pop(0), "dodona supports macOS, Linux and Windows"),
+            ("a test on another system", lambda rows, job: job.update({"runs-on": "ubuntu-26.04"}), "doesn't run on the system"),
+            ("a job with a name of its own", lambda rows, job: job.update(name="another name"), "overrides the name"),
+            ("a step that skips the last part", lambda rows, job: job["steps"][-1].update({"if": "${{ matrix.part != '4/4' }}"}), "can skip the self-test"),
+            ("a step that ignores failure", lambda rows, job: job["steps"][-1].update({"continue-on-error": True}), "can ignore a failed self-test"),
             ("a command without the part", lambda rows, job: job["steps"][-1].update(run="${{ matrix.python }} -I tools/metrics.py self-test"), "isn't the self-test with the part"),
             ("a job that nobody waits for", lambda rows, job: rows[0].update(python="python3.12"), "waits for other jobs than it has")):
         if not any(says in problem for problem in found(change)):
@@ -10511,6 +10527,41 @@ def gap_a_second_valid_review_is_refused() -> None:
         problems.extend(f"{name}: does not state {phrase!r} (decision 0069)" for phrase in phrases if phrase not in text)
 
 
+def gap_a_pairing_names_the_files_of_its_check() -> None:
+    """A key holds one digest per list of files. Reading it as a list hid the work on every check from a match-check act."""
+    import confirm
+
+    tests = class_tests((ROOT / "tools/check_repo.py").read_text(encoding="utf-8"), "KnownWorkersTests")
+    required = {"test_a_pairing_counts_each_check_its_planted_defect_rests_on",
+                "test_a_match_includes_the_session_that_only_wrote_the_mapping",
+                "test_a_different_key_in_the_rebuilt_project_stops_the_review_before_a_kernel_is_asked"}
+    if not required <= tests:
+        problems.append(f"confirm.py: test the files a pairing judges with one digest per list: {sorted(required - tests)}")
+    if not hasattr(confirm, "files_of_checks"):
+        problems.append("confirm.py: nothing gets the files a check names from the rebuilt project")
+        return
+
+    def digest(paths):
+        return confirm.host.set_digest(confirm.canonical.identity(p) for p in paths)
+
+    pair = ("1", "fault")
+    names = {"check": {"item": {"specified_by": ["test"], "mapping": ["bridge"], "targets": ["source"]}},
+             "fault": {"item": {"specified_by": ["change"], "mapping": ["link"], "targets": ["source"]}}}
+    rebuilt = {name: {"preimage": {"inputs": {role: digest(paths) for role, paths in row["item"].items()}}}
+               for name, row in names.items()}
+    rebuilt["fault"]["defect_of"] = "check"
+    published = copy.deepcopy(rebuilt)
+    if confirm.files_of_checks([pair], published, rebuilt, names) != {pair: {"test", "source", "change", "bridge", "link"}}:
+        problems.append("confirm.py: a pairing leaves out files of the planted defect or of the check it guards")
+    published["check"]["preimage"]["inputs"]["targets"] = digest(["another source"])
+    try:
+        confirm.files_of_checks([pair], published, rebuilt, names)
+    except confirm.DeliveryRefused:
+        pass
+    else:
+        problems.append("confirm.py: a pairing takes file names from a check with a different key")
+
+
 def gap_match_acts_refusals_can_fail() -> None:
     """Decision 0073: the checks reviewer's file becomes match-check acts, one for each pairing it lists.
     Each refusal is shown working on the real tool and shown failing on a planted copy that drops it."""
@@ -15595,13 +15646,13 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
               gap_rust_planted_defect_anchors_exist, gap_metrics_self_test_anchors_exist,
+              gap_metrics_self_test_runs_in_full,
               gap_unit_planted_defects_are_counted,
               gap_state_dump_defects_are_plantable,
               gap_js_status_exercises_retained_ledger_work,
               gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_shards_run_on_their_declared_inputs, gap_no_file_stands_in_for_a_module, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses, gap_check_case_witnesses_name_a_printed_case,
               gap_site_driver_applies_case_timeouts,
               gap_site_start_observation_counts_attempts, gap_a_late_test_of_the_site_runs_here_too,
-              gap_the_metrics_self_test_runs_in_full,
               gap_site_model_requests_use_protected_policy,
               gap_native_model_results_need_raw_evidence,
               gap_every_check_is_listed,
@@ -15668,6 +15719,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_cross_tool_runtime_is_stated, gap_tool_entry_point_is_stated,
               gap_missing_pinned_tool_codes_are_stated,
               gap_goals_and_brief_are_in_place, gap_match_acts_refusals_can_fail,
+              gap_a_pairing_names_the_files_of_its_check,
               gap_a_second_valid_review_is_refused,
               gap_planted_defect_reaches_the_tool_is_stated,
               gap_every_test_class_runs,
@@ -23502,7 +23554,7 @@ class CheckStatesPlantedTests(unittest.TestCase):
 
 class MatchActTests(unittest.TestCase):
     """Decision 0073: the checks reviewer's judgment is recorded as match-check acts. A real kernel grades and
-    writes here; only the project's native status is stood in for, by the same kernel's own scenario."""
+    writes here. A fixed enumeration supplies the files and the same kernel's scenario supplies the native status."""
 
     REVIEWERS = ["local-PurposeReviewer", "local-ChecksReviewer"]
     REPORTS = ["https://example.invalid/reports/purpose", "https://example.invalid/reports/checks"]
@@ -23531,7 +23583,7 @@ class MatchActTests(unittest.TestCase):
         archive = io.BytesIO()
         with tarfile.open(fileobj=archive, mode="w") as tar:
             for name, data in (("dodona.toml", b'[project]\nname = "dodona"\n'), ("intents/1.md", b"one\n"), ("tests/a", b"a\n"),
-                               ("tests/b.defects.json", b"b\n")):
+                               ("tests/b.defects.json", b"b\n"), ("unrelated", b"a\n")):
                 info = tarfile.TarInfo(name)
                 info.size = len(data)
                 tar.addfile(info, io.BytesIO(data))
@@ -23544,17 +23596,29 @@ class MatchActTests(unittest.TestCase):
             self.inputs["files"][path] = "sha256:" + hashlib.sha256(data).hexdigest()
         self.write_inputs()
 
-        def names(specified_by, *targets):
-            digest = self.confirm.canonical.identity
-            inputs = {"specified_by": [named[specified_by]], "targets": [named[target] for target in targets], "expect": "holds",
-                      "closure": sorted({named[name] for name in (specified_by, *targets)}), "config": digest({}),
-                      "tools": [{"name": "checker", "digest": digest("checker")}]}
-            return {"preimage": {"obligation": digest([specified_by, *targets]), "kind": "check", "inputs": inputs,
-                                 "provider": {"name": "example.checker", "version": "1.0.0", "protocol": "0.2"}}}
+        paths = {"a": "tests/a", "b": "out/x/tests/b.defects.json", "log": "out/x/evidence/run.log"}
+        self.enumerated = {}
 
-        self.obligations = {self.ONE[1]: names("a", "a"), self.TWO[1]: names("a", "log"), self.THREE[1]: names("b", "log")}
+        for pair, source, target in ((self.ONE, "a", "a"), (self.TWO, "a", "log"), (self.THREE, "b", "log")):
+            item = {"binding": "tests", "name": pair[1], "kind": "check", "expect": "holds", "config": {},
+                    "specified_by": [paths[source]], "targets": [paths[target]]}
+            inputs = [{"path": paths[n], "identity": named[n]} for n in sorted({source, target})]
+            self.enumerated[pair[1]] = {"item": item, "inputs": inputs}
 
     def publish(self):
+        # Use the writer's actual keys. A hand-written key still held file lists long after decision 0086.
+        host = self.confirm.host
+        manifest = {"name": "example.checker", "version": "1.0.0", "protocol": "0.2"}
+        tools = [{"name": "checker", "digest": self.confirm.canonical.identity("checker")}]
+        self.obligations = {}
+        with patch.object(host, "provider_code", return_value="provider"), patch.object(host, "runner_code", return_value="runner"):
+            for name, row in self.enumerated.items():
+                item = row["item"]
+                self.obligations[name] = {"preimage": host.preimage(item, row["inputs"], tools, manifest)}
+                if "defect_of" in item:
+                    self.obligations[name]["defect_of"] = item["defect_of"]
+                if "mapping" in item:
+                    self.obligations[name].update({role: item[role] for role in host.ROLES})
         view = self.judge(self.root / "no-ledger")
         (self.trace / "status.json").write_bytes((self.confirm.canonical.encode(view) + "\n").encode())
 
@@ -23579,6 +23643,11 @@ class MatchActTests(unittest.TestCase):
                 return self.judge(pathlib.Path(request["root"]) / "records/owner.ledger")
             return self.real_kernel(self.command, verb, request)
 
+        def reference(request):
+            self.assertTrue((pathlib.Path(request["root"]) / "out/x/tests/b.defects.json").is_file())
+            self.confirm.project_status.ENUMERATED.update(self.enumerated)
+            return {"judged": {"obligations": self.obligations}}
+
         self.verbs = []
         full = ["confirm.py", "--intent", "0001", "--trace", str(self.trace), *argv, "--kernel", "kernel"]
         selection = (self.authored, "protected policy", {"reference": {"commit": "4" * 40, "identity": self.policy_digest}})
@@ -23590,6 +23659,8 @@ class MatchActTests(unittest.TestCase):
                 patch.object(self.confirm, "git_head", return_value=self.commit, side_effect=self.heads), \
                 patch.object(self.confirm, "on_protected_main", return_value=True), \
                 patch.object(self.confirm, "git_archive", return_value=self.archive), \
+                patch.dict(self.confirm.project_status.ENUMERATED), \
+                patch.object(self.confirm.project_status, "run", side_effect=reference), \
                 patch.object(self.confirm.host, "kernel", side_effect=kernel), \
                 patch("builtins.input", side_effect=EOFError("no terminal")), \
                 contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
@@ -23618,15 +23689,19 @@ class MatchActTests(unittest.TestCase):
     def roles(self, of: dict):
         """The provider now says that each of these checks is planted in the one beside it, or in none, and a new trace is published."""
         for name, parent in of.items():
-            self.obligations.setdefault(name, {**self.obligations[self.ONE[1]]}).pop("defect_of", None)
+            if name not in self.enumerated:
+                self.enumerated[name] = copy.deepcopy(self.enumerated[self.ONE[1]])
+            item = self.enumerated[name]["item"]
+            item.update(name=name, expect="violated" if parent is not None else "holds")
+            item.pop("defect_of", None)
             if parent is not None:
-                self.obligations[name]["defect_of"] = parent
+                item["defect_of"] = parent
         self.publish()
 
     def about(self, kinds: dict):
         """The provider now says that each of these checks is of the kind beside it, and a new trace is published."""
         for name, kind in kinds.items():
-            self.obligations[name] = {**self.obligations[name], "preimage": {**self.obligations[name]["preimage"], "kind": kind}}
+            self.enumerated[name]["item"]["kind"] = kind
         self.publish()
 
     def refused(self, reason, *argv, **given):
@@ -23908,7 +23983,57 @@ class KnownWorkersTests(unittest.TestCase):
     def worked(self):
         return [act["worker"]["session"] for act in self.acts()]
 
+    def test_a_match_includes_the_session_that_only_wrote_the_mapping(self):
+        row = self.enumerated[self.TWO[1]]
+        mapping = self.enumerated[self.THREE[1]]["item"]["specified_by"]
+        row["item"].update(kind="conformance", mapping=mapping)
+        row["inputs"].extend(f for f in self.enumerated[self.THREE[1]]["inputs"] if f["path"] in mapping)
+        row["inputs"].sort(key=lambda f: f["path"])
+        self.publish()
+        published = self.obligations[self.TWO[1]]
+        for role in self.confirm.host.ROLES:
+            self.assertEqual(published.get(role), row["item"][role])
+        self.recorded(*self.both(), pairings=[self.TWO])
+        self.assertEqual(self.worked(), ["workers:session-intent", "workers:session-intent+session-b+session-a"])
+
+    def test_a_pairing_counts_each_check_its_planted_defect_rests_on(self):
+        MatchActTests.roles(self, {self.ONE[1]: self.TWO[1], self.TWO[1]: self.THREE[1]})
+        output = self.recorded(*self.both(), pairings=[self.ONE])
+        self.assertEqual(self.worked(), ["workers:session-intent", "workers:session-intent+session-b+session-a"])
+        self.assertIn("a run, and no commit, made 1 of the files that these checks name", output)
+
+    def test_a_different_key_in_the_rebuilt_project_stops_the_review_before_a_kernel_is_asked(self):
+        MatchActTests.roles(self, {self.ONE[1]: self.THREE[1]})
+        for pair in (self.ONE, self.THREE, self.TWO):  # the listed check, its parent and another check in the trace
+            key = self.obligations[pair[1]]["preimage"]["inputs"]
+            with self.subTest(pair=pair), patch.dict(key, targets=self.confirm.canonical.identity(["other"])):
+                self.refused("differs from the published", *self.both(), "--check-only", pairings=[self.ONE])
+                self.assertEqual(self.verbs, [])
+
+    def test_an_earlier_enumeration_cannot_supply_a_missing_check(self):
+        with patch.dict(self.confirm.project_status.ENUMERATED, self.enumerated):
+            del self.enumerated[self.ONE[1]]
+            self.refused(f"the providers did not list the files of {self.ONE[1]}", *self.both(), pairings=[self.ONE])
+            self.assertEqual(self.verbs, [])
+
+    def test_a_check_missing_from_the_rebuilt_project_stops_the_review(self):
+        del self.obligations[self.TWO[1]]
+        self.refused("list different checks", *self.both(), pairings=[self.ONE])
+        self.assertEqual(self.verbs, [])
+
+    def test_the_check_a_defect_is_planted_in_must_be_there(self):
+        MatchActTests.roles(self, {self.ONE[1]: "missing"})
+        self.refused("is planted in", *self.both(), pairings=[self.ONE])
+        self.assertEqual(self.verbs, [])
+
+    def test_a_provider_that_cannot_list_its_checks_stops_the_review(self):
+        project = self.confirm.project_status
+        with patch.dict(project.ENUMERATED), patch.object(project, "run", side_effect=project.Stop("no-provider", "example")):
+            with self.assertRaisesRegex(self.confirm.DeliveryRefused, "no-provider example"):
+                self.confirm.checked_files({}, (self.trace / "status.json").read_bytes(), self.commit, [self.ONE])
+
     def test_each_entry_names_the_sessions_that_did_the_work_it_judges(self):
+        self.history.insert(0, commit_of("4", "session-unrelated", "unrelated"))  # same bytes as tests/a
         output = self.recorded(*self.both(), pairings=[self.THREE, self.ONE, self.TWO])
         of_b, of_a = "workers:session-intent+session-b", "workers:session-intent+session-a"
         self.assertEqual(self.worked(), ["workers:session-intent", of_b, of_a, of_a])

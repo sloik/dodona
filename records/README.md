@@ -14,13 +14,15 @@ For a project its agents own ([decision 0053](../decisions/0053-an-agent-owned-p
 
 ## Whose work an entry judges
 
-An entry is worth `helper` only if whoever judged the work didn't do it. So it names, as its worker's session, every session known to have done that work ([decision 0079](../decisions/0079-an-act-names-the-sessions-known-to-have-done-the-work-or-none.md)): `workers:` and the names joined by `+`, in the order in which each first changed it. The work is:
+An entry is worth `helper` only if whoever judged the work didn't do it. So it names, as its worker's session, every session known to have done that work ([decision 0079](../decisions/0079-an-act-names-the-sessions-known-to-have-done-the-work-or-none.md)). The field starts with `workers:` and joins the names with `+` in the order in which each session first changed the files the entry covers.
 
-- for a confirmation, the intent's file, up to the commit that is traced;
-- for a `match-check` act, that and the files its check names;
-- for an observation, what its criterion judges: `protocol/`, `docs/` and `conformance/provider/` for 0003/3, and for 0001/4 and 0001/5 both kernels, `providers/`, `protocol/`, `docs/` and `tools/use.py`.
+- A confirmation covers the intent's file up to the commit that is traced.
+- A `match-check` act also covers the files its check names. For a conformance check these include the files that map its specification to the code. For a planted defect, follow the chain back and include the files of each check it is planted in.
+- An observation covers what its criterion judges. For 0003/3 this means `protocol/`, `docs/` and `conformance/provider/`. For 0001/4 and 0001/5 it means both kernels, `providers/`, `protocol/`, `docs/` and `tools/use.py`.
 
-The names come from the commits. [sessions.toml](sessions.toml) says which lines of a commit message name a session. When some of the commits that did the work name none, the command lists all of them and stops. Say who made each in a file and add `--makers FILE` before `--kernel`:
+The published keys hold one digest for each list of files. For `--matches` the command asks the rebuilt project's providers for the names and compares the checks with the published keys. A difference stops the review. A file staged under `out/` counts for its original path in the commit when it has one.
+
+The names of the sessions come from the commits. [sessions.toml](sessions.toml) says which lines of a commit message name a session. When some of the commits that did the work name none, the command lists all of them and stops. Say who made each in a file and add `--makers FILE` before `--kernel`:
 
 ```json
 {"0123456789abcdef0123456789abcdef01234567": "evening-7", "others": "unknown"}
