@@ -2339,6 +2339,23 @@
       "reason": "bad-input",
       "runs": 0,
       "why": "Decision 0100, rule 4: the shape of the lists comes first: this mapping isn't sorted, and its files aren't there."
+    },
+    {
+      "mode": "check-answered-as-a-comparison",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "wrong-capability",
+      "runs": 0,
+      "why": "Decision 0100, rule 1: an answer names the capability of its request, also where its provider offers both. The rest of this answer is right."
+    },
+    {
+      "mode": "comparison-answered-as-a-check",
+      "run": "exited",
+      "conformance": true,
+      "outcome": "refused",
+      "reason": "wrong-capability",
+      "runs": 0,
+      "why": "Decision 0100, rule 1: and the other way round."
     }
   ]
 }

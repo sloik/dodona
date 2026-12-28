@@ -3,7 +3,7 @@
   "name": "a_conformance_check_is_a_look_at_code",
   "claim": "C31",
   "covers": [],
-  "why": "Decision 0100 rules 7 and 8: a conformance check judged code, so a criterion may rest on it alone and shows the level it reached. If it only looked whether the mapping is complete, that is an assertion. Beside the model the weaker level of the two counts. It says nothing about another criterion with the model alone, and a planted defect of it is no look at code.",
+  "why": "Decision 0100 rules 7 and 8: a conformance check judged code, so a criterion may rest on it alone and shows the level it reached. If it only looked whether the mapping is complete, that is an assertion. Beside a model the weaker level of the two counts, whichever it is. It says nothing about another criterion with the model alone, and a planted defect of it is no look at code.",
   "self": {
     "writer": "kernel-a",
     "platform": "p1"
@@ -63,14 +63,21 @@
         }
       }
     },
-    "seam": {
+    "part": {
       "preimage": {
         "obligation": "sha256:3ce65ca43565c6b75fca74383ae46beca6e26692bbb992b9ad1ee5e95f92f1be",
-        "kind": "conformance",
+        "kind": "specification",
         "inputs": {
-          "specified_by": "sha256:0bc0704f1d4cd667c28f338ad8477dd8e425d73bec255285cee1b679b5bba22c",
-          "targets": "sha256:44554e6cb4b35e2397edaf53ad31dd3888cc182c2af34cb1a477b9cada3cb47e",
-          "closure": "sha256:df28ba47a219d858e0e16848972260890862f7365ed6cc43504250a52f5a0ff7",
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54"
+          ],
+          "closure": [
+            "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54",
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
           "tools": [
             {
               "name": "checker",
@@ -78,8 +85,7 @@
             }
           ],
           "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
-          "expect": "holds",
-          "mapping": "sha256:6a40e386451a422931bf0d3148840f1d9198310d1d8ebd5ba3b38721a63894d3"
+          "expect": "holds"
         },
         "provider": {
           "name": "example.checker",
@@ -88,7 +94,7 @@
         }
       }
     },
-    "look": {
+    "seam": {
       "preimage": {
         "obligation": "sha256:ef9cfc1a81a79015b9cf14ea767e824d2833d111164935e10d70869f72b32f18",
         "kind": "conformance",
@@ -113,7 +119,7 @@
         }
       }
     },
-    "seam::defect:x": {
+    "look": {
       "preimage": {
         "obligation": "sha256:f37acffcea668e42f150f5e757cefd5b4ed023005f22b742a257db9f9150a7f9",
         "kind": "conformance",
@@ -130,6 +136,31 @@
           "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
           "expect": "holds",
           "mapping": "sha256:daf6992fff5d4b9dfab686aa932db41a1be58536eead9d00cc13d280216e7376"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      }
+    },
+    "seam::defect:x": {
+      "preimage": {
+        "obligation": "sha256:d1a7580a355d94bad06f542d550fd4bf61e97fbc466464612ef331fe6f655728",
+        "kind": "conformance",
+        "inputs": {
+          "specified_by": "sha256:0bc0704f1d4cd667c28f338ad8477dd8e425d73bec255285cee1b679b5bba22c",
+          "targets": "sha256:08e4194a8bda4764248fc285f607abf03f42d6b4b342f5fc36bfa67e2b51e39c",
+          "closure": "sha256:cf7dd487f04d20e300491a6902fc6eefc952c3b5b334f86b2a09c3288bcc45ee",
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds",
+          "mapping": "sha256:e09660f534c937e60e05a69696f1a8d5436b6905d9330b83f7e4e96a8647aae6"
         },
         "provider": {
           "name": "example.checker",
@@ -184,6 +215,13 @@
             "model",
             "seam::defect:x"
           ]
+        },
+        "c7": {
+          "gate": "hard",
+          "checked_by": [
+            "part",
+            "seam"
+          ]
         }
       }
     }
@@ -196,7 +234,7 @@
           "body": {
             "ticket": "t-1",
             "kind": "confirm-baseline",
-            "target": "sha256:8c3a85133d2320d752eedaa1c0b46e08f2942fd99843c7011bca3bec85226492",
+            "target": "sha256:362c34cd1382970bc9be03ef9dfd58164004cc2899fc2c57185b4f3eb4c103d0",
             "lineage": {
               "intent": "i1",
               "kind": "confirm-baseline"
@@ -235,7 +273,8 @@
               "c3": "none",
               "c4": "none",
               "c5": "none",
-              "c6": "none"
+              "c6": "none",
+              "c7": "none"
             },
             "no_code_checked": {
               "c3": {
@@ -319,7 +358,8 @@
               "c3": "none",
               "c4": "none",
               "c5": "none",
-              "c6": "none"
+              "c6": "none",
+              "c7": "none"
             },
             "no_code_checked": {
               "c3": {
@@ -358,12 +398,12 @@
           "body": {
             "obligation": "look",
             "preimage": {
-              "obligation": "sha256:ef9cfc1a81a79015b9cf14ea767e824d2833d111164935e10d70869f72b32f18",
+              "obligation": "sha256:f37acffcea668e42f150f5e757cefd5b4ed023005f22b742a257db9f9150a7f9",
               "kind": "conformance",
               "inputs": {
                 "specified_by": "sha256:0bc0704f1d4cd667c28f338ad8477dd8e425d73bec255285cee1b679b5bba22c",
-                "targets": "sha256:6b0a9ef94aa1fc724caddcb44c53ea465301cfc8326544ff3c78db247866a59f",
-                "closure": "sha256:cacf17cbf09fc97d871732effcf588e426c450ba5a5c120921c93798b7bbe5bf",
+                "targets": "sha256:b59b1ecf2ad84f6fecce676d0b0966373e85dece088086d8bf7cb092c8a2058b",
+                "closure": "sha256:80a595a983d0a6fca53d6db12101d17e9c202a1921813def9cc01e41ce908984",
                 "tools": [
                   {
                     "name": "checker",
@@ -372,7 +412,7 @@
                 ],
                 "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
                 "expect": "holds",
-                "mapping": "sha256:08a201d6aa8656a7137e7015bc837424469e62d18ac6087e7d5b5c6e0f5131ee"
+                "mapping": "sha256:daf6992fff5d4b9dfab686aa932db41a1be58536eead9d00cc13d280216e7376"
               },
               "provider": {
                 "name": "example.checker",
@@ -380,7 +420,7 @@
                 "protocol": "0.2"
               }
             },
-            "core_key": "sha256:cc5314c276ea8c1faf8d8fd0d43e5596156ad3b4ba68cd2245d1b6c7f49073ce",
+            "core_key": "sha256:a6789fdc0639473c71b80b25bfdf7288b530ba177d5488e101b0f4b92c2f575d",
             "platform": "p1",
             "verdict": "passed",
             "writer": "kernel-a",
@@ -397,7 +437,8 @@
               "c3": "none",
               "c4": "none",
               "c5": "asserted",
-              "c6": "none"
+              "c6": "none",
+              "c7": "none"
             },
             "no_code_checked": {
               "c3": {
@@ -436,12 +477,12 @@
           "body": {
             "obligation": "seam::defect:x",
             "preimage": {
-              "obligation": "sha256:f37acffcea668e42f150f5e757cefd5b4ed023005f22b742a257db9f9150a7f9",
+              "obligation": "sha256:d1a7580a355d94bad06f542d550fd4bf61e97fbc466464612ef331fe6f655728",
               "kind": "conformance",
               "inputs": {
                 "specified_by": "sha256:0bc0704f1d4cd667c28f338ad8477dd8e425d73bec255285cee1b679b5bba22c",
-                "targets": "sha256:b59b1ecf2ad84f6fecce676d0b0966373e85dece088086d8bf7cb092c8a2058b",
-                "closure": "sha256:80a595a983d0a6fca53d6db12101d17e9c202a1921813def9cc01e41ce908984",
+                "targets": "sha256:08e4194a8bda4764248fc285f607abf03f42d6b4b342f5fc36bfa67e2b51e39c",
+                "closure": "sha256:cf7dd487f04d20e300491a6902fc6eefc952c3b5b334f86b2a09c3288bcc45ee",
                 "tools": [
                   {
                     "name": "checker",
@@ -450,7 +491,7 @@
                 ],
                 "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
                 "expect": "holds",
-                "mapping": "sha256:daf6992fff5d4b9dfab686aa932db41a1be58536eead9d00cc13d280216e7376"
+                "mapping": "sha256:e09660f534c937e60e05a69696f1a8d5436b6905d9330b83f7e4e96a8647aae6"
               },
               "provider": {
                 "name": "example.checker",
@@ -458,11 +499,56 @@
                 "protocol": "0.2"
               }
             },
-            "core_key": "sha256:a6789fdc0639473c71b80b25bfdf7288b530ba177d5488e101b0f4b92c2f575d",
+            "core_key": "sha256:e3e0627b2f332929f5ec765c0813270d866d71c49bad352144e7d1bef5bf28e3",
             "platform": "p1",
             "verdict": "passed",
             "writer": "kernel-a",
             "level": "bounded"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "part",
+            "preimage": {
+              "obligation": "sha256:3ce65ca43565c6b75fca74383ae46beca6e26692bbb992b9ad1ee5e95f92f1be",
+              "kind": "specification",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54"
+                ],
+                "closure": [
+                  "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:28b9749848541584e41d1afda36d8bcf24a5f2b7386a4ab6506464e76097e38b",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "sampled"
           }
         }
       },
@@ -475,7 +561,8 @@
               "c3": "none",
               "c4": "none",
               "c5": "asserted",
-              "c6": "none"
+              "c6": "none",
+              "c7": "none"
             },
             "no_code_checked": {
               "c3": {
@@ -514,12 +601,12 @@
           "body": {
             "obligation": "seam",
             "preimage": {
-              "obligation": "sha256:3ce65ca43565c6b75fca74383ae46beca6e26692bbb992b9ad1ee5e95f92f1be",
+              "obligation": "sha256:ef9cfc1a81a79015b9cf14ea767e824d2833d111164935e10d70869f72b32f18",
               "kind": "conformance",
               "inputs": {
                 "specified_by": "sha256:0bc0704f1d4cd667c28f338ad8477dd8e425d73bec255285cee1b679b5bba22c",
-                "targets": "sha256:44554e6cb4b35e2397edaf53ad31dd3888cc182c2af34cb1a477b9cada3cb47e",
-                "closure": "sha256:df28ba47a219d858e0e16848972260890862f7365ed6cc43504250a52f5a0ff7",
+                "targets": "sha256:6b0a9ef94aa1fc724caddcb44c53ea465301cfc8326544ff3c78db247866a59f",
+                "closure": "sha256:cacf17cbf09fc97d871732effcf588e426c450ba5a5c120921c93798b7bbe5bf",
                 "tools": [
                   {
                     "name": "checker",
@@ -528,7 +615,7 @@
                 ],
                 "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
                 "expect": "holds",
-                "mapping": "sha256:6a40e386451a422931bf0d3148840f1d9198310d1d8ebd5ba3b38721a63894d3"
+                "mapping": "sha256:08a201d6aa8656a7137e7015bc837424469e62d18ac6087e7d5b5c6e0f5131ee"
               },
               "provider": {
                 "name": "example.checker",
@@ -536,7 +623,7 @@
                 "protocol": "0.2"
               }
             },
-            "core_key": "sha256:3b48f03b9b4c0188763201cf7ccc56651c2bc2ae3331284ab795b90944ed84d2",
+            "core_key": "sha256:cc5314c276ea8c1faf8d8fd0d43e5596156ad3b4ba68cd2245d1b6c7f49073ce",
             "platform": "p1",
             "verdict": "passed",
             "writer": "kernel-a",
@@ -553,7 +640,8 @@
               "c3": "none",
               "c4": "bounded",
               "c5": "asserted",
-              "c6": "none"
+              "c6": "none",
+              "c7": "sampled"
             },
             "no_code_checked": {
               "c3": {
@@ -596,12 +684,12 @@
           "body": {
             "obligation": "seam",
             "preimage": {
-              "obligation": "sha256:3ce65ca43565c6b75fca74383ae46beca6e26692bbb992b9ad1ee5e95f92f1be",
+              "obligation": "sha256:ef9cfc1a81a79015b9cf14ea767e824d2833d111164935e10d70869f72b32f18",
               "kind": "conformance",
               "inputs": {
                 "specified_by": "sha256:0bc0704f1d4cd667c28f338ad8477dd8e425d73bec255285cee1b679b5bba22c",
-                "targets": "sha256:44554e6cb4b35e2397edaf53ad31dd3888cc182c2af34cb1a477b9cada3cb47e",
-                "closure": "sha256:df28ba47a219d858e0e16848972260890862f7365ed6cc43504250a52f5a0ff7",
+                "targets": "sha256:6b0a9ef94aa1fc724caddcb44c53ea465301cfc8326544ff3c78db247866a59f",
+                "closure": "sha256:cacf17cbf09fc97d871732effcf588e426c450ba5a5c120921c93798b7bbe5bf",
                 "tools": [
                   {
                     "name": "checker",
@@ -610,7 +698,7 @@
                 ],
                 "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
                 "expect": "holds",
-                "mapping": "sha256:6a40e386451a422931bf0d3148840f1d9198310d1d8ebd5ba3b38721a63894d3"
+                "mapping": "sha256:08a201d6aa8656a7137e7015bc837424469e62d18ac6087e7d5b5c6e0f5131ee"
               },
               "provider": {
                 "name": "example.checker",
@@ -618,7 +706,7 @@
                 "protocol": "0.2"
               }
             },
-            "core_key": "sha256:3b48f03b9b4c0188763201cf7ccc56651c2bc2ae3331284ab795b90944ed84d2",
+            "core_key": "sha256:cc5314c276ea8c1faf8d8fd0d43e5596156ad3b4ba68cd2245d1b6c7f49073ce",
             "platform": "p1",
             "verdict": "failed",
             "writer": "kernel-a",
@@ -635,7 +723,8 @@
               "c3": "none",
               "c4": "none",
               "c5": "asserted",
-              "c6": "none"
+              "c6": "none",
+              "c7": "none"
             },
             "no_code_checked": {
               "c3": {

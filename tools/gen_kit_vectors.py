@@ -741,17 +741,17 @@ def whether_code_was_looked_at(scenario, policy: dict) -> None:
              intents={"i1": intent}, obligations=checks, whole=exactly)
 
     x = "seam::defect:x"
-    kinds = {"model": "specification", "seam": "conformance", "look": "conformance", x: "conformance"}
-    checks, intent = project(kinds, {x: "seam"}), goal(c1=by("seam"), c2=by("look"), c3=by("model"), c4=by("model", "seam"), c5=by("model", "look"), c6=by("model", x))
+    kinds = {"model": "specification", "part": "specification", "seam": "conformance", "look": "conformance", x: "conformance"}
+    checks, intent = project(kinds, {x: "seam"}), goal(c1=by("seam"), c2=by("look"), c3=by("model"), c4=by("model", "seam"), c5=by("model", "look"), c6=by("model", x), c7=by("part", "seam"))
     nobody = dict.fromkeys(intent["criteria"], "none")
-    whole = {"c1": "bounded", "c2": "asserted", "c3": "none", "c4": "bounded", "c5": "asserted", "c6": "none"}
-    scenario("a_conformance_check_is_a_look_at_code", "C31", "Decision 0100 rules 7 and 8: a conformance check judged code, so a criterion may rest on it alone and shows the level it reached. If it only looked whether the mapping is complete, that is an assertion. Beside the model the weaker level of the two counts. It says nothing about another criterion with the model alone, and a planted defect of it is no look at code.",
+    whole = {"c1": "bounded", "c2": "asserted", "c3": "none", "c4": "bounded", "c5": "asserted", "c6": "none", "c7": "sampled"}
+    scenario("a_conformance_check_is_a_look_at_code", "C31", "Decision 0100 rules 7 and 8: a conformance check judged code, so a criterion may rest on it alone and shows the level it reached. If it only looked whether the mapping is complete, that is an assertion. Beside a model the weaker level of the two counts, whichever it is. It says nothing about another criterion with the model alone, and a planted defect of it is no look at code.",
              [(confirmed(intent, kinds=kinds), shows(nobody, {"c3": ("none", False), "c6": ("none", False)}, "unknown", status="open")),
               (ran(checks, "model", "proven"), shows(nobody, {"c3": ("proven", False), "c6": ("none", False)}, "unknown", status="open")),
               (ran(checks, "look", "asserted"), shows({**nobody, "c2": "asserted", "c5": "asserted"}, {"c3": ("proven", False), "c6": ("none", False)}, "unknown", status="open")),
-              (ran(checks, x), shows({**nobody, "c2": "asserted", "c5": "asserted"}, {"c3": ("proven", False), "c6": ("bounded", False)}, "unknown", status="open")),
+              (ran(checks, x), {}), (ran(checks, "part", "sampled"), shows({**nobody, "c2": "asserted", "c5": "asserted"}, {"c3": ("proven", False), "c6": ("bounded", False)}, "unknown", status="open")),
               (ran(checks, "seam"), shows(whole, {"c3": ("proven", False), "c6": ("bounded", False)}, "passed", status="fulfilled", shown={"level": "none", "weakest_criterion": "c3"})),
-              (ran(checks, "seam", verdict="failed"), shows({**whole, "c1": "none", "c4": "none"}, {"c3": ("proven", False), "c6": ("bounded", False)}, "failed", status="open"))],
+              (ran(checks, "seam", verdict="failed"), shows({**whole, "c1": "none", "c4": "none", "c7": "none"}, {"c3": ("proven", False), "c6": ("bounded", False)}, "failed", status="open"))],
              intents={"i1": intent}, obligations=checks, whole=exactly)
 
     x, y = "unit::defect:x", "model::defect:y"

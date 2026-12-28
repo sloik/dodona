@@ -7,7 +7,7 @@ ANSWERS.json holds `manifest` (the manifest to send; its echo is copied from hel
 beside `manifest` or, by capability, beside the `body` of an answer), `checks` (for obligation.check and conformance.check, per obligation: `verdict`, `runs`, `by_exit` (passed when
 the report's exit status is 0, failed otherwise), `strength_rank`, `no_tools_in_run`, `late_ms`, `edit_input` (a file changed while the check runs), `final_at_start`, `ends_at_start` (this verdict, with the plan's `reason`, and its `reach` and `trusted_base` where it has them, as the first answer),
 `strength_class`, `tool_digest`, `missing_input` (true for the files in `targets`, or the name of another list whose files each run leaves out), `outputs`, `neither_or_both`, `declares_inputs` (the first answer carries `declared`),
-`more_in_run`, `more_in_final`, `more_beside_final` (fields put into each run's description, into the final, and beside it), `break_at_result` (a reason: the answer to a run's
+`more_in_run`, `more_in_final`, `more_beside_final` (fields put into each run's description, into the final, and beside it), `break_at_result` (a name in BROKEN: the answer to a run's
 report breaks the session that way after any configured `late_ms`), `bad_input_identity`, `extra_input`, `run_platform`, `wall_ms`, `wrong_id_at_result`,
 `reach` and `trusted_base` (what the final gives as each)),
 and, as before, 
@@ -149,6 +149,9 @@ BROKEN = {
     "wrong-capability": b'{"type": "result", "id": "%ID%", "capability": "obligation.enumerate", "body": {}}',
     "unexpected": b'{"type": "progress", "id": "%ID%", "capability": "obligation.check", "body": {}}',
     "provider-error": b'{"type": "error", "id": "%ID%", "code": "internal", "detail": "x"}',
+    # `wrong-capability` once more, each of the two capabilities of a check in the other's place (decision 0100).
+    "answered-as-a-check": _OK,
+    "answered-as-a-comparison": _OK.replace(b"obligation.check", b"conformance.check"),
 }
 
 

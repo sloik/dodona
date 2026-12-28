@@ -18620,7 +18620,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 261)
+        self.assertEqual(len(cases), 263)
         by_mode = {case["mode"]: case.get("reason") for case in cases}
         for mode, reason in (
                 ("broken-off-after-a-repeated-key", "malformed"), ("half-a-pair-in-a-broken-line", "malformed"),

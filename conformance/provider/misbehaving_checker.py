@@ -89,12 +89,16 @@ COMPARING = {
     "comparison-of-an-unknown-rank": (offers_both(TEST, dict(REPLAY, rank="certain")), TEST),
     "comparison-with-a-null-strength": (offers_both(TEST, None), TEST),
     "comparison-with-a-class-that-is-no-text": (offers_both(TEST, dict(REPLAY, **{"class": 7})), TEST),
+    "check-answered-as-a-comparison": (offers_both(TEST, REPLAY), TEST),
+    "comparison-answered-as-a-check": COMPARES,
     "leaves-out-the-specification": COMPARES,
     "leaves-out-the-mapping": COMPARES,
     "leaves-out-the-code": COMPARES,
 }
 # Which of the obligation's lists a run of a comparison leaves out, by mode. In the other modes such a run gets every input.
 LEFT_OUT = {"leaves-out-the-specification": "specified_by", "leaves-out-the-mapping": "mapping", "leaves-out-the-code": "targets"}
+# The capability that every answer names, by mode. In the other modes it is the one of its request.
+ANSWERED_AS = {"answers-another-capability": "obligation.enumerate", "check-answered-as-a-comparison": "conformance.check", "comparison-answered-as-a-check": "obligation.check"}
 
 
 def given(body: dict) -> list[dict]:
@@ -491,9 +495,7 @@ def main() -> None:
                 answer = {"next": dict(run(body_of_start), inputs=[{"path": "later.txt", "identity": "sha256:" + "1" * 64}])} if body["run"] == 1 else passed  # noqa: F821
         if body["op"] == "start":
             globals()["body_of_start"] = body
-        message = {"type": "result", "id": request["id"], "capability": request["capability"], "body": answer, **FRAME}
-        if MODE == "answers-another-capability":
-            message["capability"] = "obligation.enumerate"
+        message = {"type": "result", "id": request["id"], "capability": ANSWERED_AS.get(MODE, request["capability"]), "body": answer, **FRAME}
         if MODE == "answers-another-request":
             message["id"] = request["id"] + "0"
         if MODE == "replays-a-continuation-id" and body["op"] == "run.result":
