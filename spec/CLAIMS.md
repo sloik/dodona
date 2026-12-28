@@ -1846,3 +1846,40 @@ Both unchanged kernels agreed with the model on every state of both models: 71,7
 - **second kernel:** 34,064, 11,349, 404, 34,020 and 4,860.
 
 It binds what decision 0058 computes: the 55 files the `states` path depends on, and the ten listed defects by content in `listed_defects`. Of those 55, these differ from run 167: `kernel/src/project_status.rs`, `kernel/src/status.rs`, `kernel2/project-run.js`, `kernel2/status.js`. The first kernel was built with the CI-pinned Rust 1.100.0, the second ran on Node v24.23.0, and the checker on Python 3.12.3. The record is in [`runs/run-168`](runs/run-168/every-state/complete.txt).
+
+### Run 169 — the ledger file through crashes, failed writes and power losses
+
+2026-12-28. One job on the shared Oracle queue, sent from the owner's development machine by `tools/check_models.py --batch --only ledger` through the stage-0 host from branch `argo/235-ledger-model`. It ran on aarch64, as the job measured and the checker's own output says. It completed and listed every case sent, and every case matched: 28 cases, all of them new. The design was searched to its end: 144,516 distinct states, 28 steps deep. Each of the eleven planted defects breaks one property. Four cases break an assumption, and the claim fails in each. Six reachability cases show that what the properties speak of does happen in the model, and each of them has a planted defect of its own. The model, this run and this record are Argo's (`self`).
+
+**`ledger`** (28 cases; job `6a7c908760f84e9a8e0871d164b29efd`; claim C18)
+
+| Case | Expected | Result | States generated / distinct |
+|---|---|---|---|
+| `design` | no-violation | no-violation | 531901 / 144516 |
+| `mutant_tell_before_flush` | violation | violation of ToldIsKept | 3753 / 1421 |
+| `mutant_tell_a_failure` | violation | violation of ToldIsKept | 3807 / 1451 |
+| `mutant_undo_too_much` | violation | violation of ToldIsKept | 113139 / 33087 |
+| `mutant_no_lock` | violation | violation of NeverCorrupt | 23749 / 8095 |
+| `mutant_read_before_lock` | violation | violation of NeverCorrupt | 2518 / 1024 |
+| `mutant_append_behind_torn` | violation | violation of NeverCorrupt | 25035 / 8621 |
+| `mutant_count_the_torn_entry` | violation | violation of OnlyWholeAndOwn | 211 / 140 |
+| `mutant_count_a_stranger` | violation | violation of OnlyWholeAndOwn | 7 / 7 |
+| `mutant_hide_the_torn_end` | violation | violation of CutOffIsSaid | 747 / 397 |
+| `mutant_leave_the_piece` | violation | violation of RefusedForAReason | 11996 / 4473 |
+| `mutant_ignore_the_guard` | violation | violation of GuardIsKept | 2336 / 984 |
+| `assumption_clear_a_live_lock` | violation | violation of NeverCorrupt | 5572 / 2203 |
+| `assumption_disk_keeps_a_later_piece` | violation | violation of NeverCorrupt | 752 / 400 |
+| `assumption_disk_forgets_a_new_file` | violation | violation of ToldIsKept | 13338 / 4268 |
+| `assumption_stranger_takes_the_name` | violation | violation of OnlyWholeAndOwn | 7 / 7 |
+| `reach_seen_and_lost` | violation | violation of NoSeenEntryLost | 6582 / 2309 |
+| `unreach_seen_and_lost_readers_wait_for_the_flush` | no-violation | no-violation | 1525742 / 410944 |
+| `reach_torn_end_healed` | violation | violation of NoTornEndHealed | 88065 / 26967 |
+| `unreach_torn_end_healed_never_heal` | no-violation | no-violation | 477054 / 128170 |
+| `reach_two_told` | violation | violation of NoTwoTold | 182567 / 52494 |
+| `unreach_two_told_tell_only_one` | no-violation | no-violation | 510579 / 138203 |
+| `reach_refusal_for_a_change` | violation | violation of NoRefusalForAChange | 301 / 192 |
+| `unreach_refusal_for_a_change_ignore_the_guard` | no-violation | no-violation | 714107 / 188800 |
+| `reach_line_lost_to_the_power` | violation | violation of NoLineLostToThePower | 1923 / 844 |
+| `unreach_line_lost_to_the_power_power_loss_keeps_all` | no-violation | no-violation | 359781 / 130778 |
+| `reach_guarded_append_after_a_failure` | violation | violation of NoGuardedAppendAfterAFailure | 150106 / 44028 |
+| `unreach_guarded_append_after_a_failure_give_up_after_a_failure` | no-violation | no-violation | 385740 / 108698 |

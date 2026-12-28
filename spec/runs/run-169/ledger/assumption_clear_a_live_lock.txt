@@ -1,0 +1,286 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Warning: Please run the Java VM which executes TLC with a throughput optimized garbage collector by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 44 and seed -5068901892776923689 with 1 worker on 1 cores with 494MB heap and 64MB offheap memory [pid: 4191823] (Linux 7.0.0-1013-oracle aarch64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /work/ledger/LedgerWrites.tla
+Parsing file /tmp/Naturals.tla
+Parsing file /tmp/Sequences.tla
+Parsing file /tmp/FiniteSets.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module LedgerWrites
+Starting... (2026-12-28 01:00:10)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-28 01:00:10.
+Error: Invariant NeverCorrupt is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ wrote = {}
+/\ cutOff = FALSE
+/\ disturbed = FALSE
+/\ job = [ first |->
+      [ id |-> 0,
+        guard |-> 4,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ],
+  second |->
+      [ id |-> 0,
+        guard |-> 4,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ] ]
+/\ file = [lines |-> <<>>, torn |-> 0, spoiled |-> FALSE]
+/\ told = {}
+/\ lock = "free"
+/\ step = [first |-> "idle", second |-> "idle"]
+/\ used = [appends |-> 0, deaths |-> 0, failures |-> 0, looks |-> 0]
+/\ since = {[lines |-> <<>>, torn |-> 0, spoiled |-> FALSE]}
+/\ seen = {}
+
+State 2: <Ask line 66, col 5 to line 72, col 76 of module LedgerWrites>
+/\ wrote = {}
+/\ cutOff = FALSE
+/\ disturbed = FALSE
+/\ job = [ first |->
+      [ id |-> 1,
+        guard |-> 0,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ],
+  second |->
+      [ id |-> 0,
+        guard |-> 4,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ] ]
+/\ file = [lines |-> <<>>, torn |-> 0, spoiled |-> FALSE]
+/\ told = {}
+/\ lock = "free"
+/\ step = [first |-> "wants", second |-> "idle"]
+/\ used = [appends |-> 1, deaths |-> 0, failures |-> 0, looks |-> 0]
+/\ since = {[lines |-> <<>>, torn |-> 0, spoiled |-> FALSE]}
+/\ seen = {}
+
+State 3: <Take line 75, col 5 to line 79, col 81 of module LedgerWrites>
+/\ wrote = {}
+/\ cutOff = FALSE
+/\ disturbed = FALSE
+/\ job = [ first |->
+      [ id |-> 1,
+        guard |-> 0,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ],
+  second |->
+      [ id |-> 0,
+        guard |-> 4,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ] ]
+/\ file = [lines |-> <<>>, torn |-> 0, spoiled |-> FALSE]
+/\ told = {}
+/\ lock = "first"
+/\ step = [first |-> "holds", second |-> "idle"]
+/\ used = [appends |-> 1, deaths |-> 0, failures |-> 0, looks |-> 0]
+/\ since = {[lines |-> <<>>, torn |-> 0, spoiled |-> FALSE]}
+/\ seen = {}
+
+State 4: <Read line 91, col 5 to line 95, col 82 of module LedgerWrites>
+/\ wrote = {}
+/\ cutOff = FALSE
+/\ disturbed = FALSE
+/\ job = [ first |->
+      [ id |-> 1,
+        guard |-> 0,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ],
+  second |->
+      [ id |-> 0,
+        guard |-> 4,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ] ]
+/\ file = [lines |-> <<>>, torn |-> 0, spoiled |-> FALSE]
+/\ told = {}
+/\ lock = "first"
+/\ step = [first |-> "writes", second |-> "idle"]
+/\ used = [appends |-> 1, deaths |-> 0, failures |-> 0, looks |-> 0]
+/\ since = {[lines |-> <<>>, torn |-> 0, spoiled |-> FALSE]}
+/\ seen = {}
+
+State 5: <ClearLock line 197, col 5 to line 199, col 87 of module LedgerWrites>
+/\ wrote = {}
+/\ cutOff = FALSE
+/\ disturbed = FALSE
+/\ job = [ first |->
+      [ id |-> 1,
+        guard |-> 0,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ],
+  second |->
+      [ id |-> 0,
+        guard |-> 4,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ] ]
+/\ file = [lines |-> <<>>, torn |-> 0, spoiled |-> FALSE]
+/\ told = {}
+/\ lock = "free"
+/\ step = [first |-> "writes", second |-> "idle"]
+/\ used = [appends |-> 1, deaths |-> 0, failures |-> 0, looks |-> 0]
+/\ since = {[lines |-> <<>>, torn |-> 0, spoiled |-> FALSE]}
+/\ seen = {}
+
+State 6: <Stranger line 203, col 5 to line 210, col 74 of module LedgerWrites>
+/\ wrote = {}
+/\ cutOff = FALSE
+/\ disturbed = FALSE
+/\ job = [ first |->
+      [ id |-> 1,
+        guard |-> 0,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ],
+  second |->
+      [ id |-> 0,
+        guard |-> 4,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ] ]
+/\ file = [ lines |-> <<[id |-> 2, after |-> 0, by |-> "stranger"]>>,
+  torn |-> 0,
+  spoiled |-> FALSE ]
+/\ told = {}
+/\ lock = "free"
+/\ step = [first |-> "writes", second |-> "idle"]
+/\ used = [appends |-> 2, deaths |-> 0, failures |-> 0, looks |-> 0]
+/\ since = { [ lines |-> <<[id |-> 2, after |-> 0, by |-> "stranger"]>>,
+    torn |-> 0,
+    spoiled |-> FALSE ] }
+/\ seen = {}
+
+State 7: <WritePart line 106, col 5 to line 111, col 61 of module LedgerWrites>
+/\ wrote = {}
+/\ cutOff = FALSE
+/\ disturbed = FALSE
+/\ job = [ first |->
+      [ id |-> 1,
+        guard |-> 0,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ],
+  second |->
+      [ id |-> 0,
+        guard |-> 4,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ] ]
+/\ file = [ lines |-> <<[id |-> 2, after |-> 0, by |-> "stranger"]>>,
+  torn |-> 1,
+  spoiled |-> FALSE ]
+/\ told = {}
+/\ lock = "free"
+/\ step = [first |-> "half", second |-> "idle"]
+/\ used = [appends |-> 2, deaths |-> 0, failures |-> 0, looks |-> 0]
+/\ since = { [ lines |-> <<[id |-> 2, after |-> 0, by |-> "stranger"]>>,
+    torn |-> 0,
+    spoiled |-> FALSE ],
+  [ lines |-> <<[id |-> 2, after |-> 0, by |-> "stranger"]>>,
+    torn |-> 1,
+    spoiled |-> FALSE ] }
+/\ seen = {}
+
+State 8: <WriteRest line 115, col 5 to line 120, col 67 of module LedgerWrites>
+/\ wrote = {1}
+/\ cutOff = FALSE
+/\ disturbed = FALSE
+/\ job = [ first |->
+      [ id |-> 1,
+        guard |-> 0,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ],
+  second |->
+      [ id |-> 0,
+        guard |-> 4,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ] ]
+/\ file = [ lines |->
+      << [id |-> 2, after |-> 0, by |-> "stranger"],
+         [id |-> 1, after |-> 0, by |-> "kernel"] >>,
+  torn |-> 0,
+  spoiled |-> FALSE ]
+/\ told = {}
+/\ lock = "free"
+/\ step = [first |-> "whole", second |-> "idle"]
+/\ used = [appends |-> 2, deaths |-> 0, failures |-> 0, looks |-> 0]
+/\ since = { [ lines |-> <<[id |-> 2, after |-> 0, by |-> "stranger"]>>,
+    torn |-> 0,
+    spoiled |-> FALSE ],
+  [ lines |-> <<[id |-> 2, after |-> 0, by |-> "stranger"]>>,
+    torn |-> 1,
+    spoiled |-> FALSE ],
+  [ lines |->
+        << [id |-> 2, after |-> 0, by |-> "stranger"],
+           [id |-> 1, after |-> 0, by |-> "kernel"] >>,
+    torn |-> 0,
+    spoiled |-> FALSE ] }
+/\ seen = {}
+
+5572 states generated, 2203 distinct states found, 1128 states left on queue.
+The depth of the complete state graph search is 8.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 12 and the 95th percentile is 4).
+Finished in 02s at (2026-12-28 01:00:11)
