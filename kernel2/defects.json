@@ -76,8 +76,8 @@
       "name": "check accepts a reply to the previous continuation",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "    const wrong = answerProblem(answer.message, String(sent));",
-      "replace": "    const previous = String(sent - 1);\n    const expected = sent > 2 && answer.message.id === previous ? previous : String(sent);\n    const wrong = answerProblem(answer.message, expected);",
+      "find": "    const wrong = answerProblem(answer.message, String(sent), capability);",
+      "replace": "    const previous = String(sent - 1);\n    const expected = sent > 2 && answer.message.id === previous ? previous : String(sent);\n    const wrong = answerProblem(answer.message, expected, capability);",
       "witness": "run_check_cases: replays-a-continuation-id (exited) [38debd36676eeefd]"
     },
     {
@@ -1604,7 +1604,7 @@
       "witness": "run_check_cases: well-behaved (exited) [047501b4f94d08f9]",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "  if (!namedFiles(request.obligation).every((file) => given.has(file))) return refused('unknown-file');\n",
+      "find": "  if (!rules.namedFiles(request.obligation).every((file) => given.has(file))) return refused('unknown-file');\n",
       "replace": ""
     },
     {
@@ -1636,8 +1636,8 @@
       "witness": "run_check_cases: unknown-ceiling (exited) [d46457a9609e041a]",
       "model_case": "(host checks)",
       "file": "host-rules.js",
-      "find": "isString(check.strength.class) && RANKS.includes(check.strength.rank))",
-      "replace": "isString(check.strength.class))"
+      "find": "isString(strength.class) && RANKS.includes(strength.rank))",
+      "replace": "isString(strength.class))"
     },
     {
       "name": "manifest: a tool's name may hold any character",
@@ -1660,15 +1660,15 @@
       "witness": "run_check_cases: provider-error (exited) [3006db65eedaf637]",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "  if (message.type === 'error') return 'provider-error';\n  if (message.type !== 'result') return 'unexpected';\n  if (message.capability !== 'obligation.check') return 'wrong-capability';",
-      "replace": "  if (message.type !== 'result' && message.type !== 'error') return 'unexpected';\n  if (message.capability !== 'obligation.check' && message.type !== 'error') return 'wrong-capability';"
+      "find": "  if (message.type === 'error') return 'provider-error';\n  if (message.type !== 'result') return 'unexpected';\n  if (message.capability !== capability) return 'wrong-capability';",
+      "replace": "  if (message.type !== 'result' && message.type !== 'error') return 'unexpected';\n  if (message.capability !== capability && message.type !== 'error') return 'wrong-capability';"
     },
     {
       "name": "check: an answer's capability is not compared",
       "witness": "run_check_cases: answers-another-capability (exited) [24a3f94a495956c1]",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "  if (message.capability !== 'obligation.check') return 'wrong-capability';\n",
+      "find": "  if (message.capability !== capability) return 'wrong-capability';\n",
       "replace": ""
     },
     {
@@ -2700,8 +2700,8 @@
       "witness": "run_status_cases: a specified_by file outside the inputs",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (![...item.specified_by, ...item.targets].every(",
-      "replace": "if (![...item.targets].every("
+      "find": "if (!hostRules.namedFiles(item).every(",
+      "replace": "if (!hostRules.namedFiles({ ...item, specified_by: [] }).every("
     },
     {
       "name": "status step 5: bindings are not taken in order of name",
@@ -7227,7 +7227,7 @@
       "model_case": null,
       "witness": "run_status_cases: a field that nobody knows in a check",
       "file": "fields.js",
-      "find": "  'obligation.enumerate.obligations[]': ['name', 'kind', 'specified_by', 'targets', 'expect', 'defect_of', 'config', 'inputs'],\n",
+      "find": "  'obligation.enumerate.obligations[]': ['name', 'kind', 'specified_by', 'targets', 'mapping', 'expect', 'defect_of', 'config', 'inputs'],\n",
       "replace": ""
     },
     {
@@ -8282,24 +8282,24 @@
       "model_case": null,
       "witness": "run_run_cases: a run puts a specification to a check, and no build and no conformance obligation",
       "file": "project-run.js",
-      "find": "(kind !== undefined && !CHECKED_KINDS.includes(kind))",
-      "replace": "false"
+      "find": "session?.checks_under.includes(CHECKED_UNDER.get(kind))",
+      "replace": "session?.checks_under.length > 0"
     },
     {
       "name": "run: a specification is not put to a check",
       "model_case": null,
       "witness": "run_run_cases: a run puts a specification to a check, and no build and no conformance obligation",
-      "file": "project-run.js",
-      "find": "(kind !== undefined && !CHECKED_KINDS.includes(kind))",
-      "replace": "(kind !== undefined && kind !== 'check')"
+      "file": "vocabulary.js",
+      "find": "['specification', 'obligation.check'], ",
+      "replace": ""
     },
     {
       "name": "run: a conformance obligation is put to a check",
       "model_case": null,
       "witness": "run_run_cases: a run puts a specification to a check, and no build and no conformance obligation",
-      "file": "project-run.js",
-      "find": "(kind !== undefined && !CHECKED_KINDS.includes(kind))",
-      "replace": "kind === 'build'"
+      "file": "vocabulary.js",
+      "find": "['conformance', 'conformance.check']]",
+      "replace": "['conformance', 'obligation.check']]"
     },
     {
       "name": "run: a sample is booked of a build that nobody puts to a check",
@@ -8307,7 +8307,7 @@
       "witness": "run_run_cases: a run books no sample of a build",
       "file": "project-run.js",
       "find": "    if (!sample || takingSession(sessions, planned) === null) continue;\n",
-      "replace": "    if (!sample || !sessions.some((each) => each.binding.name === planned.binding && each.offers_check)) continue;\n"
+      "replace": "    if (!sample || !sessions.some((each) => each.binding.name === planned.binding && each.checks_under.length > 0)) continue;\n"
     },
     {
       "name": "strength: the weakest rank stands first",

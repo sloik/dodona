@@ -2488,9 +2488,17 @@ def constant_words(file: str, name: str) -> list[str] | None:
     return re.findall(r"""["']([a-z-]+)["']""", found.group(1)) if found else None
 
 
+def constant_pairs(file: str, name: str) -> list[tuple[str, str]] | None:
+    """The pairs of words in a constant table of a program, read from its text: a dict in Python, a list of pairs in JavaScript and Rust.
+    Such a table stands on one line."""
+    found = re.search(rf"^ *(?:pub(?:\(crate\))? )?(?:const )?{name}\b[^=\n]*= *(.*)$", (ROOT / file).read_text(encoding="utf-8"), flags=re.M)
+    return re.findall(r"""["']([a-z-]+)["'] *[:,] *["']([a-z.-]+)["']""", found.group(1)) if found else None
+
+
 def kinds_and_links_problems() -> list[str]:
     """Decision 0099: a kind or an evidence link that one list lacks is refused by one program and taken by another. The same holds for
-    the scale of levels and for the gates, and where two levels change places a policy asks for another one (decision 0097)."""
+    the scale of levels and for the gates, and where two levels change places a policy asks for another one (decision 0097). A kind that
+    is checked under another capability in one program is put to a provider that never offered it (decision 0100)."""
     def schema(name: str) -> dict:
         return json.loads((ROOT / "protocol" / f"{name}.schema.json").read_text(encoding="utf-8"))
 
@@ -2517,12 +2525,18 @@ def kinds_and_links_problems() -> list[str]:
             found.append(f"protocol/{name}.schema.json lists the kinds of an obligation as {told}, and {reference} as {kinds}")
     if (told := list(allowed(schema("project-intent-criteria"), "not_applicable"))) != [links]:
         found.append(f"protocol/project-intent-criteria.schema.json lists the evidence links as {told}, and the message schema as {links}")
-    for name, wanted, files in (("KINDS", kinds, (reference, first, second)), ("CHECKED_KINDS", constant_words(reference, "CHECKED_KINDS"), (reference, first, second)),
-                                ("CODE_KINDS", constant_words(second, "CODE_KINDS"), (first, second)),
+    for name, wanted, files in (("KINDS", kinds, (reference, first, second)), ("CODE_KINDS", constant_words(second, "CODE_KINDS"), (first, second)),
                                 ("LINKS", links, (reference, first, second, reader, "tools/check_intents_provider.py"))):
         for file in files:
             if (told := constant_words(file, name)) is None or told != wanted or name != "LINKS" and not set(told) <= set(kinds or ()):
                 found.append(f"{file} gives {name} as {told}, and the others give {wanted}")
+    under = constant_pairs("tools/host.py", "CHECKED_UNDER") or []
+    # The checker of the examples holds the schema to its table, which also says where a build is made.
+    for file, name, more in (("tools/host.py", "CHECKED_UNDER", []), (first, "CHECKED_UNDER", []), (second, "CHECKED_UNDER", []), ("tools/run_check_cases.py", "ASKED_UNDER", []),
+                             ("tools/check_examples.py", "homes", [("build", "artifact.build")])):
+        told = constant_pairs(file, name)
+        if not under or told is None or sorted(told) != sorted([*under, *more]) or not {kind for kind, _ in told} <= set(kinds or ()):
+            found.append(f"{file} gives {name} as {told}, and tools/host.py checks each kind under {under}")
     common = schema("common")["$defs"]
     for name, wanted, files in (("SCALE", common["assurance"]["enum"][::-1], (reference, "kernel/src/assurance.rs", "kernel2/assurance.js")),
                                 ("GATES", common["gate"]["enum"], (reference, "kernel/src/intent.rs", second, reader))):
