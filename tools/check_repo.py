@@ -782,12 +782,21 @@ def self_test_part_problems(workflow: dict, awaited: tuple[str, ...]) -> list[st
         systems.setdefault(str(row.get("os")), []).append(row.get("part"))
     if {system.partition("-")[0] for system in systems} != {"macos", "ubuntu", "windows"}:
         found.append(f"it runs on {sorted(systems)}, and dodona supports macOS, Linux and Windows")
+    if job.get("runs-on") != "${{ matrix.os }}":
+        found.append("the job doesn't run on the system the matrix names")
+    if "name" in job:
+        found.append("the job overrides the name the matrix gives it")
     for system, parts in systems.items():
         if parts != [None] and sorted(map(str, parts)) != sorted(f"{number}/{len(parts)}" for number in range(1, len(parts) + 1)):
             found.append(f"{system} runs the parts {[str(part) for part in parts]}, and they aren't the whole self-test")
     command = "${{ matrix.python }} -I tools/metrics.py self-test ${{ matrix.part && format('--part {0}', matrix.part) }}"
-    if [step["run"] for step in job.get("steps") or [] if "run" in step] != [command]:
+    steps = [step for step in job.get("steps") or [] if "run" in step]
+    if [step["run"] for step in steps] != [command]:
         found.append("its one command isn't the self-test with the part that the matrix names")
+    if any("if" in step for step in steps):
+        found.append("a condition on the step can skip the self-test")
+    if any(step.get("continue-on-error", False) is not False for step in steps):
+        found.append("the step can ignore a failed self-test")
     names = [f"self-test ({', '.join(str(value) for value in row.values())})" for row in rows]
     if sorted(names) != sorted(awaited):
         found.append(f".github/site/renovate_shadow.py waits for other jobs than it has: {sorted(set(names) ^ set(awaited))}")
@@ -813,7 +822,10 @@ def gap_metrics_self_test_runs_in_full() -> None:
         workflow = pinned_workflow_reader()().load(text)
         if change:
             job = workflow["jobs"]["self-test"]
-            change(job["strategy"]["matrix"]["include"], job)
+            rows = job["strategy"]["matrix"]["include"]
+            # Only the controls need a whole system first and two parts of one system last.
+            rows.sort(key=lambda row: ("part" in row, row["os"]))
+            change(rows, job)
         return self_test_part_problems(workflow, awaited)
 
     problems.extend(f"metrics-self-test.yml: {problem}" for problem in found())
@@ -822,6 +834,10 @@ def gap_metrics_self_test_runs_in_full() -> None:
             ("a part that two jobs run", lambda rows, job: rows[-1].update(part=rows[-2]["part"]), "they aren't the whole self-test"),
             ("a part beside the whole", lambda rows, job: rows[-1].pop("part"), "they aren't the whole self-test"),
             ("a system left out", lambda rows, job: rows.pop(0), "dodona supports macOS, Linux and Windows"),
+            ("a test on another system", lambda rows, job: job.update({"runs-on": "ubuntu-26.04"}), "doesn't run on the system"),
+            ("a job with a name of its own", lambda rows, job: job.update(name="another name"), "overrides the name"),
+            ("a step that skips the last part", lambda rows, job: job["steps"][-1].update({"if": "${{ matrix.part != '4/4' }}"}), "can skip the self-test"),
+            ("a step that ignores failure", lambda rows, job: job["steps"][-1].update({"continue-on-error": True}), "can ignore a failed self-test"),
             ("a command without the part", lambda rows, job: job["steps"][-1].update(run="${{ matrix.python }} -I tools/metrics.py self-test"), "isn't the self-test with the part"),
             ("a job that nobody waits for", lambda rows, job: rows[0].update(python="python3.12"), "waits for other jobs than it has")):
         if not any(says in problem for problem in found(change)):
