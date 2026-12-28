@@ -38,26 +38,36 @@ A report shows the level of each criterion, but not where it comes from. For eac
 
 ## Decision
 
-**1. A criterion counts as met only at the level that the policy asks of its gate.** `minimum.shown.hard`, `.soft` and `.deferred` are compared with the level that the report shows for the criterion, after everything that lowers it. The gate is the one in force, so an accepted exception changes the minimum too. A gate that nobody can read is hard here as well. A gate without a minimum asks for nothing, and so does the minimum `none`.
+**1. A criterion counts as met only at the level that the policy asks of its gate.** What it needed until now comes first: each of its checks counts as passed for it, or, if it is deferred, an observation has closed it. Then `minimum.shown.hard`, `.soft` or `.deferred` is compared with the level that the report shows for it, after everything that lowers that level. The gate is the one in force, so an accepted exception changes the minimum too. A gate that nobody can read is hard here as well. A gate without a minimum asks for nothing, and so does the minimum `none`.
 
-**2. What follows from it is what MODEL.md says.** No criterion below its minimum is counted in the score. A hard one also keeps the intent `open`. A deferred one is still closed by its observation alone, so its minimum never keeps an intent from being `fulfilled`.
+**2. What follows from it is what MODEL.md says.** No criterion below its minimum is counted in the score. A hard one also keeps the intent `open`. Whether a deferred one is still open depends on its observation alone. So its minimum keeps no intent from being `fulfilled`, and the report doesn't count it among the open ones.
 
 **3. Nothing else changes.** The check behind such a criterion stays `passed`. Its result still counts as a sample and as the showing of a planted defect, and `run` doesn't repeat it. A failure or a conflict counts as before.
 
 **4. `minimum.strength_rank` goes away.** What reads the policy for a kernel (`tools/policy_input.py`) refuses one that has it, and the message names `minimum.shown`. A kernel never sees the field.
 
-**5. The report shows `strength` for each check for which results count:** each class and rank among them once, the strongest first, and those of one rank in the order of their class. Two results for one key can differ here. A provider may state less than its manifest allows, and the key holds the provider's files, not what the manifest says. The draft `status.schema.json`, which no kernel writes yet, has a field of that name for one class with the weakest rank. It gets the same form.
+**5. The report shows `strength` for each check that has passed:** the class and the rank of every pass that its level can come from, each pair once, the strongest rank first, and those of one rank in the order of their class.
 
-**6. The report says what keeps a criterion below its minimum.** `below_minimum` names each criterion that would be met if the policy asked for no level. For each it gives the level, the level asked for, and everything that alone would keep it there:
+   - **Which passes those are** is settled already: they are the ones that `reach` is taken from. Once some of them reach the policy's minimum for isolation, only they count. A stronger pass that isn't isolated enough would explain a level that the check doesn't have.
+   - **Two passes for one key can differ.** A provider may state less than its manifest allows, and the key holds the provider's files, not what the manifest says.
+   - **A pass that states no strength adds nothing,** so the list can be empty. Its level counts as before.
+   - **The draft `status.schema.json`,** which no kernel writes yet, has a field of that name for one class with the weakest rank. It asks for one even of a build, which has none (decision 0050, row 3). It gets the same list.
 
-   - the checks that reach less for this criterion;
-   - an accepted exception, which allows `asserted` at most;
-   - a match below the policy's floor, which allows no more either;
-   - an observation, which gives `asserted`;
-   - a check on something that varies, which allows `sampled` at most;
-   - that no check looked at code ([decision 0099](0099-a-check-says-whether-it-judged-a-specification-or-code.md)), which gives `none`.
+**6. The report says what keeps a criterion below its minimum.** `below_minimum` names each criterion that lacks nothing but the level. For each it gives the `level`, the level `asked` for, and two lists.
 
-A criterion that isn't met for another reason is not named there. The report says already what it lacks.
+`checks` names the checks that reach less for this criterion than the policy asks. For a deferred criterion the list is empty, because its level never comes from a check.
+
+`capped_by` names what allows the criterion no more than a level below the one asked, whatever its checks reach:
+
+| Word | What it says | Allows at most |
+|---|---|---|
+| `exception` | An accepted exception has changed the criterion | `asserted` |
+| `match-check` | A match of one of its checks is below the policy's floor | `asserted` |
+| `observation` | An observation has closed it | `asserted` |
+| `varying` | One of its checks is on something that varies | `sampled` |
+| `no-code-checked` | No check looked at code, and no declaration of its owner counts ([decision 0099](0099-a-check-says-whether-it-judged-a-specification-or-code.md)) | `none` |
+
+Each cause is named by itself, also where another one would be enough. So whoever mends one of them sees what is left. A criterion that lacks something else is not named: the report says already what that is.
 
 **7. `tools/use.py` prints that,** and it names a minimum that nothing can reach today: one above `asserted` for deferred criteria.
 
@@ -100,13 +110,15 @@ dodona's own policy sets neither.
 
 ## Cases and planted defects
 
-- **Cases for the level:** a hard, a soft and a deferred criterion, each one level below its minimum and each exactly at it; one with a minimum only for other gates; one whose gate nobody can read; one whose gate an accepted exception has changed; one that only an exception or a match below the floor brings under its minimum; a deferred one that an observation closes below its minimum; a child whose hard criterion holds its parent `open`; one with no look at code, before and after its owner's declaration counts.
-- **Cases for the reasons:** one held back by each of the six of rule 6, one by two of them at once, and one that isn't met anyway.
-- **Cases for the strength:** two results for one key with different strengths; two classes of one rank; a result that doesn't count; a failure beside a pass.
+- **Cases for the level:** a hard, a soft and a deferred criterion, each one level below its minimum and each exactly at it; one with a minimum only for other gates; one whose gate nobody can read; one whose gate an accepted exception has changed; one that only an exception or a match below the floor brings under its minimum; a deferred one that an observation closes below its minimum, with checks and with none; a child whose hard criterion holds its parent `open`; one with no look at code, before and after its owner's declaration counts.
+- **Cases for the reasons:** one held back by each word of rule 6 and by a check, alone; an exception on a criterion that no check looked at code for, which are two reasons; a completed sample beside a plain check that is too weak, and beside one that isn't; a cap that is exactly the level asked for; a criterion that isn't met anyway, because a check has failed or never ran, its sample isn't complete, or its observation came too late.
+- **Cases for the strength:** two passes for one key with different strengths; the same strength twice; two classes of one rank; a strong pass below the minimum for isolation beside a weaker one that reaches it, and one alone; a pass without a strength, and one with a rank that nobody knows; one that doesn't count; a failure alone and beside a pass.
 - **Cases for the policy:** one with `minimum.strength_rank`; one with an empty `minimum.shown`; a gate or a level that no rule knows, which each kernel refuses.
 - **In a project:** one that is held back only by a level, with the same policy on its reference line; `run` finds nothing to run for it.
 - **Planted defects in both kernels:** a criterion below its minimum is counted in the score, or a hard one doesn't hold the intent back; a deferred one below its minimum stays open although its observation meets the schedule; the minimum of another gate is read, or that of the gate from before an accepted exception; the level is compared before something lowers it; `run` repeats the check behind such a criterion; the weakest strength stands first, one of two is left out, or that of a result that doesn't count is shown; a reason of rule 6 is left out, or named where it isn't one; a criterion that isn't met anyway is named; an unknown gate or level is taken for no minimum.
 - **A mistake planted in the reader of the policy,** which its own tests notice: a policy with `minimum.strength_rank` is accepted.
+
+Two sentences of the contract say that a criterion which nothing checks is never met and shows `none`. Since [decision 0075](0075-a-schedule-covers-a-deferred-criterion-nothing-checks.md) an observation can close one. Both are corrected.
 
 Claim C37 binds some of these files, so it needs a recorded run.
 
