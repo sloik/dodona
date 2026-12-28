@@ -17,8 +17,8 @@ nothing; it reports what ran:
 - A report names the platform that its own job measured, never the one in the site's file (issue 544). The kernel
   compares it with the platform asked for and treats a difference as an error. A run that no job ran names the
   platform it was asked for.
-- A job that did not end well, whose end marker does not list every case it was sent, or that does not say where it
-  ran, gives every run it was sent the end `cancelled`. Other jobs' reports stand.
+- A job that did not end well, whose end marker does not list every case it was sent, whose files did not all come
+  back, or that does not say where it ran, gives every run it was sent the end `cancelled`. Other jobs' reports stand.
 - The run's wall limit goes to the case driver. A case that times out in a completed job is reported as
   `timed-out` with diagnostic output and without an exit status.
 - What each run printed is kept under out/kernel-runs/, inside the project, where the provider reads it. Nothing else

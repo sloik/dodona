@@ -60,6 +60,9 @@ for i, c in enumerate(m["cases"]):
         (out / (c["name"] + ".seconds")).write_text("2.5")
 if mode not in {"no-marker", "timed-out-no-marker"}:
     (out / "complete.json").write_text(json.dumps({"cases": [c["name"] for c in m["cases"]]}))
+told = pathlib.Path(__file__).parent / "told.json"  # what a test wants a file of the job to say instead, or null for one that gets lost
+for name, text in (json.loads(told.read_text()) if told.exists() else {}).items():
+    (out / name).unlink() if text is None else (out / name).write_text(text)
 '''
 
 
@@ -87,6 +90,10 @@ class FakeQueueProject:
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def tell(self, files: dict[str, str | None]) -> None:
+        """What the files of the next jobs say, whatever the queue wrote; None for one that gets lost on the way."""
+        (self.where / "told.json").write_text(json.dumps(files), encoding="utf-8")
 
     def answer(self, mode: str, **settings):
         site = self.where / "site.json"
@@ -167,6 +174,13 @@ class KernelExecutor(FakeQueueProject, unittest.TestCase):
     def test_a_job_without_its_end_marker(self):
         got = self.answer("no-marker")
         self.assertEqual({r["end"] for r in got.values()}, {"cancelled"})
+
+    def test_a_job_whose_files_are_not_all_there(self):
+        self.batch["runs"].append({"number": 1, "run_key": "sha256:" + "3" * 64, "run": self.batch["runs"][0]["run"]})
+        for kind in (".txt", ".exit"):
+            with self.subTest(kind=kind):
+                self.tell({f"runs/r1-{'3' * 16}{kind}": None})
+                self.assertEqual({report["end"] for report in self.answer("ok").values()}, {"cancelled"})
 
     def test_case_timeout_preserves_the_other_run(self):
         run = self.batch["runs"][0]["run"]
@@ -738,18 +752,18 @@ class WhereAJobRan(FakeQueueProject, unittest.TestCase):
     """The queue got machines of a second kind, and every report went on naming the platform in the site's file (issue 544)."""
 
     def sent(self, mode: str) -> tuple[dict, list[str]]:
-        """A job of one case that the queue ran in this mode, and the last words of the command that sent it."""
+        """A job of two cases that the queue ran in this mode, and the last words of the command that sent it."""
         asked = self.where / "asked.json"
         client = ("import json, pathlib, runpy, sys\n"
                   f"pathlib.Path({str(asked)!r}).write_text(json.dumps(sys.argv[4:]))\n"
                   f"runpy.run_path({str(self.where / 'queue.py')!r}, run_name='__main__')\n")
         (self.where / "client.py").write_text(client, encoding="utf-8")
-        bundle = self.where / mode / "bundle"
+        bundle = pathlib.Path(tempfile.mkdtemp(dir=self.where)) / "bundle"
         shutil.copytree(self.project / "spec", bundle / "spec")
         site = {"batch_command": [sys.executable, str(self.where / "client.py"), "{source}", "{dest}", mode, "{platform}"],
                 "tool_files": {"java/bin/java": "/site/java", "tla2tools/tla2tools.jar": "/site/tla2tools.jar"}}
         with mock.patch("sys.stdout", new=io.StringIO()):
-            job = host.send_job(site, bundle, [{"name": "m/c", "cwd": "spec/m", "argv": ["x"]}])
+            job = host.send_job(site, bundle, [{"name": name, "cwd": "spec/m", "argv": ["x"]} for name in ("m/c", "m/d")])
         return job, json.loads(asked.read_text(encoding="utf-8"))
 
     def test_a_report_names_the_machine_that_its_job_measured(self):
@@ -768,6 +782,33 @@ class WhereAJobRan(FakeQueueProject, unittest.TestCase):
                 job, asked = self.sent(mode)
                 self.assertEqual((host.job_fault(job), asked), (fault, [host.platform_name()]))
 
+    # Each names a system and an architecture in one way only, or it says nothing about where the job ran.
+    UNCLEAR = ('{"os": "linux", "libc": "gnu", "arch": "x86_64", "arch": "aarch64"}', "{}", '{"os": "linux"}', '{"arch": "aarch64"}',
+               '{"os": "linux", "arch": ""}', '{"os": ["linux"], "arch": "aarch64"}', '["linux", "aarch64"]', "null", '{"os": "linux", ')
+
+    def test_a_job_that_is_unclear_about_its_machine_gives_no_result(self):
+        for text in self.UNCLEAR:
+            with self.subTest(text=text):
+                self.tell({"platform.json": text})
+                job, _ = self.sent("ok")
+                self.assertEqual((host.job_fault(job), job["platform"]), ("job-incomplete", None))
+
+    def test_no_file_of_a_job_may_name_a_thing_twice(self):
+        _, pins = host.lock_tools()
+        jar = pins["tla2tools"]["sha256"]
+        for name, text, fault in (("complete.json", '{"cases": ["m/other"], "cases": ["m/c", "m/d"]}', "job-incomplete"),
+                                  ("measured.json", f'{{"/site/java": "a", "/site/tla2tools.jar": "b", "/site/tla2tools.jar": "{jar}"}}', "tool-unmeasured"),
+                                  ("versions.json", '{"/site/java": "1.0", "/site/java": "21.0.15"}', "tool-mismatch")):
+            with self.subTest(name=name):
+                self.tell({name: text})
+                self.assertEqual(host.job_fault(self.sent("ok")[0]), fault)
+
+    def test_a_job_whose_output_got_lost_gives_no_result(self):
+        for kind in (".txt", ".exit"):
+            with self.subTest(kind=kind):
+                self.tell({f"m/c{kind}": None})
+                self.assertFalse(self.sent("ok")[0]["complete"])
+
     def test_a_session_asks_for_the_platform_and_names_the_one_measured(self):
         import queue_session
 
@@ -785,8 +826,11 @@ class WhereAJobRan(FakeQueueProject, unittest.TestCase):
             (out / name).write_text(json.dumps(body), encoding="utf-8")
         (out / "runs" / f"{key}.txt").write_bytes(b"ran")
         (out / "runs" / f"{key}.exit").write_bytes(b"0")
-        with self.assertRaises(host.Refused):
-            queue_session.finished_report(self.project, out.parent, where, key, job)
+        for text in (None, *self.UNCLEAR):
+            if text is not None:
+                (out / "platform.json").write_text(text, encoding="utf-8")
+            with self.subTest(text=text), self.assertRaises(host.Refused):
+                queue_session.finished_report(self.project, out.parent, where, key, job)
         for ran_on in (host.PLATFORM, ELSEWHERE):
             (out / "platform.json").write_text(json.dumps(ran_on), encoding="utf-8")
             self.assertEqual(queue_session.finished_report(self.project, out.parent, where, key, job)["platform"], ran_on)
