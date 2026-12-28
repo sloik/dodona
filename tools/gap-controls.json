@@ -355,7 +355,7 @@
    "file": ".github/site/test_intent_trace_status.py",
    "find": "test_requires_the_current_source_and_both_exact_samples",
    "replace": "test_requires_the_current_source_and_both_exact_sampleq",
-   "says": "combined intent trace: exercise the exact provider guide receipt, its deferred criterion, stale source and malformed preimage controls"
+   "says": "combined intent trace: exercise the exact provider guide receipt, its deferred criterion, a criterion with only models behind it, stale source and malformed preimage controls"
   },
   {
    "check": "gap_confirmation_counts_follow_the_table",
