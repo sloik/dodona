@@ -2427,13 +2427,15 @@ def gap_decisions_are_well_formed() -> None:
 
 
 def constant_words(file: str, name: str) -> list[str] | None:
-    """The words of a constant list in a program, read from its text: Python, JavaScript and Rust write one alike."""
-    found = re.search(rf"^(?:pub\(crate\) )?(?:const )?{name}\b[^=\n]*= *[\[(]([^\])]*)[\])]", (ROOT / file).read_text(encoding="utf-8"), flags=re.M)
+    """The words of a constant list in a program, read from its text: Python, JavaScript and Rust write one alike. In JavaScript it
+    can also stand in an object."""
+    found = re.search(rf"^ *(?:pub(?:\(crate\))? )?(?:const )?{name}\b(?:[^=\n]*=|:) *[\[(]([^\])]*)[\])]", (ROOT / file).read_text(encoding="utf-8"), flags=re.M)
     return re.findall(r"""["']([a-z-]+)["']""", found.group(1)) if found else None
 
 
 def kinds_and_links_problems() -> list[str]:
-    """Decision 0099: a kind or an evidence link that one list lacks is refused by one program and taken by another."""
+    """Decision 0099: a kind or an evidence link that one list lacks is refused by one program and taken by another. The same holds for
+    the scale of levels and for the gates, and where two levels change places a policy asks for another one (decision 0097)."""
     def schema(name: str) -> dict:
         return json.loads((ROOT / "protocol" / f"{name}.schema.json").read_text(encoding="utf-8"))
 
@@ -2466,6 +2468,10 @@ def kinds_and_links_problems() -> list[str]:
         for file in files:
             if (told := constant_words(file, name)) is None or told != wanted or name != "LINKS" and not set(told) <= set(kinds or ()):
                 found.append(f"{file} gives {name} as {told}, and the others give {wanted}")
+    common = schema("common")["$defs"]
+    for name, wanted, files in (("SCALE", common["assurance"]["enum"][::-1], (reference, "kernel/src/assurance.rs", "kernel2/assurance.js")),
+                                ("GATES", common["gate"]["enum"], (reference, "kernel/src/intent.rs", second, reader))):
+        found += [f"{file} gives {name} as {told}, and the schema of the common words gives {wanted}" for file in files if (told := constant_words(file, name)) != wanted]
     model = (ROOT / "MODEL.md").read_text(encoding="utf-8")
     return found + [f"MODEL.md does not explain `{word}`" for word in (*(kinds or ()), "specification-code") if f"`{word}`" not in model]
 
@@ -7775,6 +7781,33 @@ def gap_native_status_lists_unshown_criteria() -> None:
             said = told(shown, named)
             if said.returncode != 1 or said.stdout or "native status report refused:" not in said.stderr:
                 problems.append(f"tools/status.py took a report whose no_code_checked holds {what}")
+        # Decision 0097: a criterion can have all that its gate calls for and still show less than the policy asks of it. The readout
+        # counts it among those not shown and says why. A soft or a deferred one keeps no intent from passing.
+        def low(told: object, shown: str = "sampled", gate: str = "hard") -> subprocess.CompletedProcess:
+            intent = {"status": "open", "criterion_levels": {"2": shown}, "below_minimum": told}
+            return invoke({**report, "project_doubts": [], "judged": {**judged, "intents": {"i": {"criteria": {"2": dict(ordinary, gate=gate)}}}},
+                           "report": {**native, "intents": {"i": intent}}})
+        weak = {"level": "sampled", "asked": "bounded", "checks": {"good": "sampled"}, "capped_by": []}
+        capped = {"level": "none", "asked": "proven", "checks": {}, "capped_by": ["exception", "match-check", "observation", "varying", "no-code-checked"]}
+        less = "sampled, and the policy asks for bounded: check good reaches sampled"
+        nothing = ("none, and the policy asks for proven: an accepted exception allows asserted at most, a match below the policy's floor allows asserted at most, "
+                   "an observation allows asserted at most, a check on something that varies allows sampled at most, none of its checks looked at code")
+        for named, gate, words in ((weak, "hard", less), (weak, "Hard", less), (weak, "soft", None), (weak, "deferred", None), (capped, "hard", nothing)):
+            said = low({"2": named}, named["level"], gate)
+            readout = json.loads(said.stdout) if said.returncode == 0 else {"intents": [{}]}
+            wanted = (["intent i is open", *([f"criterion 2 of intent i shows {words}"] if words else [])], [{"intent": "i", "criterion": "2"}], {"2": named})
+            if (readout.get("not_passed_because"), readout.get("criteria_not_shown"), readout["intents"][0].get("below_minimum")) != wanted:
+                problems.append(f"tools/status.py must say of a {gate} criterion below the level the policy asks for what lies behind it: {readout}{said.stderr}")
+        for what, told in (("another level than the one shown", {"2": {**weak, "level": "asserted"}}), ("no more asked for than is shown", {"2": {**weak, "asked": "sampled", "checks": {}, "capped_by": ["exception"]}}),
+                           ("a level off the scale", {"2": {**weak, "asked": "certain"}}), ("a check that isn't linked", {"2": {**weak, "checks": {"other": "sampled"}}}),
+                           ("a check that reaches what is asked for", {"2": {**weak, "checks": {"good": "bounded"}}}), ("no reason", {"2": {**weak, "checks": {}}}),
+                           ("a rule that nobody knows", {"2": {**weak, "capped_by": ["weather"]}}), ("the rules in another order", {"2": {**weak, "capped_by": ["varying", "exception"]}}),
+                           ("a rule twice", {"2": {**weak, "capped_by": ["varying", "varying"]}}), ("a field that nobody knows", {"2": {**weak, "why": "x"}}),
+                           ("a field too few", {"2": {"level": "sampled", "asked": "bounded", "checks": {"good": "sampled"}}}), ("a criterion that is not there", {"3": weak}),
+                           ("nothing at all", {"2": None}), ("a list of names", ["2"])):
+            said = low(told)
+            if said.returncode != 1 or said.stdout or "native status report refused:" not in said.stderr:
+                problems.append(f"tools/status.py took a report whose below_minimum holds {what}")
         for focused_report, expected_pairs in ((report, project), (fully_shown, [])):
             focused = invoke(focused_report, "--unshown-only")
             if focused.returncode != 0 or json.loads(focused.stdout) != {"criteria_not_shown": expected_pairs}:
@@ -9800,6 +9833,29 @@ SEVERAL_PLANTS = {
     "what breaks in an earlier test counts as the named one's": ("own = {tests: 0, skipped: 0, todo: 0}; found = [];", "own = {tests: 0, skipped: 0, todo: 0};",
         "test_what_breaks_in_another_test_says_nothing_about_the_named_one", "'defect-broke-loading' != 'passed'"),
 }
+
+
+# What the reader of the policy makes of the minimums (decision 0097), written like PACKAGE_PLANTS.
+MINIMUM_PLANTS = {
+    "a policy with `minimum.strength_rank` is accepted": ('    if "strength_rank" in minimum:\n', "    if False:\n", "test_a_least_rank_is_refused_with_the_words_to_use_instead", "Retired not raised"),
+    "the schema is asked about the field that is gone": ("validate(without_retired(document))", "validate(document)", "test_a_least_rank_is_refused_with_the_words_to_use_instead", "strength_rank"),
+    "the field is taken out before anybody sees it": ('return {**policy, "minimum": {field: value for field, value in minimum.items() if field != "strength_rank"}}', 'minimum.pop("strength_rank", None)\n    return policy',
+                                                      "test_a_least_rank_is_refused_with_the_words_to_use_instead", "Retired not raised"),
+    "it hides another fault": ('    if policy.get("policy") != VERSION:\n', '    if "strength_rank" in policy.get("minimum", {}):\n        raise Retired\n    if policy.get("policy") != VERSION:\n',
+                               "test_another_fault_is_told_before_a_least_rank", "is an instance of"),
+    "no word says what to ask for": ("Ask for a level by gate in `minimum.shown` instead", "Take it out", "test_a_least_rank_is_refused_with_the_words_to_use_instead", "`minimum.shown`"),
+    "a level asked by gate is lost": ('    if "shown" in minimum:\n', "    if False:\n", "test_a_level_by_gate_is_handed_on_as_it_stands", "min_shown"),
+    "no rule reads one gate's level": (', ("minimum", "shown", "deferred")}', "}", "test_a_level_by_gate_is_handed_on_as_it_stands", "minimum.shown.deferred"),
+    "an empty table asks for something": ('("minimum",), ("minimum", "non_vacuity")', '("minimum", "non_vacuity")', "test_an_empty_table_asks_for_nothing", "['minimum']"),
+}
+
+
+def gap_the_policys_reader_loses_no_minimum() -> None:
+    """tools/policy_input.py has a self-test, which needs a package and so runs only where a workflow installs that. Here nothing
+    noticed a mistake in it. A minimum that it lost would ask for nothing, and no report would say so. A policy that still asks for a
+    least rank, which is gone, has to be refused with the words to use instead (decision 0097). Each planted copy of the reader must
+    make an assertion of the test named beside it fail, with the words given."""
+    unnoticed_plants("tools/policy_input.py", MINIMUM_PLANTS, [PolicyInputTests], lambda planted: patch.dict(sys.modules, {"policy_input": planted}))
 
 
 def gap_a_test_file_is_judged_as_a_whole() -> None:
@@ -15207,7 +15263,7 @@ def gap_dodonas_own_checks_get_their_tools() -> None:
                     problems.append(f"tools/status.py stops for {name} {version} and doesn't say so: {err}")
     # A field of the policy that it doesn't hand to the status rules asks for something in the kernels and for nothing here.
     import policy_input
-    stated = {"policy": policy_input.VERSION, "reference": "main", "required": {"intents": ["0001"]}, "minimum": {"non_vacuity": True, "isolation": "best-effort"},
+    stated = {"policy": policy_input.VERSION, "reference": "main", "required": {"intents": ["0001"]}, "minimum": {"non_vacuity": True, "isolation": "best-effort", "shown": {"hard": "bounded", "soft": "sampled", "deferred": "asserted"}},
               "gates": {"min_hard": 2, "max_deferred_days": 30, "varying": {"min_runs": 3, "min_agree_percent": 67}},
               "separation": {"floor": {kind: {"level": "apart", **({"source": "attested"} if kind in policy_input.SOURCES else {})} for kind in policy_input.FLOOR_DEFAULTS}}}
     if unstated := {field for field in policy_input.APPLIED - set(policy_input.leaves(stated)) if not any(leaf[:len(field)] == field for leaf in policy_input.leaves(stated))}:
@@ -15400,7 +15456,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_the_provider_kit_sees_what_a_host_refuses,
               gap_dodonas_own_checks_get_their_tools,
               gap_a_model_check_gets_only_the_variables_its_driver_names,
-              gap_an_executor_keeps_the_word_it_gives]
+              gap_an_executor_keeps_the_word_it_gives,
+              gap_the_policys_reader_loses_no_minimum]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
@@ -16989,9 +17046,9 @@ class InputJudgeTests(unittest.TestCase):
 
     def judge(self, answers, *, tree_answers=(0, 2, 2, 2, 2, 2, 2),
               floor_answers=(0, 2, 2, 2, 2, 0, 2, 2, 2, 2, 0, 2, 2, 2, 2),
-              isolation_answers=(0, 0, 0, 2, 2, 2, 2, 2)):
+              isolation_answers=(0, 0, 0, 2, 2, 2, 2, 2), shown_answers=(0,) * 8 + (2,) * 16):
         if answers:
-            answers = [*answers, *tree_answers, *floor_answers, *isolation_answers]
+            answers = [*answers, *tree_answers, *floor_answers, *isolation_answers, *shown_answers]
         answers = [self.exited(a) if isinstance(a, int) else a for a in answers]
         argv = ["run_input_cases.py", "--", "kernel"]
         # The limit and closed-output cases are judged by their own tests below (MoreInputCaseTests).
@@ -17006,25 +17063,34 @@ class InputJudgeTests(unittest.TestCase):
             with self.subTest(codes=codes):
                 code, summary, _ = self.judge(codes)
                 self.assertEqual((code, summary["unfinished"], summary["rejected"], summary["all_matched"]), (0, 0, [], True))
-                self.assertEqual((summary["cases"], summary["matched"]), (36, 36))
+                self.assertEqual((summary["cases"], summary["matched"]), (60, 60))
 
     def test_an_accepted_fault_is_a_named_mismatch(self):
         code, summary, _ = self.judge([0, 0, 2, 2, 2, 2])
         self.assertEqual((code, summary["unfinished"], summary["all_matched"]), (1, 0, False))
         self.assertEqual(summary["rejected"], [self.repeated_key])
-        self.assertEqual((summary["cases"], summary["matched"]), (36, 35))
+        self.assertEqual((summary["cases"], summary["matched"]), (60, 59))
         code, summary, _ = self.judge([1, 2, 2, 2, 2, 2])
         self.assertEqual((code, summary["unfinished"], summary["rejected"]), (1, 0, [self.control]))
 
     def test_an_accepted_tree_cycle_is_a_named_mismatch(self):
         code, summary, _ = self.judge([0, 2, 2, 2, 2, 2], tree_answers=(0, 2, 2, 2, 0, 2, 2))
-        self.assertEqual((code, summary["unfinished"], summary["matched"]), (1, 0, 35))
+        self.assertEqual((code, summary["unfinished"], summary["matched"]), (1, 0, 59))
         self.assertEqual(summary["rejected"], ["a cycle in a tree is refused"])
 
     def test_an_accepted_unknown_isolation_is_a_named_mismatch(self):
         code, summary, _ = self.judge([0, 2, 2, 2, 2, 2], isolation_answers=(0, 0, 0, 0, 2, 2, 2, 2))
-        self.assertEqual((code, summary["unfinished"], summary["matched"]), (1, 0, 35))
+        self.assertEqual((code, summary["unfinished"], summary["matched"]), (1, 0, 59))
         self.assertEqual(summary["rejected"], ["a status scenario whose min_isolation is an unknown word is refused"])
+
+    def test_a_level_by_gate_that_is_read_wrongly_is_a_named_mismatch(self):
+        for at, answer, name in ((0, 2, "an empty object is answered"), (8, 0, "a level alone is refused"), (23, 0, "a level that a language uses for itself is refused")):
+            answers = [0] * 8 + [2] * 16
+            answers[at] = answer
+            with self.subTest(at=at):
+                code, summary, _ = self.judge([0, 2, 2, 2, 2, 2], shown_answers=answers)
+                self.assertEqual((code, summary["unfinished"], summary["matched"]), (1, 0, 59))
+                self.assertEqual(summary["rejected"], [f"a status scenario whose min_shown is {name}"])
 
     def test_a_kernel_ended_by_the_operating_system_is_unfinished_not_a_refusal(self):
         # -15: a POSIX signal. 0xC0000005, 0xC00000FD, 0xC0000409: an access violation, a stack overflow and a fail-fast
@@ -17066,7 +17132,7 @@ class InputJudgeTests(unittest.TestCase):
 
     def test_the_same_inputs_are_sent(self):
         _, _, calls = self.judge([0, 1, 2, 1, 2, 2])
-        self.assertEqual([call.args[0] for call in calls], [["kernel", "scenario"]] * 36)
+        self.assertEqual([call.args[0] for call in calls], [["kernel", "scenario"]] * 60)
         sent = [call.kwargs["input"] for call in calls]
         json.loads(sent[0].decode("utf-8"))
         self.assertTrue(sent[1].startswith(b'{"kind": "nothing", '))
@@ -17075,8 +17141,14 @@ class InputJudgeTests(unittest.TestCase):
             sent[5].decode("utf-8")
         self.assertEqual(json.loads(sent[6])["children"]["grand"]["parent"], "middle")
         self.assertEqual(json.loads(sent[10])["children"]["middle"]["parent"], "grand")
-        self.assertEqual([json.loads(data)["policy"]["min_isolation"] for data in sent[28:]],
+        self.assertEqual([json.loads(data)["policy"]["min_isolation"] for data in sent[28:36]],
                          ["none", "best-effort", "enforced", "strict", "Enforced", 2, None, ["enforced"]])
+        asked = [json.loads(data)["policy"]["min_shown"] for data in sent[36:]]
+        self.assertEqual(asked[:2], [{}, {"hard": "bounded", "soft": "sampled", "deferred": "asserted"}])
+        self.assertEqual([gates["hard"] for gates in asked[2:8]], ["none", "asserted", "observed", "sampled", "bounded", "proven"])
+        self.assertEqual(asked[8:14], ["bounded", ["hard"], [], 4, True, None])
+        self.assertEqual(asked[14:], [{"Hard": "bounded"}, {"hard": "bounded", "firm": "bounded"}, {"__proto__": "bounded"}, {"hard": "exhaustive"}, {"soft": "Bounded"},
+                                      {"deferred": ""}, {"hard": 4}, {"soft": None}, {"deferred": ["bounded"]}, {"hard": "constructor"}])
 
 
 class MoreInputCaseTests(unittest.TestCase):
@@ -19912,6 +19984,52 @@ project STATUS
                 self.assertEqual(check_first_run.main(), wanted)
 
 
+class PolicyInputTests(unittest.TestCase):
+    """What tools/policy_input.py makes of the minimums of a policy (decision 0097). The schema and its package are its self-test's to try."""
+
+    def setUp(self):
+        import policy_input
+
+        self.tool = policy_input
+        self.schema = self.enterContext(patch.object(policy_input, "validate"))
+
+    def read(self, minimum: str, *, check_schema: bool = True, version: str = "0.2") -> dict:
+        return self.tool.from_bytes(f'policy = "{version}"\n{minimum}'.encode(), check_schema=check_schema)
+
+    def added(self, minimum: str) -> dict:
+        """What these lines add to the reduced form of a policy that says nothing else."""
+        bare, read = self.read(""), self.read(minimum)
+        self.assertNotEqual(bare.pop("authored_identity"), read.pop("authored_identity"))
+        return {field: value for field, value in read.items() if field not in bare or bare[field] != value}
+
+    def test_a_least_rank_is_refused_with_the_words_to_use_instead(self):
+        for beside in ("", "non_vacuity = true\n", '[minimum.shown]\nhard = "bounded"\n'):
+            for check_schema in (True, False):
+                with self.subTest(beside=beside, check_schema=check_schema):
+                    self.schema.reset_mock()
+                    with self.assertRaises(self.tool.Retired) as refused:
+                        self.read(f'[minimum]\nstrength_rank = "bounded"\n{beside}', check_schema=check_schema)
+                    self.assertIn("`minimum.shown`", str(refused.exception))
+                    # The schema doesn't know the field, and its words for one that it doesn't know wouldn't say what to use instead.
+                    asked = [call.args[0]["minimum"] for call in self.schema.call_args_list]
+                    self.assertEqual(asked, [tomllib.loads(f"[minimum]\n{beside}")["minimum"]] if check_schema else [])
+
+    def test_another_fault_is_told_before_a_least_rank(self):
+        with self.assertRaises(self.tool.NotValid) as refused:
+            self.read('[minimum]\nstrength_rank = "bounded"\n', version="0.1")
+        self.assertNotIsInstance(refused.exception, self.tool.Retired)
+        self.assertIn("0.1", str(refused.exception))
+
+    def test_a_level_by_gate_is_handed_on_as_it_stands(self):
+        for gates in ('hard = "bounded"', 'soft = "sampled"', 'deferred = "asserted"', 'hard = "proven"\nsoft = "none"\ndeferred = "observed"'):
+            with self.subTest(gates=gates):
+                self.assertEqual(self.added(f"[minimum.shown]\n{gates}\n"), {"min_shown": tomllib.loads(gates)})
+
+    def test_an_empty_table_asks_for_nothing(self):
+        self.assertEqual(self.added("[minimum]\n"), {})
+        self.assertEqual(self.added("[minimum.shown]\n"), {"min_shown": {}})
+
+
 class UseTests(unittest.TestCase):
     """The helper for a project of one's own (tools/use.py, issue 482). The page is followed on every system by first-run.yml.
     Here is what the page never comes to: what is refused and with which advice, and what must not read as a pass."""
@@ -20181,6 +20299,39 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         line, there, here = self.compared()
         self.assertEqual(line, self.held_back("refs/heads/main", there, here))  # those two say nothing about an approval
 
+    def test_a_level_that_no_deferred_criterion_can_show_is_named(self):
+        import project_status
+
+        written = (self.project / "policy.toml").read_text(encoding="utf-8")
+        for level in project_status.SCALE:
+            for gate in project_status.GATES:
+                with self.subTest(level=level, gate=gate):
+                    (self.project / "policy.toml").write_text(f'{written}\n[minimum.shown]\n{gate} = "{level}"\n', encoding="utf-8", newline="\n")
+                    told = [line for line in self.said("status")[1].splitlines() if line.startswith("policy.toml asks")]
+                    self.assertEqual(told, [] if gate != "deferred" or level in ("none", "asserted") else [
+                        f"policy.toml asks for {level} of a deferred criterion, and none can show more than asserted today. "
+                        "So the score counts none until `deferred` in [minimum.shown] asks for no more than that"])
+
+    def test_a_least_rank_is_refused_here_and_there_it_leaves_nothing_to_compare_with(self):
+        """The field is gone (decision 0097, rule 4). Who takes it out gets a report before it is gone on the line that this policy is compared with."""
+        path = self.project / "policy.toml"
+        written = path.read_text(encoding="utf-8")
+        instead = "a policy has no `minimum.strength_rank` any more. Ask for a level by gate in `minimum.shown` instead (decision 0097)"
+
+        def commit(text: str) -> None:
+            path.write_text(text, encoding="utf-8", newline="\n")
+            self.git("add", "-A")
+            self.git("commit", "-q", "-m", "one")
+
+        self.git("init", "-q", "-b", "main")
+        commit(f'{written}strength_rank = "bounded"\n')
+        self.assertEqual(self.said("status"), (2, f"refused: {instead}\n"))
+        path.write_text(written, encoding="utf-8", newline="\n")
+        self.assertEqual(self.compared()[:2], (f"policy compared with nothing: the policy on refs/heads/main is one for an older dodona: {instead}", None))
+        commit(f'{written}strength_rank = "bounded"\n'.replace('policy = "0.2"', 'policy = "0.1"'))  # with another fault there, that is told, and nothing is reported
+        path.write_text(written, encoding="utf-8", newline="\n")
+        self.assertEqual(self.said("status"), (2, "refused: policy version '0.1': the status rules know 0.2 only\n"))
+
     def test_only_two_kinds_of_act_are_held_to_a_source(self):
         import policy_input
 
@@ -20230,8 +20381,9 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         answer = copy.deepcopy(self.ANSWER)
         judged, report = answer["judged"], answer["report"]
         judged["policy"]["required"] = [bad + "lost"]
-        judged["intents"] = {bad: {"criteria": {bad: {"gate": "hard", "checked_by": []}}}}
-        report["intents"] = {bad: {**report["intents"]["0001"], "status": "draft"}}
+        judged["intents"] = {bad: {"criteria": {bad: {"gate": "hard", "checked_by": []}, bad + "low": {"gate": "hard", "checked_by": [bad]}}}}
+        report["intents"] = {bad: {**report["intents"]["0001"], "status": "draft", "criterion_levels": {bad: "none", bad + "low": "none"},
+                                   "below_minimum": {bad + "low": {"level": "none", "asked": "proven", "checks": {bad: "none"}, "capped_by": []}}}}
         report["obligations"] = {bad: {"status": "unknown", "reason": "never-run"}, bad + "two": {"status": "conflict", "trusted_base": {"items": [bad], "stated": True}}}
         answer |= {"project_status": "unknown", "policy_not_applied": [bad], "not_checkable": [bad], "counts": {**self.COUNTS, "obligations": 2, "checked": 2, "error": 1, "refused": 1},
                    "not_checkable_why": [{"binding": bad, "name": bad, "code": bad, "detail": bad}], "not_matched": [{"intent": bad, "criterion": bad, "pattern": bad}],
@@ -20240,7 +20392,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         told = self.said("run", answer=answer)[1]
         self.assertEqual([line for line in told.splitlines() if "\x9b" in line or line.startswith("project")], ["project unknown"])
         self.assertTrue(all(char.isprintable() or char == "\n" for char in told))
-        self.assertEqual(told.count("x\\nproject passed"), 23)
+        self.assertEqual(told.count("x\\nproject passed"), 26)
         self.site(kernel=[sys.executable, "kernel.py"], executor=[], tools=[], providers={}, reference_line=bad)
         self.assertEqual(self.said("status", answer={**self.ANSWER, "policy_comparison": {}})[1].splitlines()[-1], "policy compared with nothing: refs/heads/x\\nproject passed\\x1b[2K\\x9b2K\\u2028 is not here")
         for words, answer in ((("status", "--json"), answer), (("ask", "status", "policy.toml"), {"detail": bad})):
@@ -20373,6 +20525,18 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
                          [lines("bounded", False)[0].replace('["specification-code"]', '["code-runs", "specification-code"]')])
         self.assertEqual(lines("none", False), [f'{nothing} If the criterion is not about code, its owner can declare that and confirm it: "not_applicable": ["specification-code"]'])
         self.assertEqual(lines("bounded", True, not_applicable=links), ["  criterion 1 is not about code, as its owner has confirmed, and none of its checks looked at any"])
+
+    def test_a_criterion_below_the_level_that_the_policy_asks_for_says_why(self):
+        def lines(shown: str, asked: str, checks: dict, *rules: str) -> list[str]:
+            answer = copy.deepcopy(self.ANSWER) | {"project_status": "unknown"}
+            answer["report"]["intents"]["0001"].update(status="open", criterion_levels={"1": shown}, shown={"level": shown, "weakest_criterion": "1"},
+                                                       below_minimum={"1": {"level": shown, "asked": asked, "checks": checks, "capped_by": list(rules)}})
+            told = self.said("status", answer=answer)[1].splitlines()
+            self.assertEqual("intent 0001 open, not shown: criterion 1", told[1])
+            return [line for line in told if line.startswith("  criterion ")]
+        self.assertEqual(lines("sampled", "bounded", {"t": "sampled"}), ["  criterion 1 shows sampled, and policy.toml asks for bounded: check t reaches sampled"])
+        self.assertEqual(lines("asserted", "proven", {"t": "bounded"}, "exception", "match-check"), [
+            "  criterion 1 shows asserted, and policy.toml asks for proven: check t reaches bounded, an accepted exception allows asserted at most, a match below the policy's floor allows asserted at most"])
 
     def test_what_did_not_pass_names_the_file_with_what_it_printed(self):
         """Two newcomers searched every folder in out/pinned-runs/ for the one of the check that had failed (issue 490)."""
@@ -24103,6 +24267,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeExecutorFixtureTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantJsTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(FirstRunPageTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PolicyInputTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(UseTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CheckStatesPlantedTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TlcProviderTests))

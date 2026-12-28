@@ -8828,6 +8828,54 @@
       "file": "assurance.js",
       "find": "value !== null && typeof value === 'object' && !Array.isArray(value)\n",
       "replace": "value !== null && !Array.isArray(value)\n"
+    },
+    {
+      "name": "level asked: the policy's minimum doesn't reach the status rules",
+      "model_case": null,
+      "witness": "run_status_cases: a project that is held back only by the level its policy asks for",
+      "file": "project-status.js",
+      "find": "    ...(Object.hasOwn(asked.policy, 'min_shown') ? { min_shown: asked.policy.min_shown } : {}),\n",
+      "replace": ""
+    },
+    {
+      "name": "level asked: a project's minimum that nobody can read asks for nothing",
+      "model_case": null,
+      "witness": "run_status_cases: a level asked by gate that is a rank is refused",
+      "file": "project-status.js",
+      "find": "if (Object.hasOwn(policy, 'min_shown') && !isLevelByGate(policy.min_shown)) return",
+      "replace": "if (Object.hasOwn(policy, 'min_shown') && !isLevelByGate(policy.min_shown)) policy.min_shown = {};\n  if (Object.hasOwn(policy, 'min_shown') && !isLevelByGate(policy.min_shown)) return"
+    },
+    {
+      "name": "level asked: a gate that nobody knows is left out of a project's minimum",
+      "model_case": null,
+      "witness": "run_status_cases: a level asked by gate that is for a gate that nobody knows is refused",
+      "file": "project-status.js",
+      "find": "if (Object.hasOwn(policy, 'min_shown') && !isLevelByGate(policy.min_shown)) return",
+      "replace": "if (isObject(policy.min_shown)) policy.min_shown = Object.fromEntries(Object.entries(policy.min_shown).filter(([gate]) => ['hard', 'soft', 'deferred'].includes(gate)));\n  if (Object.hasOwn(policy, 'min_shown') && !isLevelByGate(policy.min_shown)) return"
+    },
+    {
+      "name": "run: a check that keeps a criterion below the level asked is checked again",
+      "model_case": null,
+      "witness": "run_run_cases: a pass below the level its policy asks for is not checked again",
+      "file": "project-run.js",
+      "find": "const below = status === 'passed' && isolationRank(own(entry, 'isolation')) < minimum;",
+      "replace": "const below = status === 'passed' && (isolationRank(own(entry, 'isolation')) < minimum\n      || Object.values(snapshot.report.intents).some((intent) => Object.values(own(intent, 'below_minimum') ?? {}).some((criterion) => Object.hasOwn(criterion.checks, name))));"
+    },
+    {
+      "name": "run: a result below the level asked fills no slot of a sample",
+      "model_case": null,
+      "witness": "run_run_cases: a result below the level its policy asks for is one of a sample's",
+      "file": "project-run.js",
+      "find": "const counts = end.outcome === 'failed' || isolationRank(end.isolation) >= isolationRank(own(snapshot.judged.policy, 'min_isolation'));",
+      "replace": "const counts = end.outcome === 'failed' || isolationRank(end.isolation) >= isolationRank(own(snapshot.judged.policy, 'min_isolation'));\n      const scale = ['none', 'asserted', 'observed', 'sampled', 'bounded', 'proven'];\n      if (end.outcome === 'passed' && scale.indexOf(LEVEL_OF_RANK[end.strength.rank]) < scale.indexOf(own(snapshot.judged.policy, 'min_shown')?.hard)) continue;"
+    },
+    {
+      "name": "run: a result is kept with the rank that its provider's manifest allows",
+      "model_case": null,
+      "witness": "run_run_cases: a run that reaches less than its policy asks for leaves the goal open",
+      "file": "project-run.js",
+      "find": "          strength: end.strength,\n",
+      "replace": "          strength: { ...end.strength, rank: 'bounded' },\n"
     }
   ],
   "unit_defects": [

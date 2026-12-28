@@ -131,10 +131,15 @@ def isolation_rank(word) -> int:
     return ISOLATION.index(word) if word in ISOLATION else 0
 
 
+# The levels that a criterion can show (decision 0019), the weakest first, and the gates that a policy can ask one of (decision 0097).
+SCALE = ("none", "asserted", "observed", "sampled", "bounded", "proven")
+GATES = ("hard", "soft", "deferred")
+
+
 def policy_problem(policy) -> str | None:
     """Why the policy, in the form the site hands over, cannot be read; or None. The site has read the full policy,
     checked it against policy.schema.json, filled in its defaults, and named every field no status rule applies."""
-    if not isinstance(policy, dict) or set(policy) - {"varying", "max_deferred_days", *SOURCES_ASKED, "authored_identity", "non_vacuity", "min_isolation", "reference"} != POLICY_KEYS:
+    if not isinstance(policy, dict) or set(policy) - {"varying", "max_deferred_days", *SOURCES_ASKED, "authored_identity", "non_vacuity", "min_isolation", "min_shown", "reference"} != POLICY_KEYS:
         return "the policy must be an object holding exactly required, min_hard_gates, floors and not_applied"
     if "max_deferred_days" in policy and (type(policy["max_deferred_days"]) is not int or not 1 <= policy["max_deferred_days"] <= 9_007_199_254_740_991):
         return "policy.max_deferred_days is not a positive whole number"
@@ -154,6 +159,9 @@ def policy_problem(policy) -> str | None:
         return "policy.non_vacuity is not true or false"
     if policy.get("min_isolation", "none") not in ISOLATION:
         return "policy.min_isolation is not none, best-effort or enforced"
+    shown = policy.get("min_shown", {})
+    if not isinstance(shown, dict) or not all(gate in GATES and level in SCALE for gate, level in shown.items()):
+        return "policy.min_shown maps hard, soft and deferred to levels of the scale"
     if "reference" in policy and not isinstance(policy["reference"], str):
         return "policy.reference is not a string"
     if not strings(policy["required"]):
@@ -786,7 +794,7 @@ def policy_of(policy: dict) -> dict:
     # A floor below 1 is handed over as 1: an intent with no hard gate is never delivered (decision 0018).
     return {"min_hard_gates": max(policy["min_hard_gates"], 1), "required": policy["required"], "trusted_writers": [],
             "floors": dict(policy["floors"]), "attestors": {}, "makes": [],
-            **{key: policy[key] for key in ("varying", "max_deferred_days", "deferred_observation_source", "non_vacuity", "min_isolation") if key in policy}}
+            **{key: policy[key] for key in ("varying", "max_deferred_days", "deferred_observation_source", "non_vacuity", "min_isolation", "min_shown") if key in policy}}
 
 
 # Step 11. Coverage.

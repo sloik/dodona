@@ -30058,6 +30058,12 @@
       "obligations": {
        "o1": {
         "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
         "isolation": "best-effort",
         "non_vacuous": "none-planted",
         "trusted_base": {"items": [], "stated": false},
@@ -30118,6 +30124,12 @@
       "obligations": {
        "o1": {
         "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
         "isolation": "best-effort",
         "non_vacuous": "none-planted",
         "trusted_base": {"items": [], "stated": false},
@@ -30183,6 +30195,12 @@
       "obligations": {
        "o1": {
         "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
         "isolation": "best-effort",
         "trusted_base": {
          "items": [
@@ -30258,6 +30276,12 @@
       "obligations": {
        "o1": {
         "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
         "isolation": "none",
         "trusted_base": {
          "items": [],
@@ -30366,6 +30390,12 @@
       "obligations": {
        "o1": {
         "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
         "isolation": "none",
         "trusted_base": {
          "items": [],
@@ -30376,6 +30406,12 @@
        },
        "o2": {
         "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
         "isolation": "none",
         "trusted_base": {
          "items": [],
@@ -30456,6 +30492,12 @@
       "obligations": {
        "o1": {
         "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
         "isolation": "best-effort",
         "trusted_base": {
          "items": [],
@@ -30466,6 +30508,7 @@
        },
        "o2": {
         "status": "passed",
+        "strength": [],
         "isolation": "best-effort",
         "trusted_base": {
          "items": [],
@@ -30540,6 +30583,12 @@
       "obligations": {
        "o1": {
         "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
         "isolation": "none",
         "trusted_base": {
          "items": [],
@@ -30550,6 +30599,12 @@
        },
        "o2": {
         "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
         "isolation": "best-effort",
         "trusted_base": {
          "items": [],
@@ -30663,6 +30718,7 @@
        },
        "o2": {
         "status": "passed",
+        "strength": [],
         "isolation": "best-effort",
         "trusted_base": {
          "items": [],
@@ -30745,6 +30801,7 @@
       "obligations": {
        "o1": {
         "status": "passed",
+        "strength": [],
         "isolation": "none",
         "trusted_base": {
          "items": [],
@@ -30755,6 +30812,7 @@
        },
        "o2": {
         "status": "passed",
+        "strength": [],
         "isolation": "none",
         "trusted_base": {
          "items": [],
@@ -30851,6 +30909,12 @@
       "obligations": {
        "o1": {
         "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
         "isolation": "best-effort",
         "trusted_base": {
          "items": [],
@@ -30861,6 +30925,7 @@
        },
        "o2": {
         "status": "passed",
+        "strength": [],
         "isolation": "best-effort",
         "trusted_base": {
          "items": [],
@@ -30923,6 +30988,12 @@
       "obligations": {
        "o1": {
         "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
         "isolation": "none",
         "trusted_base": {
          "items": [],
@@ -30933,6 +31004,12 @@
        },
        "o2": {
         "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
         "isolation": "best-effort",
         "trusted_base": {
          "items": [],
@@ -30999,6 +31076,12 @@
       "obligations": {
        "o1": {
         "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
         "isolation": "best-effort",
         "trusted_base": {
          "items": [],
@@ -31009,6 +31092,12 @@
        },
        "o2": {
         "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
         "isolation": "best-effort",
         "trusted_base": {
          "items": [],
@@ -31763,6 +31852,12 @@
        },
        "o2": {
         "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
         "isolation": "best-effort",
         "trusted_base": {
          "items": [],
@@ -31885,6 +31980,7 @@
        },
        "o2": {
         "status": "passed",
+        "strength": [],
         "isolation": "best-effort",
         "trusted_base": {
          "items": [],
@@ -31976,6 +32072,7 @@
       "obligations": {
        "o1": {
         "status": "passed",
+        "strength": [],
         "isolation": "best-effort",
         "trusted_base": {
          "items": [],
@@ -31986,6 +32083,12 @@
        },
        "o2": {
         "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
         "isolation": "best-effort",
         "trusted_base": {
          "items": [],
@@ -32356,6 +32459,298 @@
      "names": "manifest.tools[0] holds `constrain`",
      "batches": 0,
      "written_kinds": []
+    }
+   }
+  },
+  {
+   "from": "a confirmed intent whose checks pass makes the project pass",
+   "case": {
+    "name": "a pass below the level its policy asks for is not checked again",
+    "why": "Decision 0097, rule 3: o1 has passed at sampled, and the policy asks for bounded. What a check reaches depends on how its provider checks, so another run wouldn't raise it. Nothing is checked, and the goal stays open.",
+    "policy": {
+     "required": [
+      "i1"
+     ],
+     "min_hard_gates": 1,
+     "floors": {
+      "grant-amendment": "apart",
+      "change-policy": "apart",
+      "close-deferred": "helper"
+     },
+     "not_applied": [],
+     "min_shown": {
+      "hard": "bounded"
+     }
+    },
+    "ledgers": [
+     {
+      "path": "l/run.ledger",
+      "entries": [
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w",
+         "level": "sampled",
+         "strength": {
+          "class": "c",
+          "rank": "sampled"
+         },
+         "isolation": "best-effort"
+        }
+       },
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o2",
+         "preimage": "$preimage:o2",
+         "core_key": "$key:o2",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w",
+         "level": "bounded",
+         "isolation": "best-effort"
+        }
+       }
+      ]
+     }
+    ],
+    "expect": {
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 2,
+      "known_unsupported": 0,
+      "checked": 0
+     },
+     "batches": 0,
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "sampled"
+         }
+        ],
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       },
+       "o2": {
+        "status": "passed",
+        "strength": [],
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       }
+      },
+      "intents": {
+       "i1": "open"
+      },
+      "project": "unknown"
+     },
+     "project_status": "unknown",
+     "written_kinds": [
+      "evidence",
+      "evidence"
+     ]
+    }
+   }
+  },
+  {
+   "from": "a confirmed intent whose checks pass makes the project pass",
+   "case": {
+    "name": "a run that reaches less than its policy asks for leaves the goal open",
+    "why": "Decision 0097, rules 1, 3 and 5: the provider says that it only sampled for o1, which is less than its manifest allows. The report shows that, the goal is open, and the next run finds nothing to do.",
+    "policy": {
+     "required": [
+      "i1"
+     ],
+     "min_hard_gates": 1,
+     "floors": {
+      "grant-amendment": "apart",
+      "change-policy": "apart",
+      "close-deferred": "helper"
+     },
+     "not_applied": [],
+     "min_shown": {
+      "hard": "bounded"
+     }
+    },
+    "expect": {
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "known_unsupported": 0,
+      "checked": 2,
+      "passed": 2
+     },
+     "batches": 1,
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "sampled"
+         }
+        ],
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       },
+       "o2": {
+        "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       }
+      },
+      "intents": {
+       "i1": "open"
+      },
+      "project": "unknown"
+     },
+     "project_status": "unknown",
+     "retry_checked": 0,
+     "retry_project_status": "unknown",
+     "written_kinds": [
+      "evidence",
+      "evidence"
+     ]
+    }
+   },
+   "checks": {
+    "o1": {
+     "strength_rank": "sampled"
+    }
+   }
+  },
+  {
+   "from": "run keeps a varying hard gate open after partial samples",
+   "case": {
+    "name": "a result below the level its policy asks for is one of a sample's",
+    "why": "Decision 0097, rule 3: a policy that asks for proven can't be met by a sample. Each run fills the next slot all the same, because the sample answers whether the runs agree.",
+    "policy": {
+     "required": [
+      "i1"
+     ],
+     "min_hard_gates": 1,
+     "floors": {
+      "grant-amendment": "apart",
+      "change-policy": "apart",
+      "close-deferred": "helper"
+     },
+     "not_applied": [],
+     "min_shown": {
+      "hard": "proven"
+     }
+    },
+    "expect": {
+     "batches": 1,
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "known_unsupported": 0,
+      "checked": 2,
+      "passed": 2
+     },
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       },
+       "o2": {
+        "status": "passed",
+        "strength": [
+         {
+          "class": "c",
+          "rank": "bounded"
+         }
+        ],
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       }
+      },
+      "intents": {
+       "i1": "open"
+      },
+      "project": "unknown"
+     },
+     "project_status": "unknown",
+     "retry_checked": 1,
+     "retry_project_status": "unknown",
+     "sample_slots": [
+      1,
+      2
+     ],
+     "written_kinds": [
+      "sample-assignment",
+      "evidence",
+      "sample-result",
+      "evidence"
+     ]
     }
    }
   }

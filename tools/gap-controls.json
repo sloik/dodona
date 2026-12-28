@@ -1000,7 +1000,7 @@
   {
    "check": "gap_native_status_lists_unshown_criteria",
    "file": "tools/status.py",
-   "find": "            if not supported or levels.get(name) == \"none\":\n",
+   "find": "            if not supported or levels.get(name) == \"none\" or name in below:\n",
    "replace": "            if not supported:\n",
    "says": "must preserve the effective links, samples, observations and reported levels"
   },
@@ -1725,6 +1725,13 @@
    "find": "It does not vary environment variables or network access.",
    "replace": "It varies environment variables and network access.",
    "says": "docs/writing-a-provider.md must say what the kit tries and what it leaves alone"
+  },
+  {
+   "check": "gap_the_policys_reader_loses_no_minimum",
+   "file": "tools/check_repo.py",
+   "find": "        self.assertIn(\"`minimum.shown`\", str(refused.exception))\n",
+   "replace": "        str(refused.exception)\n",
+   "says": "test_a_least_rank_is_refused_with_the_words_to_use_instead does not notice that no word says what to ask for"
   },
   {
    "check": "gap_the_provider_kit_sees_what_a_host_refuses",

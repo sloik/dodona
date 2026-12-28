@@ -189,7 +189,7 @@ def scenario(ledger_entries: list[dict], writer: str, policy: dict) -> dict:
                        "attestors": policy.get("attestors", {}), "makes": policy.get("makes", []),
                        **{key: gates[key] for key in ("varying", "max_deferred_days") if key in gates},
                        **({"deferred_observation_source": close["source"]} if "source" in close else {}),
-                       **{name: policy["minimum"][field] for field, name in (("non_vacuity", "non_vacuity"), ("isolation", "min_isolation"))
+                       **{name: policy["minimum"][field] for field, name in (("non_vacuity", "non_vacuity"), ("isolation", "min_isolation"), ("shown", "min_shown"))
                           if field in policy.get("minimum", {})}},
             "obligations": obligations, "intents": read_intents({o["name"]: o["binding"] for o in found}),
             "steps": [{"do": {"append": {"kind": e["kind"], "body": e["body"]}}} for e in ledger_entries] or
@@ -304,6 +304,18 @@ def not_shown(report: dict, link: str) -> str:
     return "a check with a mistake planted for it " + ("had too little isolation" if passed and all(passed) else "has not passed")
 
 
+# What can allow a criterion less than the policy asks of its gate, whatever its checks reach, in a report's own order (decision 0097).
+CAPS = {"exception": "an accepted exception allows asserted at most", "match-check": "a match below the policy's floor allows asserted at most",
+        "observation": "an observation allows asserted at most", "varying": "a check on something that varies allows sampled at most",
+        "no-code-checked": "none of its checks looked at code"}
+
+
+def too_low(told: dict, policy: str) -> str:
+    """The level a criterion shows, the one that the policy, by the name given here, asks for, and what lies behind the difference."""
+    behind = [f"check {name} reaches {level}" for name, level in sorted(told["checks"].items())] + [CAPS[word] for word in told["capped_by"]]
+    return f"shows {told['level']}, and {policy} asks for {told['asked']}: {', '.join(behind)}"
+
+
 def not_passed_because(report: dict, criteria: dict[str, dict]) -> list[str]:
     """What keeps a project from `passed`, a line for each thing and in the report's own words, by the rule for a project's
     status in conformance/README.md. Empty for a passed project and for no other: who has to look for the reason may miss it."""
@@ -329,6 +341,9 @@ def not_passed_because(report: dict, criteria: dict[str, dict]) -> list[str]:
                 if intents[child]["status"] not in ("delivered", "fulfilled"):
                     why.append(f"intent {child} is {intents[child]['status']}, and intent {name} needs it")
         for ident, criterion in sorted(criteria[name].items()):
+            told = intents[name].get("below_minimum", {}).get(ident)
+            if told and criterion["gate"] not in ("soft", "deferred"):  # those two hold no intent back
+                why.append(f"criterion {ident} of intent {name} {too_low(told, 'the policy')}")
             samples = intents[name].get("varying_samples", {}).get(ident, {})
             for link in [] if criterion["gate"] == "soft" else criterion["checked_by"]:
                 found = obligations.get(link, {})
@@ -344,11 +359,22 @@ def not_passed_because(report: dict, criteria: dict[str, dict]) -> list[str]:
     return why or [f"the project is {report['project_status']}, and the report does not say why"]
 
 
-def says_no_code(told: object, shown: object, scale: set[str]) -> bool:
+def says_no_code(told: object, shown: object) -> bool:
     """Whether these are the words of a report on a criterion that no check of code stands behind (decision 0099): the level that
     what its checks did look at reaches, and whether its owner's declaration counts. It shows that level only if it does."""
-    return (isinstance(told, dict) and told.keys() == {"level", "declared"} and isinstance(told["level"], str) and told["level"] in scale
+    return (isinstance(told, dict) and told.keys() == {"level", "declared"} and told["level"] in project_status.SCALE
             and isinstance(told["declared"], bool) and shown == (told["level"] if told["declared"] else "none"))
+
+
+def says_too_low(told: object, shown: object, links: list[str]) -> bool:
+    """Whether these are the words of a report on a criterion below the level that the policy asks of its gate (decision 0097): the
+    level it shows, the higher one asked for, and what lies behind it, each check of its own that reaches less and each rule."""
+    scale = project_status.SCALE
+    if not isinstance(told, dict) or told.keys() != {"level", "asked", "checks", "capped_by"} or told["level"] != shown or told["asked"] not in scale:
+        return False
+    less, checks, rules = scale[:scale.index(told["asked"])], told["checks"], told["capped_by"]
+    return (shown in less and isinstance(checks, dict) and checks.keys() <= set(links) and all(level in less for level in checks.values())
+            and isinstance(rules, list) and rules == [word for word in CAPS if word in rules] and bool(checks or rules))
 
 
 def native_criteria(report: dict) -> dict:
@@ -357,7 +383,6 @@ def native_criteria(report: dict) -> dict:
     native = report["report"]
     if judged["kind"] != "status" or judged["intents"].keys() != native["intents"].keys():
         raise ValueError("the judged and reported intent inventories differ")
-    levels_on_scale = {"none", "asserted", "observed", "sampled", "bounded", "proven"}
     verdicts = {"passed", "failed", "unknown", "conflict"}
     intents, effective = [], {}
     for ident, intent in sorted(judged["intents"].items()):
@@ -369,11 +394,14 @@ def native_criteria(report: dict) -> dict:
         criteria = effective[ident] = {**original, **amended}
         levels = result.get("criterion_levels", {})
         if "criterion_levels" in result and (
-                levels.keys() != criteria.keys() or not set(levels.values()) <= levels_on_scale):
+                levels.keys() != criteria.keys() or not set(levels.values()) <= set(project_status.SCALE)):
             raise ValueError(f"{ident} has an incomplete or invalid criterion level map")
         no_code = result.get("no_code_checked", {})
-        if not isinstance(no_code, dict) or not all(says_no_code(told, levels.get(name), levels_on_scale) for name, told in no_code.items()):
+        if not isinstance(no_code, dict) or not all(says_no_code(told, levels.get(name)) for name, told in no_code.items()):
             raise ValueError(f"{ident} says of a criterion that no check of code stands behind it, and its levels say something else")
+        below = result.get("below_minimum", {})
+        if not isinstance(below, dict) or not all(says_too_low(told, levels.get(name), criteria.get(name, {}).get("checked_by", [])) for name, told in below.items()):
+            raise ValueError(f"{ident} says of a criterion that it is below the level the policy asks for, and that doesn't fit its level or its checks")
         samples = result.get("varying_samples", {})
         observations = result.get("deferred_schedule", {})
         words, checks, varying, deferred, unshown = {}, {}, {}, {}, []
@@ -406,11 +434,11 @@ def native_criteria(report: dict) -> dict:
                 if not set(current.values()) <= verdicts:
                     raise ValueError(f"{ident} criterion {name} has an invalid verdict")
                 supported = bool(current) and all(verdict == "passed" for verdict in current.values())
-            if not supported or levels.get(name) == "none":
+            if not supported or levels.get(name) == "none" or name in below:
                 unshown.append(name)
 
         row = {"intent": ident, "status": result["status"], "criteria_not_shown": unshown, "checks_by_criterion": checks}
-        for field, values in (("criterion_words", words), ("criterion_levels", levels), ("no_code_checked", no_code),
+        for field, values in (("criterion_words", words), ("criterion_levels", levels), ("no_code_checked", no_code), ("below_minimum", below),
                               ("varying_samples", varying), ("deferred_schedule", deferred)):
             if values:
                 row[field] = values

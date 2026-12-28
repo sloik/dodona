@@ -307,7 +307,10 @@ def reference(project: pathlib.Path, line: str) -> tuple[str, dict | None]:
     shown = git("show", f"{at}:./policy.toml")
     if shown.returncode != 0:
         return f"{ref} holds no policy.toml", None
-    return ref, policy_input.from_bytes(shown.stdout, check_schema=True)
+    try:
+        return ref, policy_input.from_bytes(shown.stdout, check_schema=True)
+    except policy_input.Retired as err:  # whoever takes that field out of the policy here gets a report before it is gone there
+        return f"the policy on {ref} is one for an older dodona: {err}", None
 
 
 def arrived(project: pathlib.Path, site: dict) -> list[str]:
@@ -357,8 +360,14 @@ def out_of_reach(policy: dict) -> list[str]:
 
 
 def unreached(policy: dict) -> list[str]:
-    return [f"policy.toml asks more of an act of kind {kind} {AT_MOST}. So none counts until [separation.floor.{kind}] asks for no more than that"
+    """What this policy asks for and nothing can reach today: a floor for a kind of act, or a level of deferred criteria (decision 0097)."""
+    said = [f"policy.toml asks more of an act of kind {kind} {AT_MOST}. So none counts until [separation.floor.{kind}] asks for no more than that"
             for kind in out_of_reach(policy)]
+    scale, asked = project_status.SCALE, policy.get("min_shown", {}).get("deferred", "none")
+    if scale.index(asked) > scale.index("asserted"):
+        said.append(f"policy.toml asks for {asked} of a deferred criterion, and none can show more than asserted today. "
+                    "So the score counts none until `deferred` in [minimum.shown] asks for no more than that")
+    return said
 
 
 def compared(answer: dict, where: str, there: dict | None) -> str:
@@ -497,6 +506,7 @@ def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[st
                   if criterion["gate"] != "deferred" and not criterion["checked_by"]]
         lines += [f"  criterion {clean(row['criterion'])} asks for {clean(row['pattern'])}, and no check has such a name" for row in answer["not_matched"] if row["intent"] == name]
         lines += [looked_at_no_code(clean(each), told, answer["judged"]["intents"][name]["criteria"][each]) for each, told in sorted(intent.get("no_code_checked", {}).items())]
+        lines += [clean(f"  criterion {each} {status.too_low(told, 'policy.toml')}") for each, told in sorted(intent.get("below_minimum", {}).items())]
     lines += map(ruled_out, answer["not_given"])
     asks = answer["judged"]["policy"].get("non_vacuity") is True
     links = [(intent, ident, criterion, check) for intent, item in answer["judged"]["intents"].items() for ident, criterion in item["criteria"].items() for check in criterion["checked_by"]]
