@@ -8,7 +8,7 @@ const { checkPath } = require('./paths');
 const { caselessKey } = require('./unicode');
 const { identityOf } = require('./identity');
 const { unknownField } = require('./fields');
-const { isReach, isGranted } = require('./vocabulary');
+const { isReach, isGranted, RANKS } = require('./vocabulary');
 
 // The one protocol version every host's `hello` offers (conformance/README.md,
 // "Session" and "Host checks"): a manifest must name it, or it is refused.
@@ -16,7 +16,6 @@ const PROTOCOL = '0.2';
 const MAX_RUNS = 8;
 const VERDICTS = ['passed', 'failed', 'error', 'unsupported'];
 const RESTING_ON_A_RUN = ['passed', 'failed'];
-const RANKS = ['documented', 'sampled', 'bounded', 'exhaustive'];
 const TOOL_NAME = /^[A-Za-z0-9._-]+$/;
 
 // `${tool:NAME}` wherever it stands in an argument: every tool an argument names.
@@ -250,5 +249,5 @@ function finalProblem(final, check) {
 }
 
 module.exports = {
-  inputProblem, manifestProblem, ceilingOf, declaredTools, runProblem, finalProblem, toolsNamed, argumentAllowed, MAX_RUNS, RANKS,
+  inputProblem, manifestProblem, ceilingOf, declaredTools, runProblem, finalProblem, toolsNamed, argumentAllowed, MAX_RUNS,
 };

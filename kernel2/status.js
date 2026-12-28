@@ -4,7 +4,7 @@
 const { identityOf, canonicalText, coreKey } = require('./identity');
 const strictJson = require('./strict-json');
 const vocabulary = require('./vocabulary');
-const { SCALE } = require('./assurance');
+const { SCALE, isLevelByGate } = require('./assurance');
 const { floorFor, gradeAct, isMalformed } = require('./acts');
 const { LEVELS, rank, hardGateFloor } = require('./intent');
 const { projectSample, validDeclaration, policyViolations } = require('./varying');
@@ -244,6 +244,9 @@ function weakestOf(levels) {
 function strongestOf(levels) {
   return levels.reduce((a, b) => (SCALE.indexOf(b) > SCALE.indexOf(a) ? b : a));
 }
+function isBelow(level, asked) {
+  return SCALE.indexOf(level) < SCALE.indexOf(asked);
+}
 
 // The evidence records that count for one obligation.
 function countingRecords(name, preimage, records, state) {
@@ -298,6 +301,15 @@ function statedReach(records) {
 function grantedBy(records) {
   const lists = records.map((body) => body.trusted_base).filter(vocabulary.isGranted);
   return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };
+}
+
+// What the records that a pass has its level from say about their strength (decision 0097, rule 5): each class with its rank
+// once, the strongest rank first, and those of one rank by class. A record that gives no such pair adds nothing.
+function strengthsOf(records) {
+  const stated = records.map((body) => body.strength)
+    .filter((strength) => isObject(strength) && typeof strength.class === 'string' && vocabulary.RANKS.includes(strength.rank));
+  return vocabulary.RANKS.toReversed().flatMap((word) => sortedCopy(new Set(stated.filter((strength) => strength.rank === word).map((strength) => strength.class)))
+    .map((name) => ({ class: name, rank: word })));
 }
 
 // Whether an obligation's results, or one of them, reach the policy's minimum (decision 0094, rule 5).
@@ -539,9 +551,9 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
     // A schedule that an observation can meet covers a criterion that nothing checks; without one it is uncovered (decision 0075).
     const states = liveSchedule && (canBeMet || verdicts.length > 0) ? [observed ? 'passed' : 'unknown']
       : verdicts.map((verdict, i) => (heldBack(criterion.checked_by[i], verdict, needsSample(criterion, criterion.checked_by[i])) ? 'unknown' : verdict));
-    // A criterion is met only if something checks it and every obligation passed.
-    const met = states.length > 0 && states.every((state) => state === 'passed');
-    return { gate: effectiveGate(criterion.gate), met, states, failing };
+    // What its gate calls for: something checks it and every obligation counts as passed for it, or an observation has closed it.
+    const passing = states.length > 0 && states.every((state) => state === 'passed');
+    return { name, gate: effectiveGate(criterion.gate), passing, states, failing };
   });
   const uncovered = all.some((criterion) => criterion.states.length === 0);
 
@@ -562,6 +574,8 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   // After all of that, one that nobody looked at code for shows `none`, unless its owner has confirmed that it is about
   // the specification itself. The report names it with the level that it has otherwise (decision 0099).
   const noCodeChecked = {};
+  const reachedBy = new Map(); // For each criterion the level that each of its obligations reaches for it.
+  const belowMatchFloor = (name) => (matchByCriterion.get(name) ?? []).some((pairing) => rank(pairing) < rank(matchFloor));
   const criterionLevels = Object.keys(intent.criteria).sort().map((name) => {
     const criterion = effects.criteria.get(name) ?? intent.criteria[name];
     const own = criterion.checked_by.map((obligation) => {
@@ -574,11 +588,11 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
       if (needsSample(criterion, obligation)) return varyingSamples[name]?.[obligation]?.verdict === 'passed' ? 'sampled' : 'none';
       return Object.hasOwn(levels, obligation) ? levels[obligation] : 'none';
     });
+    reachedBy.set(name, own);
     const level = Object.hasOwn(scheduledReports, name) && scheduledReports[name].state === 'observed' ? 'asserted'
       : (own.length === 0 ? 'none' : weakestOf(own));
     const capped = effects.criteria.has(name) ? weakestOf([level, 'asserted']) : level;
-    const belowFloor = (matchByCriterion.get(name) ?? []).some((pairing) => rank(pairing) < rank(matchFloor));
-    const reached = belowFloor ? weakestOf([capped, 'asserted']) : capped;
+    const reached = belowMatchFloor(name) ? weakestOf([capped, 'asserted']) : capped;
     if (deferred(criterion) || !noLookAtCode(criterion, state.obligations)) return { name, level: reached };
     const declared = confirmed && Array.isArray(criterion.not_applicable) && criterion.not_applicable.includes(vocabulary.LINKS[0]);
     put(noCodeChecked, name, { level: reached, declared });
@@ -589,6 +603,34 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
     level: shownLevel,
     weakest_criterion: (criterionLevels.find((item) => item.level === shownLevel) || { name: null }).name,
   };
+  const levelsByCriterion = Object.fromEntries(criterionLevels.map(({ name, level }) => [name, level]));
+
+  // A criterion that has what its gate calls for is met at the level that the policy asks of that gate, compared with the one
+  // that the report shows. Below it the report says what keeps it there: each check that reaches less for it, and each rule
+  // that allows it less whatever its checks reach. Of one that lacks something else the report says that already (decision 0097).
+  const belowMinimum = {};
+  for (const item of all) {
+    const { name } = item;
+    const level = levelsByCriterion[name];
+    const asked = policy.min_shown?.[item.gate] ?? 'none';
+    item.met = item.passing && !isBelow(level, asked);
+    if (!item.passing || item.met) continue;
+    const criterion = effects.criteria.get(name) ?? intent.criteria[name];
+    const closed = deferred(criterion);
+    const checks = {};
+    criterion.checked_by.forEach((obligation, i) => {
+      if (!closed && isBelow(reachedBy.get(name)[i], asked)) put(checks, obligation, reachedBy.get(name)[i]);
+    });
+    const rules = [
+      ['exception', 'asserted', effects.criteria.has(name)],
+      ['match-check', 'asserted', belowMatchFloor(name)],
+      ['observation', 'asserted', closed],
+      ['varying', 'sampled', !closed && criterion.checked_by.some((obligation) => needsSample(criterion, obligation))],
+      ['no-code-checked', 'none', Object.hasOwn(noCodeChecked, name) && !noCodeChecked[name].declared],
+    ];
+    put(belowMinimum, name, { level, asked, checks,
+      capped_by: rules.filter(([, allowed, holds]) => holds && isBelow(allowed, asked)).map(([word]) => word) });
+  }
 
   // Keep the ledger order within each group of agreed grants.
   const grantFloor = floorFor(policy.floors, 'grant-amendment');
@@ -610,7 +652,8 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
     hard: all.filter((c) => c.gate === 'hard').length,
     soft: all.filter((c) => c.gate === 'soft').length,
     deferred: all.filter((c) => c.gate === 'deferred').length,
-    deferred_open: all.filter((c) => c.gate === 'deferred' && !c.met).length,
+    // Its observation alone closes a deferred criterion, whatever level that gives it.
+    deferred_open: all.filter((c) => c.gate === 'deferred' && !c.passing).length,
   };
   const score = { met: all.filter((c) => c.met).length, of: all.length };
 
@@ -635,8 +678,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   // A failed or conflicting check behind a hard or a deferred gate fails the project; one
   // behind a soft gate does not (decision 0050 row 1).
   const failed = all.some((c) => (c.gate === 'hard' || c.gate === 'deferred') && c.failing);
-  const levelsByCriterion = Object.fromEntries(criterionLevels.map(({ name, level }) => [name, level]));
-  return { baseline, gates, score, shown, levelsByCriterion, noCodeChecked, exceptions, separation, confirmed, uncovered, open, failed, amendmentsResolved: effects.resolved, varyingSamples, varyingUnresolved, scheduledReports, deferredKnown, deferredUnresolved, amendedCriteria: effects.criteria,
+  return { baseline, gates, score, shown, levelsByCriterion, noCodeChecked, belowMinimum, exceptions, separation, confirmed, uncovered, open, failed, amendmentsResolved: effects.resolved, varyingSamples, varyingUnresolved, scheduledReports, deferredKnown, deferredUnresolved, amendedCriteria: effects.criteria,
     overdue: Object.values(scheduledReports).some((item) => item.state === 'overdue'), unguarded: false, complete: false };
 }
 
@@ -718,6 +760,7 @@ function report(state, ledger) {
       if (last?.kind === 'unsupported') Object.assign(judged, { reason: 'unsupported', unsupported_reason: last.body.reason });
       else if (last !== undefined) Object.assign(judged, { reason: last.body.outcome, undecided: { reason: last.body.reason, by: last.body.by } });
     } else if (judged.status !== 'conflict') judged.reach = statedReach(deciding);
+    if (judged.status === 'passed') judged.strength = strengthsOf(deciding);
     if (judged.status !== 'unknown') {
       judged.trusted_base = grantedBy(records);
       judged.isolation = vocabulary.strongestIsolation(records.map((body) => body.isolation));
@@ -755,6 +798,7 @@ function report(state, ledger) {
       status: judged.status, baseline: judged.baseline, gates: judged.gates, score: judged.score, shown: judged.shown, exceptions: judged.exceptions, separation: judged.separation,
       criterion_levels: judged.levelsByCriterion,
       ...(Object.keys(judged.noCodeChecked).length ? { no_code_checked: judged.noCodeChecked } : {}),
+      ...(Object.keys(judged.belowMinimum).length ? { below_minimum: judged.belowMinimum } : {}),
       ...(judged.amendedCriteria.size ? { amended_criteria: Object.fromEntries(judged.amendedCriteria) } : {}),
       ...(Object.keys(judged.scheduledReports).length ? { deferred_schedule: judged.scheduledReports } : {}),
       ...(Object.keys(judged.varyingSamples).length ? { varying_samples: judged.varyingSamples } : {}),
@@ -791,6 +835,9 @@ function validate(scenario) {
   // Read as `none`, a minimum that is no word of the scale would ask for nothing (decision 0094).
   if (Object.hasOwn(scenario.policy, 'min_isolation') && !vocabulary.ISOLATION.includes(scenario.policy.min_isolation)) {
     throw new Error('min_isolation is not none, best-effort or enforced');
+  }
+  if (Object.hasOwn(scenario.policy, 'min_shown') && !isLevelByGate(scenario.policy.min_shown)) {
+    throw new Error('min_shown maps hard, soft and deferred to levels of the scale');
   }
 }
 
