@@ -25,7 +25,7 @@ const ledgerFormat = require('./ledger');
 const processes = require('./processes');
 const { Wire, isObject, MAX_DEPTH } = require('./wire');
 const { validDeclaration, validPolicy } = require('./varying');
-const { ISOLATION } = require('./vocabulary');
+const { ISOLATION, KINDS, LINKS } = require('./vocabulary');
 const hostRules = require('./host-rules');
 const { unknownField } = require('./fields');
 const { ECHO } = require('./session');
@@ -575,7 +575,7 @@ function isPlanted(item) {
 }
 
 function obligationHasShape(item) {
-  return isObject(item) && isString(own(item, 'name')) && item.name !== '' && isString(own(item, 'kind'))
+  return isObject(item) && isString(own(item, 'name')) && item.name !== '' && KINDS.includes(own(item, 'kind'))
     && isStrings(own(item, 'specified_by')) && (!Object.hasOwn(item, 'targets') || isStrings(item.targets)) && isString(own(item, 'expect'))
     && isObject(own(item, 'config')) && (!isPlanted(item) || isString(item.defect_of));
 }
@@ -671,7 +671,7 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
         preimage: {
           // A planted defect's key also says whose check it must break (decision 0102).
           obligation: identityOf({ binding: binding.name, name: item.name, ...(isPlanted(item) ? { defect_of: item.defect_of } : {}) }),
-          kind: 'check',
+          kind: item.kind,
           inputs: {
             specified_by: contentsOf(item.specified_by),
             targets: contentsOf(item.targets),
@@ -726,6 +726,13 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
     }
     for (const passed of walk) settled.add(passed);
   }
+  // Decision 0099: a planted defect is about the same thing as the check it is planted in. Nobody knows what one is about that its provider rejects.
+  for (const [name, { preimage, defect_of: of }] of found) {
+    const check = found.get(of);
+    if (check !== undefined && check.preimage.kind !== preimage.kind) {
+      throw new Stop('bad-answer', `${name} is of the kind \`${preimage.kind}\`, and ${of}, in which it is planted, is of the kind \`${check.preimage.kind}\``);
+    }
+  }
   listed.sort((a, b) => compareUnits(a.binding, b.binding) || compareUnits(a.name, b.name));
   return { found, listed, unchecked: sortedSet(refused.map((why) => why.name)), why: canonicalSet(refused), notGiven: canonicalSet(ruledOut) };
 }
@@ -772,6 +779,11 @@ function scopedLinksShaped(criterion) {
   return criterion.links.every((link) => distinct(own(link, 'patterns')) && link.patterns.every((pattern) => declared.has(pattern)));
 }
 
+// The links that a criterion declares not applicable (decision 0099): at least one, each of them known and there once.
+function isDeclaration(links) {
+  return Array.isArray(links) && links.length > 0 && links.every((link) => LINKS.includes(link)) && new Set(links).size === links.length;
+}
+
 function intentHasShape(it) {
   return isObject(it) && isString(own(it, 'name')) && it.name !== '' && isString(own(it, 'text'))
     && isPerson(own(it, 'owner')) && (!Object.hasOwn(it, 'worker') || isPerson(it.worker))
@@ -780,7 +792,7 @@ function intentHasShape(it) {
       && isString(own(criterion, 'id')) && criterion.id !== '' && isString(own(criterion, 'statement'))
       && isString(own(criterion, 'gate')) && Array.isArray(own(criterion, 'links'))
       && varyingLinks(criterion.links) !== null && scopedLinksShaped(criterion)
-      && (!Object.hasOwn(criterion, 'not_applicable') || Array.isArray(criterion.not_applicable)));
+      && (!Object.hasOwn(criterion, 'not_applicable') || isDeclaration(criterion.not_applicable)));
 }
 
 function definitionHasShape(item) {
@@ -865,8 +877,6 @@ async function intentsOf(root, site, bindings, listed, claims, granted, record, 
     answers.push(...items);
     for (const amendment of amendments) authored.push(amendment);
   }
-  const unread = answers.some((it) => it.criteria.some((criterion) => Object.hasOwn(criterion, 'not_applicable')
-    || (criterion.gate !== 'deferred' && (Object.hasOwn(criterion, 'condition') || Object.hasOwn(criterion, 'limit_days')))));
   for (const it of answers) {
     if (new Set(it.criteria.map((criterion) => criterion.id)).size !== it.criteria.length) throw new Stop('duplicate-criterion', it.name);
   }
@@ -911,8 +921,8 @@ async function intentsOf(root, site, bindings, listed, claims, granted, record, 
         if (Object.hasOwn(criterion, key)) item[key] = criterion[key];
       }
       // Carried into the baseline the owner confirms, so a confirmation covers it and a change
-      // to it voids the confirmation; no status rule honours it, and its doubt stays (issue 249).
-      if (Object.hasOwn(criterion, 'not_applicable')) item.not_applicable = canonicalSet(criterion.not_applicable);
+      // to it voids the confirmation (issue 249).
+      if (Object.hasOwn(criterion, 'not_applicable')) item.not_applicable = sortedSet(criterion.not_applicable);
       const varying = varyingLinks(links);
       if (Object.keys(varying).length > 0) item.varying = varying;
       if (scoped) {
@@ -944,7 +954,7 @@ async function intentsOf(root, site, bindings, listed, claims, granted, record, 
     }
   }
   const touches = new Map(answers.map((item) => [item.name, item.touches ?? []]));
-  return { intents, parent, touches, unread, authored, unknownScope, unresolvedScope, unmatched, missing: canonicalSet(missing) };
+  return { intents, parent, touches, authored, unknownScope, unresolvedScope, unmatched, missing: canonicalSet(missing) };
 }
 
 // Step 8. Ledgers.
@@ -1157,7 +1167,7 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
   const definitions = await definitionsOf(root, site, bindings, claims, granted, record);
   // Steps 5 to 7.
   const obligations = await obligationsOf(root, site, digests, project, claims, granted, kept, record);
-  const { intents, parent, touches, unread, authored, unknownScope, unresolvedScope, unmatched, missing } = await intentsOf(
+  const { intents, parent, touches, authored, unknownScope, unresolvedScope, unmatched, missing } = await intentsOf(
     root, site, bindings, obligations.listed, claims, granted, record, definitions !== null, projectName,
   );
   // Step 8.
@@ -1192,7 +1202,7 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
   const report = ownReport(judged);
   const touchCollisions = definitions === null ? null : touchReport(definitions, touches);
   return {
-    judged, report, policy, obligations, granted, intents, parent, unread, unknownScope, unresolvedScope, unmatched, missing, read, notServed, touchCollisions,
+    judged, report, policy, obligations, granted, intents, parent, unknownScope, unresolvedScope, unmatched, missing, read, notServed, touchCollisions,
   };
 }
 
@@ -1217,6 +1227,20 @@ const CLOCK_STATES = new Set(['unrecorded', 'clock_missing', 'policy_blocked', '
 function clockUnresolved(report) {
   return Object.values(report.intents ?? {}).some((intent) => Object.values(intent?.deferred_schedule ?? {})
     .some((schedule) => CLOCK_STATES.has(schedule?.state)));
+}
+
+// Whether a criterion declares what no status rule reads: a schedule although its gate isn't deferred, or links that don't
+// apply. The rules read one such declaration: the first link alone, on a criterion that the report names because nobody
+// looked at code for it (decision 0099 rule 8).
+function declaresUnread(criterion, named) {
+  const scheduled = Object.hasOwn(criterion, 'condition') || Object.hasOwn(criterion, 'limit_days');
+  if (scheduled && criterion.gate !== 'deferred') return true;
+  return Object.hasOwn(criterion, 'not_applicable') && !(named && criterion.not_applicable.every((link) => link === LINKS[0]));
+}
+
+function anyUnread(intents, report) {
+  return [...intents].some(([id, { criteria }]) => Object.entries(criteria)
+    .some(([name, criterion]) => declaresUnread(criterion, Object.hasOwn(report.intents[id].no_code_checked ?? {}, name))));
 }
 
 // The line a policy names as its reference when it leaves `reference` out (protocol/policy.schema.json).
@@ -1265,7 +1289,7 @@ function levelOf(record, policy) {
 
 // The output, from a snapshot: doubts, coverage (step 11) and the status as stated.
 function reportOf(asked, {
-  judged, report, policy, obligations, granted, intents, parent, unread, unknownScope, unresolvedScope, unmatched, missing, read, notServed, touchCollisions,
+  judged, report, policy, obligations, granted, intents, parent, unknownScope, unresolvedScope, unmatched, missing, read, notServed, touchCollisions,
 }) {
   const doubts = [];
   if (asked.policy.not_applied.length > 0) doubts.push(DOUBTS.policy);
@@ -1276,7 +1300,7 @@ function reportOf(asked, {
   if (unmatched) doubts.push(DOUBTS.unmatched);
   if (clockUnresolved(report)) doubts.push(DOUBTS.clock);
   if (report.project.varying_unresolved === true) doubts.push(DOUBTS.runs);
-  if (unread) doubts.push(DOUBTS.unread);
+  if (anyUnread(intents, report)) doubts.push(DOUBTS.unread);
   const comparison = Object.hasOwn(asked, 'reference_policy_identity')
     ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;
   if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);

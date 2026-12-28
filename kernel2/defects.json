@@ -4323,8 +4323,8 @@
       "witness": "run_status_cases: evidence not applicable that is not a list is a bad answer",
       "model_case": "(issue 249 kit)",
       "file": "project-status.js",
-      "find": "\n      && (!Object.hasOwn(criterion, 'not_applicable') || Array.isArray(criterion.not_applicable)));",
-      "replace": ");"
+      "find": "  return Array.isArray(links) && links.length > 0",
+      "replace": "  if (!Array.isArray(links)) return true;\n  return links.length > 0"
     },
     {
       "name": "ledger-append does not check the request depth at all",
@@ -4763,8 +4763,8 @@
       "witness": "run_status_cases: the reference doubts come after an unread criterion and before a missing ledger",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "  if (unread) doubts.push(DOUBTS.unread);\n  const comparison = Object.hasOwn(asked, 'reference_policy_identity')\n    ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;\n  if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);\n  else if (changeUncounted(asked, comparison, read.entries)) doubts.push(DOUBTS.changeUncounted);\n",
-      "replace": "  const comparison = Object.hasOwn(asked, 'reference_policy_identity')\n    ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;\n  if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);\n  else if (changeUncounted(asked, comparison, read.entries)) doubts.push(DOUBTS.changeUncounted);\n  if (unread) doubts.push(DOUBTS.unread);\n"
+      "find": "  if (anyUnread(intents, report)) doubts.push(DOUBTS.unread);\n  const comparison = Object.hasOwn(asked, 'reference_policy_identity')\n    ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;\n  if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);\n  else if (changeUncounted(asked, comparison, read.entries)) doubts.push(DOUBTS.changeUncounted);\n",
+      "replace": "  const comparison = Object.hasOwn(asked, 'reference_policy_identity')\n    ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;\n  if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);\n  else if (changeUncounted(asked, comparison, read.entries)) doubts.push(DOUBTS.changeUncounted);\n  if (anyUnread(intents, report)) doubts.push(DOUBTS.unread);\n"
     },
     {
       "name": "manifest: the protocol version is not compared with the one offered",
@@ -7650,7 +7650,7 @@
       "model_case": null,
       "witness": "run_kit: status/a_check_that_became_a_planted_defect_is_confirmed_anew",
       "file": "status.js",
-      "find": "criteria,\n    ...defectsUnsaid(checks, obligations) });",
+      "find": "criteria,\n    ...checksUnsaid(checks, obligations) });",
       "replace": "criteria });"
     },
     {
@@ -7658,7 +7658,7 @@
       "model_case": null,
       "witness": "run_kit: status/a_pairing_says_what_its_check_is",
       "file": "status.js",
-      "find": "criterion, obligation, ...defectsUnsaid([obligation], obligations) });",
+      "find": "criterion, obligation, ...checksUnsaid([obligation], obligations) });",
       "replace": "criterion, obligation });"
     },
     {
@@ -7674,8 +7674,8 @@
       "model_case": null,
       "witness": "run_kit: status/a_goal_whose_checks_are_what_their_names_say_keeps_its_baseline",
       "file": "status.js",
-      "find": "return Object.keys(defects).length > 0 ? { defects } : {};",
-      "replace": "return { defects };"
+      "find": "...(Object.keys(defects).length > 0 ? { defects } : {})",
+      "replace": "defects"
     },
     {
       "name": "what checks are: a check that its name calls a planted defect is not mentioned",
@@ -7754,16 +7754,16 @@
       "model_case": null,
       "witness": "run_kit: status/a_pairing_says_what_its_check_is",
       "file": "status.js",
-      "find": "...defectsUnsaid([obligation], obligations) });",
-      "replace": "...defectsUnsaid(Object.keys(obligations), obligations) });"
+      "find": "...checksUnsaid([obligation], obligations) });",
+      "replace": "...checksUnsaid(Object.keys(obligations), obligations) });"
     },
     {
       "name": "what checks are: a baseline says it of every check in the project",
       "model_case": null,
       "witness": "run_kit: status/a_goal_whose_checks_are_what_their_names_say_keeps_its_baseline",
       "file": "status.js",
-      "find": "...defectsUnsaid(checks, obligations) });",
-      "replace": "...defectsUnsaid(Object.keys(obligations), obligations) });"
+      "find": "...checksUnsaid(checks, obligations) });",
+      "replace": "...checksUnsaid(Object.keys(obligations), obligations) });"
     },
     {
       "name": "what checks are: a check named `__proto__` is lost",
@@ -7868,6 +7868,238 @@
       "file": "session.js",
       "find": "  const badAnswer = answerProblem(answer.message);\n",
       "replace": "  const badAnswer = answerProblem(answer.message) ?? (Object.hasOwn(answer.message.body, 'rejectd') ? 'unexpected' : null);\n"
+    },
+    {
+      "name": "no look at code: a model alone gives the code its level",
+      "model_case": null,
+      "witness": "run_kit: status/a_model_alone_gives_the_code_no_level",
+      "file": "status.js",
+      "find": "    if (deferred(criterion) || !noLookAtCode(criterion, state.obligations)) return { name, level: reached };\n",
+      "replace": "    if (name) return { name, level: reached };\n"
+    },
+    {
+      "name": "no look at code: the level stays, and only the list says it",
+      "model_case": null,
+      "witness": "run_kit: status/a_model_alone_gives_the_code_no_level",
+      "file": "status.js",
+      "find": "    return { name, level: declared ? reached : 'none' };\n",
+      "replace": "    return { name, level: reached };\n"
+    },
+    {
+      "name": "no look at code: the list does not give the level that the checks reach",
+      "model_case": null,
+      "witness": "run_kit: status/a_model_alone_gives_the_code_no_level",
+      "file": "status.js",
+      "find": "    put(noCodeChecked, name, { level: reached, declared });\n",
+      "replace": "    put(noCodeChecked, name, { level: declared ? reached : 'none', declared });\n"
+    },
+    {
+      "name": "no look at code: the list leaves out what its owner has declared",
+      "model_case": null,
+      "witness": "run_kit: status/an_owner_confirms_that_a_criterion_is_about_the_specification",
+      "file": "status.js",
+      "find": "    put(noCodeChecked, name, { level: reached, declared });\n",
+      "replace": "    if (!declared) put(noCodeChecked, name, { level: reached, declared });\n"
+    },
+    {
+      "name": "no look at code: the list does not say that the declaration counts",
+      "model_case": null,
+      "witness": "run_kit: status/an_owner_confirms_that_a_criterion_is_about_the_specification",
+      "file": "status.js",
+      "find": "    put(noCodeChecked, name, { level: reached, declared });\n",
+      "replace": "    put(noCodeChecked, name, { level: reached, declared: false });\n"
+    },
+    {
+      "name": "no look at code: an empty list stands in the report",
+      "model_case": null,
+      "witness": "run_kit: status/an_owner_confirms_that_a_criterion_is_about_the_specification",
+      "file": "status.js",
+      "find": "      ...(Object.keys(judged.noCodeChecked).length ? { no_code_checked: judged.noCodeChecked } : {}),\n",
+      "replace": "      no_code_checked: judged.noCodeChecked,\n"
+    },
+    {
+      "name": "no look at code: a declaration that nobody confirmed counts",
+      "model_case": null,
+      "witness": "run_kit: status/an_owner_confirms_that_a_criterion_is_about_the_specification",
+      "file": "status.js",
+      "find": "    const declared = confirmed && Array.isArray(criterion.not_applicable) && criterion.not_applicable.includes(vocabulary.LINKS[0]);\n",
+      "replace": "    const declared = Array.isArray(criterion.not_applicable) && criterion.not_applicable.includes(vocabulary.LINKS[0]);\n"
+    },
+    {
+      "name": "no look at code: a declaration counts although it names another link",
+      "model_case": null,
+      "witness": "run_kit: status/a_declaration_about_another_link_says_nothing_about_the_code",
+      "file": "status.js",
+      "find": "    const declared = confirmed && Array.isArray(criterion.not_applicable) && criterion.not_applicable.includes(vocabulary.LINKS[0]);\n",
+      "replace": "    const declared = confirmed && Array.isArray(criterion.not_applicable) && criterion.not_applicable.length > 0;\n"
+    },
+    {
+      "name": "no look at code: a declaration does not count beside another link",
+      "model_case": null,
+      "witness": "run_kit: status/a_declaration_about_another_link_says_nothing_about_the_code",
+      "file": "status.js",
+      "find": "    const declared = confirmed && Array.isArray(criterion.not_applicable) && criterion.not_applicable.includes(vocabulary.LINKS[0]);\n",
+      "replace": "    const declared = confirmed && Array.isArray(criterion.not_applicable) && criterion.not_applicable.every((link) => link === vocabulary.LINKS[0]);\n"
+    },
+    {
+      "name": "no look at code: a criterion that declares it is one, whatever its checks are",
+      "model_case": null,
+      "witness": "run_kit: status/a_check_of_code_beside_a_model_gives_the_weaker_level",
+      "file": "status.js",
+      "find": "    if (deferred(criterion) || !noLookAtCode(criterion, state.obligations)) return { name, level: reached };\n",
+      "replace": "    if (deferred(criterion) || !(noLookAtCode(criterion, state.obligations) || criterion.not_applicable)) return { name, level: reached };\n"
+    },
+    {
+      "name": "no look at code: one check of a specification is enough",
+      "model_case": null,
+      "witness": "run_kit: status/a_check_of_code_beside_a_model_gives_the_weaker_level",
+      "file": "status.js",
+      "find": "  return checks.some((check) => !ofCode(check)) && !checks.some((check) => ofCode(check) && typeof check.defect_of !== 'string');\n",
+      "replace": "  return checks.some((check) => !ofCode(check));\n"
+    },
+    {
+      "name": "no look at code: a conformance check is none",
+      "model_case": null,
+      "witness": "run_kit: status/a_check_of_code_beside_a_model_gives_the_weaker_level",
+      "file": "status.js",
+      "find": "vocabulary.CODE_KINDS.includes(kindOf(check))",
+      "replace": "kindOf(check) === 'check'"
+    },
+    {
+      "name": "no look at code: every kind but a specification is one",
+      "model_case": null,
+      "witness": "run_kit: status/a_build_or_a_kind_that_nobody_can_read_is_no_look_at_code",
+      "file": "status.js",
+      "find": "vocabulary.CODE_KINDS.includes(kindOf(check))",
+      "replace": "kindOf(check) !== 'specification'"
+    },
+    {
+      "name": "no look at code: a planted defect of a test is one",
+      "model_case": null,
+      "witness": "run_kit: status/a_planted_defect_is_no_look_at_code",
+      "file": "status.js",
+      "find": " && typeof check.defect_of !== 'string');\n",
+      "replace": ");\n"
+    },
+    {
+      "name": "no look at code: a criterion with nothing but planted defects of a test has none",
+      "model_case": null,
+      "witness": "run_kit: status/a_planted_defect_is_no_look_at_code",
+      "file": "status.js",
+      "find": "  return checks.some((check) => !ofCode(check)) && !checks.some((check) => ofCode(check) && typeof check.defect_of !== 'string');\n",
+      "replace": "  return checks.length > 0 && !checks.some((check) => ofCode(check) && typeof check.defect_of !== 'string');\n"
+    },
+    {
+      "name": "no look at code: a criterion without checks is about the specification",
+      "model_case": null,
+      "witness": "run_kit: status/a_criterion_without_a_check_is_not_about_the_specification",
+      "file": "status.js",
+      "find": "  return checks.some((check) => !ofCode(check)) && !checks.some((check) => ofCode(check) && typeof check.defect_of !== 'string');\n",
+      "replace": "  return checks.every((check) => !ofCode(check));\n"
+    },
+    {
+      "name": "no look at code: a check that the project does not have is one of a specification",
+      "model_case": null,
+      "witness": "run_kit: status/a_criterion_without_a_check_is_not_about_the_specification",
+      "file": "status.js",
+      "find": "  const checks = criterion.checked_by.filter((name) => Object.hasOwn(obligations, name)).map((name) => obligations[name]);\n",
+      "replace": "  const checks = criterion.checked_by.map((name) => (Object.hasOwn(obligations, name) ? obligations[name] : {}));\n"
+    },
+    {
+      "name": "no look at code: a deferred criterion is named",
+      "model_case": null,
+      "witness": "run_kit: status/a_deferred_criterion_is_judged_by_its_observation_and_not_by_a_kind",
+      "file": "status.js",
+      "find": "    if (deferred(criterion) || !noLookAtCode(criterion, state.obligations)) return { name, level: reached };\n",
+      "replace": "    if (!noLookAtCode(criterion, state.obligations)) return { name, level: reached };\n"
+    },
+    {
+      "name": "no look at code: the authored gate decides, and not the one after an exception",
+      "model_case": null,
+      "witness": "run_kit: status/an_exception_settles_a_gate_before_anybody_asks_for_code",
+      "file": "status.js",
+      "find": "    if (deferred(criterion) || !noLookAtCode(criterion, state.obligations)) return { name, level: reached };\n",
+      "replace": "    if (deferred(intent.criteria[name]) || !noLookAtCode(criterion, state.obligations)) return { name, level: reached };\n"
+    },
+    {
+      "name": "no look at code: the list gives the level from before an exception",
+      "model_case": null,
+      "witness": "run_kit: status/an_exception_settles_a_gate_before_anybody_asks_for_code",
+      "file": "status.js",
+      "find": "    put(noCodeChecked, name, { level: reached, declared });\n",
+      "replace": "    put(noCodeChecked, name, { level, declared });\n"
+    },
+    {
+      "name": "what checks are: a baseline does not give their kinds",
+      "model_case": null,
+      "witness": "run_kit: status/a_confirmation_gives_the_kind_of_each_check_that_is_not_check",
+      "file": "status.js",
+      "find": "...checksUnsaid(checks, obligations) });",
+      "replace": "...(({ defects }) => (defects ? { defects } : {}))(checksUnsaid(checks, obligations)) });"
+    },
+    {
+      "name": "what checks are: a pairing's target does not give the kind",
+      "model_case": null,
+      "witness": "run_kit: status/a_pairing_says_which_kind_its_check_is",
+      "file": "status.js",
+      "find": "...checksUnsaid([obligation], obligations) });",
+      "replace": "...(({ defects }) => (defects ? { defects } : {}))(checksUnsaid([obligation], obligations)) });"
+    },
+    {
+      "name": "what checks are: an empty field stands where every check is one of code",
+      "model_case": null,
+      "witness": "run_kit: status/a_goal_whose_checks_are_what_their_names_say_keeps_its_baseline",
+      "file": "status.js",
+      "find": "...(Object.keys(kinds).length > 0 ? { kinds } : {})",
+      "replace": "kinds"
+    },
+    {
+      "name": "what checks are: the kind is given of a check of code too",
+      "model_case": null,
+      "witness": "run_kit: status/a_confirmation_gives_the_kind_of_each_check_that_is_not_check",
+      "file": "status.js",
+      "find": "    if (kind !== 'check') put(kinds, name, kind);\n",
+      "replace": "    put(kinds, name, kind);\n"
+    },
+    {
+      "name": "what checks are: a kind that is no text is left out",
+      "model_case": null,
+      "witness": "run_kit: status/a_confirmation_gives_the_kind_of_each_check_that_is_not_check",
+      "file": "status.js",
+      "find": "    if (kind !== 'check') put(kinds, name, kind);\n",
+      "replace": "    if (kind !== null && kind !== 'check') put(kinds, name, kind);\n"
+    },
+    {
+      "name": "what checks are: a kind that is no text is given as it stands",
+      "model_case": null,
+      "witness": "run_kit: status/a_confirmation_gives_the_kind_of_each_check_that_is_not_check",
+      "file": "status.js",
+      "find": "  return typeof kind === 'string' ? kind : null;\n",
+      "replace": "  return kind ?? null;\n"
+    },
+    {
+      "name": "what checks are: the kind of a check named `__proto__` is lost",
+      "model_case": null,
+      "witness": "run_kit: status/a_confirmation_gives_the_kind_of_each_check_that_is_not_check",
+      "file": "status.js",
+      "find": "put(kinds, name, kind);",
+      "replace": "kinds[name] = kind;"
+    },
+    {
+      "name": "what checks are: the kind of the check that a planted defect is planted in is not given",
+      "model_case": null,
+      "witness": "run_kit: status/the_kind_of_the_check_that_a_planted_defect_is_planted_in_counts_too",
+      "file": "status.js",
+      "find": "    if (kind !== 'check') put(kinds, name, kind);\n",
+      "replace": "    if (kind !== 'check' && names.includes(name)) put(kinds, name, kind);\n"
+    },
+    {
+      "name": "what checks are: the kind of a planted defect is not given",
+      "model_case": null,
+      "witness": "run_kit: status/a_pairing_says_which_kind_its_check_is",
+      "file": "status.js",
+      "find": "    if (kind !== 'check') put(kinds, name, kind);\n",
+      "replace": "    if (kind !== 'check' && of === null) put(kinds, name, kind);\n"
     }
   ],
   "unit_defects": [

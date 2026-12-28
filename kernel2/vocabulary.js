@@ -30,6 +30,14 @@ const isolationRank = (word) => Math.max(0, ISOLATION.indexOf(word));
 const weakestIsolation = (words) => ISOLATION[Math.min(...words.map(isolationRank))];
 const strongestIsolation = (words) => ISOLATION[Math.max(...words.map(isolationRank))];
 
+// What the answer of an obligation is about (decision 0099). A `check` and a `conformance` looked at code. Only a `check` and
+// a `specification` are put to `obligation.check`.
+const KINDS = ['check', 'specification', 'build', 'conformance'];
+const CODE_KINDS = ['check', 'conformance'];
+const CHECKED_KINDS = ['check', 'specification'];
+// The evidence links that a criterion can declare not applicable. The first is the only one that a status rule reads.
+const LINKS = ['specification-code', 'code-runs', 'runs-world'];
+
 module.exports = {
   isString,
   isReason,
@@ -39,6 +47,10 @@ module.exports = {
   weakestIsolation,
   strongestIsolation,
   ISOLATION,
+  KINDS,
+  CODE_KINDS,
+  CHECKED_KINDS,
+  LINKS,
   GATES: ['hard', 'soft', 'deferred'],
   CHECKS: ['unknown', 'passed', 'failed', 'conflict'],
   VERDICTS: ['passed', 'failed'],
