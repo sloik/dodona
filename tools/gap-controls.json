@@ -851,6 +851,13 @@
    "says": "is not in spec/CLAIMS.md, so the metrics self-test cannot plant there"
   },
   {
+   "check": "gap_metrics_self_test_runs_in_full",
+   "file": ".github/workflows/metrics-self-test.yml",
+   "find": "            part: 3/4\n",
+   "replace": "            part: 2/4\n",
+   "says": "and they aren't the whole self-test"
+  },
+  {
    "check": "gap_missing_pinned_tool_codes_are_stated",
    "file": "protocol/messages.schema.json",
    "find": "tool-digest-mismatch",
