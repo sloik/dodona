@@ -1595,7 +1595,15 @@ test('batch append: a write or flush that fails leaves the ledger as it was, its
     ['a failure after a torn ending was cut', { writeSync: () => { throw new Error('ENOSPC'); } }, true],
   ]) {
     heldLedger(({ ledger, whole }) => {
-      const got = ledgerFile.appendAll(ledger, TWO, 1000, { io: ioWith(changes) });
+      const io = ioWith(changes);
+      const done = [];
+      const watched = {
+        ...io,
+        ftruncateSync: (descriptor, length) => { io.ftruncateSync(descriptor, length); done.push('cut'); },
+        fsyncSync: (descriptor) => { io.fsyncSync(descriptor); done.push('flushed'); },
+      };
+      const got = ledgerFile.appendAll(ledger, TWO, 1000, { io: watched });
+      assert.deepEqual(done.slice(-2), ['cut', 'flushed'], `${why}: the cut is on the disk too`);
       assert.equal(got.refused, 'not-written', why);
       assert.equal(got.rolled_back, true, why);
       assert.deepEqual(fs.readFileSync(ledger), whole, `${why}: only the whole entry it held`);
