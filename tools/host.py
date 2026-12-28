@@ -63,8 +63,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 RANKS = ["documented", "sampled", "bounded", "exhaustive"]
 # A provider states how strong its check is by rank; the status report speaks in levels of the assurance scale.
 LEVEL_OF_RANK = {"documented": "asserted", "sampled": "sampled", "bounded": "bounded", "exhaustive": "proven"}
-# The platform the site's executor runs checks on, as the site's own file states it (AGENTS.md rule 9): what this
-# host asks for and what it writes into evidence. The executor's report must name the same platform.
+# The platform this site asks its executor to run checks on, as the site's own file states it (AGENTS.md rule 9). Where
+# a job did run, the job measures: a report and the evidence name that, and it must be the platform asked for (issue 544).
 _PLATFORM = None
 
 
@@ -1020,9 +1020,14 @@ def preimage(obligation: dict, inputs: list[dict], tools: list[dict], manifest: 
             "provider": {"name": manifest["name"], "version": f"{manifest['version']}+{provider_code()}+{runner_code()}", "protocol": manifest["protocol"]}}
 
 
+def named(place: dict) -> str:
+    """A platform as evidence names it: the operating system and the architecture."""
+    return f"{place['os']}/{place['arch']}"
+
+
 def platform_name() -> str:
-    """The platform as evidence names it: the operating system and the architecture."""
-    return f"{platform()['os']}/{platform()['arch']}"
+    """The name of the platform this site asks for."""
+    return named(platform())
 
 
 def runner_code() -> str:
@@ -1090,13 +1095,13 @@ def collect(args) -> int:
     if not cases:
         # Everything has a current result. Nothing is sent, and nothing new will be recorded.
         print("nothing to run: every check has a current result")
-        job = {"reachable": True, "complete": True, "exit": None, "measured": {}, "versions": {}, "fetched": None}
+        job = {"reachable": True, "complete": True, "exit": None, "platform": None, "measured": {}, "versions": {}, "fetched": None}
     else:
         job = send_job(site, bundle, cases)
     reachable, complete, measured = job["reachable"], job["complete"], job["measured"]
     if reachable and job["fetched"] is not None:
         shutil.copytree(job["fetched"], out / "outputs", dirs_exist_ok=True)
-    (out / "runs.json").write_text(json.dumps({"reachable": reachable, "complete": complete, "queue_exit": job["exit"], "sent": len(cases), "plan": chosen, "pending": pending, "measured": measured, "versions": job["versions"],
+    (out / "runs.json").write_text(json.dumps({"reachable": reachable, "complete": complete, "queue_exit": job["exit"], "sent": len(cases), "plan": chosen, "pending": pending, "platform": job["platform"], "measured": measured, "versions": job["versions"],
                                                "executor": site.get("executor_name", "site")}, indent=1) + "\n", encoding="utf-8")
     (out / "transcript-collect.json").write_text(json.dumps(transcript, indent=1) + "\n", encoding="utf-8")
     print(json.dumps({"obligations": len(pending), "reachable": reachable, "complete": complete}))
@@ -1115,7 +1120,9 @@ def send_job(site: dict, bundle: pathlib.Path, cases: list[dict]) -> dict:
     A job counts as complete only if the executor's own client says it ended
     well AND the driver's end marker lists exactly the cases that were sent.
     Either alone is not enough: a queue can stop a job after its files are
-    written, and files can be left by a job that was stopped.
+    written, and files can be left by a job that was stopped. It must also say
+    which platform it ran on, which the driver measures. The site's command gets
+    the name of the platform it needs as `{platform}` (issue 544).
 
     Each job gets one random request key, given to the site's command as
     `{request_key}`. Asking again under the same key returns the same job,
@@ -1140,7 +1147,7 @@ def send_job(site: dict, bundle: pathlib.Path, cases: list[dict]) -> dict:
                                                      indent=1), encoding="utf-8")
     # Nothing in the bundle changes after this: a second ask under the same key must send the same inputs.
     values = {"source": str(bundle), "dest": str(dest), "timeout": str(site.get("batch_timeout_seconds", 3600)),
-              "request_key": uuid.uuid4().hex}
+              "request_key": uuid.uuid4().hex, "platform": platform_name()}
     command = [part.format(**values) for part in site["batch_command"]]
     keyed = any("{request_key}" in part for part in site["batch_command"])
     print(f"sending {len(cases)} runs to the executor as one job", flush=True)
@@ -1164,13 +1171,17 @@ def send_job(site: dict, bundle: pathlib.Path, cases: list[dict]) -> dict:
         print("the executor returned nothing:", said)
     seen = json.loads((fetched / "measured.json").read_text(encoding="utf-8")) if (fetched / "measured.json").exists() else {}
     seen_versions = json.loads((fetched / "versions.json").read_text(encoding="utf-8")) if (fetched / "versions.json").exists() else {}
+    place = fetched / "platform.json"
+    ran_on = json.loads(place.read_text(encoding="utf-8")) if place.exists() else None
+    if ran_on and ran_on != platform():
+        print(f"the job was given to a machine that says {ran_on}, and this site asks for {platform()}")
     marker = fetched / "complete.json"
     marked = marker.exists() and json.loads(marker.read_text(encoding="utf-8")).get("cases") == [c["name"] for c in cases]
-    complete = bool(reachable and code == 0 and marked)
+    complete = bool(reachable and code == 0 and marked and ran_on)
     if reachable and not complete:
-        print(f"the job did not end well (the executor's client exited with {code}; end marker {'present' if marked else 'missing'}); "
-              "nothing from it will be taken as a result")
-    return {"reachable": bool(reachable), "complete": complete, "exit": code, "fetched": fetched,
+        print(f"the job did not end well (the executor's client exited with {code}; end marker {'present' if marked else 'missing'}; "
+              f"where it ran {'said' if ran_on else 'not said'}); nothing from it will be taken as a result")
+    return {"reachable": bool(reachable), "complete": complete, "exit": code, "fetched": fetched, "platform": ran_on,
             "measured": {name: seen.get(path) for name, path in where.items()},
             "versions": {name: seen_versions.get(path) for name, path in where.items() if path in seen_versions}}
 
@@ -1194,6 +1205,8 @@ def proves_nothing(runs: dict, unmeasured: list, mismatched: list) -> str | None
         return "unavailable"
     if not runs.get("complete"):
         return "job-incomplete"  # a job stopped part of the way proves nothing, whatever it left behind
+    if runs.get("platform") != platform():
+        return "platform-mismatch"  # a result from another platform does not count for this one
     if unmeasured:
         return "tool-unmeasured"  # never to be confused with a tool that is merely not pinned
     if mismatched:
@@ -1294,7 +1307,7 @@ def conclude(args) -> int:
                 status = args.runs / "outputs" / f"{name}.exit"
                 if not captured.exists() or not status.exists() or status.read_text().strip() == "did-not-start":
                     return {"end": "no-output"}
-                return {"handle": name, "end": "exited", "exit_status": int(status.read_text().strip()), "platform": platform(),
+                return {"handle": name, "end": "exited", "exit_status": int(status.read_text().strip()), "platform": runs["platform"],
                         "tools_ran": ran, "isolation": "best-effort", "outputs": [],
                         "captured_output": {"path": captured.resolve().relative_to(ROOT).as_posix(),
                                             "identity": "sha256:" + hashlib.sha256(captured.read_bytes()).hexdigest()}}
@@ -1310,7 +1323,7 @@ def conclude(args) -> int:
             counts[verdict] += 1
             if verdict in ("passed", "failed"):
                 key = kernel(args.kernel, "key", made_with)["core_key"]
-                body = {"obligation": name, "preimage": made_with, "core_key": key, "platform": platform_name(), "verdict": verdict,
+                body = {"obligation": name, "preimage": made_with, "core_key": key, "platform": named(runs["platform"]), "verdict": verdict,
                         "writer": args.writer, "level": LEVEL_OF_RANK.get(final["strength"]["rank"], "asserted"), "strength": final["strength"], "summary": final.get("summary", {}),
                         **{field: final[field] for field in ("reach", "trusted_base") if field in final},
                         "executor": runs["executor"], "unpinned_tools": unpinned,
