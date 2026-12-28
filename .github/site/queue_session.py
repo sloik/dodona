@@ -183,8 +183,9 @@ def finished_report(root: Path, fetched: Path, where: dict, request_key: str, ha
     required = ("complete.json", "platform.json", "measured.json", "versions.json", f"{case}.exit", f"{case}.txt")
     if not all(host.plain_file(output, name) for name in required):
         raise host.Refused("unfinished-queue-report")
-    marker, ran_on, measured, versions = (host.strict_load((output / name).read_bytes()) for name in required[:4])
-    if marker != {"cases": [case]} or not all(isinstance(each, dict) for each in (ran_on, measured, versions)):
+    marker, measured, versions = (host.job_says(output, name) for name in ("complete.json", "measured.json", "versions.json"))
+    ran_on = host.where_it_ran(output)
+    if marker != {"cases": [case]} or None in (ran_on, measured, versions):
         raise host.Refused("unfinished-queue-report")
     status = (output / f"{case}.exit").read_text(encoding="ascii")
     end = "timed-out" if status == "timed-out" else "exited"

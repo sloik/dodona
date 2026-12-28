@@ -17,6 +17,18 @@ from intents import table
 from run_run_cases import status_part
 
 
+ELSEWHERE = dict(host.PLATFORM, arch="x86_64" if host.PLATFORM["arch"] == "aarch64" else "aarch64")
+CLEAN = b"Model checking completed. No error has been found.\n3 distinct states found, 0 states left on queue.\n"
+
+
+def first_line(place: dict) -> bytes:
+    """How the checker begins: the machine it runs on, in Java's words, and then the Java that it runs in, which says x86_64 on every machine."""
+    system = {"linux": "Linux 6.8.0", "macos": "Mac OS X 15.1", "windows": "Windows Server 2025 10.0"}[place["os"]]
+    arch = {"x86_64": "amd64"}.get(place["arch"], place["arch"])
+    return (f"Running breadth-first search Model-Checking with fp 7 and seed -21 with 1 worker on 4 cores with 1963MB heap and 64MB offheap memory [pid: 77] "
+            f"({system} {arch}, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).\n").encode()
+
+
 def stage_self_status_defect(bundle) -> str:
     """Stage a planted defect of the self-status check beside it, as self_status.stage does (decision 0056)."""
     import self_status
@@ -79,7 +91,7 @@ class ModelResults(unittest.TestCase):
                      "args": ["-cp", "${tool:tla2tools}/tla2tools.jar", "tlc2.TLC", "-config", "design.cfg", "Example.tla"],
                      "inputs": self.inputs, "platform": host.PLATFORM, "tools": self.tools}
         self.report = {"end": "exited", "exit_status": 0, "platform": host.PLATFORM, "tools_ran": self.tools}
-        self.capture(b"Model checking completed. No error has been found.\n3 distinct states found, 0 states left on queue.\n")
+        self.capture(first_line(host.PLATFORM) + CLEAN)
         self.events = [self.message("provider", "request", "2", self.start),
                        self.message("kernel", "result", "2", {"next": self.next}),
                        self.message("provider", "request", "3", {"op": "run.result", "check": "2", "run": 1, "report": self.report})]
@@ -319,9 +331,23 @@ class ModelResults(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "expected model outcome"):
             self.verify()
 
+    def test_the_checkers_own_words_say_where_a_case_ran(self):
+        """Every report once named the platform in the site's file, and each output the machine that it had really run on (issue 544)."""
+        for place in (ELSEWHERE, dict(host.PLATFORM, os="macos"), dict(ELSEWHERE, os="windows")):
+            with self.subTest(place=place):
+                self.capture(first_line(place) + CLEAN)
+                with self.assertRaisesRegex(ValueError, f"ran on {host.named(place)}, and its report says {host.platform_name()}"):
+                    self.verify()
+        self.capture(CLEAN)
+        with self.assertRaisesRegex(ValueError, "does not say where it ran"):
+            self.verify()
+        self.capture(first_line(host.PLATFORM) + first_line(ELSEWHERE) + CLEAN)
+        with self.assertRaisesRegex(ValueError, "does not say where it ran"):
+            self.verify()
+
     def test_wrong_arguments_are_refused_even_with_matching_output_identity(self):
         self.next["args"][4] = "plant.cfg"
-        self.capture(b"Model checking completed. No error has been found.\n3 distinct states found, 0 states left on queue.\n")
+        self.capture(first_line(host.PLATFORM) + CLEAN)
         with self.assertRaisesRegex(ValueError, "description"):
             self.verify()
 
