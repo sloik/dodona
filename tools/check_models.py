@@ -113,7 +113,7 @@ def main() -> int:
     sent: set[str] | None = None
     if args.runs:
         import host
-        collected = json.loads((args.runs / "runs.json").read_text(encoding="utf-8"))
+        collected = host.saved_runs(args.runs)
         sent = {item["obligation"]["name"] for item in collected.get("pending", [])}
         if collected.get("sent"):
             fault = host.job_fault(collected)

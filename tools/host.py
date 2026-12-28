@@ -999,6 +999,26 @@ def platform_name() -> str:
     return named(platform())
 
 
+def job_says(folder: pathlib.Path, name: str) -> dict | None:
+    """One of the files in which a job's driver says what it measured or did; None if it isn't there or can't be read in one way only."""
+    try:
+        said = strict_load((folder / name).read_bytes())
+    except (OSError, Refused):
+        return None
+    return said if isinstance(said, dict) else None
+
+
+def where_it_ran(folder: pathlib.Path) -> dict | None:
+    """The platform that a job measured, from its own file; None if that names no system or no architecture (issue 544)."""
+    said = job_says(folder, "platform.json") or {}
+    return said if all(isinstance(said.get(part), str) and said[part] for part in ("os", "arch")) else None
+
+
+def saved_runs(folder: pathlib.Path) -> dict:
+    """What `collect` saved. The platform is read from the job's own file each time, so no copy of it can say something else (issue 544)."""
+    return {**json.loads((folder / "runs.json").read_text(encoding="utf-8")), "platform": where_it_ran(folder / "outputs")}
+
+
 def runner_code() -> str:
     """A digest of the code that sends runs and judges what a provider says: a change to its rules makes earlier
     results stop counting, as a change to the provider does."""
@@ -1023,6 +1043,8 @@ def inputs_of(obligation: dict, files: list[dict]) -> list[dict]:
 def collect(args) -> int:
     site = json.loads(args.site.read_text(encoding="utf-8"))
     out = args.out
+    if (out / "outputs").exists():
+        raise SystemExit(f"{out / 'outputs'} holds what an earlier collection brought back, and its files could pass for this one's: name a new folder")
     out.mkdir(parents=True, exist_ok=True)
     transcript: list = []
     where = site["tool_files"]
@@ -1064,13 +1086,13 @@ def collect(args) -> int:
     if not cases:
         # Everything has a current result. Nothing is sent, and nothing new will be recorded.
         print("nothing to run: every check has a current result")
-        job = {"reachable": True, "complete": True, "exit": None, "platform": None, "measured": {}, "versions": {}, "fetched": None}
+        job = {"reachable": True, "complete": True, "exit": None, "measured": {}, "versions": {}, "fetched": None}
     else:
         job = send_job(site, bundle, cases)
     reachable, complete, measured = job["reachable"], job["complete"], job["measured"]
     if reachable and job["fetched"] is not None:
-        shutil.copytree(job["fetched"], out / "outputs", dirs_exist_ok=True)
-    (out / "runs.json").write_text(json.dumps({"reachable": reachable, "complete": complete, "queue_exit": job["exit"], "sent": len(cases), "plan": chosen, "pending": pending, "platform": job["platform"], "measured": measured, "versions": job["versions"],
+        shutil.copytree(job["fetched"], out / "outputs")
+    (out / "runs.json").write_text(json.dumps({"reachable": reachable, "complete": complete, "queue_exit": job["exit"], "sent": len(cases), "plan": chosen, "pending": pending, "measured": measured, "versions": job["versions"],
                                                "executor": site.get("executor_name", "site")}, indent=1) + "\n", encoding="utf-8")
     (out / "transcript-collect.json").write_text(json.dumps(transcript, indent=1) + "\n", encoding="utf-8")
     print(json.dumps({"obligations": len(pending), "reachable": reachable, "complete": complete}))
@@ -1089,9 +1111,10 @@ def send_job(site: dict, bundle: pathlib.Path, cases: list[dict]) -> dict:
     A job counts as complete only if the executor's own client says it ended
     well AND the driver's end marker lists exactly the cases that were sent.
     Either alone is not enough: a queue can stop a job after its files are
-    written, and files can be left by a job that was stopped. It must also say
-    which platform it ran on, which the driver measures. The site's command gets
-    the name of the platform it needs as `{platform}` (issue 544).
+    written, and files can be left by a job that was stopped. What each case
+    printed and how it ended must have come back too, and the job must say which
+    platform it ran on, which the driver measures. The site's command gets the
+    name of the platform it needs as `{platform}` (issue 544).
 
     Each job gets one random request key, given to the site's command as
     `{request_key}`. Asking again under the same key returns the same job,
@@ -1138,18 +1161,16 @@ def send_job(site: dict, bundle: pathlib.Path, cases: list[dict]) -> dict:
     reachable = fetched.exists() and any(fetched.glob("*/*.exit"))
     if not reachable:
         print("the executor returned nothing:", said)
-    seen = json.loads((fetched / "measured.json").read_text(encoding="utf-8")) if (fetched / "measured.json").exists() else {}
-    seen_versions = json.loads((fetched / "versions.json").read_text(encoding="utf-8")) if (fetched / "versions.json").exists() else {}
-    place = fetched / "platform.json"
-    ran_on = json.loads(place.read_text(encoding="utf-8")) if place.exists() else None
+    seen, seen_versions = job_says(fetched, "measured.json") or {}, job_says(fetched, "versions.json") or {}
+    ran_on = where_it_ran(fetched)
     if ran_on and ran_on != platform():
         print(f"the job was given to a machine that says {ran_on}, and this site asks for {platform()}")
-    marker = fetched / "complete.json"
-    marked = marker.exists() and json.loads(marker.read_text(encoding="utf-8")).get("cases") == [c["name"] for c in cases]
-    complete = bool(reachable and code == 0 and marked and ran_on)
+    marked = (job_says(fetched, "complete.json") or {}).get("cases") == [c["name"] for c in cases]
+    whole = all((fetched / f"{case['name']}{kind}").is_file() for case in cases for kind in (".txt", ".exit"))
+    complete = bool(reachable and code == 0 and marked and whole and ran_on)
     if reachable and not complete:
         print(f"the job did not end well (the executor's client exited with {code}; end marker {'present' if marked else 'missing'}; "
-              f"where it ran {'said' if ran_on else 'not said'}); nothing from it will be taken as a result")
+              f"outputs {'all there' if whole else 'missing'}; where it ran {'said' if ran_on else 'not said'}); nothing from it will be taken as a result")
     return {"reachable": bool(reachable), "complete": complete, "exit": code, "fetched": fetched, "platform": ran_on,
             "measured": {name: seen.get(path) for name, path in where.items()},
             "versions": {name: seen_versions.get(path) for name, path in where.items() if path in seen_versions}}
@@ -1238,7 +1259,7 @@ def plan(args) -> int:
 def conclude(args) -> int:
     if not args.runs.resolve().is_relative_to(ROOT):
         raise SystemExit("the saved runs must be inside the project directory, where the provider can read them by relative path")
-    runs = json.loads((args.runs / "runs.json").read_text(encoding="utf-8"))
+    runs = saved_runs(args.runs)
     transcript: list = []
     tools, pinned = lock_tools()
     measured = runs["measured"]

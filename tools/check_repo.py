@@ -940,7 +940,7 @@ def gap_a_dropped_wait_is_reattached() -> None:
             "log.write_text(' '.join(seen + [key]))\n"
             "if key not in seen: sys.exit(75)\n"
             "(dest / 'out' / 'm').mkdir(parents=True)\n"
-            "(dest / 'out' / 'm' / 'c.exit').write_text('0')\n"
+            "(dest / 'out' / 'm' / 'c.txt').write_text('ran'); (dest / 'out' / 'm' / 'c.exit').write_text('0')\n"
             f"(dest / 'out' / 'platform.json').write_text({json.dumps(host.PLATFORM)!r})\n"
             "(dest / 'out' / 'complete.json').write_text(json.dumps({'cases': ['m/c']}))\n")
 
@@ -18870,7 +18870,9 @@ class Stage0EvidenceTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()):
             root = pathlib.Path(folder).resolve()
-            (root / "runs.json").write_text(json.dumps({"platform": {"os": "linux", "arch": "x86_64"}, "measured": {}, "pending": [], "executor": "e"}), encoding="utf-8")
+            (root / "outputs").mkdir()
+            (root / "outputs" / "platform.json").write_text(json.dumps({"os": "linux", "arch": "x86_64"}), encoding="utf-8")
+            (root / "runs.json").write_text(json.dumps({"platform": host.PLATFORM, "measured": {}, "pending": [], "executor": "e"}), encoding="utf-8")
             with patch.multiple(host, ROOT=root, lock_tools=lambda: ([], {}), Session=mock.MagicMock(), kernel=kernel, inputs_of=lambda obligation, files: [], preimage=lambda *given: {},
                                 list_project=lambda session, root: ([{"name": "m/c"}], []),
                                 drive_check=lambda *given: {"final": {"verdict": "passed", "strength": {"rank": 3}}}):
@@ -18895,13 +18897,46 @@ class Stage0EvidenceTests(unittest.TestCase):
                 (root / "outputs" / "m").mkdir(parents=True)
                 (root / "outputs" / "m" / "c.txt").write_text("ran", encoding="utf-8")
                 (root / "outputs" / "m" / "c.exit").write_text("0", encoding="utf-8")
-                (root / "runs.json").write_text(json.dumps({"reachable": True, "complete": True, "platform": ran_on, "measured": {}, "executor": "e",
+                if ran_on:
+                    (root / "outputs" / "platform.json").write_text(json.dumps(ran_on), encoding="utf-8")
+                # What `collect` wrote beside the job's files says the site's platform: only the job's own file counts.
+                (root / "runs.json").write_text(json.dumps({"reachable": True, "complete": True, "platform": here, "measured": {}, "executor": "e",
                                                             "pending": [{"obligation": obligation, "run": run, "run_key": key}]}), encoding="utf-8")
                 with patch.multiple(host, ROOT=root, lock_tools=lambda: ([], {}), Session=mock.MagicMock(), kernel=lambda *given: {}, inputs_of=lambda obligation, files: [],
                                     preimage=lambda *given: {}, list_project=lambda session, root: ([obligation], []), drive_check=drive_check):
                     host.conclude(argparse.Namespace(runs=root, ledger="l", writer="w", kernel=[]))
                 report, = given
                 self.assertEqual(report.get("platform", report["end"]), told)
+
+    def test_the_saved_dumps_are_judged_by_the_platform_that_their_job_measured(self):
+        from contextlib import redirect_stdout
+        import check_models
+        import host
+        here = host.PLATFORM
+        for ran_on, told in ((here, None), (dict(here, arch="another"), "platform-mismatch"), (None, "platform-mismatch")):
+            with self.subTest(ran_on=ran_on), tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()) as said:
+                root = pathlib.Path(folder)
+                (root / "outputs").mkdir()
+                if ran_on:
+                    (root / "outputs" / "platform.json").write_text(json.dumps(ran_on), encoding="utf-8")
+                (root / "runs.json").write_text(json.dumps({"reachable": True, "complete": True, "platform": here, "sent": 1, "pending": [], "plan": {"run": [], "reuse": []}}), encoding="utf-8")
+                with patch.object(host, "job_tool_faults", return_value=([], [])), patch.object(sys, "argv", ["check_models.py", "--runs", folder]):
+                    check_models.main()
+                self.assertEqual("nothing is judged: " in said.getvalue(), told is not None)
+                self.assertIn(told or "nothing was run", said.getvalue())
+
+    def test_two_collections_never_share_a_folder(self):
+        """Files left by an earlier job beside a fetch that lost some would pass for the new job's."""
+        import host
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            (root / "site.json").write_text(json.dumps({"tool_files": {}}), encoding="utf-8")
+            (root / "runs" / "outputs" / "m").mkdir(parents=True)
+            (root / "runs" / "outputs" / "m" / "c.txt").write_text("earlier", encoding="utf-8")
+            with patch.object(host, "Session") as started, self.assertRaisesRegex(SystemExit, "an earlier collection"):
+                host.collect(argparse.Namespace(site=root / "site.json", out=root / "runs", plan=None, dumps=False))
+            self.assertFalse(started.called)
+            self.assertEqual([path.name for path in (root / "runs").rglob("*") if path.is_file()], ["c.txt"])
 
 
 class PinnedExecutorTests(unittest.TestCase):

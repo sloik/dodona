@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -21,6 +22,20 @@ from intents import Unreadable, read as read_intent  # noqa: E402
 from judge import judge  # noqa: E402
 from model_request import git, policy_at, policy_source  # noqa: E402
 from run_run_cases import status_part  # noqa: E402
+
+
+# The checker's first line ends in `(Linux 6.8.0 aarch64, ...`: the system, its version and the architecture of the machine, in Java's words.
+MACHINE = re.compile(r"^Running [^\n]*\(([^(),\n]+) \S+ (\S+), ", re.MULTILINE)
+
+
+def machine_of(output: str) -> str | None:
+    """The machine that the checker itself says it runs on, as evidence names a platform; None if it names none or more than one."""
+    said = set(MACHINE.findall(output))
+    if len(said) != 1:
+        return None
+    (system, arch), = said
+    system = {"Mac OS X": "macos"}.get(system, "windows" if system.startswith("Windows") else system.lower())
+    return f"{system}/{'x86_64' if arch == 'amd64' else arch}"
 
 
 def expected_cases(root: pathlib.Path) -> dict:
@@ -103,6 +118,12 @@ def judged_case(root: pathlib.Path, name: str, expected: tuple, sent: tuple, pin
     verdict = judge(case, report["exit_status"], output)
     if not verdict["match"]:
         raise ValueError(f"{name} differs from its expected model outcome: {verdict['outcome']}")
+    # A report that repeats the site's platform is always right by itself. The checker's own word isn't made by any of our code (issue 544).
+    ran_on, reported = machine_of(output), host.named(report["platform"])
+    if ran_on is None:
+        raise ValueError(f"the output of {name} does not say where it ran")
+    if ran_on != reported:
+        raise ValueError(f"{name} ran on {ran_on}, and its report says {reported}")
     return {**verdict, "name": name, "states": state_counts(output), "capture": capture}
 
 
