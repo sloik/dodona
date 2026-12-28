@@ -131,7 +131,7 @@ class VectorEvidence(unittest.TestCase):
     def test_windows_log_from_another_rust_build(self):
         path = self.root / "evidence/vectors/windows/rust-build.json"
         build = json.loads(path.read_text())
-        path.write_text(compact(build | {"binary": "sha256:" + "f" * 64}) + "\n")
+        path.write_bytes((compact(build | {"binary": "sha256:" + "f" * 64}) + "\n").encode())
         result = self.run_checks()
         self.assertEqual(result.returncode, 1)
         self.assertEqual(self.outcomes(result).get("both kernels match the committed vectors on Windows"), "not ok")
@@ -149,7 +149,8 @@ class VectorEvidence(unittest.TestCase):
         path.unlink()
         result = self.run_checks(cwd=self.root.parent)
         self.assertEqual(result.returncode, 1)
-        self.assertIn("macos/rust-path.log", result.stdout)
+        self.assertIn("ENOENT", result.stdout)
+        self.assertIn("macos/rust-path.log", result.stdout.replace("\\\\", "/"))  # TAP escapes backslashes.
 
     def test_false_provenance(self):
         path = self.root / "evidence/vectors/macos/rust-path.log"
@@ -160,7 +161,7 @@ class VectorEvidence(unittest.TestCase):
                            ("suite", "canonical"), ("vectors", self.ids["canonical"]),
                            ("judge", JUDGES["canonical"]), ("runtime", "sha256:" + "f" * 64)):
             with self.subTest(key=key):
-                path.write_text(compact(header | {key: value}) + "\n" + footer + "\n", encoding="utf-8")
+                path.write_bytes((compact(header | {key: value}) + "\n" + footer + "\n").encode())
                 result = self.run_checks(cwd=self.root.parent)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn("macos/rust-path.log names a different checkout, vector file or producer", result.stdout)
@@ -173,7 +174,7 @@ class VectorEvidence(unittest.TestCase):
             (header, '{"matched":0,' + footer[1:]),
         ):
             with self.subTest(first=first):
-                path.write_text(first + "\n" + last + "\n", encoding="utf-8")
+                path.write_bytes((first + "\n" + last + "\n").encode())
                 result = self.run_checks()
                 self.assertEqual(result.returncode, 1)
                 self.assertIn("receipt line is not compact unique JSON", result.stdout)
@@ -181,7 +182,7 @@ class VectorEvidence(unittest.TestCase):
     def test_unknown_rust_build_cannot_be_substituted(self):
         path = self.root / "evidence/vectors/linux/rust-build.json"
         record = json.loads(path.read_bytes())
-        path.write_text(compact(record | {"binary": "sha256:" + "f" * 64}) + "\n", encoding="utf-8")
+        path.write_bytes((compact(record | {"binary": "sha256:" + "f" * 64}) + "\n").encode())
         result = self.run_checks()
         self.assertEqual(result.returncode, 1)
         self.assertIn("linux/rust-canonical.log names a different checkout, vector file or producer", result.stdout)
@@ -190,7 +191,7 @@ class VectorEvidence(unittest.TestCase):
         path = self.root / "evidence/vectors/linux/javascript-canonical.log"
         first, footer = path.read_bytes().decode().splitlines()
         summary = json.loads(footer)
-        path.write_text(first + "\n" + compact(summary | {"unfinished": 1}) + "\n", encoding="utf-8")
+        path.write_bytes((first + "\n" + compact(summary | {"unfinished": 1}) + "\n").encode())
         result = self.run_checks()
         self.assertEqual(result.returncode, 1)
         self.assertIn("linux/javascript-canonical.log did not match every vector", result.stdout)

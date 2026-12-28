@@ -4308,9 +4308,7 @@ def gap_a_late_test_of_the_site_runs_here_too() -> None:
     (#547). So each such test, and each that only main runs, is run here as well."""
     site, load = ROOT / ".github/site", pinned_workflow_reader()().load
     workflows = [load(path.read_text(encoding="utf-8")) for path in sorted((ROOT / ".github/workflows").glob("*.yml"))]
-    late = sorted(late_site_tests(workflows, {path.name for path in site.glob("test_*.py")}))
-    # The jobs that start them run on Linux, and two of the tests rely on its line ends and path names. So Windows is left out.
-    for name in late if sys.platform != "win32" else []:
+    for name in sorted(late_site_tests(workflows, {path.name for path in site.glob("test_*.py")})):
         done = subprocess.run([sys.executable, str(site / name)], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
         if done.returncode:
             problems.append(f".github/site/{name}, which a pull request starts late or not at all, fails: {done.stderr.strip()[-600:]}")
