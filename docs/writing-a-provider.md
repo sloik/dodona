@@ -279,6 +279,15 @@ whose criterion has a check beside such a pattern doesn't pass ([decision
 Leave `unmatched` out for a criterion with `scopes`: the `patterns` on its
 links tell it already, for each project apart.
 
+`not_applicable` hands on what the owner declared about a criterion: the evidence
+links that don't apply to it. Give a list of at least one of
+`specification-code`, `code-runs` and `runs-world`, each of them once; any other
+word is refused. With `specification-code` a criterion is about the specification
+itself, so a model alone can give it a level once its owner has confirmed that
+([decision 0099](../decisions/0099-a-check-says-whether-it-judged-a-specification-or-code.md)).
+No rule reads the other two yet, and a criterion that names one of them keeps its
+project from passing. Leave the field out where nothing was declared.
+
 ```json
 {"type":"request","id":"1","deadline_ms":30000,"capability":"intent.index","body":{"binding":"intents","files":[{"path":"intents/0001-intro.md","identity":"sha256:611296b209c65ef130aae2e646816e72487018d633982eec7ce54c8e6bc38e5e"}],"obligations":[{"binding":"widths","name":"width/docs/intro.txt"}]}}
 {"type":"result","id":"1","capability":"intent.index","body":{"intents":[{"name":"0001","file":"intents/0001-intro.md","statement":"The introduction stays readable","text":"---\nid: \"0001\"\ntitle: The introduction stays readable\nowner: documentation reviewer\nworker: documentation writer\nparent: \"\"\ntouches:\n  - docs/intro.txt\ncriteria: [{\"id\":\"1\",\"words\":\"No line exceeds 80 columns\",\"gate\":\"hard\",\"checks\":[\"width/docs/intro.txt\"]}]\n---\n\n# The introduction stays readable\n\n<!-- criteria: written by tools/intents.py from the front matter; do not edit -->\n| # | Criterion | Gate | Checked by | Observed after delivery |\n|---|---|---|---|---|\n| 1 | No line exceeds 80 columns | hard | checks named `width/docs/intro.txt` |  |\n<!-- end of criteria -->\n","owner":{"id":"documentation reviewer"},"criteria":[{"id":"1","statement":"No line exceeds 80 columns","gate":"hard","links":[{"binding":"widths","obligation":"width/docs/intro.txt"}],"unmatched":[]}],"children":[],"touches":["docs/intro.txt"],"worker":{"id":"documentation writer"}}],"amendments":[],"rejected":[]}}
