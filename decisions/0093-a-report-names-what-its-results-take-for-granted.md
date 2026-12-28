@@ -1,7 +1,7 @@
 ---
 id: "0093"
 title: A report names what its results take for granted
-status: proposed
+status: accepted
 date: 2026-12-27
 governs:
   - conformance/README.md
@@ -75,3 +75,7 @@ Two cases show what that costs:
 - A reader takes a listed assumption for something that dodona checked.
 - The lists grow so long, or stay so alike, that nobody reads them.
 - A provider for a real prover can't fill the list from what its tool prints.
+
+## Acceptance
+
+Accepted as written at `2490a662c41ca155491c496face0f790dbfee48a` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/kernel-four` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "A missing list counts as an empty one." The key was sealed on #165 before the reviewer started (comment 8150766008, SHA-256 `206bca97abc4f17e51ca8a266b527d3d193b1046ae4a9cb663c62b9e3edb3999`) and revealed with the full review after it (comment 8150832794).

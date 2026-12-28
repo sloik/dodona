@@ -101,7 +101,7 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md) | A record's reviewer may be a fresh session the accepting session starts, when no session apart exists | accepted |
 | [0062](0062-the-confirming-reviewers-record-the-delivery-and-the-protected-trace-states-its-clock.md) | In a project its agents own, the confirming reviewers record the delivery, and the protected trace states its clock | accepted |
 | [0063](0063-the-match-check-cap-applies-below-the-policy-floor-not-at-self.md) | The match-check cap applies below the policy floor, not at self whatever the floor | proposed, owner direction |
-| [0064](0064-qualifying-verification-technologies.md) | Qualify a verification technology for a particular claim and role | proposed |
+| [0064](0064-qualifying-verification-technologies.md) | Qualify a verification technology for a particular claim and role | accepted |
 | [0065](0065-select-pull-request-checks-by-input.md) | Select pull request checks by the inputs that changed | accepted |
 | [0066](0066-in-a-project-its-agents-own-the-trial-session-records-a-deferred-gates-observation.md) | In a project its agents own, the session that ran a deferred criterion's trial records its observation | accepted |
 | [0067](0067-a-planted-defect-run-may-cite-a-completed-run-over-the-same-inputs.md) | A planted-defect run may cite a completed run over the same inputs | accepted |
@@ -128,13 +128,13 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0089](0089-a-pull-requests-planted-defect-run-may-be-cited-when-git-shows-its-files.md) | A pull request's planted-defect run may be cited when git shows its files | accepted |
 | [0090](0090-a-name-inside-a-tool-may-be-long-hold-a-colon-and-differ-from-another-only-in-case.md) | A name inside a tool may be long, hold a colon, and differ from another only in case | accepted |
 | [0091](0091-every-gap-check-is-shown-able-to-fail-by-a-change-that-stands-outside-it.md) | Every gap check is shown able to fail by a change that stands outside it | accepted |
-| [0092](0092-a-tool-in-a-version-that-was-ruled-out-is-not-given-to-a-check.md) | A tool in a version that was ruled out is not given to a check | proposed |
-| [0093](0093-a-report-names-what-its-results-take-for-granted.md) | A report names what its results take for granted | proposed |
-| [0094](0094-a-result-keeps-how-its-runs-were-isolated-and-a-policy-can-ask-for-more.md) | A result keeps how its runs were isolated, and a policy can ask for more | proposed |
-| [0095](0095-a-check-gives-the-same-answer-when-an-unlisted-file-changes.md) | A check gives the same answer when an unlisted file changes | proposed |
+| [0092](0092-a-tool-in-a-version-that-was-ruled-out-is-not-given-to-a-check.md) | A tool in a version that was ruled out is not given to a check | accepted |
+| [0093](0093-a-report-names-what-its-results-take-for-granted.md) | A report names what its results take for granted | accepted |
+| [0094](0094-a-result-keeps-how-its-runs-were-isolated-and-a-policy-can-ask-for-more.md) | A result keeps how its runs were isolated, and a policy can ask for more | accepted |
+| [0095](0095-a-check-gives-the-same-answer-when-an-unlisted-file-changes.md) | A check gives the same answer when an unlisted file changes | accepted |
 | [0096](0096-a-planted-defect-is-judged-by-the-cases-it-names.md) | A planted defect is judged by the cases it names | accepted |
 | [0099](0099-a-check-says-whether-it-judged-a-specification-or-code.md) | A check says whether it judged a specification or code, and a model alone gives the code no level | proposed |
 | [0101](0101-two-bindings-may-check-the-same-file.md) | Two bindings may check the same file | accepted |
-| [0102](0102-a-planted-defect-is-of-a-check-in-its-own-providers-answer.md) | A planted defect is of a check in its own provider's answer | proposed |
+| [0102](0102-a-planted-defect-is-of-a-check-in-its-own-providers-answer.md) | A planted defect is of a check in its own provider's answer | accepted |
 | [0103](0103-a-field-that-nobody-knows-in-a-providers-message-is-refused.md) | A field that nobody knows in a provider's message is refused | proposed |
 | [0104](0104-a-confirmation-covers-what-each-check-is-and-not-only-its-name.md) | A confirmation covers what each check is, and not only its name | proposed |

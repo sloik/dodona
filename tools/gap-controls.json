@@ -50,6 +50,13 @@
    "says": "must give platform-mismatch, not None"
   },
   {
+   "check": "gap_a_late_test_of_the_site_runs_here_too",
+   "file": ".github/site/test_vector_evidence.py",
+   "find": "for suite, count in self.counts.items():",
+   "replace": "for suite, count in ((\"canonical\", 28), (\"path\", 71)):",
+   "says": ".github/site/test_vector_evidence.py, which a pull request starts late or not at all, fails"
+  },
+  {
    "check": "gap_a_model_check_gets_only_the_variables_its_driver_names",
    "file": ".github/site/batch_driver.py",
    "find": "cwd=case[\"cwd\"], env=environment,",
@@ -1039,6 +1046,13 @@
    "says": "tools/__pycache__/planted.txt: a generated file is under version control"
   },
   {
+   "check": "gap_no_page_calls_an_accepted_record_proposed",
+   "file": "docs/research/verified-compilation-paths.md",
+   "find": "[decision 0064](../../decisions/0064-qualifying-verification-technologies.md). Nothing was installed",
+   "replace": "[decision 0064](../../decisions/0064-qualifying-verification-technologies.md), which is still proposed. Nothing was installed",
+   "says": "docs/research/verified-compilation-paths.md: calls a record proposed that no longer is"
+  },
+  {
    "check": "gap_node_defects_need_a_clean_copy_that_passes",
    "file": "providers/node-test/provider.py",
    "find": "fs.rmSync(dir, {recursive: true, force: true});",
@@ -1711,6 +1725,13 @@
    "find": "\"answer_within_seconds\": 30",
    "replace": "\"answer_within_seconds\": 31",
    "says": "only the many-star case must require an answer in 30 seconds"
+  },
+  {
+   "check": "gap_the_metrics_self_test_runs_in_full",
+   "file": ".github/workflows/metrics-self-test.yml",
+   "find": "            part: 3/4\n",
+   "replace": "            part: 2/4\n",
+   "says": "and they aren't the whole self-test"
   },
   {
    "check": "gap_the_model_claims_no_kit_for_undeclared_inputs",
