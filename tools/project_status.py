@@ -33,9 +33,8 @@ GRANTED: list = []  # what each provider that was asked takes for granted in all
 TRANSCRIPT: list = []  # every message sent to and read from a provider, in order, for a run command that keeps one
 KEEP_OPEN: dict | None = None  # a run command sets this: step 5's sessions of bindings that check are kept open
 DEFECT_MARK = "::defect:"  # in a check's name: what stands before the last one is the check that it is planted in (decision 0104 rule 2)
-# Decision 0099: what an obligation is about, the kinds that `obligation.check` is asked about, and the links that a criterion can declare not applicable.
+# Decision 0099: what an obligation is about, and the links that a criterion can declare not applicable.
 KINDS = ("check", "specification", "build", "conformance")
-CHECKED_KINDS = ("check", "specification")
 LINKS = ("specification-code", "code-runs", "runs-world")
 NOTHING = {"do": {"set_gate": {"intent": "", "criterion": "", "to": "hard"}}}
 
@@ -433,7 +432,7 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
         files = claims[binding["name"]]
         identity = {f["path"]: f["identity"] for f in files}
         sess = session(root, site, binding)
-        keep = KEEP_OPEN is not None and "obligation.check" in binding["capabilities"]
+        keep = KEEP_OPEN is not None and not set(host.CHECKED_UNDER.values()).isdisjoint(binding["capabilities"])
         try:
             body = ask(sess, "obligation.enumerate", {"binding": binding["name"], "definitions": [], "files": files})
         except Stop:
@@ -449,6 +448,8 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
                 or not all(isinstance(r, dict) and isinstance(r.get("name"), str) for r in rejected) \
                 or not all(obligation_shape(item) for item in items):
             raise Stop("bad-answer", f"binding {binding['name']}: the answer does not have the shape the contract gives")
+        for item in (item for item in items if not host.mapping_fits_the_kind(item)):  # decision 0100
+            raise Stop("bad-answer", f"binding {binding['name']}: {item['name']} is of the kind `{item['kind']}`. An obligation names at least one file in `mapping` if it is a `conformance` check, and has no such field otherwise")
         for item in items:  # decision 0102
             if item["expect"] != ("violated" if "defect_of" in item else "holds"):
                 raise Stop("bad-answer", f"binding {binding['name']}: {item['name']} expects `{item['expect']}`. It must be `violated` with a `defect_of`, and `holds` without one")
@@ -457,9 +458,12 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
         for item in items:
             inputs = item["inputs"]
             if not strings(inputs) or inputs != sorted(set(inputs), key=sort_key) or not set(inputs) <= set(identity):
-                raise Stop("bad-inputs", item["name"])
+                raise Stop("bad-inputs", f"{item['name']}: `inputs` is no sorted list of files that its binding claims, or holds one twice")
         for item in items:
-            if not set(item["specified_by"] + item["targets"]) <= set(item["inputs"]):
+            if fault := host.fault_of_lists(item):  # decision 0100
+                raise Stop("bad-inputs", f"{item['name']}: {fault}")
+        for item in items:
+            if not host.named_files(item) <= set(item["inputs"]):
                 raise Stop("unknown-file", item["name"])
         # Decision 0102: a planted defect is of another obligation of this answer. If the answer rejects that one, the defect shows nothing.
         names, rejected_names = {item["name"] for item in items}, {r["name"] for r in rejected}
@@ -474,18 +478,15 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
                 first = next(o["binding"] for o in listed if o["name"] == item["name"])
                 raise Stop("duplicate-obligation", f"{item['name']} is given " + (f"twice by {first}" if first == binding["name"] else f"by {first} and by {binding['name']}"))
             given = [{"path": p, "identity": identity[p]} for p in item["inputs"]]
-            specified_by, targets = set(item["specified_by"]), set(item["targets"])
             version = f"{sess.manifest['version']}+{site['providers'][binding['provider']]['digest']}+{site['runner']}"
             found[item["name"]] = {"preimage": {
                 "obligation": host.question(binding["name"], item), "kind": item["kind"],
-                "inputs": {"specified_by": host.set_digest(f["identity"] for f in given if f["path"] in specified_by),
-                           "targets": host.set_digest(f["identity"] for f in given if f["path"] in targets),
-                           "closure": host.set_digest(canonical.identity({"path": f["path"], "identity": f["identity"]}) for f in given),
-                           "tools": [{"name": t["name"], "digest": t["digest"]} for t in tools],
+                "inputs": {**host.key_lists(item, given), "tools": [{"name": t["name"], "digest": t["digest"]} for t in tools],
                            "config": canonical.identity(item["config"]), "expect": item["expect"]},
                 "provider": {"name": sess.manifest["name"], "version": version, "protocol": sess.manifest["protocol"]}},
                 # Decision 0055 rule 4: a planted defect names the obligation it guards.
-                **({"defect_of": item["defect_of"]} if "defect_of" in item else {})}
+                # Decision 0100 rule 8: a conformance check names the files that its result is worth no more than.
+                **{field: item[field] for field in ("defect_of", "mapping") if field in item}}
             listed.append({"binding": binding["name"], "name": item["name"]})
             ENUMERATED[item["name"]] = {"binding": binding, "item": item, "inputs": given, "tools": tools}
         unchecked += [{"binding": binding["name"], "name": r["name"], **{key: r[key] for key in ("code", "detail") if isinstance(r.get(key), str)}}

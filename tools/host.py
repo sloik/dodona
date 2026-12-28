@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 import os
 import pathlib
@@ -64,6 +65,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 RANKS = ["documented", "sampled", "bounded", "exhaustive"]
 # A provider states how strong its check is by rank; the status report speaks in levels of the assurance scale.
 LEVEL_OF_RANK = {"documented": "asserted", "sampled": "sampled", "bounded": "bounded", "exhaustive": "proven"}
+# The capability under which each kind of obligation is checked (decision 0100, rule 1). Nobody puts a build to a check yet.
+CHECKED_UNDER = {"check": "obligation.check", "specification": "obligation.check", "conformance": "conformance.check"}
+# What a file can be to an obligation that names it: part of the specification, of what ties the two sides, or of what is judged.
+ROLES = ("specified_by", "mapping", "targets")
 # The platform this site asks its executor to run checks on, as the site's own file states it (AGENTS.md rule 9). Where
 # a job did run, the job measures: a report and the evidence name that, and it must be the platform asked for (issue 544).
 _PLATFORM = None
@@ -396,7 +401,7 @@ def manifest_has_its_shape(manifest) -> bool:
             return False
         names.append(item["capability"])
         strength = item.get("strength")
-        if item["capability"] == "obligation.check" and "strength" in item:  # given as null is given
+        if item["capability"] in CHECKED_UNDER.values() and "strength" in item:  # given as null is given
             if not isinstance(strength, dict) or not isinstance(strength.get("class"), str) or strength.get("rank") not in RANKS:
                 return False
     if len(names) != len(set(names)) or not takes_for_granted(manifest.get("trusted_base")):
@@ -739,13 +744,14 @@ def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: l
     `{"final", "runs", "run_keys"}` (with `"unavailable": True` when the executor said so, and `"by_provider": True` when
     the final is the provider's own). Refused as the host checks say. Several of these can be advanced side by side, so
     that their runs go to the executor together."""
-    known = {f["path"]: f["identity"] for f in inputs}
-    if not set(obligation.get("specified_by", []) + obligation.get("targets", [])) <= set(known):
+    known, named = {f["path"]: f["identity"] for f in inputs}, named_files(obligation)
+    if not named <= set(known):
         raise Refused("unknown-file")  # an obligation names a file the check was not given
+    capability = CHECKED_UNDER[obligation["kind"]]
     known_tools = {t["name"]: t["digest"] for t in tools}
     check_key = canonical.identity({"obligation": obligation, "inputs": inputs})
     keys: list[str] = []
-    body = session.ask("obligation.check", {"op": "start", "obligation": obligation, "inputs": inputs, "tools": tools, "platform": platform})
+    body = session.ask(capability, {"op": "start", "obligation": obligation, "inputs": inputs, "tools": tools, "platform": platform})
     check_id, runs = session.last_request, 0
     while True:
         # Nothing stands beside a run or a final, so what a provider says there is refused and not dropped without a word: its
@@ -753,14 +759,13 @@ def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: l
         if set(body) not in ({"next"}, {"final"}):
             raise Refused("neither-or-both")
         if "final" in body:
-            check_final(body["final"], session.manifest, "obligation.check", runs, root)
+            check_final(body["final"], session.manifest, capability, runs, root)
             return {"final": body["final"], "runs": runs, "run_keys": keys, "by_provider": True}
         if runs >= MAX_RUNS:
             raise Refused("too-many-runs")  # refused when the next run is asked for, before it starts
         if not description_has_its_shape(body["next"]):
             raise Refused("bad-description")
-        check_run_description(body["next"], session.manifest, known, known_tools, platform,
-                              set(obligation.get("specified_by", []) + obligation.get("targets", [])))
+        check_run_description(body["next"], session.manifest, known, known_tools, platform, named)
         keys.append(run_key(check_key, runs + 1, body["next"]))
         report = yield (runs + 1, body["next"], keys[-1])
         runs += 1
@@ -784,7 +789,7 @@ def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: l
             check_captured_output(report, root)
         except (Refused, OSError):
             return {"final": {"verdict": "error", "reason": "run-output-mismatch"}, "runs": runs, "run_keys": keys}
-        body = session.ask("obligation.check", {"op": "run.result", "check": check_id, "run": runs, "report": report})
+        body = session.ask(capability, {"op": "run.result", "check": check_id, "run": runs, "report": report})
 
 
 def drive_check(session: Session, obligation: dict, inputs: list[dict], tools: list[dict], report_for,
@@ -999,13 +1004,42 @@ def tool_faults(pinned: dict, measured: dict, versions: dict) -> tuple[list, lis
     return unmeasured, mismatched
 
 
+def named_files(obligation: dict) -> set[str]:
+    """Every file that an obligation names, in whatever role."""
+    return {path for role in ROLES for path in obligation.get(role, [])}
+
+
+def mapping_fits_the_kind(obligation: dict) -> bool:
+    """A conformance check names at least one file that ties its two sides, and no other kind has such a list (decision 0100, rule 2)."""
+    if obligation.get("kind") != "conformance":
+        return "mapping" not in obligation
+    mapping = obligation.get("mapping")
+    return isinstance(mapping, list) and mapping != [] and all(isinstance(path, str) for path in mapping)
+
+
+def fault_of_lists(obligation: dict) -> str | None:
+    """What is wrong with the lists of files that an obligation names, or None (decision 0100, rules 3 and 4). None has been left out."""
+    lists = {role: obligation[role] for role in ROLES if role in obligation}
+    for role, paths in lists.items():
+        if paths != canonical.sort_set(paths):
+            return f"`{role}` is not sorted, or holds a file twice"
+    if obligation["kind"] == "conformance":
+        for role, paths in lists.items():
+            if not paths:
+                return f"`{role}` holds no file"
+        for one, other in itertools.combinations(lists, 2):
+            if both := canonical.sort_set(set(lists[one]) & set(lists[other])):
+                return f"`{one}` and `{other}` both hold {both[0]}"
+    return None
+
+
 def fill_lists(obligation: dict, files: list[str]) -> None:
     """The two lists an obligation may leave out (decision 0086), as if its provider had written them: without `inputs` its
-    check may read every file the request listed, and without `targets` it targets each of its inputs that `specified_by`
-    does not name. Where `inputs` is no list of paths there is nothing to take the targets from, and it is refused next."""
+    check may read every file the request listed, and without `targets` it targets each of its inputs that has no other role
+    (decision 0100). Where `inputs` is no list of paths there is nothing to take the targets from, and it is refused next."""
     inputs = obligation.setdefault("inputs", files)
     if "targets" not in obligation:
-        named = set(obligation["specified_by"])
+        named = named_files(obligation)
         paths = isinstance(inputs, list) and all(isinstance(path, str) for path in inputs)
         obligation["targets"] = [path for path in inputs if path not in named] if paths else []
 
@@ -1013,6 +1047,17 @@ def fill_lists(obligation: dict, files: list[str]) -> None:
 def set_digest(members) -> str:
     """What a key holds for a list of files: the identity of the list, sorted and each member once (decision 0086)."""
     return canonical.identity(canonical.sort_set(list(members)))
+
+
+def key_lists(obligation: dict, files: list[dict]) -> dict:
+    """What a key holds for each list of files, given all the files that a check may read, with their identities. In `closure` a file
+    is its name and its content: renaming or swapping two files is a change. In the key of a conformance check that is so in each role
+    (decision 0100, rule 5); in any other key a role holds the content alone."""
+    placed = {file["path"]: canonical.identity({"path": file["path"], "identity": file["identity"]}) for file in files}
+    content = {file["path"]: file["identity"] for file in files}
+    in_a_role = placed if obligation["kind"] == "conformance" else content
+    lists = {role: set_digest(in_a_role[path] for path in obligation[role] if path in in_a_role) for role in ROLES if role in obligation}
+    return {**lists, "closure": set_digest(placed.values())}
 
 
 def question(binding: str, obligation: dict) -> str:
@@ -1024,11 +1069,8 @@ def question(binding: str, obligation: dict) -> str:
 def preimage(obligation: dict, inputs: list[dict], tools: list[dict], manifest: dict) -> dict:
     """The inputs a result depends on (conformance/vectors/core-key.json)."""
     return {"obligation": question(obligation["binding"], obligation), "kind": obligation["kind"],
-            "inputs": {"specified_by": set_digest(f["identity"] for f in inputs if f["path"] in obligation["specified_by"]),
-                       "targets": set_digest(f["identity"] for f in inputs if f["path"] in obligation["targets"]),
-                       # A file is its name and its content: renaming or swapping two files is a change.
-                       "closure": set_digest(canonical.identity({"path": f["path"], "identity": f["identity"]}) for f in inputs),
-                       "tools": [{"name": t["name"], "digest": t["digest"]} for t in tools], "config": canonical.identity(obligation["config"]), "expect": obligation["expect"]},
+            "inputs": {**key_lists(obligation, inputs), "tools": [{"name": t["name"], "digest": t["digest"]} for t in tools],
+                       "config": canonical.identity(obligation["config"]), "expect": obligation["expect"]},
             # The version a provider states is its word; its code is what ran. Both are in the key.
             "provider": {"name": manifest["name"], "version": f"{manifest['version']}+{provider_code()}+{runner_code()}", "protocol": manifest["protocol"]}}
 
@@ -1420,9 +1462,13 @@ def check(args) -> int:
 
     def strings(value):
         return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+    def can_be_checked(obligation):  # nothing is filled in here, so what a provider may leave out has to be there
+        return (isinstance(obligation, dict) and isinstance(obligation.get("kind"), str) and obligation["kind"] in CHECKED_UNDER
+                and strings(obligation.get("specified_by")) and strings(obligation.get("targets"))
+                and mapping_fits_the_kind(obligation) and fault_of_lists(obligation) is None)
     shaped = (isinstance(asked.get("root"), str) and strings(asked.get("provider")) and asked["provider"] and strings(asked.get("executor"))
-              and asked["executor"] and isinstance(asked.get("obligation"), dict) and strings(asked["obligation"].get("specified_by"))
-              and strings(asked["obligation"].get("targets")) and isinstance(asked.get("inputs"), list)
+              and asked["executor"] and can_be_checked(asked.get("obligation")) and isinstance(asked.get("inputs"), list)
               and all(isinstance(i, dict) and isinstance(i.get("path"), str) and isinstance(i.get("identity"), str) for i in asked["inputs"])
               and isinstance(asked.get("tools"), list)
               and all(isinstance(t, dict) and isinstance(t.get("name"), str) and isinstance(t.get("digest"), str) for t in asked["tools"])
@@ -1438,8 +1484,7 @@ def check(args) -> int:
     root = pathlib.Path(asked["root"]).resolve()
     _PLATFORM = asked["platform"]
     check_key = canonical.identity({"obligation": asked["obligation"], "inputs": asked["inputs"]})
-    named = set(asked["obligation"].get("specified_by", []) + asked["obligation"].get("targets", []))
-    if not named <= {f["path"] for f in asked["inputs"]}:
+    if not named_files(asked["obligation"]) <= {f["path"] for f in asked["inputs"]}:
         print(json.dumps({"outcome": "refused", "reason": "unknown-file"}))  # before the provider is started
         return 0
     session = None
