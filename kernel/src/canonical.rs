@@ -204,8 +204,12 @@ fn unknown_field(v: &Value) -> bool {
 /// The arrays in a preimage's inputs that are sets.
 const SETS: [&str; 5] = ["specified_by", "targets", "closure", "declared", "mapping"];
 /// The core key of an evidence record from its preimage, or why it has none.
-/// Every set must be sorted as the canonical encoding sorts keys, with no repeats.
+/// Every set holds texts only, sorted as the canonical encoding sorts keys, with no
+/// repeats.
 pub fn core_key(v: &Value) -> Result<String, &'static str> {
+    if !matches!(v, Value::Object(_)) {
+        return Err("not-an-object");
+    }
     let inputs = v.opt("inputs");
     if v.opt("platform").is_some() || inputs.is_some_and(|i| i.opt("platform").is_some()) {
         return Err("platform-in-core-key");
@@ -216,7 +220,8 @@ pub fn core_key(v: &Value) -> Result<String, &'static str> {
     }
     for name in SETS {
         if let Some(Value::Array(a)) = inputs.and_then(|i| i.opt(name)) {
-            let sorted = a.windows(2).all(|w| match (&w[0], &w[1]) {
+            let texts = a.iter().all(|m| matches!(m, Value::String(_)));
+            let sorted = texts && a.windows(2).all(|w| match (&w[0], &w[1]) {
                 (Value::String(x), Value::String(y)) => json::key_order(x, y) == Ordering::Less,
                 _ => false,
             });
@@ -246,6 +251,16 @@ mod key_tests {
         assert_eq!(key(&v).get("refused").str(), "platform-in-core-key");
         let v = json::parse(br#"{"platform":"p"}"#).unwrap();
         assert_eq!(core_key(&v), Err("platform-in-core-key"));
+        // A preimage is an object, and a set holds texts only, also when it has one member (issue 530).
+        for text in ["[]", "0", "null", "\"x\""] {
+            let v = json::parse(text.as_bytes()).unwrap();
+            assert_eq!(core_key(&v), Err("not-an-object"), "{text}");
+        }
+        for set in ["[null]", "[1]", r#"["a",1]"#, r#"[["a"],["b"]]"#] {
+            let text = format!(r#"{{"inputs":{{"targets":{set}}}}}"#);
+            let v = json::parse(text.as_bytes()).unwrap();
+            assert_eq!(core_key(&v), Err("unsorted-set"), "{set}");
+        }
     }
     #[test]
     fn keys_what_it_accepts() {

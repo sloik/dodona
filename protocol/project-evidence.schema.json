@@ -27,6 +27,14 @@
     },
     "level": { "enum": ["asserted", "sampled", "bounded", "proven"] },
     "reach": { "$ref": "common.schema.json#/$defs/reach" },
+    "trusted_base": {
+      "$ref": "common.schema.json#/$defs/trusted_base",
+      "description": "The final's own, word for word (decision 0093). An entry without it says nothing about what its result takes for granted."
+    },
+    "isolation": {
+      "$ref": "common.schema.json#/$defs/isolation",
+      "description": "The weakest word that a report of the check's runs gives about how it was kept apart (decision 0094). An entry without it promises nothing."
+    },
     "runs": {
       "type": "array",
       "minItems": 1,
@@ -40,7 +48,8 @@
           "number": { "type": "integer", "minimum": 1, "maximum": 8 },
           "key": { "$ref": "common.schema.json#/$defs/identity", "description": "The key submitted to the executor for this subrun." },
           "report": { "$ref": "common.schema.json#/$defs/identity", "description": "Canonical digest of the exact report delivered to the provider." },
-          "output": { "$ref": "common.schema.json#/$defs/identity", "description": "Measured digest of the captured output at handoff, when the executor named a capture." }
+          "output": { "$ref": "common.schema.json#/$defs/identity", "description": "Measured digest of the captured output at handoff, when the executor named a capture." },
+          "exit_status": { "type": "integer", "description": "The exit status that the report gives. Older receipts lack it." }
         }
       }
     }

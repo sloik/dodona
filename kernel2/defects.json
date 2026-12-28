@@ -841,8 +841,8 @@
       "witness": "run_kit: status/the_headline_shows_the_weakest_link",
       "model_case": "(round 3)",
       "file": "status.js",
-      "find": "put(levels, name, obligationLevel(judged.status, records));",
-      "replace": "put(levels, name, obligationLevel(judged.status, records.concat(ledger.filter((e) => e.kind === 'evidence' && e.body.obligation === name && e.body.core_key === identityOf(details.preimage)).map((e) => e.body))));"
+      "find": "put(levels, name, obligationLevel(judged.status, deciding));",
+      "replace": "put(levels, name, obligationLevel(judged.status, deciding.concat(ledger.filter((e) => e.kind === 'evidence' && e.body.obligation === name && e.body.core_key === identityOf(details.preimage)).map((e) => e.body))));"
     },
     {
       "name": "a refused exception is counted",
@@ -1635,8 +1635,8 @@
       "witness": "run_check_cases: tool-name-with-a-slash (exited) [a0e606afc54efcc2]",
       "model_case": "(host checks)",
       "file": "host-rules.js",
-      "find": "isString(tool.name) && TOOL_NAME.test(tool.name))) return 'bad-manifest';",
-      "replace": "isString(tool.name))) return 'bad-manifest';"
+      "find": "isString(tool.name) && TOOL_NAME.test(tool.name)\n",
+      "replace": "isString(tool.name)\n"
     },
     {
       "name": "check: an answer's id is not compared",
@@ -2315,7 +2315,7 @@
       "witness": "run_status_cases: a policy with a field more",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', ...SOURCES_ASKED, 'authored_identity', 'non_vacuity', 'reference'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {",
+      "find": "if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', ...SOURCES_ASKED, 'authored_identity', 'non_vacuity', 'min_isolation', 'reference'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {",
       "replace": "if (!isObject(policy) || !POLICY_FIELDS.every((field) => Object.hasOwn(policy, field))) {"
     },
     {
@@ -2402,8 +2402,8 @@
       "name": "status step 3: a provider the site does not have is not refused",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "  const bindings = readProject(raw);",
-      "replace": "  const bindings = readProject(raw).filter((binding) => Object.hasOwn(site.providers, binding.provider)\n    || !binding.capabilities.some((capability) => SERVED.includes(capability)));",
+      "find": "  const { bindings, projectName } = project;",
+      "replace": "  const { projectName } = project;\n  const bindings = project.bindings.filter((binding) => Object.hasOwn(site.providers, binding.provider)\n    || !binding.capabilities.some((capability) => SERVED.includes(capability)));\n  project.bindings = bindings;",
       "witness": "run_status_cases: a provider the site does not have"
     },
     {
@@ -2429,6 +2429,14 @@
       "file": "project-status.js",
       "find": "return files.filter((rel) => patterns.some((pattern) => pathMatches(pattern, rel))).sort(compareUnits).map(",
       "replace": "return files.filter((rel) => patterns.some((pattern) => pathMatches(pattern, rel))).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))).map("
+    },
+    {
+      "name": "status step 4: a star tries every split of the name",
+      "witness": "run_status_cases: a pattern with many stars that matches nothing is answered at once",
+      "model_case": null,
+      "file": "project-status.js",
+      "find": "    if (chars[i] === '*') tokens.push({ star: true });",
+      "replace": "    if (chars[i] === '*') {\n      const letters = [...name];\n      const start = tokens.length;\n      if (!segmentMatches(chars.slice(0, i).join(''), letters.slice(0, start).join(''))) return false;\n      const rest = chars.slice(i + 1).join('');\n      for (let j = start; j <= letters.length; j += 1) {\n        if (segmentMatches(rest, letters.slice(j).join(''))) return true;\n      }\n      return false;\n    }"
     },
     {
       "name": "status step 4: a range in a pattern leaves out its last character",
@@ -2709,6 +2717,166 @@
       "file": "project-status.js",
       "find": "      if (found.has(item.name)) {\n        const first",
       "replace": "      if (listed.some((o) => o.binding === binding.name && o.name === item.name)) {\n        const first"
+    },
+    {
+      "name": "status step 5: a planted defect may name a check of another binding",
+      "witness": "run_status_cases: a planted defect that names a check of another binding",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "isPlanted(planted) && !names.has(planted.defect_of))) {",
+      "replace": "isPlanted(planted) && !names.has(planted.defect_of) && !found.has(planted.defect_of))) {"
+    },
+    {
+      "name": "status step 5: a planted defect may name a check that nobody gives",
+      "witness": "run_status_cases: a planted defect that names a check nobody gives",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "if (!rejectedNames.has(item.defect_of)) {",
+      "replace": "if (item.defect_of === '') {"
+    },
+    {
+      "name": "status step 5: a planted defect may name itself",
+      "witness": "run_status_cases: a planted defect that names itself",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "      if (walk.has(name)) throw new Stop('unknown-obligation'",
+      "replace": "      if (walk.size === 1 && walk.has(name)) break;\n      if (walk.has(name)) throw new Stop('unknown-obligation'"
+    },
+    {
+      "name": "status step 5: planted defects may name each other in a circle",
+      "witness": "run_status_cases: planted defects that name each other in a circle",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "      if (walk.has(name)) throw new Stop('unknown-obligation'",
+      "replace": "      if (walk.size > 1 && walk.has(name)) break;\n      if (walk.has(name)) throw new Stop('unknown-obligation'"
+    },
+    {
+      "name": "status step 5: a planted defect of a planted defect is refused",
+      "witness": "run_status_cases: a planted defect of a planted defect",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    const names = new Set(items.map((item) => item.name));\n",
+      "replace": "    const names = new Set(items.filter((item) => !isPlanted(item)).map((item) => item.name));\n"
+    },
+    {
+      "name": "status step 5: a planted defect may not stand before its check",
+      "witness": "run_status_cases: a planted defect listed before its check",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "isPlanted(planted) && !names.has(planted.defect_of))) {",
+      "replace": "isPlanted(planted) && !items.slice(0, items.indexOf(planted)).some((other) => other.name === planted.defect_of))) {"
+    },
+    {
+      "name": "status step 5: a planted defect of a rejected check is refused",
+      "witness": "run_status_cases: a planted defect of a check that its provider rejects",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "if (!rejectedNames.has(item.defect_of)) {",
+      "replace": "if (!names.has(item.defect_of)) {"
+    },
+    {
+      "name": "status step 5: a planted defect may expect its check to hold",
+      "witness": "run_status_cases: a planted defect that expects its check to hold",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "if (item.expect !== (isPlanted(item) ? 'violated' : 'holds')) {",
+      "replace": "if (!isPlanted(item) && item.expect !== 'holds') {"
+    },
+    {
+      "name": "status step 5: an obligation that expects a violation may name no check",
+      "witness": "run_status_cases: an obligation that expects a violation and names no check",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "if (item.expect !== (isPlanted(item) ? 'violated' : 'holds')) {",
+      "replace": "if (item.expect !== (isPlanted(item) ? 'violated' : 'holds') && item.expect !== 'violated') {"
+    },
+    {
+      "name": "status step 5: an obligation may expect any word",
+      "witness": "run_status_cases: an obligation that expects a word the protocol doesn't have",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "if (item.expect !== (isPlanted(item) ? 'violated' : 'holds')) {",
+      "replace": "if (isPlanted(item) !== (item.expect === 'violated')) {"
+    },
+    {
+      "name": "status step 5: a planted defect that names no check is judged after the lists of files",
+      "witness": "run_status_cases: a planted defect that names no check, beside a list of inputs that is not sorted",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    for (const item of items) { // decision 0102\n",
+      "replace": "    for (const item of items.every((one) => !isStrings(one.inputs) || isSortedSet(one.inputs)) ? items : []) {\n"
+    },
+    {
+      "name": "status step 5: the check that a planted defect names is judged before the files",
+      "witness": "run_status_cases: a planted defect of nobody beside a file that was not given",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    const every = files.map((file) => file.path);\n    for (const item of items) fillLists(item, every);\n",
+      "replace": "    const every = files.map((file) => file.path);\n    for (const item of items) fillLists(item, every);\n    const listedOrRejected = new Set([...items, ...rejected].map((item) => item.name));\n    for (const item of items) if (isPlanted(item) && !listedOrRejected.has(item.defect_of)) throw new Stop('unknown-obligation', item.name);\n"
+    },
+    {
+      "name": "status step 5: a name given twice is judged before the checks that planted defects name",
+      "witness": "run_status_cases: a planted defect of nobody beside a name given twice",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    const names = new Set(items.map((item) => item.name));\n",
+      "replace": "    if (new Set(items.map((item) => item.name)).size < items.length) throw new Stop('duplicate-obligation', binding.name);\n    const names = new Set(items.map((item) => item.name));\n"
+    },
+    {
+      "name": "status step 5: a planted defect of a rejected check may show another binding's check",
+      "witness": "run_status_cases: a planted defect of a check that its own binding rejects and another one gives",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (giver) throw new Stop('unknown-obligation'",
+      "replace": "    if (giver && of === '') throw new Stop('unknown-obligation'"
+    },
+    {
+      "name": "status step 5: only a circle that leads back to where it began is refused",
+      "witness": "run_status_cases: a planted defect that leads into a circle that it is no part of",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "      if (walk.has(name)) throw new Stop('unknown-obligation'",
+      "replace": "      if (walk.has(name) && name !== first) break;\n      if (walk.has(name)) throw new Stop('unknown-obligation'"
+    },
+    {
+      "name": "status step 5: circles are judged before the next binding is asked",
+      "witness": "run_status_cases: planted defects in a circle beside a later answer that is refused",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    // Decision 0082 rule 1: the provider's own words, unchanged. Nothing here reads them.\n",
+      "replace": "    for (const { name: first } of items) {\n      const walk = new Set();\n      for (let name = first; found.has(name) && isPlanted(found.get(name)); name = found.get(name).defect_of) {\n        if (walk.has(name)) throw new Stop('unknown-obligation', name);\n        walk.add(name);\n      }\n    }\n    // Decision 0082 rule 1: the provider's own words, unchanged. Nothing here reads them.\n"
+    },
+    {
+      "name": "status step 5: a rejected name may be another binding's planted defect",
+      "witness": "run_status_cases: a planted defect of a name that its own binding rejects and another one gives to a planted defect",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (giver) throw new Stop('unknown-obligation'",
+      "replace": "    if (giver && !isPlanted(found.get(of))) throw new Stop('unknown-obligation'"
+    },
+    {
+      "name": "status step 5: the name of a rejected check is looked for only in the bindings before",
+      "witness": "run_status_cases: the same where the binding that rejects the check comes first",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "      withoutCheck.push({",
+      "replace": "      if (found.has(item.defect_of)) withoutCheck.push({"
+    },
+    {
+      "name": "status step 5: the key of a planted defect does not say whose it is",
+      "witness": "run_status_cases: a planted defect's results for another check, or for none that the key names, do not count",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "name: item.name, ...(isPlanted(item) ? { defect_of: item.defect_of } : {}) }),",
+      "replace": "name: item.name }),"
+    },
+    {
+      "name": "status step 5: the key of every obligation says whose planted defect it is",
+      "witness": "run_status_cases: a key holds one digest for each list of files",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "name: item.name, ...(isPlanted(item) ? { defect_of: item.defect_of } : {}) }),",
+      "replace": "name: item.name, defect_of: item.defect_of ?? '' }),"
     },
     {
       "name": "status step 6: the provider's code digest is cut to 15 digits",
@@ -3027,8 +3195,8 @@
       "witness": "run_status_cases: a passed result under a key that holds a tool",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "tools: site.tools.filter((tool) => uses.has(tool.name)).map(",
-      "replace": "tools: site.tools.map("
+      "find": "            tools: given.map((tool) => ({ name: tool.name, digest: tool.digest })),\n",
+      "replace": "            tools: site.tools.map((tool) => ({ name: tool.name, digest: tool.digest })),\n"
     },
     {
       "name": "ledger: an entry nested deeper than 64 levels is read",
@@ -3615,8 +3783,8 @@
       "name": "run: ordinary evidence prevents a missing sample",
       "model_case": null,
       "file": "project-run.js",
-      "find": "if (samples.has(name) && own(entry, 'reason') !== 'unsupported')",
-      "replace": "if (false)",
+      "find": "if (below || (samples.has(name) && own(entry, 'reason') !== 'unsupported'))",
+      "replace": "if (below)",
       "witness": "run_run_cases: run records a distinct slot on each invocation until its sample is complete"
     },
     {
@@ -3624,8 +3792,8 @@
       "witness": "run_run_cases: a pending sample is left out while its provider has said nothing but that it cannot",
       "model_case": null,
       "file": "project-run.js",
-      "find": "if (samples.has(name) && own(entry, 'reason') !== 'unsupported')",
-      "replace": "if (samples.has(name))"
+      "find": "if (below || (samples.has(name) && own(entry, 'reason') !== 'unsupported'))",
+      "replace": "if (below || samples.has(name))"
     },
     {
       "name": "run: a sample is submitted without its assignment key",
@@ -3639,7 +3807,7 @@
       "name": "run: a terminal sample result is not retained",
       "model_case": null,
       "file": "project-run.js",
-      "find": "if (assignment && end.runs.length > 0) {",
+      "find": "if (assignment && end.runs.length > 0 && counts) {",
       "replace": "if (false) {",
       "witness": "run_run_cases: run records a distinct slot on each invocation until its sample is complete"
     },
@@ -3730,6 +3898,14 @@
       "file": "status.js",
       "find": "delivery: selected === null ? null : identityOf(selected)",
       "replace": "delivery: selected?.delivered_at ?? null"
+    },
+    {
+      "name": "ledger: a failed append leaves part of its line",
+      "witness": "run_ledger_cases: a short write leaves only whole entries and a guarded retry works",
+      "model_case": null,
+      "file": "ledger-file.js",
+      "find": "      written += count;\n",
+      "replace": "      written = bytes.length;\n"
     },
     {
       "name": "ledger: a conditional append ignores the reviewed head",
@@ -4228,8 +4404,8 @@
       "witness": "run_kit: status/a_passed_check_not_shown_able_to_fail_holds_its_criterion",
       "model_case": null,
       "file": "status.js",
-      "find": "(heldBack(criterion.checked_by[i], verdict) ? 'unknown' : verdict)",
-      "replace": "(heldBack(criterion.checked_by[i], verdict) ? 'passed' : verdict)"
+      "find": "(heldBack(criterion.checked_by[i], verdict, needsSample(criterion, criterion.checked_by[i])) ? 'unknown' : verdict)",
+      "replace": "(heldBack(criterion.checked_by[i], verdict, needsSample(criterion, criterion.checked_by[i])) ? 'passed' : verdict)"
     },
     {
       "name": "status: a policy compared on another line than it names is not a doubt",
@@ -4828,16 +5004,16 @@
       "witness": "run_status_cases: a definition rejected for several reasons is listed with each of them once",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "why: canonicalSet(refused) };",
-      "replace": "why: canonicalSet([...new Map(refused.map((why) => [`${why.binding} ${why.name}`, why])).values()]) };"
+      "find": "why: canonicalSet(refused), ",
+      "replace": "why: canonicalSet([...new Map(refused.map((why) => [`${why.binding} ${why.name}`, why])).values()]), "
     },
     {
       "name": "status: what was rejected is listed as it came",
       "witness": "run_status_cases: a definition rejected for several reasons is listed with each of them once",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "why: canonicalSet(refused) };",
-      "replace": "why: refused };"
+      "find": "why: canonicalSet(refused), ",
+      "replace": "why: refused, "
     },
     {
       "name": "status: which binding rejected a definition is not told",
@@ -5220,7 +5396,7 @@
       "witness": "run_kit: status/a_result_shows_how_far_it_looked",
       "model_case": null,
       "file": "status.js",
-      "find": "} else if (judged.status !== 'conflict') judged.reach = statedReach(records);",
+      "find": "} else if (judged.status !== 'conflict') judged.reach = statedReach(deciding);",
       "replace": "}"
     },
     {
@@ -5228,16 +5404,16 @@
       "witness": "run_kit: status/a_result_shows_how_far_it_looked",
       "model_case": null,
       "file": "status.js",
-      "find": "} else if (judged.status !== 'conflict') judged.reach = statedReach(records);",
-      "replace": "} else if (judged.status === 'passed') judged.reach = statedReach(records);"
+      "find": "} else if (judged.status !== 'conflict') judged.reach = statedReach(deciding);",
+      "replace": "} else if (judged.status === 'passed') judged.reach = statedReach(deciding);"
     },
     {
       "name": "status: records that disagree show how far one of them looked",
       "witness": "run_status_cases: two ledgers are read in order",
       "model_case": null,
       "file": "status.js",
-      "find": "} else if (judged.status !== 'conflict') judged.reach = statedReach(records);",
-      "replace": "} else judged.reach = statedReach(records);"
+      "find": "} else if (judged.status !== 'conflict') judged.reach = statedReach(deciding);",
+      "replace": "} else judged.reach = statedReach(deciding);"
     },
     {
       "name": "status: a result that does not say how far it looked is shown as finished",
@@ -5790,6 +5966,1182 @@
       "file": "check.js",
       "find": "if (VERDICTS.includes(final.verdict)) answer.reach = final.reach === undefined ? 'not-stated' : final.reach;",
       "replace": "if (VERDICTS.includes(final.verdict)) answer.reach = final.reach === undefined ? 'not-stated' : { finished: final.reach.finished, stated: {} };"
+    },
+    {
+      "name": "version constraints: numbers are compared as machine numbers",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "    if (here.length !== there.length) return here.length - there.length;\n    if (here !== there) return here < there ? -1 : 1;\n",
+      "replace": "    if (Number(here) !== Number(there)) return Number(here) - Number(there);\n"
+    },
+    {
+      "name": "version constraints: numbers are compared as text",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "    if (here.length !== there.length) return here.length - there.length;\n",
+      "replace": ""
+    },
+    {
+      "name": "version constraints: zeros in front of a number count",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "number.replace(/^0+/, '')",
+      "replace": "number"
+    },
+    {
+      "name": "version constraints: a number that a version lacks is no zero",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "[one[at] ?? '', other[at] ?? '']",
+      "replace": "[one[at] ?? ' ', other[at] ?? ' ']"
+    },
+    {
+      "name": "version constraints: a floor is taken for a version",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "    return !floor && (operator === '=' ? place === 0 : place < 0);\n",
+      "replace": "    return operator === '=' ? place === 0 : place < 0;\n"
+    },
+    {
+      "name": "version constraints: a floor is never accepted",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "  const floor = version.startsWith('>=');\n",
+      "replace": "  const floor = false;\n"
+    },
+    {
+      "name": "version constraints: the version named by >= is not accepted",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "return place >= 0;",
+      "replace": "return place > 0;"
+    },
+    {
+      "name": "version constraints: the version named by < is accepted",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "place === 0 : place < 0);",
+      "replace": "place === 0 : place <= 0);"
+    },
+    {
+      "name": "version constraints: one clause that holds is enough",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "  return constraint.split(',').every((clause) => {\n",
+      "replace": "  return constraint.split(',').some((clause) => {\n"
+    },
+    {
+      "name": "version constraints: a clause outside the grammar is passed over",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "    if (limit === null) return false;\n",
+      "replace": "    if (limit === null) return true;\n"
+    },
+    {
+      "name": "version constraints: a version outside the grammar is compared",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "  const lowest = numbers(floor ? version.slice(2) : version);\n  if (lowest === null) return false;\n",
+      "replace": "  const lowest = (floor ? version.slice(2) : version).split('.').map((number) => number.replace(/^0+/, ''));\n"
+    },
+    {
+      "name": "version constraints: any digit of Unicode is one",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "/^[0-9]+$/.test(number)",
+      "replace": "/^\\p{Nd}+$/u.test(number)"
+    },
+    {
+      "name": "version constraints: a line may end a version",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "/^[0-9]+$/.test(number)",
+      "replace": "/^[0-9]+$/m.test(number)"
+    },
+    {
+      "name": "version constraints: the provider's are not compared",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a pass does not count while its tool's version is ruled out by the provider",
+      "file": "project-status.js",
+      "find": "entries.filter((entry) => Object.hasOwn(entry, 'constraint') && !Object.hasOwn(entry, 'in_project'))",
+      "replace": "entries.filter(() => false)"
+    },
+    {
+      "name": "version constraints: the project's are not compared",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a pass does not count while its tool's version is ruled out by the project",
+      "file": "project-status.js",
+      "find": "declared.filter((entry) => entry.name === tool.name)",
+      "replace": "declared.filter(() => false)"
+    },
+    {
+      "name": "version constraints: the project's count for every tool",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a tool without a constraint is given whatever its version says",
+      "file": "project-status.js",
+      "find": "declared.filter((entry) => entry.name === tool.name)",
+      "replace": "declared.filter(() => true)"
+    },
+    {
+      "name": "version constraints: only a manifest's first entry of a name counts",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: every entry of a manifest with a tool's name has to accept its version",
+      "file": "project-status.js",
+      "find": "    const entries = manifest.tools.filter((entry) => entry.name === tool.name);\n",
+      "replace": "    const entries = manifest.tools.filter((entry) => entry.name === tool.name).slice(0, 1);\n"
+    },
+    {
+      "name": "version constraints: only the first [[tool]] of a name counts",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: every [[tool]] with a tool's name has to accept its version",
+      "file": "project-status.js",
+      "find": "declared.filter((entry) => entry.name === tool.name).map(",
+      "replace": "declared.filter((entry) => entry.name === tool.name).slice(0, 1).map("
+    },
+    {
+      "name": "version constraints: the one beside in_project is compared",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a tool that stands in the project has no version to compare",
+      "file": "project-status.js",
+      "find": " && !Object.hasOwn(entry, 'in_project'))",
+      "replace": ")"
+    },
+    {
+      "name": "version constraints: a tool that stands in the project is given whatever the project says",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: the project's own constraint holds for a tool that stands in it too",
+      "file": "project-status.js",
+      "find": "    return entries.length > 0 && against.length === 0;\n",
+      "replace": "    return entries.length > 0 && (against.length === 0 || entries.some((entry) => Object.hasOwn(entry, 'in_project')));\n"
+    },
+    {
+      "name": "version constraints: a tool that no provider names is reported",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: only a tool that the site has can be ruled out",
+      "file": "project-status.js",
+      "find": "const against = entries.length > 0 ? limits.filter((limit) => !versions.accepts(limit.constraint, tool.version)) : [];",
+      "replace": "const against = limits.filter((limit) => !versions.accepts(limit.constraint, tool.version));"
+    },
+    {
+      "name": "version constraints: a tool that is ruled out stays in the key",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a pass that was made without a tool counts while the site's version of it is ruled out",
+      "file": "project-status.js",
+      "find": "            tools: given.map((tool) => ({ name: tool.name, digest: tool.digest })),\n",
+      "replace": "            tools: site.tools.filter((tool) => manifest.tools.some((entry) => entry.name === tool.name)).map((tool) => ({ name: tool.name, digest: tool.digest })),\n"
+    },
+    {
+      "name": "version constraints: a check is started with a tool that is ruled out",
+      "model_case": null,
+      "witness": "run_run_cases: a check is asked without a tool that the project's constraint rules out",
+      "file": "project-status.js",
+      "find": "        tools: given.map((tool) => ({ name: tool.name, version: tool.version, digest: tool.digest })),\n",
+      "replace": "        tools: site.tools.filter((tool) => manifest.tools.some((entry) => entry.name === tool.name)).map((tool) => ({ name: tool.name, version: tool.version, digest: tool.digest })),\n"
+    },
+    {
+      "name": "version constraints: only the first that rules a tool out is reported",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: the provider and the project can both rule a tool out",
+      "file": "project-status.js",
+      "find": "    ruledOut.push(...against.map(",
+      "replace": "    ruledOut.push(...against.slice(0, 1).map("
+    },
+    {
+      "name": "version constraints: what rules a tool out is reported as it came",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: the provider and the project can both rule a tool out",
+      "file": "project-status.js",
+      "find": "notGiven: canonicalSet(ruledOut) };",
+      "replace": "notGiven: ruledOut };"
+    },
+    {
+      "name": "version constraints: a tool that is left out is not reported",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a pass does not count while its tool's version is ruled out by the provider",
+      "file": "project-status.js",
+      "find": "    not_given: obligations.notGiven,\n",
+      "replace": "    not_given: [],\n"
+    },
+    {
+      "name": "version constraints: the report names the wrong side",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a pass does not count while its tool's version is ruled out by the project",
+      "file": "project-status.js",
+      "find": "({ constraint: entry.constraint, by: 'project' })",
+      "replace": "({ constraint: entry.constraint, by: 'provider' })"
+    },
+    {
+      "name": "version constraints: a [[tool]] may lack a name",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a [[tool]] without a name",
+      "file": "project-status.js",
+      "find": "tools.every((tool) => isString(tool.name) && isString(tool.constraint))",
+      "replace": "tools.every((tool) => isString(tool.constraint))"
+    },
+    {
+      "name": "version constraints: a [[tool]] may say nothing but its name and its constraint",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a [[tool]] may say more than its name and its constraint",
+      "file": "project-status.js",
+      "find": "arrays.tool.map((table) => ({ name: table.get('name'),",
+      "replace": "arrays.tool.map((table) => ({ name: table.size === 2 ? table.get('name') : null,"
+    },
+    {
+      "name": "version constraints: a [[tool]] may lack a constraint",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a [[tool]] without a constraint",
+      "file": "project-status.js",
+      "find": "tools.every((tool) => isString(tool.name) && isString(tool.constraint))",
+      "replace": "tools.every((tool) => isString(tool.name) && (tool.constraint === undefined || isString(tool.constraint)))"
+    },
+    {
+      "name": "version constraints: a manifest's may not be left out",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a tool without a constraint is given whatever its version says",
+      "file": "host-rules.js",
+      "find": "(!('constraint' in tool) || isString(tool.constraint))",
+      "replace": "isString(tool.constraint)"
+    },
+    {
+      "name": "version constraints: a manifest's may be a number",
+      "model_case": null,
+      "witness": "run_check_cases: tool-constraint-not-text (exited) [103ee6a51e947ac9]",
+      "file": "host-rules.js",
+      "find": "(!('constraint' in tool) || isString(tool.constraint))",
+      "replace": "(!('constraint' in tool) || !isObject(tool.constraint))"
+    },
+    {
+      "name": "version constraints: a manifest's may be null",
+      "model_case": null,
+      "witness": "run_check_cases: tool-constraint-null (exited) [6b0d80c92e07b285]",
+      "file": "host-rules.js",
+      "find": "(!('constraint' in tool) || isString(tool.constraint))",
+      "replace": "(tool.constraint == null || isString(tool.constraint))"
+    },
+    {
+      "name": "version constraints: only the first three numbers are compared",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "at < Math.max(one.length, other.length)",
+      "replace": "at < 3"
+    },
+    {
+      "name": "version constraints: a second = in an operator is passed over",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": "numbers(clause.slice(operator.length))",
+      "replace": "numbers(clause.slice(operator.length).replace(/^=/, ''))"
+    },
+    {
+      "name": "version constraints: a clause without an operator is read as <",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: which versions a constraint accepts",
+      "file": "versions.js",
+      "find": ".find((sign) => clause.startsWith(sign));",
+      "replace": ".find((sign) => clause.startsWith(sign)) ?? '';"
+    },
+    {
+      "name": "version constraints: a [[tool]] outside the grammar is passed over",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a [[tool]] whose constraint is outside the grammar accepts no version",
+      "file": "project-status.js",
+      "find": ".concat(declared.filter((entry) => entry.name === tool.name).map(",
+      "replace": ".concat(declared.filter((entry) => entry.name === tool.name && /[0-9]/.test(entry.constraint)).map("
+    },
+    {
+      "name": "version constraints: a [[tool]] outside the grammar refuses the project",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a [[tool]] whose constraint is outside the grammar accepts no version",
+      "file": "project-status.js",
+      "find": "isString(tool.name) && isString(tool.constraint)))",
+      "replace": "isString(tool.name) && isString(tool.constraint) && /[0-9]/.test(tool.constraint)))"
+    },
+    {
+      "name": "version constraints: the project's is compared only where the provider has one",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: the project's constraint holds where the provider has none",
+      "file": "project-status.js",
+      "find": ".concat(declared.filter((entry) => entry.name === tool.name).map(",
+      "replace": ".concat(declared.filter((entry) => entry.name === tool.name && entries.some((one) => Object.hasOwn(one, 'constraint'))).map("
+    },
+    {
+      "name": "version constraints: a manifest's name is compared without its case",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a constraint on a tool of nearly the same name rules nothing out",
+      "file": "project-status.js",
+      "find": "manifest.tools.filter((entry) => entry.name === tool.name);",
+      "replace": "manifest.tools.filter((entry) => entry.name.toLowerCase() === tool.name.toLowerCase());"
+    },
+    {
+      "name": "version constraints: a [[tool]]'s name is compared without its case",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a constraint on a tool of nearly the same name rules nothing out",
+      "file": "project-status.js",
+      "find": ".concat(declared.filter((entry) => entry.name === tool.name).map(",
+      "replace": ".concat(declared.filter((entry) => entry.name.toLowerCase() === tool.name.toLowerCase()).map("
+    },
+    {
+      "name": "version constraints: one in_project lifts every constraint of that name",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: in_project lifts no constraint but the one beside it",
+      "file": "project-status.js",
+      "find": "&& !Object.hasOwn(entry, 'in_project'))",
+      "replace": "&& !entries.some((one) => Object.hasOwn(one, 'in_project')))"
+    },
+    {
+      "name": "version constraints: a binding that lists no check is not named",
+      "model_case": "(project status)",
+      "witness": "run_status_cases: a binding that lists no check still names the tool that it isn't given",
+      "file": "project-status.js",
+      "find": "toolsGiven(site, binding, manifest, declared, ruledOut);",
+      "replace": "toolsGiven(site, binding, manifest, declared, items.length > 0 ? ruledOut : []);"
+    },
+    {
+      "name": "version constraints: a check is told a floor as if it were the version",
+      "model_case": "(project status)",
+      "witness": "run_run_cases: a check is told a site's floor as it stands",
+      "file": "project-status.js",
+      "find": "({ name: tool.name, version: tool.version, digest: tool.digest })),",
+      "replace": "({ name: tool.name, version: tool.version.replace('>=', ''), digest: tool.digest })),"
+    },
+    {
+      "name": "version constraints: a manifest's in_project may be null",
+      "model_case": null,
+      "witness": "run_check_cases: tool-in-project-null (exited) [215ef16e3fff716b]",
+      "file": "host-rules.js",
+      "find": "(!('in_project' in tool) || (isString(tool.in_project) && tool.in_project !== ''))",
+      "replace": "(tool.in_project == null || (isString(tool.in_project) && tool.in_project !== ''))"
+    },
+    {
+      "name": "version constraints: a manifest's in_project may be a number",
+      "model_case": null,
+      "witness": "run_check_cases: tool-in-project-not-text (exited) [34619fe1bc193fd4]",
+      "file": "host-rules.js",
+      "find": "(!('in_project' in tool) || (isString(tool.in_project) && tool.in_project !== ''))",
+      "replace": "(tool.in_project !== null && tool.in_project !== '')"
+    },
+    {
+      "name": "version constraints: a manifest's in_project may be empty",
+      "model_case": null,
+      "witness": "run_check_cases: tool-in-project-empty (exited) [29850cfc6c7d449e]",
+      "file": "host-rules.js",
+      "find": "(!('in_project' in tool) || (isString(tool.in_project) && tool.in_project !== ''))",
+      "replace": "(!('in_project' in tool) || isString(tool.in_project))"
+    },
+    {
+      "name": "version constraints: a manifest with an in_project is refused",
+      "model_case": null,
+      "witness": "run_check_cases: tool-in-the-project (exited) [cafa98d914054305]",
+      "file": "host-rules.js",
+      "find": "(!('in_project' in tool) || (isString(tool.in_project) && tool.in_project !== ''))",
+      "replace": "!('in_project' in tool)"
+    },
+    {
+      "name": "trusted base: a result without a list counts as one that takes nothing for granted",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "  return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };\n",
+      "replace": "  return { items: sortedCopy(new Set(lists.flat())), stated: true };\n"
+    },
+    {
+      "name": "trusted base: only the last result's list is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "  return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };\n",
+      "replace": "  return { items: sortedCopy(new Set(lists.at(-1))), stated: lists.length === records.length };\n"
+    },
+    {
+      "name": "trusted base: only the list of the result that gives the level is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "  return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };\n",
+      "replace": "  const level = strongestOf(records.map(statedLevel));\n  const shown = records.findLast((body) => statedLevel(body) === level).trusted_base;\n  return { items: sortedCopy(new Set(vocabulary.isGranted(shown) ? shown : [])), stated: lists.length === records.length };\n"
+    },
+    {
+      "name": "trusted base: the texts stand in the order of the results",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "  return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };\n",
+      "replace": "  return { items: [...new Set(lists.flat())], stated: lists.length === records.length };\n"
+    },
+    {
+      "name": "trusted base: the texts are sorted by their bytes",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "  return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };\n",
+      "replace": "  return { items: [...new Set(lists.flat())].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))), stated: lists.length === records.length };\n"
+    },
+    {
+      "name": "trusted base: a text that two results give is shown twice",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "  return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };\n",
+      "replace": "  return { items: sortedCopy(lists.flat()), stated: lists.length === records.length };\n"
+    },
+    {
+      "name": "trusted base: a conflict shows no list",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "      judged.trusted_base = grantedBy(records);\n",
+      "replace": "      if (judged.status !== 'conflict') judged.trusted_base = grantedBy(records);\n"
+    },
+    {
+      "name": "trusted base: a failure shows no list",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "      judged.trusted_base = grantedBy(records);\n",
+      "replace": "      if (judged.status !== 'failed') judged.trusted_base = grantedBy(records);\n"
+    },
+    {
+      "name": "trusted base: a check without a result has an empty list",
+      "model_case": null,
+      "witness": "run_status_cases: a report shows how far a result looked and why a check has no answer",
+      "file": "status.js",
+      "find": "    if (judged.status !== 'unknown') {\n      judged.trusted_base = grantedBy(records);\n",
+      "replace": "    judged.trusted_base = grantedBy(records);\n    if (judged.status !== 'unknown') {\n"
+    },
+    {
+      "name": "trusted base: a list with an empty text is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "  const lists = records.map((body) => body.trusted_base).filter(vocabulary.isGranted);\n",
+      "replace": "  const lists = records.map((body) => body.trusted_base).filter((list) => Array.isArray(list) && list.every((text) => typeof text === 'string'));\n"
+    },
+    {
+      "name": "trusted base: a list of another shape counts as one",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "  return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };\n",
+      "replace": "  return { items: sortedCopy(new Set(lists.flat())), stated: records.every((body) => Object.hasOwn(body, 'trusted_base')) };\n"
+    },
+    {
+      "name": "trusted base: the list of a writer who doesn't count is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "      judged.trusted_base = grantedBy(records);\n",
+      "replace": "      judged.trusted_base = grantedBy(usable.filter((body) => body.obligation === name && body.platform === state.self.platform && body.core_key === identityOf(details.preimage)));\n"
+    },
+    {
+      "name": "trusted base: the list of a result on another platform is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "      judged.trusted_base = grantedBy(records);\n",
+      "replace": "      judged.trusted_base = grantedBy(usable.filter((body) => body.obligation === name && [state.self.writer, ...state.policy.trusted_writers].includes(body.writer) && body.core_key === identityOf(details.preimage)));\n"
+    },
+    {
+      "name": "trusted base: the list of a result for other inputs is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "      judged.trusted_base = grantedBy(records);\n",
+      "replace": "      judged.trusted_base = grantedBy(usable.filter((body) => body.obligation === name && [state.self.writer, ...state.policy.trusted_writers].includes(body.writer) && body.platform === state.self.platform));\n"
+    },
+    {
+      "name": "trusted base: the list of an entry that is no record is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "      judged.trusted_base = grantedBy(records);\n",
+      "replace": "      judged.trusted_base = grantedBy(ledger.filter(({ kind }) => kind === 'evidence').map(({ body }) => body).filter((body) => isObject(body) && body.obligation === name && [state.self.writer, ...state.policy.trusted_writers].includes(body.writer) && body.platform === state.self.platform && body.core_key === identityOf(details.preimage)));\n"
+    },
+    {
+      "name": "trusted base: a check that takes something for granted loses its pass",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_what_it_takes_for_granted",
+      "file": "status.js",
+      "find": "      judged.trusted_base = grantedBy(records);\n",
+      "replace": "      judged.trusted_base = grantedBy(records);\n      if (judged.status === 'passed' && judged.trusted_base.items.length > 0) judged.status = 'unknown';\n"
+    },
+    {
+      "name": "trusted base: a check that takes something for granted is shown at the lowest level",
+      "model_case": null,
+      "witness": "run_status_cases: a result says what it takes for granted, and its provider what all its results do",
+      "file": "status.js",
+      "find": "    put(levels, name, obligationLevel(judged.status, deciding));\n",
+      "replace": "    put(levels, name, judged.trusted_base?.items.length > 0 ? 'asserted' : obligationLevel(judged.status, deciding));\n"
+    },
+    {
+      "name": "trusted base: a manifest may leave its list out",
+      "model_case": null,
+      "witness": "run_check_cases: manifest-without-a-trusted-base (exited) [8b223bf541d3c788]",
+      "file": "host-rules.js",
+      "find": "  if (!isGranted(manifest.trusted_base)) return 'bad-manifest';\n",
+      "replace": "  if ('trusted_base' in manifest && !isGranted(manifest.trusted_base)) return 'bad-manifest';\n"
+    },
+    {
+      "name": "trusted base: a manifest's list may be null",
+      "model_case": null,
+      "witness": "run_check_cases: trusted-base-null (exited) [e08cadb24b21c62b]",
+      "file": "host-rules.js",
+      "find": "  if (!isGranted(manifest.trusted_base)) return 'bad-manifest';\n",
+      "replace": "  if (manifest.trusted_base !== null && !isGranted(manifest.trusted_base)) return 'bad-manifest';\n"
+    },
+    {
+      "name": "trusted base: a manifest's list may be one text",
+      "model_case": null,
+      "witness": "run_check_cases: trusted-base-not-a-list (exited) [226580e2002cffda]",
+      "file": "host-rules.js",
+      "find": "  if (!isGranted(manifest.trusted_base)) return 'bad-manifest';\n",
+      "replace": "  if (!isString(manifest.trusted_base) && !isGranted(manifest.trusted_base)) return 'bad-manifest';\n"
+    },
+    {
+      "name": "trusted base: a manifest's list may hold a number",
+      "model_case": null,
+      "witness": "run_check_cases: trusted-base-with-a-number (exited) [cccd2e68b4e398f3]",
+      "file": "host-rules.js",
+      "find": "  if (!isGranted(manifest.trusted_base)) return 'bad-manifest';\n",
+      "replace": "  if (!Array.isArray(manifest.trusted_base) || manifest.trusted_base.includes('')) return 'bad-manifest';\n"
+    },
+    {
+      "name": "trusted base: a manifest's list may hold an empty text",
+      "model_case": null,
+      "witness": "run_check_cases: trusted-base-with-an-empty-text (exited) [5fa81e8d1252db43]",
+      "file": "host-rules.js",
+      "find": "  if (!isGranted(manifest.trusted_base)) return 'bad-manifest';\n",
+      "replace": "  if (!Array.isArray(manifest.trusted_base) || !manifest.trusted_base.every(isString)) return 'bad-manifest';\n"
+    },
+    {
+      "name": "trusted base: the shape of a final's list is not checked",
+      "model_case": null,
+      "witness": "run_check_cases: assumptions-not-a-list (exited) [787cb5d589166e1d]",
+      "file": "host-rules.js",
+      "find": "  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n",
+      "replace": ""
+    },
+    {
+      "name": "trusted base: a final's list of null is read as none",
+      "model_case": null,
+      "witness": "run_check_cases: assumptions-null (exited) [d68b7bf655496b9e]",
+      "file": "host-rules.js",
+      "find": "  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n",
+      "replace": "  if (final.trusted_base === null) delete final.trusted_base;\n  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n"
+    },
+    {
+      "name": "trusted base: a final's list may hold a number",
+      "model_case": null,
+      "witness": "run_check_cases: assumptions-with-a-number (exited) [523624a54ab5f2b6]",
+      "file": "host-rules.js",
+      "find": "  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n",
+      "replace": "  if ('trusted_base' in final && (!Array.isArray(final.trusted_base) || final.trusted_base.includes(''))) return 'bad-final';\n"
+    },
+    {
+      "name": "trusted base: a final's list may hold an empty text",
+      "model_case": null,
+      "witness": "run_check_cases: assumptions-with-an-empty-text (exited) [3d863d2183ff6315]",
+      "file": "host-rules.js",
+      "find": "  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n",
+      "replace": "  if ('trusted_base' in final && (!Array.isArray(final.trusted_base) || !final.trusted_base.every(isString))) return 'bad-final';\n"
+    },
+    {
+      "name": "trusted base: a final's list is checked only where the verdict counts",
+      "model_case": null,
+      "witness": "run_check_cases: malformed-assumptions-on-an-error (exited) [77bacd3589f2c2ab]",
+      "file": "host-rules.js",
+      "find": "  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n",
+      "replace": "  if (RESTING_ON_A_RUN.includes(final.verdict) && 'trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n"
+    },
+    {
+      "name": "trusted base: the path of an attachment is looked at before a final's list",
+      "model_case": null,
+      "witness": "run_check_cases: two-faults-assumptions-and-attachment (exited) [0bd658cac2893c40]",
+      "file": "host-rules.js",
+      "find": "  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n  const attachments = list(final.attachments).map(objectOr);\n  if (!attachments.every((attachment) => passesPathCheck(attachment.path))) return 'bad-path';\n",
+      "replace": "  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n  const attachments = list(final.attachments).map(objectOr);\n  if (!attachments.every((attachment) => passesPathCheck(attachment.path))) return 'bad-path';\n  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n"
+    },
+    {
+      "name": "trusted base: an empty list in a final is refused",
+      "model_case": null,
+      "witness": "run_check_cases: takes-nothing-for-granted (exited) [13cd64243f6f736a]",
+      "file": "host-rules.js",
+      "find": "  if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';\n",
+      "replace": "  if ('trusted_base' in final && !(isGranted(final.trusted_base) && final.trusted_base.length > 0)) return 'bad-final';\n"
+    },
+    {
+      "name": "trusted base: what a result takes for granted is not recorded",
+      "model_case": null,
+      "witness": "run_run_cases: what a result takes for granted is kept and shown",
+      "file": "project-run.js",
+      "find": "if (step.granted !== undefined) record.end.granted = step.granted;",
+      "replace": ""
+    },
+    {
+      "name": "trusted base: what a failed check takes for granted is not recorded",
+      "model_case": null,
+      "witness": "run_run_cases: what a result takes for granted is kept and shown",
+      "file": "project-run.js",
+      "find": "if (step.granted !== undefined) record.end.granted = step.granted;",
+      "replace": "if (step.verdict === 'passed' && step.granted !== undefined) record.end.granted = step.granted;"
+    },
+    {
+      "name": "trusted base: a check without a list is recorded with an empty one",
+      "model_case": null,
+      "witness": "run_run_cases: how far a check looked is kept and shown",
+      "file": "project-run.js",
+      "find": "...(end.granted === undefined ? {} : { trusted_base: end.granted }),",
+      "replace": "trusted_base: end.granted ?? [],"
+    },
+    {
+      "name": "trusted base: a result's list is recorded sorted",
+      "model_case": null,
+      "witness": "run_run_cases: what a result takes for granted is kept and shown",
+      "file": "project-run.js",
+      "find": "    if (granted !== undefined) result.granted = granted;\n",
+      "replace": "    if (granted !== undefined) result.granted = [...new Set(granted)].sort();\n"
+    },
+    {
+      "name": "trusted base: what its provider takes for granted is recorded with each result",
+      "model_case": null,
+      "witness": "run_run_cases: what a result takes for granted is kept and shown",
+      "file": "project-run.js",
+      "find": "    if (granted !== undefined) result.granted = granted;\n",
+      "replace": "    const own = session.manifest.trusted_base;\n    if (granted !== undefined) result.granted = [...own, ...granted];\n"
+    },
+    {
+      "name": "trusted base: a result without a list is recorded with its provider's",
+      "model_case": null,
+      "witness": "run_run_cases: how far a check looked is kept and shown",
+      "file": "project-run.js",
+      "find": "    if (granted !== undefined) result.granted = granted;\n",
+      "replace": "    const own = session.manifest.trusted_base;\n    if (granted !== undefined || own.length > 0) result.granted = granted ?? own;\n"
+    },
+    {
+      "name": "trusted base: the texts of a result are compared after normalisation",
+      "model_case": null,
+      "witness": "run_status_cases: texts that only look alike are different texts",
+      "file": "status.js",
+      "find": "return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };",
+      "replace": "return { items: sortedCopy(new Set(lists.flat().map((text) => text.normalize('NFC')))), stated: lists.length === records.length };"
+    },
+    {
+      "name": "trusted base: the space at the end of a provider's text is left out",
+      "model_case": null,
+      "witness": "run_status_cases: texts that only look alike are different texts",
+      "file": "project-status.js",
+      "find": "granted.push({ binding: binding.name, provider: binding.provider, items: sortedSet(answer.manifest.trusted_base) });",
+      "replace": "granted.push({ binding: binding.name, provider: binding.provider, items: sortedSet(answer.manifest.trusted_base.map((text) => text.trim())) });"
+    },
+    {
+      "name": "trusted base: only the first list of a binding is shown",
+      "model_case": null,
+      "witness": "run_status_cases: a provider that says something else when it is asked again has both entries",
+      "file": "project-status.js",
+      "find": "granted.push({ binding: binding.name, provider: binding.provider, items: sortedSet(answer.manifest.trusted_base) });",
+      "replace": "if (!granted.some((entry) => entry.binding === binding.name)) granted.push({ binding: binding.name, provider: binding.provider, items: sortedSet(answer.manifest.trusted_base) });"
+    },
+    {
+      "name": "trusted base: what a provider takes for granted is not reported",
+      "model_case": null,
+      "witness": "run_status_cases: a result says what it takes for granted, and its provider what all its results do",
+      "file": "project-status.js",
+      "find": "    trusted_base: canonicalSet(granted),\n",
+      "replace": "    trusted_base: [],\n"
+    },
+    {
+      "name": "trusted base: a provider that takes nothing for granted is not named",
+      "model_case": null,
+      "witness": "run_status_cases: a result says what it takes for granted, and its provider what all its results do",
+      "file": "project-status.js",
+      "find": "    trusted_base: canonicalSet(granted),\n",
+      "replace": "    trusted_base: canonicalSet(granted.filter((one) => one.items.length > 0)),\n"
+    },
+    {
+      "name": "trusted base: a binding that was asked twice stands twice",
+      "model_case": null,
+      "witness": "run_status_cases: a binding that is asked twice has one entry",
+      "file": "project-status.js",
+      "find": "    trusted_base: canonicalSet(granted),\n",
+      "replace": "    trusted_base: granted,\n"
+    },
+    {
+      "name": "trusted base: one provider's list stands under every binding",
+      "model_case": null,
+      "witness": "run_status_cases: a result says what it takes for granted, and its provider what all its results do",
+      "file": "project-status.js",
+      "find": "    trusted_base: canonicalSet(granted),\n",
+      "replace": "    trusted_base: canonicalSet(granted.map((one) => ({ ...one, items: granted[0].items }))),\n"
+    },
+    {
+      "name": "trusted base: the providers of intents are not named",
+      "model_case": null,
+      "witness": "run_status_cases: a result says what it takes for granted, and its provider what all its results do",
+      "file": "project-status.js",
+      "find": "    root, site, bindings, obligations.listed, claims, granted, record,",
+      "replace": "    root, site, bindings, obligations.listed, claims, [], record,"
+    },
+    {
+      "name": "trusted base: the providers of definitions are not named",
+      "model_case": null,
+      "witness": "run_status_cases: the provider of the definitions has an entry too",
+      "file": "project-status.js",
+      "find": "await definitionsOf(root, site, bindings, claims, granted, record);",
+      "replace": "await definitionsOf(root, site, bindings, claims, [], record);"
+    },
+    {
+      "name": "trusted base: a provider's texts stand in its own order",
+      "model_case": null,
+      "witness": "run_status_cases: a result says what it takes for granted, and its provider what all its results do",
+      "file": "project-status.js",
+      "find": "items: sortedSet(answer.manifest.trusted_base) });",
+      "replace": "items: answer.manifest.trusted_base });"
+    },
+    {
+      "name": "trusted base: a text that a provider gives twice stands twice",
+      "model_case": null,
+      "witness": "run_status_cases: a result says what it takes for granted, and its provider what all its results do",
+      "file": "project-status.js",
+      "find": "items: sortedSet(answer.manifest.trusted_base) });",
+      "replace": "items: [...answer.manifest.trusted_base].sort(compareUnits) });"
+    },
+    {
+      "name": "trusted base: a check without a list shows what its provider takes for granted",
+      "model_case": null,
+      "witness": "run_status_cases: one provider behind two bindings has an entry for each",
+      "file": "project-status.js",
+      "find": "    report,\n    coverage: coverageOf(",
+      "replace": "    report: { ...report, obligations: Object.fromEntries(Object.entries(report.obligations).map(([name, one]) => [name, one.trusted_base === undefined || one.trusted_base.items.length > 0\n      ? one : { ...one, trusted_base: { ...one.trusted_base, items: sortedSet(granted.flatMap(({ items }) => items)) } }])) },\n    coverage: coverageOf("
+    },
+    {
+      "name": "run: a check is told everything that the site says of a tool",
+      "model_case": null,
+      "witness": "run_run_cases: a check is told of a tool its name, version and digest and nothing else",
+      "file": "project-status.js",
+      "find": "tools: given.map((tool) => ({ name: tool.name, version: tool.version, digest: tool.digest })),",
+      "replace": "tools: given,"
+    },
+    {
+      "name": "isolation: a minimum that is no word of the scale asks for nothing",
+      "model_case": null,
+      "witness": "run_input_cases: a status scenario whose min_isolation is an unknown word is refused",
+      "file": "status.js",
+      "find": "&& !vocabulary.ISOLATION.includes(scenario.policy.min_isolation)) {",
+      "replace": "&& typeof scenario.policy.min_isolation !== 'string') {"
+    },
+    {
+      "name": "isolation: the weakest word among the results is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_how_its_runs_were_isolated",
+      "file": "status.js",
+      "find": "judged.isolation = vocabulary.strongestIsolation(records.map((body) => body.isolation));",
+      "replace": "judged.isolation = vocabulary.weakestIsolation(records.map((body) => body.isolation));"
+    },
+    {
+      "name": "isolation: the word of the newest result is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_how_its_runs_were_isolated",
+      "file": "status.js",
+      "find": "judged.isolation = vocabulary.strongestIsolation(records.map((body) => body.isolation));",
+      "replace": "judged.isolation = vocabulary.strongestIsolation(records.slice(-1).map((body) => body.isolation));"
+    },
+    {
+      "name": "isolation: a result without a word is shown as a promise",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_how_its_runs_were_isolated",
+      "file": "status.js",
+      "find": "judged.isolation = vocabulary.strongestIsolation(records.map((body) => body.isolation));",
+      "replace": "judged.isolation = vocabulary.strongestIsolation(records.map((body) => body.isolation ?? 'best-effort'));"
+    },
+    {
+      "name": "isolation: a word that isn't known is shown as a promise",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_how_its_runs_were_isolated",
+      "file": "status.js",
+      "find": "judged.isolation = vocabulary.strongestIsolation(records.map((body) => body.isolation));",
+      "replace": "judged.isolation = vocabulary.strongestIsolation(records.map((body) => (typeof body.isolation !== 'string' || vocabulary.ISOLATION.includes(body.isolation) ? body.isolation : 'best-effort')));"
+    },
+    {
+      "name": "isolation: a pass below the minimum counts for its criterion",
+      "model_case": null,
+      "witness": "run_kit: status/a_pass_below_the_isolation_minimum_counts_for_no_criterion",
+      "file": "status.js",
+      "find": "\n      || (!sampled && !isolatedEnough(obligations[obligation], policy)));",
+      "replace": ");"
+    },
+    {
+      "name": "isolation: a pass at the minimum is not enough",
+      "model_case": null,
+      "witness": "run_kit: status/a_pass_below_the_isolation_minimum_counts_for_no_criterion",
+      "file": "status.js",
+      "find": "return vocabulary.isolationRank(judged.isolation) >= vocabulary.isolationRank(policy.min_isolation);",
+      "replace": "return vocabulary.isolationRank(policy.min_isolation) === 0 || vocabulary.isolationRank(judged.isolation) > vocabulary.isolationRank(policy.min_isolation);"
+    },
+    {
+      "name": "isolation: a failure below the minimum is hidden",
+      "model_case": null,
+      "witness": "run_kit: status/a_pass_below_the_isolation_minimum_counts_for_no_criterion",
+      "file": "status.js",
+      "find": "const failing = verdicts.some((verdict) => verdict === 'failed' || verdict === 'conflict');",
+      "replace": "const failing = verdicts.some((verdict, i) => (verdict === 'failed' || verdict === 'conflict') && isolatedEnough(obligations[criterion.checked_by[i]], policy));"
+    },
+    {
+      "name": "isolation: a planted defect's pass below the minimum shows that the check can fail",
+      "model_case": null,
+      "witness": "run_kit: status/a_planted_defect_below_the_isolation_minimum_shows_nothing",
+      "file": "status.js",
+      "find": "defects.every((defect) => defect.status === 'passed' && isolatedEnough(defect, state.policy))",
+      "replace": "defects.every((defect) => defect.status === 'passed')"
+    },
+    {
+      "name": "isolation: a sample taken before the minimum counts with it",
+      "model_case": null,
+      "witness": "run_kit: status/a_sample_from_before_the_isolation_minimum_does_not_count",
+      "file": "status.js",
+      "find": "...(vocabulary.isolationRank(policy.min_isolation) > 0 ? { min_isolation: policy.min_isolation } : {}) }) : null;",
+      "replace": "}) : null;"
+    },
+    {
+      "name": "isolation: a sample is held back by its check's own results",
+      "model_case": null,
+      "witness": "run_kit: status/a_sample_from_before_the_isolation_minimum_does_not_count",
+      "file": "status.js",
+      "find": "(!sampled && !isolatedEnough(obligations[obligation], policy))",
+      "replace": "!isolatedEnough(obligations[obligation], policy)"
+    },
+    {
+      "name": "isolation: a minimum of none takes a sample for something else",
+      "model_case": null,
+      "witness": "run_kit: status/an_isolation_minimum_of_none_asks_for_nothing",
+      "file": "status.js",
+      "find": "...(vocabulary.isolationRank(policy.min_isolation) > 0 ? { min_isolation: policy.min_isolation } : {}) }) : null;",
+      "replace": "...(Object.hasOwn(policy, 'min_isolation') ? { min_isolation: policy.min_isolation } : {}) }) : null;"
+    },
+    {
+      "name": "isolation: a minimum of enforced is reached by best-effort",
+      "model_case": null,
+      "witness": "run_status_cases: a stronger isolation minimum is not reached by a weaker word",
+      "file": "status.js",
+      "find": "return vocabulary.isolationRank(judged.isolation) >= vocabulary.isolationRank(policy.min_isolation);",
+      "replace": "return vocabulary.isolationRank(judged.isolation) >= Math.min(1, vocabulary.isolationRank(policy.min_isolation));"
+    },
+    {
+      "name": "isolation: the policy's minimum doesn't reach the status rules",
+      "model_case": null,
+      "witness": "run_status_cases: the isolation minimum holds back a pass that was made with less",
+      "file": "project-status.js",
+      "find": "...(Object.hasOwn(asked.policy, 'min_isolation') ? { min_isolation: asked.policy.min_isolation } : {}),",
+      "replace": ""
+    },
+    {
+      "name": "isolation: a minimum that is another word is taken for none",
+      "model_case": null,
+      "witness": "run_status_cases: an isolation minimum that is another word is refused",
+      "file": "project-status.js",
+      "find": "if (Object.hasOwn(policy, 'min_isolation') && !ISOLATION.includes(policy.min_isolation)) return",
+      "replace": "if (isString(policy.min_isolation) && !ISOLATION.includes(policy.min_isolation)) policy.min_isolation = 'none';\n  if (Object.hasOwn(policy, 'min_isolation') && !ISOLATION.includes(policy.min_isolation)) return"
+    },
+    {
+      "name": "isolation: a minimum that is no text is taken for none",
+      "model_case": null,
+      "witness": "run_status_cases: an isolation minimum that is true is refused",
+      "file": "project-status.js",
+      "find": "if (Object.hasOwn(policy, 'min_isolation') && !ISOLATION.includes(policy.min_isolation)) return",
+      "replace": "if (Object.hasOwn(policy, 'min_isolation') && !isString(policy.min_isolation)) policy.min_isolation = 'none';\n  if (Object.hasOwn(policy, 'min_isolation') && !ISOLATION.includes(policy.min_isolation)) return"
+    },
+    {
+      "name": "isolation: the evidence leaves the word out",
+      "model_case": null,
+      "witness": "run_run_cases: how a check's runs were isolated is kept and shown",
+      "file": "project-run.js",
+      "find": "          isolation: end.isolation,\n",
+      "replace": ""
+    },
+    {
+      "name": "isolation: the strongest run of a check decides",
+      "model_case": null,
+      "witness": "run_run_cases: how a check's runs were isolated is kept and shown",
+      "file": "project-run.js",
+      "find": "weakestIsolation(record.words)",
+      "replace": "require('./vocabulary').strongestIsolation(record.words)"
+    },
+    {
+      "name": "isolation: the last run of a check decides",
+      "model_case": null,
+      "witness": "run_run_cases: how a check's runs were isolated is kept and shown",
+      "file": "project-run.js",
+      "find": "weakestIsolation(record.words)",
+      "replace": "weakestIsolation(record.words.slice(-1))"
+    },
+    {
+      "name": "isolation: a report without a word is taken for a promise",
+      "model_case": null,
+      "witness": "run_run_cases: a report without a word, or with another one, promises nothing",
+      "file": "project-run.js",
+      "find": "record.words.push(report.isolation);",
+      "replace": "record.words.push(report.isolation ?? 'best-effort');"
+    },
+    {
+      "name": "isolation: a report's word that isn't known is taken for a promise",
+      "model_case": null,
+      "witness": "run_run_cases: a report without a word, or with another one, promises nothing",
+      "file": "project-run.js",
+      "find": "record.words.push(report.isolation);",
+      "replace": "record.words.push(typeof report.isolation === 'string' && !['none', 'best-effort', 'enforced'].includes(report.isolation) ? 'best-effort' : report.isolation);"
+    },
+    {
+      "name": "isolation: a pass below the minimum is not checked again",
+      "model_case": null,
+      "witness": "run_run_cases: a pass below the isolation minimum is checked again and then counts",
+      "file": "project-run.js",
+      "find": "const below = status === 'passed' && isolationRank(own(entry, 'isolation')) < minimum;",
+      "replace": "const below = minimum < 0;"
+    },
+    {
+      "name": "isolation: a pass at the minimum is checked again",
+      "model_case": null,
+      "witness": "run_run_cases: a pass below the isolation minimum is checked again and then counts",
+      "file": "project-run.js",
+      "find": "const below = status === 'passed' && isolationRank(own(entry, 'isolation')) < minimum;",
+      "replace": "const below = status === 'passed' && isolationRank(own(entry, 'isolation')) <= minimum && minimum > 0;"
+    },
+    {
+      "name": "isolation: a failure below the minimum is checked again",
+      "model_case": null,
+      "witness": "run_run_cases: a failure below the isolation minimum is not checked again",
+      "file": "project-run.js",
+      "find": "const below = status === 'passed' && isolationRank(own(entry, 'isolation')) < minimum;",
+      "replace": "const below = ['passed', 'failed'].includes(status) && isolationRank(own(entry, 'isolation')) < minimum;"
+    },
+    {
+      "name": "isolation: a pass that stays below the minimum is checked again in the same run",
+      "model_case": null,
+      "witness": "run_run_cases: a pass that stays below the isolation minimum is tried once in each run",
+      "file": "project-run.js",
+      "find": "return ['error', 'unavailable'].includes(end.outcome) && !endedByTeardown(end);",
+      "replace": "return (['error', 'unavailable'].includes(end.outcome) || (end.outcome === 'passed' && isolationRank(end.isolation) < isolationRank(own(snapshot.judged.policy, 'min_isolation')))) && !endedByTeardown(end);"
+    },
+    {
+      "name": "isolation: a pass below the minimum fills a slot of a sample",
+      "model_case": null,
+      "witness": "run_run_cases: a pass below the isolation minimum is none of a sample's",
+      "file": "project-run.js",
+      "find": "const counts = end.outcome === 'failed' || isolationRank(end.isolation) >= isolationRank(own(snapshot.judged.policy, 'min_isolation'));",
+      "replace": "const counts = true;"
+    },
+    {
+      "name": "isolation: a result at the minimum fills no slot of a sample",
+      "model_case": null,
+      "witness": "run_run_cases: a result at the isolation minimum is one of a sample's",
+      "file": "project-run.js",
+      "find": "const counts = end.outcome === 'failed' || isolationRank(end.isolation) >= isolationRank(own(snapshot.judged.policy, 'min_isolation'));",
+      "replace": "const counts = end.outcome === 'failed' || isolationRank(end.isolation) > isolationRank(own(snapshot.judged.policy, 'min_isolation'));"
+    },
+    {
+      "name": "run: a receipt leaves out the exit status",
+      "model_case": null,
+      "witness": "run_run_cases: how a check's runs were isolated is kept and shown",
+      "file": "project-run.js",
+      "find": "if (Number.isSafeInteger(report.exit_status)) receipt.exit_status = report.exit_status;",
+      "replace": ""
+    },
+    {
+      "name": "run: a receipt keeps an exit status that is no number",
+      "model_case": null,
+      "witness": "run_run_cases: an exit status that is no number is not kept",
+      "file": "project-run.js",
+      "find": "if (Number.isSafeInteger(report.exit_status)) receipt.exit_status = report.exit_status;",
+      "replace": "if (Object.hasOwn(report, 'exit_status')) receipt.exit_status = report.exit_status;"
+    },
+    {
+      "name": "isolation: the word of a writer who doesn't count is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_how_its_runs_were_isolated",
+      "file": "status.js",
+      "find": "judged.isolation = vocabulary.strongestIsolation(records.map((body) => body.isolation));",
+      "replace": "judged.isolation = vocabulary.strongestIsolation(usable.filter((body) => body.obligation === name && body.platform === state.self.platform && body.core_key === identityOf(details.preimage)).map((body) => body.isolation));"
+    },
+    {
+      "name": "isolation: the word of a result on another platform is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_how_its_runs_were_isolated",
+      "file": "status.js",
+      "find": "judged.isolation = vocabulary.strongestIsolation(records.map((body) => body.isolation));",
+      "replace": "judged.isolation = vocabulary.strongestIsolation(usable.filter((body) => body.obligation === name && [state.self.writer, ...state.policy.trusted_writers].includes(body.writer) && body.core_key === identityOf(details.preimage)).map((body) => body.isolation));"
+    },
+    {
+      "name": "isolation: the word of a result for other inputs is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_how_its_runs_were_isolated",
+      "file": "status.js",
+      "find": "judged.isolation = vocabulary.strongestIsolation(records.map((body) => body.isolation));",
+      "replace": "judged.isolation = vocabulary.strongestIsolation(usable.filter((body) => body.obligation === name && [state.self.writer, ...state.policy.trusted_writers].includes(body.writer) && body.platform === state.self.platform).map((body) => body.isolation));"
+    },
+    {
+      "name": "isolation: the word of an entry that is no record is shown",
+      "model_case": null,
+      "witness": "run_kit: status/a_result_shows_how_its_runs_were_isolated",
+      "file": "status.js",
+      "find": "judged.isolation = vocabulary.strongestIsolation(records.map((body) => body.isolation));",
+      "replace": "judged.isolation = vocabulary.strongestIsolation(ledger.filter(({ kind }) => kind === 'evidence').map(({ body }) => body).filter((body) => isObject(body) && body.obligation === name && [state.self.writer, ...state.policy.trusted_writers].includes(body.writer) && body.platform === state.self.platform && body.core_key === identityOf(details.preimage)).map((body) => body.isolation));"
+    },
+    {
+      "name": "isolation: a pass below the minimum lends its level to a criterion",
+      "model_case": null,
+      "witness": "run_kit: status/with_an_isolation_minimum_the_level_shown_is_that_of_a_pass_that_reaches_it",
+      "file": "status.js",
+      "find": "put(levels, name, obligationLevel(judged.status, deciding));",
+      "replace": "put(levels, name, obligationLevel(judged.status, records));"
+    },
+    {
+      "name": "isolation: a pass below the minimum lends its reach to its check",
+      "model_case": null,
+      "witness": "run_kit: status/with_an_isolation_minimum_the_level_shown_is_that_of_a_pass_that_reaches_it",
+      "file": "status.js",
+      "find": "judged.reach = statedReach(deciding);",
+      "replace": "judged.reach = statedReach(records);"
+    },
+    {
+      "name": "isolation: of a check that failed only the results at the minimum give the reach",
+      "model_case": null,
+      "witness": "run_kit: status/with_an_isolation_minimum_the_level_shown_is_that_of_a_pass_that_reaches_it",
+      "file": "status.js",
+      "find": "const enough = status === 'passed' ? records.filter(",
+      "replace": "const enough = status !== null ? records.filter("
+    },
+    {
+      "name": "isolation: a sample taken for a weaker minimum counts",
+      "model_case": null,
+      "witness": "run_kit: status/a_sample_for_a_weaker_isolation_minimum_does_not_count",
+      "file": "status.js",
+      "find": "> 0 ? { min_isolation: policy.min_isolation } : {}) }) : null;",
+      "replace": "> 0 ? { min_isolation: 'best-effort' } : {}) }) : null;"
+    },
+    {
+      "name": "isolation: one planted defect at the minimum is enough",
+      "model_case": null,
+      "witness": "run_kit: status/every_planted_defect_of_a_check_has_to_reach_the_isolation_minimum",
+      "file": "status.js",
+      "find": "defects.every((defect) => defect.status === 'passed' && isolatedEnough(defect, state.policy))",
+      "replace": "defects.every((defect) => defect.status === 'passed') && defects.some((defect) => isolatedEnough(defect, state.policy))"
+    },
+    {
+      "name": "isolation: a failure below the minimum fills no slot of a sample",
+      "model_case": null,
+      "witness": "run_run_cases: a failure below the isolation minimum is one of a sample's",
+      "file": "project-run.js",
+      "find": "const counts = end.outcome === 'failed' || isolationRank(end.isolation) >= isolationRank(own(snapshot.judged.policy, 'min_isolation'));",
+      "replace": "const counts = isolationRank(end.isolation) >= isolationRank(own(snapshot.judged.policy, 'min_isolation'));"
+    },
+    {
+      "name": "isolation: a conflict below the minimum is checked again",
+      "model_case": null,
+      "witness": "run_run_cases: a conflict below the isolation minimum is not checked again",
+      "file": "project-run.js",
+      "find": "const below = status === 'passed' && isolationRank(own(entry, 'isolation')) < minimum;",
+      "replace": "const below = ['passed', 'conflict'].includes(status) && isolationRank(own(entry, 'isolation')) < minimum;"
+    },
+    {
+      "name": "isolation: a planted defect's pass below the minimum is not checked again",
+      "model_case": null,
+      "witness": "run_run_cases: a planted defect's pass below the isolation minimum is checked again",
+      "file": "project-run.js",
+      "find": "const below = status === 'passed' && isolationRank(own(entry, 'isolation')) < minimum;",
+      "replace": "const below = status === 'passed' && own(entry, 'non_vacuous') !== undefined && isolationRank(own(entry, 'isolation')) < minimum;"
+    },
+    {
+      "name": "reading: a fault gives the reason though the text is not JSON",
+      "model_case": null,
+      "witness": "run_input_cases: a preimage that breaks off after a repeated key is not-json",
+      "file": "strict-json.js",
+      "find": "return { refused: 'not-json' };",
+      "replace": "return { refused: problem === null ? 'not-json' : problem };"
+    },
+    {
+      "name": "reading: a repeated key counts after the value that follows it",
+      "model_case": null,
+      "witness": "run_input_cases: a preimage with a repeated key before a fraction is duplicate-key",
+      "file": "strict-json.js",
+      "find": "    if (frame.members.has(frame.key)) note('duplicate-key'); // where it is written again, before its value\n    skipSpace();\n    if (text[at] !== ':') fail();\n    at += 1;\n    return startValue();\n",
+      "replace": "    const again = frame.members.has(frame.key);\n    skipSpace();\n    if (text[at] !== ':') fail();\n    at += 1;\n    const value = startValue();\n    if (again) note('duplicate-key');\n    return value;\n"
+    },
+    {
+      "name": "reading: the last fault of a text counts",
+      "model_case": null,
+      "witness": "run_input_cases: a preimage with a repeated key before a fraction is duplicate-key",
+      "file": "strict-json.js",
+      "find": "if (problem === null) problem = reason;",
+      "replace": "problem = reason;"
+    },
+    {
+      "name": "reading: depth counts before every other fault",
+      "model_case": null,
+      "witness": "run_input_cases: a canonical text nested 65 levels deep with a key repeated is duplicate-key",
+      "file": "strict-json.js",
+      "find": "if (deepest > maxDepth) note('too-deep');",
+      "replace": "if (deepest > maxDepth) problem = 'too-deep';"
+    },
+    {
+      "name": "reading: bytes that are not UTF-8 have another reason",
+      "model_case": null,
+      "witness": "run_input_cases: a canonical text of one byte that is not UTF-8 is not-json",
+      "file": "dodona-kernel2.js",
+      "find": "return text === null ? { refused: 'not-json' } : canonicalize(text",
+      "replace": "return text === null ? { refused: 'invalid-string' } : canonicalize(text"
+    },
+    {
+      "name": "core key: a preimage that is no object has a key",
+      "model_case": null,
+      "witness": "run_key_vectors: a preimage that is a list",
+      "file": "identity.js",
+      "find": "if (!(preimage instanceof Map)) return { refused: 'not-an-object' };",
+      "replace": "if (!(preimage instanceof Map)) return { core_key: `sha256:${canonical.canonicalize(text).sha256}` };"
+    },
+    {
+      "name": "core key: one member that is no text makes a sorted set",
+      "model_case": null,
+      "witness": "run_key_vectors: targets: one member that is null",
+      "file": "identity.js",
+      "find": "(item, position) => typeof item === 'string'\n",
+      "replace": "(item, position) => (typeof item === 'string' || list.length === 1)\n"
+    },
+    {
+      "name": "core key: an unknown field counts before a platform",
+      "model_case": null,
+      "witness": "run_key_vectors: a platform, a field that the definition does not have, and a set that is not sorted",
+      "file": "identity.js",
+      "find": "  if (preimage.has('platform') || (inputs instanceof Map && inputs.has('platform'))) return { refused: 'platform-in-core-key' };\n",
+      "replace": "  if (hasUnknownField(preimage, [...TOP_FIELDS, 'platform'])) return { refused: 'unknown-field' };\n  if (preimage.has('platform') || (inputs instanceof Map && inputs.has('platform'))) return { refused: 'platform-in-core-key' };\n"
+    },
+    {
+      "name": "core key: a set counts before an unknown field",
+      "model_case": null,
+      "witness": "run_key_vectors: a field that the definition does not have, and a set that is not sorted",
+      "file": "identity.js",
+      "find": "  if (hasUnknownField(preimage, TOP_FIELDS)\n",
+      "replace": "  if (inputs instanceof Map && Array.isArray(inputs.get('closure')) && !isStrictlyIncreasing(inputs.get('closure'))) return { refused: 'unsorted-set' };\n  if (hasUnknownField(preimage, TOP_FIELDS)\n"
+    },
+    {
+      "name": "acts: a checker that names no make counts as another make",
+      "model_case": null,
+      "witness": "run_kit: acts/a_deterministic_tool_is_not_a_make",
+      "file": "acts.js",
+      "find": "otherMake: actorMake !== null && workerMake !== null\n      && groupOf(makes, actorMake) >= 0 && groupOf(makes, workerMake) >= 0\n",
+      "replace": "otherMake: workerMake !== null\n      && (actorMake === null || groupOf(makes, actorMake) >= 0) && groupOf(makes, workerMake) >= 0\n"
     }
   ],
   "unit_defects": [

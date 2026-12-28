@@ -149,6 +149,14 @@ class LocalExecutor(unittest.TestCase):
         self.assertEqual(report["tools_ran"], self.node)
         self.assertEqual(report["platform"], self.platform)
 
+    def test_a_run_below_the_project_is_promised_nothing(self):
+        self.assertEqual([report["isolation"] for report in self.answer(self.run_of())], ["best-effort"])
+        inside = self.project / "tmp"
+        inside.mkdir()
+        with patch.dict(os.environ, {name: str(inside) for name in ("TMPDIR", "TEMP", "TMP")}):
+            report, = self.answer(self.run_of())
+        self.assertEqual((report["end"], report["isolation"]), ("exited", "none"))
+
     def test_a_different_platform_does_not_run(self):
         run = self.run_of()
         different_os = "macos" if self.platform["os"] != "macos" else "linux"

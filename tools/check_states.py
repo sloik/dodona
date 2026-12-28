@@ -238,6 +238,17 @@ def build(entry: dict, copy: pathlib.Path) -> str | None:
     return None if done.returncode == 0 else f"the build exited with {done.returncode}"
 
 
+def anchor_count(source: str, text: str) -> int:
+    """Count all starts of a nonempty anchor, even when two matches overlap."""
+    if not text:
+        return 0
+    count = start = 0
+    while (at := source.find(text, start)) != -1:
+        count += 1
+        start = at + 1
+    return count
+
+
 def planted(kernel: str, name: str, model: str, cases: list, wanted: list, settings: dict) -> int:
     """Plant one defect in a copy of the kernel and require the comparison to reject the copy.
 
@@ -275,7 +286,7 @@ def planted(kernel: str, name: str, model: str, cases: list, wanted: list, setti
             original = source.read_bytes().decode("utf-8")
         except (OSError, UnicodeError, KeyError, TypeError) as err:
             return finish("unfinished", 2, f"UNFINISHED: cannot copy {kernel} or read the file to change: {err}")
-        found = original.count(defect["find"])
+        found = anchor_count(original, defect["find"])
         if found != 1:
             return finish("stale", 2, f"STALE    {name}: the text to replace is in {defect['file']} {found} times, "
                                       "not once; nothing was planted")

@@ -19,6 +19,7 @@ A provider is a separate program ([decision 0003](../decisions/0003-providers-ar
 3. The kernel sends requests, each with an `id` and a deadline. The provider answers each with a result or an error carrying the same `id`. The kernel drives; the provider never initiates.
 4. The kernel sends `shutdown`, or closes the stream and terminates the provider's whole process tree.
    When a write times out, the Python reference host stops the provider tree and waits for the pending write before closing the input stream.
+   The reference host also waits for each reader to finish before closing its pipe, for both standard output and standard error.
 
 A message that fails validation, a missing required field, or a mismatched `id` ends the session, and so do an answer that arrives after its deadline and an `error` message in place of an answer; a check in flight in it is `refused`, with no verdict, and a project run is refused whole. A provider that cannot decide a check says so in a `final`. A recorded enumeration result retains each obligation's declared `inputs` as sent. The stage-0 host copies the obligation before separating those paths from its internal representation and supplying the matching file references to a check.
 
@@ -60,7 +61,7 @@ A **run description** (see [messages.schema.json](messages.schema.json)) names: 
 |---|---|
 | [common.schema.json](common.schema.json) | Identities, names, platforms, verdicts, status, strength, isolation, capability names |
 | [provider-manifest.schema.json](provider-manifest.schema.json) | What a provider announces |
-| [project-evidence.schema.json](project-evidence.schema.json) | The body of an evidence entry appended by native project `run`, with ordered run receipts and definitions for recorded sample assignments and results |
+| [project-evidence.schema.json](project-evidence.schema.json) | The body of an evidence entry appended by native project `run`, with ordered run receipts, how the runs were isolated, and definitions for recorded sample assignments and results |
 | [stage0-evidence.schema.json](stage0-evidence.schema.json) | The body of a retained evidence entry written by the Stage-0 model host, including recorded tool measurements when present |
 | [evidence-record.schema.json](evidence-record.schema.json) | The richer draft evidence entry. Check and conformance records require `strength`. Build records omit it |
 | [provider-fixture.schema.json](provider-fixture.schema.json) | Draft: the small project a verifier's author ships beside it, and the verdict a correct provider gives for each obligation there. [How to write one](../docs/writing-a-provider.md#the-fixture-you-ship) |
@@ -90,7 +91,7 @@ Written beside the schemas: the [canonical encoding](canonical-encoding.md), the
 
 Validating a message against its schema is a first filter. The kernel also holds to these. A breach refuses the check or ends the session, with no verdict and with the reason the [conformance kit](../conformance/README.md#host-checks-rules-a-schema-cannot-express) names:
 
-- **Wire parsing is as strict as the canonical encoding.** A message with a repeated key, a number that is not an integer, a lone surrogate, or nesting deeper than 64 levels is refused.
+- **Wire parsing is as strict as the canonical encoding.** A message with a repeated key, a number that is not an integer, a lone surrogate, or nesting deeper than 64 levels is refused. When the check host gives a reason, it reads the whole line. A UTF-8 line that breaks off inside a value is `malformed` even if a decoder reached its depth limit first. Only a line with no other fault gets `too-deep` ([reading in a check](../conformance/README.md#host-checks-rules-a-schema-cannot-express)).
 - **Every path passes the [path check](path-check.md)**, not only the pattern in the schema. A program path must lie inside the tool tree it names. The same holds for the starting directory of a run and for the path part of a `${tool:NAME}/PATH` argument.
 - **A tool is one the provider declared.** A run description that names a tool missing from the provider's manifest, in its program or in an argument, is refused.
 - **A run reads what its check is about, and nothing outside.** A run description must list as inputs every file its obligation names, and must target the platform the check was asked for. An argument that contains a character that can start or join a path (`/`, `\`, `~`, `@`, `$`, `%`, or `..`) must be, exactly and as a whole, one of the run's input files or one file of a declared tool. A word that is not a file may hold printable ASCII characters only, so a look-alike of `/` or `..` is refused too. The stage-0 host allows no environment variables, and no output may have the name of an input. So a path hidden inside an option, such as `-config=/etc/passwd` or `-I..`, is refused because of its characters, whatever the option is. A plain word that happens to be the name of some other file cannot be told apart from an option, and whether a run actually reads the files it was given cannot be seen from its description at all; confining the run to its own files is the executor's job.
@@ -126,6 +127,8 @@ What a kernel records, it appends to one file. The format, what counts as an ent
 ## How far a check looked
 
 A final `passed` or `failed` can carry `reach` ([decision 0080](../decisions/0080-a-check-that-ended-without-an-answer-leaves-a-record-that-says-why.md)): `finished`, which is `true` if the tool looked at everything it was asked to, and `stated`, a map from names the provider chooses to whole numbers or strings, such as `depth`, `states`, `cases` or `seed`. A `passed` with `finished: false` is refused with `unfinished-pass`. A `failed` can be unfinished, because a counterexample stands however much was left to search. A kernel reads `finished` and nothing else. It keeps `reach` in the evidence and shows it in the report word for word. A result without it is shown as `not-stated`, never as finished.
+
+A provider can say what its results take for granted, in `trusted_base` ([decision 0093](../decisions/0093-a-report-names-what-its-results-take-for-granted.md)): a list of texts, none of them empty. The manifest needs one, and it holds for every result. A final can have one of its own for what this result adds, such as the axioms a proof used. A kernel keeps the final's list in the evidence word for word. The report gives the manifest's list with the binding, and the lists of the results that count with their check. `stated` is `false` there when one of those results has no list, so that nobody reads a missing list as an empty one. No rule judges by them.
 
 ## Rules for every message
 

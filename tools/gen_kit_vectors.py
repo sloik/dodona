@@ -109,12 +109,23 @@ def core_keys() -> None:
             value = [value]
         return closed(lambda p: p["inputs"].__setitem__("x-deep", value))
     more.append({"name": "a preimage nested 65 levels deep", "preimage": deep_at(65), "reason": "too-deep"})
+    # A preimage is an object, and a set holds texts (issue 530). One member is enough to be wrong.
+    more += [{"name": f"a preimage that is {what}", "preimage": value, "reason": "not-an-object"}
+             for what, value in (("a list", []), ("a text", "x"), ("a number", 0), ("null", None))]
+    more += [{"name": f"targets: {what}", "preimage": closed(lambda p, members=members: p["inputs"].__setitem__("targets", members)), "reason": "unsorted-set"}
+             for what, members in (("one member that is null", [None]), ("one member that is a number", [1]), ("a null before a text", [None, ident("code a")]),
+                                   ("a text before a number", [ident("code a"), 1]), ("two lists", [["a"], ["b"]]))]
+    # With several faults the platform counts before an unknown field, and that before a set.
+    unordered = closed(lambda p: p["inputs"].__setitem__("closure", list(reversed(p["inputs"]["closure"]))))
+    more += [{"name": "a field that the definition does not have, and a set that is not sorted", "preimage": dict(unordered, extra=1), "reason": "unknown-field"},
+             {"name": "a platform, a field that the definition does not have, and a set that is not sorted",
+              "preimage": dict(unordered, extra=1, platform={"os": "linux"}), "reason": "platform-in-core-key"}]
     deepest = deep_at(64)
     both_sorted = copy.deepcopy(base)
     for name in ("specified_by", "targets", "declared", "mapping"):
         both_sorted["inputs"][name] = canonical.sort_set([ident("code a"), ident("lib b")])
     put("conformance/vectors/core-key-more.json", {
-        "about": "More vectors for the core key, in the format of core-key.json (conformance/README.md, Core keys). Every set in a preimage is checked, not only closure; two members in descending order are unsorted; a repeat in any set is refused; and a platform is refused at the top level as well as inside the inputs, null included. Any other field that the preimage definition or the record schema it refers to closes is refused with the reason `unknown-field`: one at the top level (an `x-` name included, which the preimage definition does not open), inside the inputs, inside the provider, inside a tool entry and inside an artifact entry. A platform keeps its own reason, `platform-in-core-key`. `accept` holds one preimage with two members in every set, so a kernel that refuses every set of more than one member does not pass. A preimage may nest 64 levels, the preimage itself being the first; one nested deeper is refused as `too-deep` before its fields are judged, shown with an `x-` name inside the inputs, which the record schema opens.",
+        "about": "More vectors for the core key, in the format of core-key.json (conformance/README.md, Core keys). Every set in a preimage is checked, not only closure; two members in descending order are unsorted; a repeat in any set is refused; and a platform is refused at the top level as well as inside the inputs, null included. Any other field that the preimage definition or the record schema it refers to closes is refused with the reason `unknown-field`: one at the top level (an `x-` name included, which the preimage definition does not open), inside the inputs, inside the provider, inside a tool entry and inside an artifact entry. A platform keeps its own reason, `platform-in-core-key`. `accept` holds one preimage with two members in every set, so a kernel that refuses every set of more than one member does not pass. A preimage may nest 64 levels, the preimage itself being the first; one nested deeper is refused as `too-deep` before its fields are judged, shown with an `x-` name inside the inputs, which the record schema opens. A preimage that is not an object is `not-an-object`. A set with a member that is no text is `unsorted-set`. With several faults a platform counts first, then an unknown field, then a set.",
         "accept": [{"name": "two sorted members in every set", "preimage": both_sorted, "core_key": canonical.identity(both_sorted)},
                    {"name": "a preimage nested 64 levels deep", "preimage": deepest, "core_key": canonical.identity(deepest)}],
         "reject": more})
@@ -183,6 +194,12 @@ def acts() -> None:
                want("tested", "tested", "attested")),
               (attest(act(actor=dict(full["actor"], make={"vendor": "vendor-z", "family": "unknown"}))),
                want("tested", "tested", "attested"))])
+    without_make = {side: {k: v for k, v in full[side].items() if k != "make"} for side in ("actor", "worker")}
+    scenario("a_deterministic_tool_is_not_a_make", "A deterministic tool is not a make: its result is evidence, and that has a scale of its own (decision 0050, row 5). Its record names no make, or names the tool, which policy does not list. With every fact vouched for, the grade stops at tested, on whichever side the tool stands.", [],
+             [(attest(act(actor=without_make["actor"])), want("tested", "tested", "attested")),
+              (attest(act(actor=dict(full["actor"], make={"vendor": "a-type-checker", "family": "4"}))), want("tested", "tested", "attested")),
+              (attest(act(worker=without_make["worker"])), want("tested", "tested", "attested")),
+              (attest(act(**without_make)), want("tested", "tested", "attested"))])
     scenario("a_make_group_must_be_a_list", "A group of makes that is not a list of names is ignored, and a name matches only a name equal to it. Written as plain strings, the groups list nobody, so no make is shown to be other and the grade stops at tested.", [],
              [(attest(full), want("tested", "tested", "attested")),
               (attest(act(actor=dict(full["actor"], make={"vendor": "vendor", "family": "b"}))), want("tested", "tested", "attested"))],

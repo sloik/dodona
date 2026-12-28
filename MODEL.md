@@ -1,6 +1,6 @@
 # dodona data model
 
-Status: **draft 0.4**. This file defines the terms the [architecture](ARCHITECTURE.md) uses, and it is wider than what is built. Both seed kernels implement the parts the [conformance kit](conformance/README.md) judges: obligation status from the ledger (section 4); intent status, gates, confirmation, amendments, evidence levels and separation grades (section 5); and the `run` and `status` commands (section 7). Not built: decision, artifact and tool nodes; build, conformance and reproducibility obligations; the `strength`, `isolation` and `trusted_base` of an obligation in the project report; and the agent commands other than `run` and `status`. Field-level schemas live in [protocol/](protocol/README.md).
+Status: **draft 0.4**. This file defines the terms the [architecture](ARCHITECTURE.md) uses, and it is wider than what is built. Both seed kernels implement the parts the [conformance kit](conformance/README.md) judges: obligation status from the ledger (section 4); intent status, gates, confirmation, amendments, evidence levels and separation grades (section 5); and the `run` and `status` commands (section 7). Not built: decision, artifact and tool nodes; build, conformance and reproducibility obligations; the `strength` of an obligation in the project report; and the agent commands other than `run` and `status`. Field-level schemas live in [protocol/](protocol/README.md).
 
 ## 1. Nodes
 
@@ -13,7 +13,7 @@ Every node has a **name** (stable, how it is referred to) and an **identity** (a
 | Definition | Path or symbol, scoped by the binding that indexed it | Hash of content, as the language provider defines content | `definition.index`, or the file-level fallback |
 | Specification | A definition whose role is to state what must hold | Same as a definition | `definition.index` for the specification language |
 | Decision | Its id | Hash of the record | `decision.index` |
-| Obligation | Binding name plus a provider-chosen locator | Hash of binding and name. Stable across edits | `obligation.enumerate` |
+| Obligation | Binding name plus a provider-chosen locator | Hash of binding and name, and for a planted defect also of the check it belongs to. Stable across edits of the files | `obligation.enumerate` |
 | Artifact | Producing obligation plus output path | Hash of content | `artifact.build` |
 | Tool | Name and version | Hash of the canonical tree listing | `tool.resolve` |
 | Record | None | Hash of its canonical encoding | The kernel |
@@ -51,11 +51,11 @@ Obligations are **enumerated by providers**, not invented by the kernel, because
 | `specified_by`, `targets` | Definition or artifact names. Without `targets`, it targets each of its inputs that `specified_by` does not name |
 | `kind` | `check`, `build`, `conformance` or `reproducibility` |
 | `expect` | `holds` or `violated` |
-| `defect_of` | For a planted defect: the obligation whose check it must break |
+| `defect_of` | For a planted defect, and only there: the obligation whose check it must break, one that the same provider gives in the same answer |
 | `config` | Bounds, flags, seeds, worker counts and limits |
 | `inputs` | The files a check of it may read. The kernel gives the check these and no others. Without them, it may read every file the kernel named in its question |
 
-**Planted defects are obligations.** An obligation with `expect: violated` passes when the checker finds the violation it names. Its `defect_of` field ties it to the obligation it guards. This is how dodona's own rule, that a check must be shown able to fail, becomes something the kernel tracks instead of a habit.
+**Planted defects are obligations.** An obligation with `expect: violated` passes when the checker finds the violation it names. Its `defect_of` field ties it to the obligation it guards, and its key says which one that is, so it can't vouch for a check that its own tool never ran ([decision 0102](decisions/0102-a-planted-defect-is-of-a-check-in-its-own-providers-answer.md)). This is how dodona's own rule, that a check must be shown able to fail, becomes something the kernel tracks instead of a habit.
 
 **Build is an obligation too.** `artifact.build` produces artifact nodes under an obligation of kind `build`. Anything that consumes the artifact depends on that obligation's inputs, so changing the compiler invalidates the tests of what it compiled.
 
@@ -89,8 +89,8 @@ Each status also reports:
 - `strength`: the provider's name for its kind of evidence (its evidence class, such as proof, bounded model check, test) together with a **rank** the provider picks from a list the kernel owns: `exhaustive` (all inputs), `bounded` (all inputs within stated bounds), `sampled` (some inputs), `documented` (no check, only a written mapping). Policy sets minimums by rank. A rank maps onto the evidence scale as: exhaustive, `proven`; bounded, `bounded`; sampled, `sampled`; documented, `asserted`. The rank in a provider's manifest is a ceiling, and a result claiming more is lowered to it. A status reports the weakest rank among the records it rests on. No scenario in the kit judges this rule yet, and the project report of both kernels does not carry a rank ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md))
 - `non_vacuous`: `shown` if this obligation has at least one planted defect, an obligation whose `defect_of` names it, and every one is itself `passed`; `not-shown` if any is not; `none-planted` if there are none, which is not `shown`. An obligation that is itself a planted defect carries no `non_vacuous`: it is the showing, and is not asked for defects of its own. With `minimum.non_vacuity` true an obligation counts as passed for a criterion only when it is `passed` and `shown`; with it absent or false `non_vacuous` is reported and nothing is held back ([decision 0055](decisions/0055-every-policy-field-a-project-states-is-read-by-a-rule-that-can-fail.md) rule 4)
 - `reach`: how far the result looked: whether the search finished, and what the provider states about it, such as a depth or a number of cases. It is the provider's own word, shown and not judged, and `not-stated` where the provider gives none. A pass that says it did not finish is refused ([decision 0080](decisions/0080-a-check-that-ended-without-an-answer-leaves-a-record-that-says-why.md))
-- `trusted_base`: the union of the kernel's, the provider's and the records' assumptions
-- `isolation`: the weakest isolation level among the runs
+- `trusted_base`: what the results that count take for granted: every text in their own lists, and whether each of them has a list. The report gives the list of each provider once, beside the obligations. They are the providers' own words, shown and not judged ([decision 0093](decisions/0093-a-report-names-what-its-results-take-for-granted.md))
+- `isolation`: the strongest isolation level among the results that count, each of which keeps the weakest level among its runs. It is the executors' own word. Where the policy sets `minimum.isolation`, a pass below it counts for no criterion, and `run` checks it again ([decision 0094](decisions/0094-a-result-keeps-how-its-runs-were-isolated-and-a-policy-can-ask-for-more.md))
 
 A rerun never replaces a record. It adds one, and disagreement becomes `conflict`. A conflict is cleared only by a change of inputs or by an explicit, recorded decision to retire named records.
 
@@ -177,7 +177,7 @@ dodona cannot judge either of these, and says so. What it can do is make sure th
 
 Every evidence link is always evaluated. One with nothing reported is `none`; a link can be declared not applicable only in the baseline, where the owner confirmed it. A result measured over several runs is `sampled` with its count, so one run is `sampled (1 of 1)` and reads as what it is.
 
-A criterion's **shown** level is its weakest evidence link. For the specification → code link, an obligation that counts as passed for the criterion (`passed`, and shown able to fail where policy asks for that) has the strongest level among the records that count for it, because each of them is a complete pass for the same key; any other obligation has `none`. A criterion has the weakest level among its obligations, under the caps the [conformance kit](conformance/README.md) states, and an intent the weakest among its criteria ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)). An intent's score is a count: criteria whose shown level is at or above what policy demands for their gate, out of all criteria.
+A criterion's **shown** level is its weakest evidence link. For the specification → code link, an obligation that counts as passed for the criterion (`passed`, and shown able to fail where policy asks for that) has the strongest level among the records that count for it, because each of them is a complete pass for the same key. Where policy asks for a minimum isolation, only the records that reach it are taken. Any other obligation has `none`. A criterion has the weakest level among its obligations, under the caps the [conformance kit](conformance/README.md) states, and an intent the weakest among its criteria ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)). An intent's score is a count: criteria whose shown level is at or above what policy demands for their gate, out of all criteria.
 
 **Separation.** How separate the party behind an act was from the work ([0024](decisions/0024-separation-is-graded-not-enforced.md)). dodona cannot enforce independence, so it grades it:
 
@@ -216,7 +216,7 @@ Trying again is recorded: a checker takes a ticket before each attempt, an attem
 
 ## 6. Trusted base
 
-One list, referred to from everywhere else. Every status reports the subset it rests on.
+One list, referred to from everywhere else. A report gives what its providers and results add to it ([decision 0093](decisions/0093-a-report-names-what-its-results-take-for-granted.md)). The kernel's own assumptions are the same for every report, so they stand only here.
 
 Assumed by the kernel's design:
 
@@ -224,7 +224,7 @@ Assumed by the kernel's design:
 2. A provider declares every input its result depends on.
 3. Equal identities mean equal content.
 4. The input copy handed to a run is not altered while the run uses it.
-5. The executor ran the tools it reported, on the platform it reported.
+5. The executor ran the tools it reported, on the platform it reported, with the isolation it reported.
 6. The ledger keeps what was written and does not alter it.
 7. The kernel itself, and the seed it was built from, behave as specified.
 8. Each pinned tool is what its upstream published.
@@ -239,7 +239,9 @@ Declared by each provider in its manifest, for example: the model checker is cor
 
 Reported per record, for example: this proof used these axioms; this run was not isolated.
 
-Assumptions 1, 2 and 5 are not left as pure trust. The executor's report is compared with the lock, and a second run under the same key can expose a wrong verdict as a conflict. A second platform can do the same only when both give the check the same key. None of that removes the assumption; it makes violations more likely to be seen. Nothing looks for undeclared inputs today: when a check reads a file or an environment variable its provider did not list, a change to it changes no key, and an old pass is used again ([issue 426](https://github.com/sloik/dodona/issues/426)).
+Assumptions 1, 2 and 5 are not left as pure trust. The executor's report is compared with the lock, and a second run under the same key can expose a wrong verdict as a conflict. No run checks the word about isolation, but [the executor kit](conformance/README.md#how-an-executor-is-judged) can show that it was broken. A second platform can do the same only when both give the check the same key. None of that removes the assumption; it makes violations more likely to be seen. A file or environment variable outside the declared inputs can still change the verdict without changing the key. An old pass may then be used again ([issue 426](https://github.com/sloik/dodona/issues/426)).
+
+[Decision 0095](decisions/0095-a-check-gives-the-same-answer-when-an-unlisted-file-changes.md) gives the provider kit a way to expose some such mistakes. The kit tries one unlisted fixture file at a time. It repeats the same check and compares the verdict and the runs the provider asks for. It does not vary environment variables or network access. A pass leaves the assumption in place.
 
 ## 7. Agent interface
 

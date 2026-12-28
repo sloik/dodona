@@ -253,19 +253,16 @@ fn append_read(v: &Value, body_depth: usize, rest_depth: usize) -> Result<Value,
         ("kind", json::string(kind)),
         ("body", body.clone()),
     ]);
-    let write = || -> std::io::Result<()> {
-        let mut f = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(path)?;
-        // Cut off a torn ending, then write the line after the last whole entry.
-        f.set_len(contents.end as u64)?;
-        f.seek(SeekFrom::End(0))?;
-        f.write_all(line(&entry).as_bytes())?;
-        f.sync_all()
-    };
-    write().map_err(|e| format!("cannot write the ledger: {e}"))?;
+    let mut f = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
+        .map_err(|e| format!("cannot write the ledger: {e}"))?;
+    write_lines(&mut f, contents.end as u64, line(&entry).as_bytes()).map_err(|why| match why {
+        NotWritten::Failed(reason) | NotWritten::Unconfirmed(reason) => reason,
+        other => format!("cannot write the ledger: {other:?}"),
+    })?;
     Ok(json::object(vec![(
         "appended",
         json::string(&canonical::identity(&entry)),

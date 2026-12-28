@@ -22,9 +22,10 @@ const PROVIDER_FIELDS = ['name', 'version', 'protocol'];
 const TOOL_FIELDS = ['name', 'digest'];
 const ARTIFACT_FIELDS = ['artifact', 'produced_by_core_key'];
 
-// True if the list is sorted by UTF-16 code units with no repeats.
+// True if the list holds only texts, sorted by UTF-16 code units with no repeats.
 function isStrictlyIncreasing(list) {
-  return list.every((item, position) => position === 0 || canonical.compareUnits(list[position - 1], item) < 0);
+  return list.every((item, position) => typeof item === 'string'
+    && (position === 0 || canonical.compareUnits(list[position - 1], item) < 0));
 }
 
 // True if a map has a field the definition does not have. Every part of a preimage is closed
@@ -48,7 +49,7 @@ function coreKey(text) {
   const read = strictJson.read(text, { maxDepth: PREIMAGE_DEPTH });
   if (read.refused !== undefined) return { refused: read.refused };
   const preimage = read.value;
-  if (!(preimage instanceof Map)) return { refused: 'unknown-field' };
+  if (!(preimage instanceof Map)) return { refused: 'not-an-object' };
   const inputs = preimage.get('inputs');
   const provider = preimage.get('provider');
   if (preimage.has('platform') || (inputs instanceof Map && inputs.has('platform'))) return { refused: 'platform-in-core-key' };

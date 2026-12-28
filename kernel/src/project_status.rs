@@ -21,6 +21,7 @@ use crate::proc::{self, Ending, Tree};
 use crate::session::{hello, manifest_ok};
 use crate::status;
 use crate::varying;
+use crate::versions;
 use crate::wire::{self, Log, Peer};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -132,6 +133,10 @@ fn sort_set(mut items: Vec<String>) -> Vec<String> {
     items.dedup();
     items
 }
+/// An object with these fields of another one.
+fn fields_of(v: &Value, fields: &[&str]) -> Value {
+    json::object(fields.iter().map(|k| (*k, v.get(k).clone())).collect())
+}
 /// JSON values as a set: each distinct value, told apart by its canonical text, once,
 /// sorted by that text as the canonical encoding sorts keys.
 fn canonical_set(values: &[Value]) -> Value {
@@ -217,12 +222,9 @@ struct Input {
     platform_given: Value,
     writer: String,
     runner: String,
-    /// The site's tools as `{"name", "digest"}`, the form a key holds.
-    tools: Value,
     /// The site's tools as `{"name", "version", "digest"}`, the form a check is
-    /// started with. Read by the run command only.
-    #[allow(dead_code)]
-    tools_given: Value,
+    /// started with.
+    tools: Value,
     providers: Vec<(String, Provider)>,
     deadline_ms: u64,
     /// Where every session notes what it sends a provider and reads from one:
@@ -234,6 +236,7 @@ struct Input {
     max_deferred_days: Option<i64>,
     deferred_observation_source: Option<Value>,
     non_vacuity: Option<Value>,
+    min_isolation: Option<Value>,
     floors: Value,
     not_applied: Vec<String>,
 }
@@ -275,8 +278,9 @@ fn policy_problem(p: &Value) -> Option<&'static str> {
     let approving = p.opt("change_policy_source");
     let authored = p.opt("authored_identity");
     let non_vacuity = p.opt("non_vacuity");
+    let isolation = p.opt("min_isolation");
     let reference = p.opt("reference");
-    let optional = [sampling, maximum, observing, approving, authored, non_vacuity, reference].into_iter().flatten().count();
+    let optional = [sampling, maximum, observing, approving, authored, non_vacuity, isolation, reference].into_iter().flatten().count();
     if fields.len() != expected.len() + optional || !expected.iter().all(|k| p.opt(k).is_some()) {
         return Some(
             "the policy must hold exactly required, min_hard_gates, floors and not_applied",
@@ -297,6 +301,9 @@ fn policy_problem(p: &Value) -> Option<&'static str> {
     }
     if non_vacuity.is_some_and(|value| !matches!(value, Value::Bool(_))) {
         return Some("policy.non_vacuity is not true or false");
+    }
+    if isolation.is_some_and(|value| !matches!(value, Value::String(word) if status::ISOLATION.contains(&word.as_str()))) {
+        return Some("policy.min_isolation is not none, best-effort or enforced");
     }
     if reference.is_some_and(|value| !matches!(value, Value::String(_))) {
         return Some("policy.reference is not a string");
@@ -403,16 +410,12 @@ fn read_input(input: &[u8]) -> Step<Input> {
             )
         }
     };
-    let field = |t: &Value, fields: &[&str]| {
-        json::object(fields.iter().map(|k| (*k, t.get(k).clone())).collect())
-    };
-    let tools_given = Value::Array(
+    let tools = Value::Array(
         tools
             .iter()
-            .map(|t| field(t, &["name", "version", "digest"]))
+            .map(|t| fields_of(t, &["name", "version", "digest"]))
             .collect(),
     );
-    let tools = Value::Array(tools.iter().map(|t| field(t, &["name", "digest"])).collect());
     // The whole object, as the site gives it: a platform may say more than its
     // os and arch (protocol/common.schema.json: `libc`, `emulated_on`).
     let platform_given = platform.cloned().unwrap_or(Value::Null);
@@ -507,7 +510,6 @@ fn read_input(input: &[u8]) -> Step<Input> {
         writer,
         runner,
         tools,
-        tools_given,
         providers: read,
         deadline_ms,
         recorder: None,
@@ -517,6 +519,7 @@ fn read_input(input: &[u8]) -> Step<Input> {
         max_deferred_days: policy.opt("max_deferred_days").and_then(status::whole_second),
         deferred_observation_source: policy.opt("deferred_observation_source").cloned(),
         non_vacuity: policy.opt("non_vacuity").cloned(),
+        min_isolation: policy.opt("min_isolation").cloned(),
         floors: policy.get("floors").clone(),
         not_applied: strings(policy.opt("not_applied")).unwrap_or_default(),
     })
@@ -624,7 +627,15 @@ fn pattern_ok(p: &str) -> bool {
     relative(p) && p.split('/').all(pattern_segment)
 }
 
-fn read_project(raw: &[u8]) -> Step<(Vec<Binding>, Option<String>)> {
+/// What the later steps use of the project file.
+struct Project {
+    bindings: Vec<Binding>,
+    /// The name and the constraint of each `[[tool]]`.
+    tools: Vec<(String, String)>,
+    name: Option<String>,
+}
+
+fn read_project(raw: &[u8]) -> Step<Project> {
     let bad = |why: String| stop("bad-project", why);
     let text = match std::str::from_utf8(raw) {
         Ok(t) => t,
@@ -638,12 +649,13 @@ fn read_project(raw: &[u8]) -> Step<(Vec<Binding>, Option<String>)> {
         Nowhere,
         Single(&'static str),
         Binding,
-        Other,
+        Platform,
+        Tool,
     }
     let mut here = Here::Nowhere;
     let (mut project, mut policy): (Option<Table>, Option<Table>) = (None, None);
     let mut bindings: Vec<Table> = Vec::new();
-    let mut others: Vec<Table> = Vec::new();
+    let (mut platforms, mut tools): (Vec<Table>, Vec<Table>) = (Vec::new(), Vec::new());
     for (number, line) in text.split('\n').enumerate() {
         let number = number + 1;
         if line.chars().any(forbidden) {
@@ -678,9 +690,14 @@ fn read_project(raw: &[u8]) -> Step<(Vec<Binding>, Option<String>)> {
                 here = Here::Binding;
                 continue;
             }
-            "[[platform]]" | "[[tool]]" => {
-                others.push(Vec::new());
-                here = Here::Other;
+            "[[platform]]" => {
+                platforms.push(Vec::new());
+                here = Here::Platform;
+                continue;
+            }
+            "[[tool]]" => {
+                tools.push(Vec::new());
+                here = Here::Tool;
                 continue;
             }
             _ => {}
@@ -703,7 +720,8 @@ fn read_project(raw: &[u8]) -> Step<(Vec<Binding>, Option<String>)> {
             Here::Single("project") => project.as_mut(),
             Here::Single(_) => policy.as_mut(),
             Here::Binding => bindings.last_mut(),
-            Here::Other => others.last_mut(),
+            Here::Platform => platforms.last_mut(),
+            Here::Tool => tools.last_mut(),
         };
         match table {
             Some(t) if !t.iter().any(|(k, _)| k == key) => t.push((key.to_owned(), value)),
@@ -749,12 +767,26 @@ fn read_project(raw: &[u8]) -> Step<(Vec<Binding>, Option<String>)> {
             return bad(format!("two bindings are named {}", b.name));
         }
     }
+    let mut declared = Vec::new();
+    for table in tools {
+        let get = |k: &str| table.iter().find(|(key, _)| key == k).map(|(_, v)| v);
+        match (get("name"), get("constraint")) {
+            (Some(Toml::Text(name)), Some(Toml::Text(constraint))) => {
+                declared.push((name.clone(), constraint.clone()));
+            }
+            _ => return bad("a tool needs a name and a constraint, both text".into()),
+        }
+    }
     // The project's name selects a scoped criterion's patterns (decision 0048).
     let name = project.as_ref().and_then(|t| t.iter().find(|(k, _)| k == "name")).and_then(|(_, v)| match v {
         Toml::Text(n) => Some(n.clone()),
         _ => None,
     });
-    Ok((out, name))
+    Ok(Project {
+        bindings: out,
+        tools: declared,
+        name,
+    })
 }
 
 // Step 4. Files a binding claims.
@@ -1081,14 +1113,22 @@ impl Drop for Session {
     }
 }
 impl Session {
-    /// Start the binding's provider in `root`, say hello, and read its manifest.
-    fn open(input: &Input, binding: &Binding) -> Step<Session> {
+    /// Start the binding's provider in `root`, say hello, and read its manifest. What
+    /// that takes for granted in all its results is added to `granted` (decision 0093 rule 5).
+    fn open(input: &Input, binding: &Binding, granted: &mut Vec<Value>) -> Step<Session> {
         // Step 3 has made sure the site has this provider.
         let command = match input.provider(&binding.provider) {
             Some(p) => &p.command,
             None => return stop("no-provider", binding.provider.clone()),
         };
-        Self::open_command(input, command, &binding.provider, Some(&binding.provider))
+        let s = Self::open_command(input, command, &binding.provider, Some(&binding.provider))?;
+        let items = sort_set(strings(s.manifest.opt("trusted_base")).unwrap_or_default());
+        granted.push(json::object(vec![
+            ("binding", json::string(&binding.name)),
+            ("provider", json::string(&binding.provider)),
+            ("items", texts(&items)),
+        ]));
+        Ok(s)
     }
 
     fn open_command(input: &Input, command: &[String], subject: &str, expected_name: Option<&str>) -> Step<Self> {
@@ -1270,8 +1310,9 @@ fn consult(
     binding: &Binding,
     capability: &str,
     body: Value,
+    granted: &mut Vec<Value>,
 ) -> Step<(Value, Value)> {
-    let s = Session::open(input, binding)?;
+    let s = Session::open(input, binding, granted)?;
     asked_once(s, &binding.provider, capability, body)
 }
 
@@ -1304,8 +1345,9 @@ fn consult_and_keep(
     binding: &Binding,
     capability: &str,
     body: Value,
+    granted: &mut Vec<Value>,
 ) -> Step<(Value, Session)> {
-    let mut s = Session::open(input, binding)?;
+    let mut s = Session::open(input, binding, granted)?;
     match s.ask(capability, body) {
         Ok(body) => Ok((body, s)),
         Err(reason) => {
@@ -1333,6 +1375,8 @@ struct Obligations {
     not_checkable: Vec<String>,
     /// What each provider refused, with its own words for it (decision 0082 rule 1).
     refused: Vec<Value>,
+    /// Which tools the checks of a binding are not given, and why (decision 0092).
+    not_given: Vec<Value>,
     /// For the run command only (empty for `status`): the session of each
     /// binding that lists `obligation.check`, kept open, sorted by binding.
     kept: Vec<Kept>,
@@ -1470,25 +1514,78 @@ fn closure_of(files: &[(String, String)]) -> Value {
     set_digest(files.iter().map(one).collect())
 }
 
+/// The site's tools that a check of this binding is given, in the site's order: those
+/// the provider's manifest names, less each one that a constraint rules out, the
+/// provider's own or the project's (decision 0092). What did so goes to `ruled_out`.
+fn tools_given(
+    input: &Input,
+    binding: &str,
+    manifest: &Value,
+    declared: &[(String, String)],
+    ruled_out: &mut Vec<Value>,
+) -> Vec<Value> {
+    let mut given = Vec::new();
+    for tool in input.tools.array() {
+        let (name, version) = (tool.get("name").str(), tool.get("version").str());
+        let named = |t: &&Value| t.text("name") == Some(name);
+        let entries: Vec<&Value> = manifest.get("tools").array().iter().filter(named).collect();
+        if entries.is_empty() {
+            continue; // pinned for another provider, so it changes no key of this one
+        }
+        // A tool that stands in the project has no version of its own (decision 0088).
+        let provider = entries
+            .iter()
+            .filter(|t| t.opt("in_project").is_none())
+            .filter_map(|t| t.text("constraint"))
+            .map(|constraint| (constraint, "provider"));
+        let project = declared
+            .iter()
+            .filter(|(n, _)| n == name)
+            .map(|(_, constraint)| (constraint.as_str(), "project"));
+        let against: Vec<Value> = provider
+            .chain(project)
+            .filter(|(constraint, _)| !versions::accepts(constraint, version))
+            .map(|(constraint, by)| {
+                json::object(vec![
+                    ("binding", json::string(binding)),
+                    ("tool", json::string(name)),
+                    ("version", json::string(version)),
+                    ("constraint", json::string(constraint)),
+                    ("by", json::string(by)),
+                ])
+            })
+            .collect();
+        if against.is_empty() {
+            given.push(tool.clone());
+        }
+        ruled_out.extend(against);
+    }
+    given
+}
+
 /// Steps 5 and 6. With `keep` (the run command), the session of a binding
 /// that lists `obligation.check` stays open, and what each check is started
 /// with is kept; without it (the status command), every session is ended as
 /// soon as its answer is read, before the answer is judged.
 fn obligations(
     input: &Input,
-    bindings: &[Binding],
+    project: &Project,
     claims: &[(String, Vec<(String, String)>)],
     keep: bool,
+    granted: &mut Vec<Value>,
 ) -> Step<Obligations> {
     let mut out = Obligations {
         found: Vec::new(),
         listed: Vec::new(),
         not_checkable: Vec::new(),
         refused: Vec::new(),
+        not_given: Vec::new(),
         kept: Vec::new(),
         checks: Vec::new(),
     };
-    for binding in listing(bindings, "obligation.enumerate") {
+    // Planted defects whose check their own binding rejects: name, check, binding.
+    let mut without_check: Vec<(String, String, String)> = Vec::new();
+    for binding in listing(&project.bindings, "obligation.enumerate") {
         let files: &[(String, String)] = claims
             .iter()
             .find(|(n, _)| *n == binding.name)
@@ -1500,10 +1597,10 @@ fn obligations(
         ]);
         // A session kept here is closed when it is dropped, on every refusal below.
         let (answer, manifest, session) = if keep && binding.serves("obligation.check") {
-            let (answer, s) = consult_and_keep(input, binding, "obligation.enumerate", body)?;
+            let (answer, s) = consult_and_keep(input, binding, "obligation.enumerate", body, granted)?;
             (answer, s.manifest.clone(), Some(s))
         } else {
-            let (answer, manifest) = consult(input, binding, "obligation.enumerate", body)?;
+            let (answer, manifest) = consult(input, binding, "obligation.enumerate", body, granted)?;
             (answer, manifest, None)
         };
         let bad = |why: &str| stop("bad-answer", format!("binding {}: {why}", binding.name));
@@ -1526,6 +1623,12 @@ fn obligations(
         };
         if !items.iter().all(obligation_shaped) {
             return bad("an obligation does not have the shape the contract gives");
+        }
+        // Decision 0102.
+        let unclear = |o: &&Value| o.text("expect") != Some(if o.opt("defect_of").is_some() { "violated" } else { "holds" });
+        if let Some(o) = items.iter().find(unclear) {
+            let (name, expect) = (o.get("name").str(), o.get("expect").str());
+            return bad(&format!("{name} expects `{expect}`. It must be `violated` with a `defect_of`, and `holds` without one"));
         }
         let known: BTreeMap<&str, &str> = files
             .iter()
@@ -1558,32 +1661,26 @@ fn obligations(
                 return stop("unknown-file", o.get("name").str().to_owned());
             }
         }
+        // Decision 0102: a planted defect is of another obligation of this answer. If the
+        // answer rejects that one, the defect shows nothing.
+        let names: BTreeSet<&str> = items.iter().map(|o| o.get("name").str()).collect();
+        let rejected_names: BTreeSet<&str> = rejected.iter().map(|r| r.get("name").str()).collect();
+        for o in items {
+            let (name, by) = (o.get("name").str(), &binding.name);
+            let of = match o.text("defect_of") {
+                Some(of) if !names.contains(of) => of,
+                _ => continue,
+            };
+            if !rejected_names.contains(of) {
+                return stop("unknown-obligation", format!("{name} is a planted defect of {of}, and binding {by} gives no such check"));
+            }
+            without_check.push((name.to_owned(), of.to_owned(), by.clone()));
+        }
         let provider = input.provider(&binding.provider).map_or("", |p| &p.code);
-        // The site's tools that the provider's manifest names, in the site's order.
-        let named_tools: Vec<&str> = list(manifest.opt("tools"))
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|t| t.text("name"))
-            .collect();
-        let tools = Value::Array(
-            input
-                .tools
-                .array()
-                .iter()
-                .filter(|t| t.text("name").is_some_and(|n| named_tools.contains(&n)))
-                .cloned()
-                .collect(),
-        );
-        // The same tools, as a check is started with them: with their versions.
-        let tools_given = Value::Array(
-            input
-                .tools_given
-                .array()
-                .iter()
-                .filter(|tool| tool.text("name").is_some_and(|name| named_tools.contains(&name)))
-                .cloned()
-                .collect(),
-        );
+        // As a check is started with them, and without their versions, as a key holds them.
+        let given = tools_given(input, &binding.name, &manifest, &project.tools, &mut out.not_given);
+        let tools = Value::Array(given.iter().map(|t| fields_of(t, &["name", "digest"])).collect());
+        let given = Value::Array(given);
         let version = format!(
             "{}+{}+{}",
             manifest.get("version").str(),
@@ -1610,13 +1707,13 @@ fn obligations(
             } else {
                 closure_of(inputs)
             };
+            // A planted defect's key also says whose check it must break (decision 0102).
+            let mut question = vec![("binding", json::string(&binding.name)), ("name", json::string(name))];
+            question.extend(o.text("defect_of").map(|of| ("defect_of", json::string(of))));
             let preimage = json::object(vec![
                 (
                     "obligation",
-                    json::string(&canonical::identity(&json::object(vec![
-                        ("binding", json::string(&binding.name)),
-                        ("name", json::string(name)),
-                    ]))),
+                    json::string(&canonical::identity(&json::object(question))),
                 ),
                 ("kind", json::string("check")),
                 (
@@ -1648,7 +1745,7 @@ fn obligations(
                     name: name.to_owned(),
                     obligation: as_checked(o, &binding.name, inputs),
                     inputs: inputs.clone(),
-                    tools: tools_given.clone(),
+                    tools: given.clone(),
                     platform: input.platform_given.clone(),
                     preimage: preimage.clone(),
                 });
@@ -1692,6 +1789,31 @@ fn obligations(
                 session,
             });
         }
+    }
+    for (name, of, by) in &without_check {
+        if let Some((giver, _)) = out.listed.iter().find(|(_, given)| given == of) {
+            let why = format!("{name} is a planted defect of {of}, which binding {by} rejects and binding {giver} gives");
+            return stop("unknown-obligation", why);
+        }
+    }
+    // From one planted defect to the next, the names must come to a check (decision 0102).
+    let planted: BTreeMap<&str, &str> = out
+        .found
+        .iter()
+        .filter_map(|(name, o)| Some((name.as_str(), o.text("defect_of")?)))
+        .collect();
+    let mut settled: BTreeSet<&str> = BTreeSet::new();
+    for (first, _) in &out.found {
+        let mut walk = BTreeSet::new();
+        let mut name = first.as_str();
+        while let Some(next) = planted.get(name).filter(|_| !settled.contains(name)) {
+            if !walk.insert(name) {
+                let why = format!("following `defect_of` from {name} leads back to it, and never to a check");
+                return stop("unknown-obligation", why);
+            }
+            name = next;
+        }
+        settled.append(&mut walk);
     }
     out.listed
         .sort_by(|a, b| order(&a.0, &b.0).then_with(|| order(&a.1, &b.1)));
@@ -1805,6 +1927,7 @@ fn definitions(
     input: &Input,
     bindings: &[Binding],
     claims: &[(String, Vec<(String, String)>)],
+    granted: &mut Vec<Value>,
 ) -> Step<Option<Vec<IndexedDefinition>>> {
     let selected = listing(bindings, "definition.index");
     if selected.is_empty() {
@@ -1821,7 +1944,7 @@ fn definitions(
             ("binding", json::string(name)),
             ("files", file_refs(files)),
         ]);
-        let (answer, _) = consult(input, binding, "definition.index", request)?;
+        let (answer, _) = consult(input, binding, "definition.index", request, granted)?;
         let definitions =
             list(answer.opt("definitions")).filter(|items| items.iter().all(definition_shaped));
         let rejected = list(answer.opt("rejected"))
@@ -2009,6 +2132,7 @@ fn intents(
     listed: &[(String, String)],
     require_touches: bool,
     project_name: Option<&str>,
+    granted: &mut Vec<Value>,
 ) -> Step<Intents> {
     let mut answers: Vec<Value> = Vec::new();
     let mut authored = Vec::new();
@@ -2033,7 +2157,7 @@ fn intents(
             ("files", file_refs(files)),
             ("obligations", obligations.clone()),
         ]);
-        let (answer, _) = consult(input, binding, "intent.index", body)?;
+        let (answer, _) = consult(input, binding, "intent.index", body, granted)?;
         let rejected = match answer.opt("rejected") {
             None => Some(&[][..]),
             Some(r) => {
@@ -2544,6 +2668,8 @@ fn children_of(i: &Value) -> Vec<String> {
 struct Snapshot {
     not_served: Vec<(String, String)>,
     obligations: Obligations,
+    /// What each provider that was asked takes for granted in all its results (decision 0093).
+    granted: Vec<Value>,
     intents: Intents,
     touch_collisions: Option<Value>,
     read: Ledgers,
@@ -2568,7 +2694,8 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
         Ok(p) => p,
         Err(e) => return stop("unreadable-file", format!("{}: {e}", input.project)),
     };
-    let (bindings, project_name) = read_project(&project)?;
+    let project = read_project(&project)?;
+    let bindings = &project.bindings;
     // Step 3.
     let mut not_served: Vec<(String, String)> = bindings
         .iter()
@@ -2616,11 +2743,20 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
             }
         }
     }
-    let definitions = definitions(input, &bindings, &claims)?;
+    let mut granted = Vec::new();
+    let definitions = definitions(input, bindings, &claims, &mut granted)?;
     // Steps 5 and 6.
-    let mut obligations = obligations(input, &bindings, &claims, keep)?;
+    let mut obligations = obligations(input, &project, &claims, keep, &mut granted)?;
     // Step 7.
-    let intents = intents(input, &bindings, &claims, &obligations.listed, definitions.is_some(), project_name.as_deref())?;
+    let intents = intents(
+        input,
+        bindings,
+        &claims,
+        &obligations.listed,
+        definitions.is_some(),
+        project.name.as_deref(),
+        &mut granted,
+    )?;
     let touch_collisions = definitions.as_ref().map(|index| touch_report(index, &intents.touches));
     // Step 8.
     let read = ledgers(input)?;
@@ -2638,6 +2774,7 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
     policy_fields.extend(input.deferred_observation_source.iter().cloned()
         .map(|value| ("deferred_observation_source", value)));
     policy_fields.extend(input.non_vacuity.iter().cloned().map(|value| ("non_vacuity", value)));
+    policy_fields.extend(input.min_isolation.iter().cloned().map(|value| ("min_isolation", value)));
     let policy = json::object(policy_fields);
     // Step 10.
     let steps = steps_of(&read.entries);
@@ -2667,6 +2804,7 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
     Ok(Snapshot {
         not_served,
         obligations,
+        granted,
         intents,
         touch_collisions,
         read,
@@ -2821,6 +2959,7 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
     let Snapshot {
         not_served,
         obligations,
+        granted,
         intents,
         touch_collisions,
         read,
@@ -2904,6 +3043,8 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
         ("not_checkable", texts(&obligations.not_checkable)),
         ("not_checkable_why", canonical_set(&obligations.refused)),
         ("not_matched", canonical_set(&intents.missing)),
+        ("not_given", canonical_set(&obligations.not_given)),
+        ("trusted_base", canonical_set(&granted)),
         ("policy_not_applied", texts(&input.not_applied)),
         (
             "project_doubts",
@@ -3291,7 +3432,8 @@ mod run_input {
 
     /// What step 10 plans and what the counts of step 14 will be made from.
     pub(super) struct Plan {
-        /// Listed checks without a current verdict or unsupported reason.
+        /// Listed checks without a current verdict or unsupported reason, and those that passed below the
+        /// policy's isolation minimum (decision 0094 rule 6).
         pub(super) to_check: Vec<(String, String)>,
         /// Listed obligations whose current verdict can be reused.
         pub(super) reused: Vec<(String, String)>,
@@ -3331,8 +3473,9 @@ mod run_input {
     }
 
     /// Step 10 uses the statuses and reasons already judged by the status rules.
-    /// Both lists are sorted by binding and then name.
-    pub(super) fn plan(listed: &[(String, String)], not_checkable: &[String], report: &Value) -> Plan {
+    /// Both lists are sorted by binding and then name. `minimum` is the rank of the
+    /// policy's isolation minimum: a pass below it is no current verdict.
+    pub(super) fn plan(listed: &[(String, String)], not_checkable: &[String], report: &Value, minimum: usize) -> Plan {
         let mut sorted = listed.to_vec();
         sorted.sort_by(|a, b| order(&a.0, &b.0).then_with(|| order(&a.1, &b.1)));
         let mut plan = Plan {
@@ -3349,7 +3492,9 @@ mod run_input {
                 plan.to_check.push((binding, name));
                 continue;
             }
+            let isolated = crate::status::isolation_rank(item.and_then(|item| item.opt("isolation")));
             match item.and_then(|item| item.text("status")) {
+                Some("passed") if isolated < minimum => plan.to_check.push((binding, name)),
                 Some("passed" | "failed" | "conflict") => plan.reused.push((binding, name)),
                 Some("unknown") if item.and_then(|item| item.text("reason")) == Some("unsupported") => {
                     plan.known_unsupported += 1;
@@ -3382,6 +3527,7 @@ mod run_input {
             &snapshot.obligations.listed,
             &snapshot.obligations.not_checkable,
             &snapshot.report,
+            crate::status::isolation_rank(input.status.min_isolation.as_ref()),
         );
         Ok((input, snapshot, plan, reader))
     }
@@ -3463,6 +3609,12 @@ mod run_input {
         pub(super) runs: usize,
     }
 
+    /// What a final may state beside its verdict that its evidence keeps word for word: how
+    /// far it looked and what it takes for granted (decisions 0080 and 0093).
+    const STATED: [&str; 2] = ["reach", "trusted_base"];
+    /// Those of them that a final states, each with its name.
+    type Stated = Vec<(&'static str, Value)>;
+
     /// What one answer to a check gives.
     #[derive(Debug)]
     pub(super) enum Answer {
@@ -3476,10 +3628,10 @@ mod run_input {
         /// `strength` as the provider gave it (null when it gave none). For
         /// `passed` and `failed`, `host::final_verdict` has bounded it by the
         /// manifest's class and rank; step 13 records it with the verdict.
-        /// `reach` is the final's own, as given (decision 0080). `said` is the
+        /// `stated` is what it states of [`STATED`], as given. `said` is the
         /// final's `reason` as the provider wrote it, where it gives no verdict
         /// (decision 0082 rule 3).
-        Verdict { verdict: String, strength: Value, reach: Option<Value>, reason: Option<String>, said: Option<String> },
+        Verdict { verdict: String, strength: Value, stated: Stated, reason: Option<String>, said: Option<String> },
         /// The check ends with no verdict, and is counted as `refused`.
         Refused(&'static str),
     }
@@ -3492,11 +3644,11 @@ mod run_input {
                     Answer::Run { number: b, run_key: l, run: s },
                 ) => a == b && k == l && json::encode(r) == json::encode(s),
                 (
-                    Answer::Verdict { verdict: a, strength: s, reach: p, reason: x, said: v },
-                    Answer::Verdict { verdict: b, strength: t, reach: q, reason: y, said: w },
+                    Answer::Verdict { verdict: a, strength: s, stated: p, reason: x, said: v },
+                    Answer::Verdict { verdict: b, strength: t, stated: q, reason: y, said: w },
                 ) => {
-                    let same = |c: &Option<Value>, d: &Option<Value>| c.as_ref().map(json::encode) == d.as_ref().map(json::encode);
-                    a == b && x == y && v == w && json::encode(s) == json::encode(t) && same(p, q)
+                    let text = |stated: &Stated| json::encode(&json::object(stated.clone()));
+                    a == b && x == y && v == w && json::encode(s) == json::encode(t) && text(p) == text(q)
                 }
                 (Answer::Refused(a), Answer::Refused(b)) => a == b,
                 _ => false,
@@ -3551,7 +3703,7 @@ mod run_input {
                         said: f.text("reason").filter(|_| verdict != "passed" && verdict != "failed").map(str::to_owned),
                         verdict,
                         strength: f.opt("strength").cloned().unwrap_or(Value::Null),
-                        reach: f.opt("reach").cloned(),
+                        stated: STATED.iter().filter_map(|k| Some((*k, f.opt(k)?.clone()))).collect(),
                     },
                     Err(reason) => Answer::Refused(reason),
                 })
@@ -3691,11 +3843,11 @@ mod run_input {
     #[derive(Debug)]
     pub(super) enum Ended {
         /// A verdict, from the provider's `final` or from the executor, with
-        /// the final's strength as the rules accepted it (null otherwise), the
-        /// reach it states and its own words for giving no verdict (`said`).
+        /// the final's strength as the rules accepted it (null otherwise), what
+        /// it states of [`STATED`] and its own words for giving no verdict (`said`).
         /// `reason` is why there is none: the host's own (`by_host`), or that of
         /// a provider that does not support the check (decision 0042).
-        Verdict { verdict: String, strength: Value, reach: Option<Value>, reason: Option<String>, said: Option<String> },
+        Verdict { verdict: String, strength: Value, stated: Stated, reason: Option<String>, said: Option<String> },
         /// No verdict: counted as `refused`.
         Refused(&'static str),
     }
@@ -3703,7 +3855,7 @@ mod run_input {
         /// An ending no final gave, with the host's reason if it has one.
         fn by_host(verdict: &str, reason: Option<&str>) -> Ended {
             let reason = reason.map(str::to_owned);
-            Ended::Verdict { verdict: verdict.to_owned(), strength: Value::Null, reach: None, reason, said: None }
+            Ended::Verdict { verdict: verdict.to_owned(), strength: Value::Null, stated: vec![], reason, said: None }
         }
     }
 
@@ -3714,6 +3866,9 @@ mod run_input {
         /// How many runs were handed to the executor.
         pub(super) runs: usize,
         pub(super) receipts: Vec<Value>,
+        /// The rank of the weakest word that a report of its runs gives about their isolation:
+        /// a check is kept apart only as far as that (decision 0094 rule 3).
+        pub(super) isolation: usize,
         pub(super) ended: Ended,
     }
 
@@ -3734,7 +3889,7 @@ mod run_input {
     fn settle(answer: Answer, plan: usize, lane: usize, check: Check, ended: &mut Endings) -> Option<Open> {
         let how = match answer {
             Answer::Run { number, run_key, run } => return Some(Open { plan, lane, check, number, run_key, run }),
-            Answer::Verdict { verdict, strength, reach, reason, said } => Ended::Verdict { verdict, strength, reach, reason, said },
+            Answer::Verdict { verdict, strength, stated, reason, said } => Ended::Verdict { verdict, strength, stated, reason, said },
             Answer::Refused(reason) => Ended::Refused(reason),
         };
         ended[plan] = Some((how, check.runs));
@@ -3764,6 +3919,7 @@ mod run_input {
         let session_broke = |reason| Stop { reason, detail: "a session broke during the checks".to_owned() };
         let mut ended: Vec<Option<(Ended, usize)>> = to_check.iter().map(|_| None).collect();
         let mut receipts = vec![Vec::new(); to_check.len()];
+        let mut isolated = vec![Vec::new(); to_check.len()];
         let mut open: Vec<Open> = Vec::new();
         for (i, (binding, name)) in to_check.iter().enumerate() {
             let lane = lanes.iter().position(|l| &l.binding == binding);
@@ -3835,7 +3991,11 @@ mod run_input {
                 if let Some(identity) = report.opt("captured_output").and_then(|output| output.text("identity")) {
                     fields.push(("output", json::string(identity)));
                 }
+                if let Some(status @ Value::Number(_)) = report.opt("exit_status") {
+                    fields.push(("exit_status", status.clone()));
+                }
                 let receipt = json::object(fields);
+                isolated[o.plan].push(crate::status::isolation_rank(report.opt("isolation")));
                 let channel = &mut *lanes[o.lane].channel;
                 pass_back(channel, &mut o.check, o.number, report).map_err(session_broke)?;
                 receipts[o.plan].push(receipt);
@@ -3847,9 +4007,10 @@ mod run_input {
         Ok(to_check
             .iter()
             .zip(ended)
-            .zip(receipts)
-            .map(|(((binding, name), e), receipts)| {
-                e.map(|(ended, runs)| Finished { binding: binding.clone(), name: name.clone(), runs, receipts, ended })
+            .zip(receipts.into_iter().zip(isolated))
+            .map(|(((binding, name), e), (receipts, isolated))| {
+                let isolation = isolated.into_iter().min().unwrap_or(0);
+                e.map(|(ended, runs)| Finished { binding: binding.clone(), name: name.clone(), runs, receipts, isolation, ended })
             })
             .collect())
     }
@@ -4166,7 +4327,7 @@ mod run_input {
         let mut bodies = Vec::new();
         for f in finished.iter_mut() {
             let (kind, extra) = match &f.ended {
-                Ended::Verdict { verdict, strength, reach, .. } if verdict == "passed" || verdict == "failed" => {
+                Ended::Verdict { verdict, strength, stated, .. } if verdict == "passed" || verdict == "failed" => {
                     let Some(level) = level_of(strength) else {
                         f.ended = Ended::by_host("error", None);
                         continue;
@@ -4176,7 +4337,8 @@ mod run_input {
                         ("strength", strength.clone()),
                         ("level", json::string(level)),
                     ];
-                    fields.extend(reach.clone().map(|reach| ("reach", reach)));
+                    fields.extend(stated.iter().cloned());
+                    fields.push(("isolation", json::string(crate::status::ISOLATION[f.isolation])));
                     fields.push(("runs", Value::Array(f.receipts.clone())));
                     ("evidence", fields)
                 }
@@ -4409,10 +4571,14 @@ mod run_input {
         Ok(assignments)
     }
 
-    fn sample_result(body: &Value, assignments: &BTreeMap<String, String>) -> Option<Value> {
+    /// The result of a sample that this evidence is, if it was booked as one. What a sample is taken for includes
+    /// the policy's isolation minimum, so a pass below it is none. A failure is one (decision 0094 rule 7).
+    fn sample_result(body: &Value, assignments: &BTreeMap<String, String>, minimum: usize) -> Option<Value> {
         let assignment = assignments.get(body.text("obligation")?)?;
         let runs = body.opt("runs")?;
-        if runs.array().is_empty() {
+        let verdict = body.text("verdict")?;
+        let counts = verdict == "failed" || crate::status::isolation_rank(body.opt("isolation")) >= minimum;
+        if runs.array().is_empty() || !counts {
             return None;
         }
         let receipt = canonical::identity(&json::object(vec![
@@ -4423,7 +4589,7 @@ mod run_input {
             ("assignment", json::string(assignment)),
             ("writer", json::string(body.text("writer")?)),
             ("receipt", json::string(&receipt)),
-            ("verdict", json::string(body.text("verdict")?)),
+            ("verdict", json::string(verdict)),
         ]))
     }
 
@@ -4478,8 +4644,9 @@ mod run_input {
             return stop("teardown", detail);
         }
         let mut bodies = Vec::new();
+        let minimum = crate::status::isolation_rank(input.min_isolation.as_ref());
         for (kind, body) in records(&mut finished, checks, &input.platform, &input.writer, identity_of) {
-            let sample = (kind == "evidence").then(|| sample_result(&body, &assignments)).flatten();
+            let sample = (kind == "evidence").then(|| sample_result(&body, &assignments, minimum)).flatten();
             bodies.push((kind, body));
             if let Some(sample) = sample {
                 bodies.push(("sample-result", sample));
@@ -4700,16 +4867,16 @@ mod run_input {
                 ("key", json::string(A)),
                 ("report", json::string(B)),
             ]);
-            Finished { binding: "t".to_owned(), name: name.to_owned(), runs: 1, receipts: vec![receipt], ended: e }
+            Finished { binding: "t".to_owned(), name: name.to_owned(), runs: 1, receipts: vec![receipt], isolation: 1, ended: e }
         }
         fn verdict(v: &str, strength: Value) -> Ended {
-            Ended::Verdict { verdict: v.to_owned(), strength, reach: None, reason: None, said: None }
+            Ended::Verdict { verdict: v.to_owned(), strength, stated: vec![], reason: None, said: None }
         }
         /// What a provider's own final leaves that gives no verdict.
         fn said(v: &str, words: Option<&str>) -> Ended {
             let words = words.map(str::to_owned);
             let reason = words.clone().filter(|w| v == "unsupported" && crate::status::is_reason(w));
-            Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reach: None, reason, said: words }
+            Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, stated: vec![], reason, said: words }
         }
         /// Decisions 0080 and 0082 rule 3. The kit judges the same through whole runs; here each ending stands alone.
         #[test]
@@ -4834,8 +5001,9 @@ mod run_input {
             let fields: Vec<&str> = first.object().iter().map(|(k, _)| k.as_str()).collect();
             assert_eq!(
                 fields,
-                ["obligation", "preimage", "core_key", "platform", "writer", "verdict", "strength", "level", "runs"]
+                ["obligation", "preimage", "core_key", "platform", "writer", "verdict", "strength", "level", "isolation", "runs"]
             );
+            assert_eq!(first.text("isolation"), Some("best-effort"));
             assert_eq!(json::encode(first.get("runs")), json::encode(&Value::Array(finished[0].receipts.clone())));
             // Nothing else changed its verdict.
             let left: Vec<&str> = finished.iter().map(verdict_of).collect();
@@ -5670,7 +5838,7 @@ mod run_input {
             let strength = v(r#"{"class":"model","rank":"bounded"}"#);
             assert_eq!(
                 answer(&mut ch, &mut check, Path::new(".")),
-                Ok(Answer::Verdict { verdict: "passed".into(), strength, reach: None, reason: None, said: None })
+                Ok(Answer::Verdict { verdict: "passed".into(), strength, stated: vec![], reason: None, said: None })
             );
         }
 
@@ -5706,12 +5874,13 @@ mod run_input {
             let error = r#"{"final":{"verdict":"error"}}"#;
             assert_eq!(
                 after_one_run(error),
-                Ok(Answer::Verdict { verdict: "error".into(), strength: Value::Null, reach: None, reason: None, said: None })
+                Ok(Answer::Verdict { verdict: "error".into(), strength: Value::Null, stated: vec![], reason: None, said: None })
             );
-            // How far the search looked is kept word for word.
-            let looked = r#"{"final":{"verdict":"failed","strength":{"class":"model","rank":"sampled"},"reach":{"finished":false,"stated":{"n":3}}}}"#;
-            match after_one_run(looked) {
-                Ok(Answer::Verdict { reach: Some(reach), .. }) => assert_eq!(json::encode(&reach), r#"{"finished":false,"stated":{"n":3}}"#),
+            // How far the search looked and what the result takes for granted are kept word for word.
+            let given = r#""reach":{"finished":false,"stated":{"n":3}},"trusted_base":["b","a","b"]"#;
+            let looked = format!(r#"{{"final":{{"verdict":"failed","strength":{{"class":"model","rank":"sampled"}},{given}}}}}"#);
+            match after_one_run(&looked) {
+                Ok(Answer::Verdict { stated, .. }) => assert_eq!(json::encode(&json::object(stated)), format!("{{{given}}}")),
                 other => panic!("{other:?}"),
             }
         }
@@ -6333,7 +6502,7 @@ mod run_input {
         fn executor_manifest() -> String {
             let echo = json::encode(&json::string(crate::wire::ECHO));
             format!(
-                r#"{{"type":"manifest","echo":{echo},"manifest":{{"name":"x","version":"1","protocol":"0.2","capabilities":[{{"capability":"run.submit"}}],"tools":[],"x-run-submit-store":"store-1"}}}}"#
+                r#"{{"type":"manifest","echo":{echo},"manifest":{{"name":"x","version":"1","protocol":"0.2","capabilities":[{{"capability":"run.submit"}}],"tools":[],"trusted_base":[],"x-run-submit-store":"store-1"}}}}"#
             ) + "\n"
         }
 
@@ -6460,9 +6629,11 @@ mod run_input {
                     listed: vec![],
                     not_checkable: vec![],
                     refused: vec![],
+                    not_given: vec![],
                     kept: vec![],
                     checks: vec![],
                 },
+                granted: vec![],
                 intents: Intents {
                     judged: vec![],
                     touches: BTreeMap::new(),
@@ -6541,7 +6712,7 @@ mod run_input {
         #[test]
         fn nothing_listed_plans_nothing() {
             // As in the cases where the executor is sent nothing.
-            let p = plan(&[], &[], &report(&[]));
+            let p = plan(&[], &[], &report(&[]), 0);
             assert!(p.to_check.is_empty() && p.reused.is_empty());
             assert_eq!((p.obligations, p.not_checkable), (0, 0));
         }
@@ -6563,7 +6734,7 @@ mod run_input {
                 ("o4", "unknown"),
                 ("o9", "unknown"),
             ]);
-            let p = plan(&listed, &["o5".to_owned()], &r);
+            let p = plan(&listed, &["o5".to_owned()], &r, 0);
             assert_eq!(p.reused, vec![pair("t.check", "o1"), pair("t.check", "o2"), pair("t.check", "o3")]);
             // Sorted by binding, then name; o5, absent from the report, is no current result.
             assert_eq!(p.to_check, vec![pair("b", "o9"), pair("t.check", "o4"), pair("t.check", "o5")]);
@@ -6572,13 +6743,40 @@ mod run_input {
             assert_eq!((p.obligations, p.not_checkable), (6, 1));
         }
 
+        /// Decision 0094: a failure and a conflict count, however their runs were isolated.
+        #[test]
+        fn a_pass_below_the_isolation_minimum_is_checked_again() {
+            let results = [
+                ("o1", "passed", None),
+                ("o2", "passed", Some("none")),
+                ("o3", "passed", Some("best-effort")),
+                ("o4", "passed", Some("enforced")),
+                ("o5", "failed", Some("none")),
+                ("o6", "conflict", Some("none")),
+            ];
+            let obligations = results
+                .iter()
+                .map(|(name, status, isolation)| {
+                    let mut item = vec![("status", json::string(status))];
+                    item.extend(isolation.map(|word| ("isolation", json::string(word))));
+                    (name.to_string(), json::object(item))
+                })
+                .collect();
+            let report = json::object(vec![("obligations", Value::Object(obligations))]);
+            let listed: Vec<_> = results.iter().map(|(name, ..)| pair("t", name)).collect();
+            let checked = |minimum| plan(&listed, &[], &report, minimum).to_check;
+            assert_eq!(checked(0), vec![]);
+            assert_eq!(checked(1), vec![pair("t", "o1"), pair("t", "o2")]);
+            assert_eq!(checked(2), vec![pair("t", "o1"), pair("t", "o2"), pair("t", "o3")]);
+        }
+
         #[test]
         fn a_planted_selection_is_caught() {
             // Two wrong readings of "current": only `passed`, or anything not
             // `failed`. Each misplaces an obligation the test above places.
             let r = report(&[("o1", "passed"), ("o2", "failed"), ("o3", "conflict"), ("o4", "unknown")]);
             let listed = [pair("t", "o1"), pair("t", "o2"), pair("t", "o3"), pair("t", "o4")];
-            let right = plan(&listed, &[], &r).to_check;
+            let right = plan(&listed, &[], &r, 0).to_check;
             let only_passed: Vec<_> = listed
                 .iter()
                 .filter(|(_, n)| r.get("obligations").get(n).text("status") != Some("passed"))
@@ -6644,7 +6842,7 @@ mod run_input {
             ]);
             let report = status::run(&judged).unwrap().pop().unwrap();
             assert_eq!(report.get("obligations").get("o1").text("status"), Some("unknown"));
-            let p = plan(&[pair("t", "o2"), pair("t", "o1")], &[], &report);
+            let p = plan(&[pair("t", "o2"), pair("t", "o1")], &[], &report, 0);
             assert_eq!(p.to_check, vec![pair("t", "o1"), pair("t", "o2")]);
             assert!(p.reused.is_empty());
         }
@@ -6744,7 +6942,7 @@ mod run_input {
             assert_eq!(status_of("o1").as_deref(), Some("unknown"));
             // o2 is listed and rejected; o7 is rejected only.
             let not_checkable = ["o2".to_owned(), "o7".to_owned()];
-            let p = plan(&[pair("t", "o2"), pair("t", "o1")], &not_checkable, &report);
+            let p = plan(&[pair("t", "o2"), pair("t", "o1")], &not_checkable, &report, 0);
             assert_eq!(p.reused, vec![pair("t", "o2")]);
             assert_eq!(p.to_check, vec![pair("t", "o1")]);
             assert!(!p.to_check.iter().chain(&p.reused).any(|(_, n)| n == "o7"));
@@ -6753,7 +6951,7 @@ mod run_input {
             let empty = status::run(&scenario(vec![("o2", Value::Object(vec![]))], vec![])).unwrap()
                 .pop()
                 .unwrap();
-            let p = plan(&[pair("t", "o2")], &not_checkable, &empty);
+            let p = plan(&[pair("t", "o2")], &not_checkable, &empty, 0);
             assert_eq!(p.to_check, vec![pair("t", "o2")]);
         }
     }
@@ -6779,7 +6977,7 @@ mod run_input {
                 ("kind", json::string("model")),
                 ("specified_by", Value::Array(vec![json::string("spec/a.tla")])),
                 ("targets", Value::Array(vec![])),
-                ("expect", json::string("holds")),
+                ("expect", json::string("violated")),
                 ("config", json::object(vec![("depth", Value::Number(3))])),
                 ("defect_of", json::string("o0")),
                 ("inputs", Value::Array(vec![json::string("spec/a.tla")])),

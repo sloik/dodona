@@ -34,7 +34,8 @@ APPLIED = {("policy",), ("reference",), ("required", "intents"), ("gates", "min_
            ("separation", "floor", "confirm-baseline", "level"), ("separation", "floor", "match-check", "level"),
            ("separation", "floor", "grant-amendment", "level"),
            ("separation", "floor", "close-deferred", "level"), ("separation", "floor", "close-deferred", "source"),
-           ("separation", "floor", "change-policy", "level"), ("separation", "floor", "change-policy", "source"), ("minimum", "non_vacuity")}
+           ("separation", "floor", "change-policy", "level"), ("separation", "floor", "change-policy", "source"),
+           ("minimum", "non_vacuity"), ("minimum", "isolation")}
 SOURCES = {"close-deferred": "deferred_observation_source", "change-policy": "change_policy_source"}
 
 
@@ -93,6 +94,9 @@ def reduce(policy: dict) -> dict:
     minimum = policy.get("minimum", {})
     if "non_vacuity" in minimum:
         result["non_vacuity"] = minimum["non_vacuity"]
+    # Decision 0094 rule 5 reads the isolation minimum in the same way; absent, it asks for nothing.
+    if "isolation" in minimum:
+        result["min_isolation"] = minimum["isolation"]
     return result
 
 
@@ -157,9 +161,15 @@ def self_test() -> list[str]:
         projected = reduce(stated)
         if (projected.get("non_vacuity"), projected["not_applied"]) != (value, []):
             problems.append(f"minimum.non_vacuity={value} is not applied")
-    sibling = {"policy": "0.2", "minimum": {"non_vacuity": True, "isolation": "enforced"}}
+    for word in ("enforced", "best-effort", "none"):
+        stated = {"policy": "0.2", "minimum": {"isolation": word}}
+        validate(stated)
+        projected = reduce(stated)
+        if (projected.get("min_isolation"), projected["not_applied"]) != (word, []):
+            problems.append(f"minimum.isolation={word} is not applied")
+    sibling = {"policy": "0.2", "minimum": {"non_vacuity": True, "isolation": "enforced", "strength_rank": "bounded"}}
     validate(sibling)
-    if reduce(sibling)["not_applied"] != ["minimum.isolation"]:
+    if reduce(sibling)["not_applied"] != ["minimum.strength_rank"]:
         problems.append("a minimum no rule reads, beside non_vacuity, is not named as not applied")
     # Written out, not read from FLOOR_DEFAULTS: what this tool fills in overrides the kernels' own defaults.
     if reduce({"policy": "0.2"}) != {"required": [], "min_hard_gates": 1, "not_applied": [], "reference": "main",

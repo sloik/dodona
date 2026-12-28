@@ -149,13 +149,22 @@ pub fn parse(bytes: &[u8]) -> Result<Value, &'static str> {
 }
 
 /// One JSON text read strictly, nested no deeper than `limit`. The text is read
-/// whole and without recursion, and its other refusals come first, in the order
-/// they occur in it; only then is a text deeper than `limit` refused as
-/// `too-deep`. Nothing below `limit` is kept, so a value too deep is never built.
+/// whole and without recursion. Bytes that are not UTF-8 and a text that is not
+/// JSON are `not-json`, whatever else is wrong with them. Then the first fault in
+/// reading order counts, and only then is a text deeper than `limit` refused as
+/// `too-deep` (protocol/canonical-encoding.md, rule 10). Nothing below `limit` is
+/// kept, so a value too deep is never built.
 pub fn parse_within(bytes: &[u8], limit: usize) -> Result<Value, &'static str> {
-    let s = std::str::from_utf8(bytes).map_err(|_| "invalid-string")?;
-    let mut p = Parser { s, pos: 0 };
+    let s = std::str::from_utf8(bytes).map_err(|_| "not-json")?;
+    let mut p = Parser {
+        s,
+        pos: 0,
+        fault: None,
+    };
     let (v, deepest) = p.read(limit)?;
+    if let Some(reason) = p.fault {
+        return Err(reason);
+    }
     if deepest > limit {
         return Err("too-deep");
     }
@@ -177,8 +186,14 @@ enum Open {
 struct Parser<'a> {
     s: &'a str,
     pos: usize,
+    /// The first fault of a text that is JSON so far. Reading goes on after it,
+    /// because the text can still turn out not to be JSON.
+    fault: Option<&'static str>,
 }
 impl Parser<'_> {
+    fn note(&mut self, reason: &'static str) {
+        self.fault.get_or_insert(reason);
+    }
     fn peek(&self) -> Option<u8> {
         self.s.as_bytes().get(self.pos).copied()
     }
@@ -275,14 +290,14 @@ impl Parser<'_> {
         }
     }
     /// An object's key and the colon after it. A key seen before in the same
-    /// object is refused.
+    /// object is a fault where it is written again, before its value.
     fn key(&mut self, keys: &mut HashSet<String>) -> Result<String, &'static str> {
         if self.peek() != Some(b'"') {
             return Err("not-json");
         }
         let k = self.string()?;
         if !keys.insert(k.clone()) {
-            return Err("duplicate-key");
+            self.note("duplicate-key");
         }
         self.ws();
         if !self.take(b':') {
@@ -329,20 +344,23 @@ impl Parser<'_> {
                         b't' => out.push('\t'),
                         b'u' => {
                             let mut n = self.hex()?;
-                            if (0xd800..=0xdbff).contains(&n) {
-                                if !self.s[self.pos..].starts_with("\\u") {
-                                    return Err("invalid-string");
-                                }
+                            if (0xd800..=0xdbff).contains(&n)
+                                && self.s[self.pos..].starts_with("\\u")
+                            {
+                                let after = self.pos;
                                 self.pos += 2;
                                 let low = self.hex()?;
-                                if !(0xdc00..=0xdfff).contains(&low) {
-                                    return Err("invalid-string");
+                                if (0xdc00..=0xdfff).contains(&low) {
+                                    n = 0x10000 + ((n - 0xd800) << 10) + (low - 0xdc00);
+                                } else {
+                                    self.pos = after; // no pair: the next escape stands for itself
                                 }
-                                n = 0x10000 + ((n - 0xd800) << 10) + (low - 0xdc00);
-                            } else if (0xdc00..=0xdfff).contains(&n) {
-                                return Err("invalid-string");
                             }
-                            out.push(char::from_u32(n).ok_or("invalid-string")?);
+                            // What is no character now is half of a pair.
+                            out.push(char::from_u32(n).unwrap_or_else(|| {
+                                self.note("invalid-string");
+                                '\u{fffd}'
+                            }));
                         }
                         _ => return Err("not-json"),
                     }
@@ -393,14 +411,14 @@ impl Parser<'_> {
             }
         }
         if fractional {
-            return Err("not-an-integer");
+            self.note("not-an-integer");
+            return Ok(Value::Number(0));
         }
-        let n = self.s[start..integer_end]
-            .parse::<i64>()
-            .map_err(|_| "integer-out-of-range")?;
-        if n.unsigned_abs() > 9007199254740991 {
-            return Err("integer-out-of-range");
-        }
+        let n = self.s[start..integer_end].parse::<i64>().ok();
+        let Some(n) = n.filter(|n| n.unsigned_abs() <= 9007199254740991) else {
+            self.note("integer-out-of-range");
+            return Ok(Value::Number(0));
+        };
         Ok(Value::Number(n))
     }
 }
@@ -415,9 +433,22 @@ mod tests {
             ("9007199254740992", "integer-out-of-range"),
             ("{\"x\":1,\"x\":2}", "duplicate-key"),
             ("\"\\ud800\"", "invalid-string"),
+            // Not JSON, whatever was wrong before (issue 530).
+            ("[1.5,tru]", "not-json"),
+            ("[1.5] x", "not-json"),
+            (r#"{"a":1,"a":2"#, "not-json"),
+            (r#"["\ud83d"#, "not-json"),
+            (r#"["\ud83d\u12g4"]"#, "not-json"),
+            // Otherwise the first fault in reading order.
+            (r#"{"a":1,"a":1.5}"#, "duplicate-key"),
+            (r#"{"a":1.5,"a":1}"#, "not-an-integer"),
+            (r#"["\ud83d",1.5]"#, "invalid-string"),
+            (r#"["\ud83d\ud83d\ude00"]"#, "invalid-string"),
+            ("[9007199254740992,1.5]", "integer-out-of-range"),
         ] {
-            assert_eq!(parse(s.as_bytes()).unwrap_err(), r);
+            assert_eq!(parse(s.as_bytes()).unwrap_err(), r, "{s}");
         }
+        assert_eq!(parse(b"{\"a\":1,\"a\":\"\xff\"}").unwrap_err(), "not-json");
     }
     #[test]
     fn fields() {

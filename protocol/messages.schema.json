@@ -284,7 +284,7 @@
         },
         "defect_of": {
           "$ref": "common.schema.json#/$defs/name",
-          "description": "For a planted defect: the name, in the same binding, of the obligation whose check it must break. Present exactly when expect is violated. Its config describes the defect and its inputs are the original files; the run plants it, and no mutated copy is staged as an input. Passed only when a completed check finds the violation it names; a completed check that does not find it is failed, not error."
+          "description": "For a planted defect: the name, in the same binding, of the obligation whose check it must break. Present exactly when expect is violated. That is another obligation of the same answer, or one that the answer rejects, and from one planted defect to the next the names lead to a check. Anything else is refused as unknown-obligation (decision 0102). It counts in the key. Its config describes the defect and its inputs are the original files; the run plants it, and no mutated copy is staged as an input. Passed only when a completed check finds the violation it names; a completed check that does not find it is failed, not error."
         },
         "config": {
           "type": "object",
@@ -376,7 +376,7 @@
         },
         "defect_of": {
           "$ref": "common.schema.json#/$defs/name",
-          "description": "For a planted defect: the name, in the same binding, of the obligation whose check it must break. Present exactly when expect is violated. Its config describes the defect and its inputs are the original files; the run plants it, and no mutated copy is staged as an input. Passed only when a completed check finds the violation it names; a completed check that does not find it is failed, not error."
+          "description": "For a planted defect: the name, in the same binding, of the obligation whose check it must break. Present exactly when expect is violated. That is another obligation of the same answer, or one that the answer rejects, and from one planted defect to the next the names lead to a check. Anything else is refused as unknown-obligation (decision 0102). It counts in the key. Its config describes the defect and its inputs are the original files; the run plants it, and no mutated copy is staged as an input. Passed only when a completed check finds the violation it names; a completed check that does not find it is failed, not error."
         }
       }
     },
@@ -603,11 +603,8 @@
           "description": "For error and unsupported: why, as a stable machine-readable value. Not a closed list: see the provider guide registry."
         },
         "trusted_base": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Assumptions specific to this result, such as axioms a proof used."
+          "$ref": "common.schema.json#/$defs/trusted_base",
+          "description": "What this result takes for granted beyond what its provider always does (decision 0093), such as axioms a proof used. An empty list says that there is nothing. Leaving it out says nothing."
         },
         "summary": {
           "type": "object",
@@ -670,11 +667,8 @@
           "description": "For error and unsupported: why, as a stable machine-readable value. Not a closed list: see the provider guide registry."
         },
         "trusted_base": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Assumptions specific to this result, such as axioms a proof used."
+          "$ref": "common.schema.json#/$defs/trusted_base",
+          "description": "What this result takes for granted beyond what its provider always does (decision 0093), such as axioms a proof used. An empty list says that there is nothing. Leaving it out says nothing."
         },
         "summary": {
           "type": "object",

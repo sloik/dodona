@@ -24,7 +24,7 @@ Stage-0 helpers ([decision 0023](../decisions/0023-stage-0-checks-run-in-ci-with
 | [host.py](host.py) | Runs this project's checks through a provider, an executor and a kernel, in three steps |
 | [intents.py](intents.py) | Reads the intent files one way only, and writes each one's criteria table |
 | [keep.py](keep.py) | Moves what one model run keeps for the next, and reports about reuse |
-| [kernel_differential.py](kernel_differential.py) | Compares two kernels on inputs the conformance kit does not contain |
+| [kernel_differential.py](kernel_differential.py) | Compares two kernels on inputs the conformance kit does not contain, and how they read a text with the reference as well |
 | [kit_adequacy.py](kit_adequacy.py) | Plants each listed defect in the first kernel and requires the kit to reject it; its `unit_defects` are planted for the unit test each names and counted separately |
 | [recover_plant_batches.py](recover_plant_batches.py) | Recovers owned workspaces left by stopped mutation batches |
 | [ledger.py](ledger.py) | Reads and writes the reference ledger format |
@@ -48,9 +48,10 @@ Stage-0 helpers ([decision 0023](../decisions/0023-stage-0-checks-run-in-ci-with
 | [run_status_cases.py](run_status_cases.py) | Judges a project's status against scripted providers and the reference report |
 | [run_vectors.py](run_vectors.py) | Judges a kernel against the canonical-encoding vectors |
 | [sessions.py](sessions.py) | Reads from the commits which sessions did the work that an entry judges. `confirm.py` and `check_docs.py` use it, and [records/sessions.toml](../records/sessions.toml) says which lines of a commit message name a session |
-| [status.py](status.py) | Reports this project's status. Supply `--as-of` as a UTC second to judge deferred deadlines. With `--from-native-report`, lists each effective criterion without current evidence |
+| [status.py](status.py) | Reports this project's status. Supply `--as-of` as a UTC second to judge deferred deadlines. With `--from-native-report`, lists each effective criterion without current evidence, and the tools that no check was given. It is a stage-0 helper whose keys hold every pinned tool, so it reports nothing where a constraint rules one out ([decision 0092](../decisions/0092-a-tool-in-a-version-that-was-ruled-out-is-not-given-to-a-check.md)). A kernel's own `status` does |
 | [tooltree.py](tooltree.py) | Reference for the [digest of a tool tree](../protocol/tool-tree-digest.md) |
 | [use.py](use.py) | For a project of your own: writes down where this machine has its tools, asks a kernel for a status or a run, and tells the answer in a few lines. [A first run](../docs/first-run.md) uses it |
+| [versions.py](versions.py) | Says whether a [constraint](../docs/configuration.md#version-constraints) accepts the version of a tool, for the reference status command and for `use.py` |
 
 ## Qualifying an isolated harness
 

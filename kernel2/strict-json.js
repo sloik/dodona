@@ -13,7 +13,7 @@
 //
 // Syntax is judged first: a text that is not JSON is `not-json` whatever else
 // is wrong with it. Otherwise the first problem found in reading order is the
-// reason.
+// reason (protocol/canonical-encoding.md, rule 10).
 
 class Syntax extends Error {}
 
@@ -68,6 +68,7 @@ function read(text, options = {}) {
     skipSpace();
     if (text[at] !== '"') fail();
     frame.key = readString();
+    if (frame.members.has(frame.key)) note('duplicate-key'); // where it is written again, before its value
     skipSpace();
     if (text[at] !== ':') fail();
     at += 1;
@@ -97,7 +98,6 @@ function read(text, options = {}) {
       }
       if (top === undefined) return value;
       if (top.members !== undefined) {
-        if (top.members.has(top.key)) note('duplicate-key');
         top.members.set(top.key, value);
       } else {
         top.items.push(value);

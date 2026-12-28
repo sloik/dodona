@@ -247,7 +247,26 @@ function statedReach(records) {
   return vocabulary.isReach(reach) ? reach : 'not-stated';
 }
 
-// The level an obligation shows: the strongest of its counting records if it passed, otherwise none.
+// What the results that count take for granted (decision 0093, rule 3): every text in their own
+// lists, and whether each of them has a list. One of another shape says nothing.
+function grantedBy(records) {
+  const lists = records.map((body) => body.trusted_base).filter(vocabulary.isGranted);
+  return { items: sortedCopy(new Set(lists.flat())), stated: lists.length === records.length };
+}
+
+// Whether an obligation's results, or one of them, reach the policy's minimum (decision 0094, rule 5).
+function isolatedEnough(judged, policy) {
+  return vocabulary.isolationRank(judged.isolation) >= vocabulary.isolationRank(policy.min_isolation);
+}
+
+// The records that decide which level and which reach an obligation shows: of a pass those that
+// reach the policy's isolation minimum, where there are any (decision 0094, rule 5).
+function decidingRecords(status, records, policy) {
+  const enough = status === 'passed' ? records.filter((body) => isolatedEnough(body, policy)) : [];
+  return enough.length > 0 ? enough : records;
+}
+
+// The level an obligation shows: the strongest of the records that decide it if it passed, otherwise none.
 function obligationLevel(status, records) {
   return status === 'passed' ? strongestOf(records.map(statedLevel)) : 'none';
 }
@@ -405,9 +424,12 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   // Decision 0055 rule 4: with the non-vacuity minimum on, a passed obligation counts
   // for a criterion only when it is shown. A planted defect obligation carries no
   // non_vacuous and is not held back: it is the showing.
-  const heldBack = (obligation, state) => policy.non_vacuity === true && state === 'passed'
-    && Object.hasOwn(obligations, obligation) && obligations[obligation].non_vacuous !== undefined
-    && obligations[obligation].non_vacuous !== 'shown';
+  // Decision 0094 rule 5: nor does a pass below the isolation minimum count. A sample
+  // holds only results that reached it (rule 7), so there the check's own results decide nothing.
+  const heldBack = (obligation, state, sampled) => state === 'passed' && Object.hasOwn(obligations, obligation)
+    && ((policy.non_vacuity === true && obligations[obligation].non_vacuous !== undefined
+        && obligations[obligation].non_vacuous !== 'shown')
+      || (!sampled && !isolatedEnough(obligations[obligation], policy)));
   const all = Object.entries(intent.criteria).map(([name, original]) => {
     const criterion = effects.criteria.get(name) ?? original;
     const amendedAt = effects.criterionSources.get(name);
@@ -449,7 +471,9 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
         const target = confirmed && typeof state.self.platform === 'string' && key !== undefined && declaration && violations.length === 0
           ? identityOf({ intent: id, baseline, criterion: name, criterion_identity: identityOf(criterionView(criterion)),
             obligation, core_key: key, platform: state.self.platform, confirmation: identityOf(confirmation),
-            grant: amendedAt === undefined ? null : identityOf(ledger[amendedAt].body) }) : null;
+            grant: amendedAt === undefined ? null : identityOf(ledger[amendedAt].body),
+            // Decision 0094 rule 7: with a minimum, a result from before it is one of another sample.
+            ...(vocabulary.isolationRank(policy.min_isolation) > 0 ? { min_isolation: policy.min_isolation } : {}) }) : null;
         const sample = projectSample(target, declaration, ledger.slice(start),
           (writer) => typeof writer === 'string' && writer !== '' && trusted.includes(writer));
         if (violations.length) sample.policy_violations = violations;
@@ -468,7 +492,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
     const failing = verdicts.some((verdict) => verdict === 'failed' || verdict === 'conflict');
     // A schedule that an observation can meet covers a criterion that nothing checks; without one it is uncovered (decision 0075).
     const states = liveSchedule && (canBeMet || verdicts.length > 0) ? [observed ? 'passed' : 'unknown']
-      : verdicts.map((verdict, i) => (heldBack(criterion.checked_by[i], verdict) ? 'unknown' : verdict));
+      : verdicts.map((verdict, i) => (heldBack(criterion.checked_by[i], verdict, needsSample(criterion, criterion.checked_by[i])) ? 'unknown' : verdict));
     // A criterion is met only if something checks it and every obligation passed.
     const met = states.length > 0 && states.every((state) => state === 'passed');
     return { gate: effectiveGate(criterion.gate), met, states, failing };
@@ -493,11 +517,11 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
     const criterion = effects.criteria.get(name) ?? intent.criteria[name];
     const own = criterion.checked_by.map((obligation) => {
       if (deferred(criterion)) return 'none';
-      // Held back by the non-vacuity minimum, an obligation shows no level for its criterion.
+      // Held back by a minimum, an obligation shows no level for its criterion.
       const effective = needsSample(criterion, obligation)
         ? (varyingSamples[name]?.[obligation]?.verdict === 'passed' ? 'passed' : 'unknown')
         : statusOf(obligations, obligation);
-      if (heldBack(obligation, effective)) return 'none';
+      if (heldBack(obligation, effective, needsSample(criterion, obligation))) return 'none';
       if (needsSample(criterion, obligation)) return varyingSamples[name]?.[obligation]?.verdict === 'passed' ? 'sampled' : 'none';
       return Object.hasOwn(levels, obligation) ? levels[obligation] : 'none';
     });
@@ -635,13 +659,18 @@ function report(state, ledger) {
   for (const [name, details] of Object.entries(state.obligations)) {
     const records = countingRecords(name, details.preimage, usable, state);
     const judged = obligationStatus(records);
+    const deciding = decidingRecords(judged.status, records, state.policy);
     if (judged.status === 'unknown') {
       const last = latestExplanation(ledger, name, details.preimage, state.self);
       if (last?.kind === 'unsupported') Object.assign(judged, { reason: 'unsupported', unsupported_reason: last.body.reason });
       else if (last !== undefined) Object.assign(judged, { reason: last.body.outcome, undecided: { reason: last.body.reason, by: last.body.by } });
-    } else if (judged.status !== 'conflict') judged.reach = statedReach(records);
+    } else if (judged.status !== 'conflict') judged.reach = statedReach(deciding);
+    if (judged.status !== 'unknown') {
+      judged.trusted_base = grantedBy(records);
+      judged.isolation = vocabulary.strongestIsolation(records.map((body) => body.isolation));
+    }
     put(obligations, name, judged);
-    put(levels, name, obligationLevel(judged.status, records));
+    put(levels, name, obligationLevel(judged.status, deciding));
   }
   // Decision 0055 rule 4: non_vacuous for every obligation that is not itself a planted
   // defect, from the obligations whose defect_of names it. A planted defect obligation
@@ -650,9 +679,9 @@ function report(state, ledger) {
     if (typeof details.defect_of === 'string') continue;
     const defects = Object.entries(state.obligations)
       .filter(([, other]) => other.defect_of === name)
-      .map(([other]) => obligations[other].status);
+      .map(([other]) => obligations[other]);
     obligations[name].non_vacuous = defects.length === 0 ? 'none-planted'
-      : (defects.every((status) => status === 'passed') ? 'shown' : 'not-shown');
+      : (defects.every((defect) => defect.status === 'passed' && isolatedEnough(defect, state.policy)) ? 'shown' : 'not-shown');
   }
   const reports = {};
   const { parents, order } = treeOrder(state.intents);
@@ -705,6 +734,10 @@ function withDefaults(intents) {
 // Checked before any step is taken, so that the refusal is not mistaken for a step that threw.
 function validate(scenario) {
   hardGateFloor(scenario.policy);
+  // Read as `none`, a minimum that is no word of the scale would ask for nothing (decision 0094).
+  if (Object.hasOwn(scenario.policy, 'min_isolation') && !vocabulary.ISOLATION.includes(scenario.policy.min_isolation)) {
+    throw new Error('min_isolation is not none, best-effort or enforced');
+  }
 }
 
 function runScenario(scenario, { finalOnly = false } = {}) {

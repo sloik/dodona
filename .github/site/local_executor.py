@@ -42,7 +42,7 @@ sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[2] / name) for name
 import canonical  # noqa: E402
 import host  # noqa: E402
 import tooltree  # noqa: E402
-from pinned_executor import NotRun, input_bytes, watch  # noqa: E402
+from pinned_executor import NotRun, input_bytes, isolation, watch  # noqa: E402
 from resolve_staged_lock import (  # noqa: E402
     has_fields, measured_pin, platform_key, portable_path, published_identity, staged_archive_listing,
 )
@@ -266,7 +266,7 @@ def answer_batch(batch: dict, here: dict[str, Runtime], digests: dict[str, str],
             tool_name = asked.get("name")
             if tool_name in digests:
                 ran.append({"name": tool_name, "digest": digests[tool_name]})
-        report = {"handle": name, "platform": reported_platform, "tools_ran": ran, "isolation": "best-effort", "outputs": []}
+        report = {"handle": name, "platform": reported_platform, "tools_ran": ran, "isolation": isolation(), "outputs": []}
         captured = kept / f"{name}.txt"
         captured.write_bytes(b"")
         files = [output["path"] for output in run.get("outputs", []) if output.get("directory") is not True]

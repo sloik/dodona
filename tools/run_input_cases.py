@@ -40,8 +40,9 @@ reported with status 2, is a `MISMATCH`. The strict-input faults above still
 count any status of the kernel's own as a refusal.
 Depth is judged after every other problem of the text (a repeated key in a
 text too deep is still `duplicate-key`), and before anything about its shape.
-A text 100,000 levels deep is refused the same way, never by a crash. An
-object of 80,000 distinct keys is read like any other.
+Both `canonical` and `key` read a text 100,000 levels deep, then one cut
+short, one with an earlier fraction and one with a later repeated key. Only
+the first gives `too-deep`. An object of 80,000 distinct keys is read like any other.
 
 Last, an answer that cannot be written (issue 207): each command is started
 with its output on a pipe whose reading end this judge closes before it sends
@@ -124,6 +125,19 @@ def floor_cases() -> list[tuple[str, bytes, bool]]:
     return cases
 
 
+def isolation_cases() -> list[tuple[str, bytes, bool]]:
+    """A `min_isolation` that is none of the three words makes a status scenario invalid (decision 0094). A result with an unknown word
+    counts as `none`; a minimum read that way would ask for nothing."""
+    def asking(minimum) -> bytes:
+        policy = {"min_hard_gates": 1, "required": [], "trusted_writers": [], "floors": {}, "attestors": {}, "makes": [], "min_isolation": minimum}
+        return json.dumps({"kind": "status", "self": {"writer": "w", "platform": "p"}, "policy": policy,
+                           "obligations": {}, "intents": {}, "steps": [{"do": {}}]}).encode("utf-8")
+
+    known = [(f"a status scenario whose min_isolation is {word} is answered", asking(word), True) for word in ("none", "best-effort", "enforced")]
+    unknown = (("an unknown word", "strict"), ("a known word in capitals", "Enforced"), ("a number", 2), ("null", None), ("a list", ["enforced"]))
+    return known + [(f"a status scenario whose min_isolation is {name} is refused", asking(minimum), False) for name, minimum in unknown]
+
+
 def ended_by_the_system(code: int) -> bool:
     """A status the kernel did not return itself: a POSIX signal, or a Windows exception (NTSTATUS error range)."""
     return code < 0 or 0xC0000000 <= code <= 0xCFFFFFFF
@@ -170,6 +184,20 @@ def in_field(text: str, levels: int) -> str:
     return text[:-1] + (", " if text != "{}" else "") + '"x": ' + nested(levels - 1) + "}"
 
 
+def deep_readings() -> list[tuple[str, str, bytes, dict]]:
+    """Depth comes last even when the fault lies beyond what a recursive reader can reach (rules 8 and 10)."""
+    deep = nested(100_000).encode()
+    cases = []
+    for command, name in (("canonical", "a canonical text"), ("key", "an array given as a preimage")):
+        for what, data, reason in (
+                ("nested 100,000 levels deep", deep, "too-deep"),
+                ("cut short at 100,000 levels", deep[:-1], "not-json"),
+                ("with a fraction before 100,000 arrays", b'[1.5,' + deep + b']', "not-an-integer"),
+                ("with a repeated key after 100,000 arrays", b'[' + deep + b',{"x":0,"x":1}]', "duplicate-key")):
+            cases.append((f"{name} {what} is {reason}", command, data, {"refused": reason}))
+    return cases
+
+
 def limit_cases(scenario: str, folder: pathlib.Path) -> list[tuple[str, str, bytes, object]]:
     """(name, command, input, what it must give): True to be answered with status 0, False to be refused with
     another status, or a dict that the answer, given with status 0, must hold."""
@@ -208,10 +236,17 @@ def limit_cases(scenario: str, folder: pathlib.Path) -> list[tuple[str, str, byt
         (f"a path set nested {w} levels deep is answered", "path-set", in_field('{"paths": ["a", "b"]}', w).encode(), True),
         (f"a path set nested {w + 1} levels deep is refused", "path-set", in_field('{"paths": ["a", "b"]}', w + 1).encode(), False),
         (f"a canonical text nested {w + 1} levels deep is too-deep", "canonical", nested(w + 1).encode(), {"refused": "too-deep"}),
-        ("a canonical text nested 100,000 levels deep is too-deep", "canonical", nested(100_000).encode(), {"refused": "too-deep"}),
+        *deep_readings(),
         (f"a canonical text nested {w + 1} levels deep with a key repeated is duplicate-key", "canonical",
          deep_and_repeated.encode(), {"refused": "duplicate-key"}),
         ("a preimage nested 100,000 levels deep is too-deep", "key", key_at(100_000), {"refused": "too-deep"}),
+        # Bytes that no vector can hold, because a vector is a text (canonical encoding, rule 10).
+        ("a canonical text of one byte that is not UTF-8 is not-json", "canonical", b"\xc0", {"refused": "not-json"}),
+        ("a canonical text with a repeated key before a byte that is not UTF-8 is not-json", "canonical", b'{"a": 1, "a": "\xff"}', {"refused": "not-json"}),
+        ("a canonical text with half a pair written as bytes is not-json", "canonical", b'["\xed\xa0\xbd"]', {"refused": "not-json"}),
+        ("a preimage with a byte that is not UTF-8 is not-json", "key", b'{"inputs": {"x-note": "\xff"}}', {"refused": "not-json"}),
+        ("a preimage that breaks off after a repeated key is not-json", "key", b'{"kind": "check", "kind": "check"', {"refused": "not-json"}),
+        ("a preimage with a repeated key before a fraction is duplicate-key", "key", b'{"kind": 1, "kind": 1.5}', {"refused": "duplicate-key"}),
         (f"a check nested {w} levels deep is judged on its shape", "check", check_at(w),
          {"outcome": "refused", "reason": "unknown-file"}),
         (f"a check nested {w + 1} levels deep is bad-input", "check", check_at(w + 1),
@@ -351,6 +386,7 @@ def main() -> int:
         cases += [(f"{name} is refused", faulty.encode("utf-8", errors="surrogateescape"), False) for name, faulty in faults(text)]
         cases.extend(tree_cases())
         cases.extend(floor_cases())
+        cases.extend(isolation_cases())
     except Exception as err:  # the judge could not build its cases: nothing was judged, which is not a pass or a mismatch
         unfinished = 1
         print(f"UNFINISHED the cases could not be made: {type(err).__name__}: {err}")

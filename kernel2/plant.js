@@ -101,6 +101,7 @@ const FIRST_JUDGES = {
   'wire.js': ['run_provider_cases', 'run_check_cases'],
   'processes.js': ['run_provider_cases', 'run_check_cases'],
   'project-status.js': ['run_status_cases'],
+  'versions.js': ['run_status_cases'],
   'project-run.js': ['run_run_cases'],
   'resumable-executor.js': ['native-executor-recovery'],
 };

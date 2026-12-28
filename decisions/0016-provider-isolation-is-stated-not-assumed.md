@@ -11,6 +11,8 @@ supersedes: []
 
 # 0016. Provider isolation is stated, not assumed
 
+[Amended by 0094](0094-a-result-keeps-how-its-runs-were-isolated-and-a-policy-can-ask-for-more.md): that record says what each of the three words promises, keeps the word with a result, and says how a policy asks for one.
+
 ## Context
 
 A provider and the tools it runs are ordinary programs. Operating systems differ widely in how well a process can be confined, and some confinement mechanisms are unavailable in common environments. Claiming that providers have no access beyond their declared inputs would be untrue on at least one supported platform.

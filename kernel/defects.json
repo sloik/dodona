@@ -947,7 +947,7 @@
       "witness": "status/the_headline_shows_the_weakest_link",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "counting.iter().map(|b| stated_level(b))",
+      "find": "deciding.iter().map(|b| stated_level(b))",
       "replace": "evidence().map(|(_, b)| b).filter(|b| text(b, \"obligation\") == Some(name.as_str())).map(stated_level)"
     },
     {
@@ -1027,8 +1027,8 @@
       "witness": "ledger-judge: torn at every byte of the last entry",
       "model_case": null,
       "file": "src/ledger.rs",
-      "find": "        f.set_len(contents.end as u64)?;\n",
-      "replace": ""
+      "find": "write_lines(&mut f, contents.end as u64, line(&entry).as_bytes())",
+      "replace": "write_lines(&mut f, data.len() as u64, line(&entry).as_bytes())"
     },
     {
       "name": "ledger: an append to a corrupt ledger is allowed",
@@ -1187,8 +1187,8 @@
       "witness": "status/names_the_scenario_does_not_define",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "unwrap_or(&(\"unknown\", 0))",
-      "replace": "unwrap_or(&(\"passed\", 0))"
+      "find": "                    let (status, level) = found(o);\n",
+      "replace": "                    if !statuses.contains_key(o.str()) {\n                        return (\"passed\", 0);\n                    }\n                    let (status, level) = found(o);\n"
     },
     {
       "name": "status: an undefined required intent is ignored",
@@ -1971,8 +1971,8 @@
       "witness": "host-check-judge: manifest-without-tools (exited) [a7515b6c56545e58]",
       "model_case": null,
       "file": "src/host.rs",
-      "find": "if !objects_with(manifest.opt(\"tools\"), &[\"name\"])",
-      "replace": "if manifest.opt(\"tools\").is_some() && !objects_with(manifest.opt(\"tools\"), &[\"name\"])"
+      "find": "    let manifest = m.opt(\"manifest\")?;\n    if !objects_with(manifest.opt(\"capabilities\"), &[\"capability\"]) {\n",
+      "replace": "    let mut whole = m.opt(\"manifest\")?.clone();\n    if let Value::Object(members) = &mut whole {\n        if !members.iter().any(|(key, _)| key == \"tools\") {\n            members.push((\"tools\".to_owned(), Value::Array(Vec::new())));\n        }\n    }\n    let manifest = &whole;\n    if !objects_with(manifest.opt(\"capabilities\"), &[\"capability\"]) {\n"
     },
     {
       "name": "host executor: a report ended by CR LF taken",
@@ -2471,6 +2471,166 @@
       "replace": "            .extend(rejected.iter().take(0).map(|r| r.get(\"name\").str().to_owned()));\n"
     },
     {
+      "name": "status step 5: a planted defect may name a check of another binding",
+      "witness": "status-judge: a planted defect that names a check of another binding",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "                Some(of) if !names.contains(of) => of,\n",
+      "replace": "                Some(of) if !names.contains(of) && !out.found.iter().any(|(given, _)| given == of) => of,\n"
+    },
+    {
+      "name": "status step 5: a planted defect may name a check that nobody gives",
+      "witness": "status-judge: a planted defect that names a check nobody gives",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            if !rejected_names.contains(of) {\n",
+      "replace": "            if of.is_empty() {\n"
+    },
+    {
+      "name": "status step 5: a planted defect may name itself",
+      "witness": "status-judge: a planted defect that names itself",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            if !walk.insert(name) {\n",
+      "replace": "            if walk.len() == 1 && walk.contains(name) {\n                break;\n            }\n            if !walk.insert(name) {\n"
+    },
+    {
+      "name": "status step 5: planted defects may name each other in a circle",
+      "witness": "status-judge: planted defects that name each other in a circle",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            if !walk.insert(name) {\n",
+      "replace": "            if walk.len() > 1 && walk.contains(name) {\n                break;\n            }\n            if !walk.insert(name) {\n"
+    },
+    {
+      "name": "status step 5: a planted defect of a planted defect is refused",
+      "witness": "status-judge: a planted defect of a planted defect",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        let names: BTreeSet<&str> = items.iter().map(|o| o.get(\"name\").str()).collect();\n",
+      "replace": "        let names: BTreeSet<&str> = items.iter().filter(|o| o.opt(\"defect_of\").is_none()).map(|o| o.get(\"name\").str()).collect();\n"
+    },
+    {
+      "name": "status step 5: a planted defect may not stand before its check",
+      "witness": "status-judge: a planted defect listed before its check",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "                Some(of) if !names.contains(of) => of,\n",
+      "replace": "                Some(of) if !items.iter().take_while(|p| !std::ptr::eq(*p, o)).any(|p| p.text(\"name\") == Some(of)) => of,\n"
+    },
+    {
+      "name": "status step 5: a planted defect of a rejected check is refused",
+      "witness": "status-judge: a planted defect of a check that its provider rejects",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            if !rejected_names.contains(of) {\n",
+      "replace": "            if !rejected_names.contains(of) || !names.contains(of) {\n"
+    },
+    {
+      "name": "status step 5: a planted defect may expect its check to hold",
+      "witness": "status-judge: a planted defect that expects its check to hold",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "o.text(\"expect\") != Some(if o.opt(\"defect_of\").is_some() { \"violated\" } else { \"holds\" });",
+      "replace": "o.opt(\"defect_of\").is_none() && o.text(\"expect\") != Some(\"holds\");"
+    },
+    {
+      "name": "status step 5: an obligation that expects a violation may name no check",
+      "witness": "status-judge: an obligation that expects a violation and names no check",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "o.text(\"expect\") != Some(if o.opt(\"defect_of\").is_some() { \"violated\" } else { \"holds\" });",
+      "replace": "o.text(\"expect\") != Some(if o.opt(\"defect_of\").is_some() { \"violated\" } else { \"holds\" }) && o.text(\"expect\") != Some(\"violated\");"
+    },
+    {
+      "name": "status step 5: an obligation may expect any word",
+      "witness": "status-judge: an obligation that expects a word the protocol doesn't have",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "o.text(\"expect\") != Some(if o.opt(\"defect_of\").is_some() { \"violated\" } else { \"holds\" });",
+      "replace": "o.opt(\"defect_of\").is_some() != (o.text(\"expect\") == Some(\"violated\"));"
+    },
+    {
+      "name": "status step 5: a planted defect that names no check is judged after the lists of files",
+      "witness": "status-judge: a planted defect that names no check, beside a list of inputs that is not sorted",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        if let Some(o) = items.iter().find(unclear) {\n",
+      "replace": "        let sorted = items.iter().all(|o| strings(o.opt(\"inputs\")).is_none_or(|i| sorted_once(&i)));\n        if let Some(o) = items.iter().find(unclear).filter(|_| sorted) {\n"
+    },
+    {
+      "name": "status step 5: the check that a planted defect names is judged before the files",
+      "witness": "status-judge: a planted defect of nobody beside a file that was not given",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        for (o, inputs) in items.iter().zip(&read) {\n            let named = strings(o.opt(\"specified_by\"))\n",
+      "replace": "        let names: BTreeSet<&str> = items.iter().chain(rejected).map(|o| o.get(\"name\").str()).collect();\n        if let Some(o) = items.iter().find(|o| o.text(\"defect_of\").is_some_and(|of| !names.contains(of))) {\n            return stop(\"unknown-obligation\", o.get(\"name\").str().to_owned());\n        }\n        for (o, inputs) in items.iter().zip(&read) {\n            let named = strings(o.opt(\"specified_by\"))\n"
+    },
+    {
+      "name": "status step 5: a name given twice is judged before the checks that planted defects name",
+      "witness": "status-judge: a planted defect of nobody beside a name given twice",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        // Decision 0102: a planted defect is of another obligation of this answer. If the\n",
+      "replace": "        let mut names = BTreeSet::new();\n        if let Some(o) = items.iter().find(|o| !names.insert(o.get(\"name\").str())) {\n            return stop(\"duplicate-obligation\", o.get(\"name\").str().to_owned());\n        }\n        // Decision 0102: a planted defect is of another obligation of this answer. If the\n"
+    },
+    {
+      "name": "status step 5: a planted defect of a rejected check may show another binding's check",
+      "witness": "status-judge: a planted defect of a check that its own binding rejects and another one gives",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        if let Some((giver, _)) = out.listed.iter().find(|(_, given)| given == of) {\n",
+      "replace": "        if let Some((giver, _)) = out.listed.iter().find(|(_, given)| given == of && of.is_empty()) {\n"
+    },
+    {
+      "name": "status step 5: only a circle that leads back to where it began is refused",
+      "witness": "status-judge: a planted defect that leads into a circle that it is no part of",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            if !walk.insert(name) {\n",
+      "replace": "            if walk.contains(name) && name != first.as_str() {\n                break;\n            }\n            if !walk.insert(name) {\n"
+    },
+    {
+      "name": "status step 5: circles are judged before the next binding is asked",
+      "witness": "status-judge: planted defects in a circle beside a later answer that is refused",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        // Decision 0082 rule 1: the provider's own words, unchanged. Nothing here reads them.\n",
+      "replace": "        for (first, _) in &out.found {\n            let mut walk = BTreeSet::new();\n            let mut name = first.as_str();\n            while let Some(next) = out.found.iter().find(|(n, _)| n == name).and_then(|(_, o)| o.text(\"defect_of\")) {\n                if !walk.insert(name) {\n                    return stop(\"unknown-obligation\", name.to_owned());\n                }\n                name = next;\n            }\n        }\n        // Decision 0082 rule 1: the provider's own words, unchanged. Nothing here reads them.\n"
+    },
+    {
+      "name": "status step 5: a rejected name may be another binding's planted defect",
+      "witness": "status-judge: a planted defect of a name that its own binding rejects and another one gives to a planted defect",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        if let Some((giver, _)) = out.listed.iter().find(|(_, given)| given == of) {\n",
+      "replace": "        let planted = out.found.iter().any(|(name, o)| name == of && o.opt(\"defect_of\").is_some());\n        if let Some((giver, _)) = out.listed.iter().find(|(_, given)| given == of && !planted) {\n"
+    },
+    {
+      "name": "status step 5: the name of a rejected check is looked for only in the bindings before",
+      "witness": "status-judge: the same where the binding that rejects the check comes first",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            without_check.push((name.to_owned(), of.to_owned(), by.clone()));\n",
+      "replace": "            if out.found.iter().any(|(given, _)| given == of) {\n                without_check.push((name.to_owned(), of.to_owned(), by.clone()));\n            }\n"
+    },
+    {
+      "name": "status step 5: the key of a planted defect does not say whose it is",
+      "witness": "status-judge: a planted defect's results for another check, or for none that the key names, do not count",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            question.extend(o.text(\"defect_of\").map(|of| (\"defect_of\", json::string(of))));\n",
+      "replace": "            question.extend(o.text(\"defect_of\").filter(|of| of.is_empty()).map(|of| (\"defect_of\", json::string(of))));\n"
+    },
+    {
+      "name": "status step 5: the key of every obligation says whose planted defect it is",
+      "witness": "status-judge: a key holds one digest for each list of files",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            question.extend(o.text(\"defect_of\").map(|of| (\"defect_of\", json::string(of))));\n",
+      "replace": "            question.push((\"defect_of\", json::string(o.text(\"defect_of\").unwrap_or_default())));\n"
+    },
+    {
       "name": "status step 6: the closure holds identities without their paths",
       "witness": "status-judge: a current unsupported reason is read from the project ledger",
       "model_case": null,
@@ -2507,8 +2667,8 @@
       "witness": "status-judge: a passed result under a key that holds a tool",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "                .filter(|t| t.text(\"name\").is_some_and(|n| named_tools.contains(&n)))\n",
-      "replace": "                .filter(|t| t.text(\"name\").is_some())\n"
+      "find": "        let tools = Value::Array(given.iter().map(|t| fields_of(t, &[\"name\", \"digest\"])).collect());\n",
+      "replace": "        let tools = Value::Array(input.tools.array().iter().map(|t| fields_of(t, &[\"name\", \"digest\"])).collect());\n"
     },
     {
       "name": "status step 7: a rejected intent file is ignored",
@@ -2531,7 +2691,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        return stop(\"duplicate-intent\", names[k].to_owned());\n",
-      "replace": "        return intents(input, &[], claims, listed, require_touches, project_name);\n",
+      "replace": "        return intents(input, &[], claims, listed, require_touches, project_name, granted);\n",
       "witness": "status-judge: an intent twice"
     },
     {
@@ -2547,7 +2707,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                return stop(\"intent-cycle\", (*name).to_owned());\n",
-      "replace": "                return intents(input, &[], claims, listed, require_touches, project_name);\n",
+      "replace": "                return intents(input, &[], claims, listed, require_touches, project_name, granted);\n",
       "witness": "status-judge: intents in a cycle"
     },
     {
@@ -2555,7 +2715,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "            return stop(\"duplicate-criterion\", i.get(\"name\").str().to_owned());\n",
-      "replace": "            return intents(input, &[], claims, listed, require_touches, project_name);\n",
+      "replace": "            return intents(input, &[], claims, listed, require_touches, project_name, granted);\n",
       "witness": "status-judge: a criterion id twice"
     },
     {
@@ -3372,6 +3532,14 @@
       "replace": "(\"delivery\", selected.map_or(Value::Null, |(_, _, at)| Value::Number(at)))"
     },
     {
+      "name": "ledger: a failed append leaves part of its line",
+      "witness": "ledger-judge: a short write leaves only whole entries and a guarded retry works",
+      "model_case": null,
+      "file": "src/ledger.rs",
+      "find": "write_lines(&mut f, contents.end as u64, line(&entry).as_bytes())",
+      "replace": "f.set_len(contents.end as u64).and_then(|_| f.append(line(&entry).as_bytes())).and_then(|_| f.sync_all()).map_err(|e| failed(\"cannot write the ledger\", e))"
+    },
+    {
       "name": "ledger: a conditional append ignores the reviewed head",
       "model_case": null,
       "file": "src/ledger.rs",
@@ -3664,6 +3832,14 @@
       "replace": "|| entries(\"\", &ARTIFACT)"
     },
     {
+      "name": "status step 4: a star tries every split of the name",
+      "witness": "status-judge: a pattern with many stars that matches nothing is answered at once",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            run_on(&mut reach);\n            rest = &rest[1..];\n            continue;",
+      "replace": "            return reach.iter().enumerate().any(|(start, &matched)| {\n                matched && (start..=name.len()).any(|i| segment_matches(&rest[1..], &name[i..]))\n            });"
+    },
+    {
       "name": "status step 4: a literal after the last star is not required",
       "model_case": null,
       "witness": "status-judge: a pattern with many stars that matches nothing is answered at once",
@@ -3844,8 +4020,8 @@
       "witness": "status/a_passed_check_not_shown_able_to_fail_holds_its_criterion",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "if held_back(o, status) {",
-      "replace": "if { let _ = held_back(o, status); false } {"
+      "find": "if held_back(o, status, samples.contains_key(o.str())) {",
+      "replace": "if { let _ = held_back(o, status, samples.contains_key(o.str())); false } {"
     },
     {
       "name": "status: a policy compared on another line than it names is not a doubt",
@@ -4301,7 +4477,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "            let mut why = vec![\n                (\"binding\", json::string(&binding.name)),\n",
-      "replace": "            let mut why = vec![\n                (\"binding\", json::string(&bindings[0].name)),\n"
+      "replace": "            let mut why = vec![\n                (\"binding\", json::string(&project.bindings[0].name)),\n"
     },
     {
       "name": "status: a pattern that matches nothing raises no doubt",
@@ -4500,8 +4676,8 @@
       "witness": "run-receipts-judge: a check its provider ends before any run says why",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "=> Ended::Verdict { verdict, strength, reach, reason, said },\n",
-      "replace": "=> Ended::Verdict { verdict, strength, reach, reason, said: said.filter(|_| check.runs > 0) },\n"
+      "find": "=> Ended::Verdict { verdict, strength, stated, reason, said },\n",
+      "replace": "=> Ended::Verdict { verdict, strength, stated, reason, said: said.filter(|_| check.runs > 0) },\n"
     },
     {
       "name": "run: a retried check keeps the words of its first ending",
@@ -4844,24 +5020,24 @@
       "witness": "status/a_result_shows_how_far_it_looked",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "            } else if status != \"conflict\" {\n                f.push((\"reach\", stated_reach(&counting)));\n",
-      "replace": "            } else if status != \"conflict\" {\n                stated_reach(&counting);\n"
+      "find": "            } else if status != \"conflict\" {\n                f.push((\"reach\", stated_reach(deciding)));\n",
+      "replace": "            } else if status != \"conflict\" {\n                stated_reach(deciding);\n"
     },
     {
       "name": "status: a failure does not show how far it looked",
       "witness": "status/a_result_shows_how_far_it_looked",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "            } else if status != \"conflict\" {\n                f.push((\"reach\", stated_reach(&counting)));\n",
-      "replace": "            } else if status == \"passed\" {\n                f.push((\"reach\", stated_reach(&counting)));\n"
+      "find": "            } else if status != \"conflict\" {\n                f.push((\"reach\", stated_reach(deciding)));\n",
+      "replace": "            } else if status == \"passed\" {\n                f.push((\"reach\", stated_reach(deciding)));\n"
     },
     {
       "name": "status: records that disagree show how far one of them looked",
       "witness": "status-judge: two ledgers are read in order",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "            } else if status != \"conflict\" {\n                f.push((\"reach\", stated_reach(&counting)));\n",
-      "replace": "            } else {\n                f.push((\"reach\", stated_reach(&counting)));\n"
+      "find": "            } else if status != \"conflict\" {\n                f.push((\"reach\", stated_reach(deciding)));\n",
+      "replace": "            } else {\n                f.push((\"reach\", stated_reach(deciding)));\n"
     },
     {
       "name": "status: a result that does not say how far it looked is shown as finished",
@@ -5268,24 +5444,24 @@
       "witness": "run-receipts-judge: how far a check looked is kept and shown",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "fields.extend(reach.clone().map(|reach| (\"reach\", reach)));",
-      "replace": "fields.extend(reach.clone().filter(|_| false).map(|reach| (\"reach\", reach)));"
+      "find": "fields.extend(stated.iter().cloned());",
+      "replace": "fields.extend(stated.iter().filter(|(field, _)| *field != \"reach\").cloned());"
     },
     {
       "name": "run: how far a failed check looked is not recorded",
       "witness": "run-receipts-judge: how far a check looked is kept and shown",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "fields.extend(reach.clone().map(|reach| (\"reach\", reach)));",
-      "replace": "fields.extend(reach.clone().filter(|_| verdict == \"passed\").map(|reach| (\"reach\", reach)));"
+      "find": "fields.extend(stated.iter().cloned());",
+      "replace": "fields.extend(stated.iter().filter(|(field, _)| *field != \"reach\" || verdict == \"passed\").cloned());"
     },
     {
       "name": "run: a check that does not say how far it looked is recorded as finished",
       "witness": "run-receipts-judge: a failed verdict is recorded",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "fields.extend(reach.clone().map(|reach| (\"reach\", reach)));",
-      "replace": "let finished = json::object(vec![(\"finished\", Value::Bool(true)), (\"stated\", json::object(vec![]))]);\n                    fields.extend(reach.clone().or(Some(finished)).map(|reach| (\"reach\", reach)));"
+      "find": "fields.extend(stated.iter().cloned());",
+      "replace": "fields.extend(stated.iter().cloned());\n                    if stated.iter().all(|(field, _)| *field != \"reach\") {\n                        fields.push((\"reach\", json::object(vec![(\"finished\", Value::Bool(true)), (\"stated\", json::object(vec![]))])));\n                    }"
     },
     {
       "name": "run: a check that ended in an error is left out of the next run",
@@ -5414,6 +5590,1198 @@
       "file": "src/host.rs",
       "find": ".then(|| f.opt(\"reach\").cloned().unwrap_or_else(|| json::string(\"not-stated\")));",
       "replace": ".then(|| f.opt(\"reach\").map(|reach| json::object(vec![(\"finished\", reach.get(\"finished\").clone()), (\"stated\", json::object(vec![]))])).unwrap_or_else(|| json::string(\"not-stated\")));"
+    },
+    {
+      "name": "version constraints: numbers are compared as machine numbers",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "        here.len().cmp(&there.len()).then_with(|| here.cmp(there))\n",
+      "replace": "        let value = |n: &str| n.parse::<u64>().unwrap_or(0);\n        value(here).cmp(&value(there))\n"
+    },
+    {
+      "name": "version constraints: numbers are compared as text",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "        here.len().cmp(&there.len()).then_with(|| here.cmp(there))\n",
+      "replace": "        here.cmp(there)\n"
+    },
+    {
+      "name": "version constraints: zeros in front of a number count",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "n.trim_start_matches('0')",
+      "replace": "n"
+    },
+    {
+      "name": "version constraints: a number that a version lacks is no zero",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "(one.get(at).unwrap_or(&\"\"), other.get(at).unwrap_or(&\"\"))",
+      "replace": "(one.get(at).unwrap_or(&\" \"), other.get(at).unwrap_or(&\" \"))"
+    },
+    {
+      "name": "version constraints: a floor is taken for a version",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "(floor.is_none() && (fits(\"=\", Ordering::is_eq) || fits(\"<\", Ordering::is_lt)))",
+      "replace": "fits(\"=\", Ordering::is_eq) || fits(\"<\", Ordering::is_lt)"
+    },
+    {
+      "name": "version constraints: a floor is never accepted",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "numbers(floor.unwrap_or(version))",
+      "replace": "numbers(version)"
+    },
+    {
+      "name": "version constraints: the version named by >= is not accepted",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "fits(\">=\", Ordering::is_ge)",
+      "replace": "fits(\">=\", Ordering::is_gt)"
+    },
+    {
+      "name": "version constraints: the version named by < is accepted",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "fits(\"<\", Ordering::is_lt)",
+      "replace": "fits(\"<\", Ordering::is_le)"
+    },
+    {
+      "name": "version constraints: one clause that holds is enough",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "    constraint.split(',').all(|clause| {\n",
+      "replace": "    constraint.split(',').any(|clause| {\n"
+    },
+    {
+      "name": "version constraints: an empty clause is passed over",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "    constraint.split(',').all(|clause| {\n",
+      "replace": "    constraint.split(',').filter(|c| !c.is_empty()).all(|clause| {\n"
+    },
+    {
+      "name": "version constraints: a number may be empty",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "!n.is_empty() && n.bytes()",
+      "replace": "n.bytes()"
+    },
+    {
+      "name": "version constraints: any digit of Unicode is one",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "n.bytes().all(|b| b.is_ascii_digit())",
+      "replace": "n.chars().all(char::is_numeric)"
+    },
+    {
+      "name": "version constraints: the provider's are not compared",
+      "model_case": null,
+      "witness": "status-judge: a pass does not count while its tool's version is ruled out by the provider",
+      "file": "src/project_status.rs",
+      "find": "            .filter_map(|t| t.text(\"constraint\"))\n",
+      "replace": "            .filter_map(|t| t.text(\"constraint\").filter(|_| false))\n"
+    },
+    {
+      "name": "version constraints: the project's are not compared",
+      "model_case": null,
+      "witness": "status-judge: a pass does not count while its tool's version is ruled out by the project",
+      "file": "src/project_status.rs",
+      "find": "            .filter(|(n, _)| n == name)\n",
+      "replace": "            .filter(|(n, _)| n == name && n.is_empty())\n"
+    },
+    {
+      "name": "version constraints: the project's count for every tool",
+      "model_case": null,
+      "witness": "status-judge: a tool without a constraint is given whatever its version says",
+      "file": "src/project_status.rs",
+      "find": "            .filter(|(n, _)| n == name)\n",
+      "replace": "            .filter(|(n, _)| !n.is_empty())\n"
+    },
+    {
+      "name": "version constraints: only a manifest's first entry of a name counts",
+      "model_case": null,
+      "witness": "status-judge: every entry of a manifest with a tool's name has to accept its version",
+      "file": "src/project_status.rs",
+      "find": "array().iter().filter(named).collect();",
+      "replace": "array().iter().filter(named).take(1).collect();"
+    },
+    {
+      "name": "version constraints: only the first [[tool]] of a name counts",
+      "model_case": null,
+      "witness": "status-judge: every [[tool]] with a tool's name has to accept its version",
+      "file": "src/project_status.rs",
+      "find": "            .filter(|(n, _)| n == name)\n",
+      "replace": "            .filter(|(n, _)| n == name)\n            .take(1)\n"
+    },
+    {
+      "name": "version constraints: the one beside in_project is compared",
+      "model_case": null,
+      "witness": "status-judge: a tool that stands in the project has no version to compare",
+      "file": "src/project_status.rs",
+      "find": "            .filter(|t| t.opt(\"in_project\").is_none())\n",
+      "replace": ""
+    },
+    {
+      "name": "version constraints: a tool that stands in the project is given whatever the project says",
+      "model_case": null,
+      "witness": "status-judge: the project's own constraint holds for a tool that stands in it too",
+      "file": "src/project_status.rs",
+      "find": "        if against.is_empty() {\n",
+      "replace": "        if against.is_empty() || entries.iter().any(|t| t.opt(\"in_project\").is_some()) {\n"
+    },
+    {
+      "name": "version constraints: a tool that no provider names is reported",
+      "model_case": null,
+      "witness": "status-judge: only a tool that the site has can be ruled out",
+      "file": "src/project_status.rs",
+      "find": "        if entries.is_empty() {\n            continue; // pinned for another provider, so it changes no key of this one\n        }\n",
+      "replace": ""
+    },
+    {
+      "name": "version constraints: a tool that is ruled out stays in the key",
+      "model_case": null,
+      "witness": "status-judge: a pass that was made without a tool counts while the site's version of it is ruled out",
+      "file": "src/project_status.rs",
+      "find": "        let tools = Value::Array(given.iter().map(|t| fields_of(t, &[\"name\", \"digest\"])).collect());\n",
+      "replace": "        let named = |t: &&Value| manifest.get(\"tools\").array().iter().any(|m| m.text(\"name\") == t.text(\"name\"));\n        let tools = Value::Array(input.tools.array().iter().filter(named).map(|t| fields_of(t, &[\"name\", \"digest\"])).collect());\n"
+    },
+    {
+      "name": "version constraints: a check is started with a tool that is ruled out",
+      "model_case": null,
+      "witness": "run-receipts-judge: a check is asked without a tool that the project's constraint rules out",
+      "file": "src/project_status.rs",
+      "find": "        let given = Value::Array(given);\n",
+      "replace": "        let named = |t: &&Value| manifest.get(\"tools\").array().iter().any(|m| m.text(\"name\") == t.text(\"name\"));\n        let given = Value::Array(input.tools.array().iter().filter(named).cloned().collect());\n"
+    },
+    {
+      "name": "version constraints: only the first that rules a tool out is reported",
+      "model_case": null,
+      "witness": "status-judge: the provider and the project can both rule a tool out",
+      "file": "src/project_status.rs",
+      "find": "        ruled_out.extend(against);\n",
+      "replace": "        ruled_out.extend(against.into_iter().take(1));\n"
+    },
+    {
+      "name": "version constraints: what rules a tool out is reported as it came",
+      "model_case": null,
+      "witness": "status-judge: the provider and the project can both rule a tool out",
+      "file": "src/project_status.rs",
+      "find": "        (\"not_given\", canonical_set(&obligations.not_given)),\n",
+      "replace": "        (\"not_given\", Value::Array(obligations.not_given.clone())),\n"
+    },
+    {
+      "name": "version constraints: a tool that is left out is not reported",
+      "model_case": null,
+      "witness": "status-judge: a pass does not count while its tool's version is ruled out by the provider",
+      "file": "src/project_status.rs",
+      "find": "        (\"not_given\", canonical_set(&obligations.not_given)),\n",
+      "replace": "        (\"not_given\", canonical_set(&[])),\n"
+    },
+    {
+      "name": "version constraints: the report names the wrong side",
+      "model_case": null,
+      "witness": "status-judge: a pass does not count while its tool's version is ruled out by the project",
+      "file": "src/project_status.rs",
+      "find": "(constraint.as_str(), \"project\")",
+      "replace": "(constraint.as_str(), \"provider\")"
+    },
+    {
+      "name": "version constraints: a [[tool]] may say nothing but its name and its constraint",
+      "model_case": null,
+      "witness": "status-judge: a [[tool]] may say more than its name and its constraint",
+      "file": "src/project_status.rs",
+      "find": "            (Some(Toml::Text(name)), Some(Toml::Text(constraint))) => {\n",
+      "replace": "            (Some(Toml::Text(name)), Some(Toml::Text(constraint))) if get(\"requires\").is_none() => {\n"
+    },
+    {
+      "name": "version constraints: a [[tool]] may lack a constraint",
+      "model_case": null,
+      "witness": "status-judge: a [[tool]] without a constraint",
+      "file": "src/project_status.rs",
+      "find": "            _ => return bad(\"a tool needs a name and a constraint, both text\".into()),\n",
+      "replace": "            (Some(Toml::Text(_)), None) => {}\n            _ => return bad(\"a tool needs a name and a constraint, both text\".into()),\n"
+    },
+    {
+      "name": "version constraints: a [[tool]] may lack a name",
+      "model_case": null,
+      "witness": "status-judge: a [[tool]] without a name",
+      "file": "src/project_status.rs",
+      "find": "            _ => return bad(\"a tool needs a name and a constraint, both text\".into()),\n",
+      "replace": "            (None, Some(Toml::Text(_))) => {}\n            _ => return bad(\"a tool needs a name and a constraint, both text\".into()),\n"
+    },
+    {
+      "name": "version constraints: a manifest's may not be left out",
+      "model_case": null,
+      "witness": "status-judge: a tool without a constraint is given whatever its version says",
+      "file": "src/host.rs",
+      "find": ".is_none_or(|c| matches!(c, Value::String(_)));\n    if !manifest.get(\"tools\")",
+      "replace": ".is_some_and(|c| matches!(c, Value::String(_)));\n    if !manifest.get(\"tools\")"
+    },
+    {
+      "name": "version constraints: a manifest's may be a number",
+      "model_case": null,
+      "witness": "host-check-judge: tool-constraint-not-text (exited) [103ee6a51e947ac9]",
+      "file": "src/host.rs",
+      "find": ".is_none_or(|c| matches!(c, Value::String(_)));\n    if !manifest.get(\"tools\")",
+      "replace": ".is_none_or(|c| !matches!(c, Value::Null | Value::Array(_)));\n    if !manifest.get(\"tools\")"
+    },
+    {
+      "name": "version constraints: a manifest's may be null",
+      "model_case": null,
+      "witness": "host-check-judge: tool-constraint-null (exited) [6b0d80c92e07b285]",
+      "file": "src/host.rs",
+      "find": ".is_none_or(|c| matches!(c, Value::String(_)));\n    if !manifest.get(\"tools\")",
+      "replace": ".is_none_or(|c| matches!(c, Value::String(_) | Value::Null));\n    if !manifest.get(\"tools\")"
+    },
+    {
+      "name": "version constraints: only the first three numbers are compared",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "(0..one.len().max(other.len()))",
+      "replace": "(0..3)"
+    },
+    {
+      "name": "version constraints: a second = in an operator is passed over",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "                .and_then(numbers)\n",
+      "replace": "                .and_then(|rest| numbers(rest.strip_prefix('=').unwrap_or(rest)))\n"
+    },
+    {
+      "name": "version constraints: a clause without an operator is read as <",
+      "model_case": null,
+      "witness": "status-judge: which versions a constraint accepts",
+      "file": "src/versions.rs",
+      "find": "(floor.is_none() && (fits(\"=\", Ordering::is_eq) || fits(\"<\", Ordering::is_lt)))",
+      "replace": "(floor.is_none() && (fits(\"=\", Ordering::is_eq) || fits(\"<\", Ordering::is_lt) || fits(\"\", Ordering::is_lt)))"
+    },
+    {
+      "name": "version constraints: a [[tool]] outside the grammar is passed over",
+      "model_case": null,
+      "witness": "status-judge: a [[tool]] whose constraint is outside the grammar accepts no version",
+      "file": "src/project_status.rs",
+      "find": "            .filter(|(n, _)| n == name)\n",
+      "replace": "            .filter(|(n, c)| n == name && c.bytes().any(|b| b.is_ascii_digit()))\n"
+    },
+    {
+      "name": "version constraints: a [[tool]] outside the grammar refuses the project",
+      "model_case": null,
+      "witness": "status-judge: a [[tool]] whose constraint is outside the grammar accepts no version",
+      "file": "src/project_status.rs",
+      "find": "            (Some(Toml::Text(name)), Some(Toml::Text(constraint))) => {\n",
+      "replace": "            (Some(Toml::Text(name)), Some(Toml::Text(constraint))) if constraint.bytes().any(|b| b.is_ascii_digit()) => {\n"
+    },
+    {
+      "name": "version constraints: the project's is compared only where the provider has one",
+      "model_case": null,
+      "witness": "status-judge: the project's constraint holds where the provider has none",
+      "file": "src/project_status.rs",
+      "find": "            .filter(|(n, _)| n == name)\n",
+      "replace": "            .filter(|(n, _)| n == name && entries.iter().any(|t| t.opt(\"constraint\").is_some()))\n"
+    },
+    {
+      "name": "version constraints: a manifest's name is compared without its case",
+      "model_case": null,
+      "witness": "status-judge: a constraint on a tool of nearly the same name rules nothing out",
+      "file": "src/project_status.rs",
+      "find": "        let named = |t: &&Value| t.text(\"name\") == Some(name);\n",
+      "replace": "        let named = |t: &&Value| t.text(\"name\").is_some_and(|n| n.eq_ignore_ascii_case(name));\n"
+    },
+    {
+      "name": "version constraints: a [[tool]]'s name is compared without its case",
+      "model_case": null,
+      "witness": "status-judge: a constraint on a tool of nearly the same name rules nothing out",
+      "file": "src/project_status.rs",
+      "find": "            .filter(|(n, _)| n == name)\n",
+      "replace": "            .filter(|(n, _)| n.eq_ignore_ascii_case(name))\n"
+    },
+    {
+      "name": "version constraints: one in_project lifts every constraint of that name",
+      "model_case": null,
+      "witness": "status-judge: in_project lifts no constraint but the one beside it",
+      "file": "src/project_status.rs",
+      "find": "            .filter(|t| t.opt(\"in_project\").is_none())\n",
+      "replace": "            .filter(|_| entries.iter().all(|t| t.opt(\"in_project\").is_none()))\n"
+    },
+    {
+      "name": "version constraints: a binding that lists no check is not named",
+      "model_case": null,
+      "witness": "status-judge: a binding that lists no check still names the tool that it isn't given",
+      "file": "src/project_status.rs",
+      "find": "        let given = tools_given(input, &binding.name, &manifest, &project.tools, &mut out.not_given);\n",
+      "replace": "        let mut unseen = Vec::new();\n        let given = tools_given(input, &binding.name, &manifest, &project.tools, if items.is_empty() { &mut unseen } else { &mut out.not_given });\n"
+    },
+    {
+      "name": "version constraints: a check is told a floor as if it were the version",
+      "model_case": null,
+      "witness": "run-receipts-judge: a check is told a site's floor as it stands",
+      "file": "src/project_status.rs",
+      "find": "            given.push(tool.clone());\n",
+      "replace": "            let version = json::string(version.trim_start_matches(\">=\"));\n            given.push(json::object(vec![(\"name\", json::string(name)), (\"version\", version), (\"digest\", tool.get(\"digest\").clone())]));\n"
+    },
+    {
+      "name": "version constraints: a manifest's in_project may be null",
+      "model_case": null,
+      "witness": "host-check-judge: tool-in-project-null (exited) [215ef16e3fff716b]",
+      "file": "src/host.rs",
+      "find": ".is_none_or(|p| matches!(p, Value::String(text) if !text.is_empty()))",
+      "replace": ".is_none_or(|p| matches!(p, Value::Null) || matches!(p, Value::String(text) if !text.is_empty()))"
+    },
+    {
+      "name": "version constraints: a manifest's in_project may be a number",
+      "model_case": null,
+      "witness": "host-check-judge: tool-in-project-not-text (exited) [34619fe1bc193fd4]",
+      "file": "src/host.rs",
+      "find": ".is_none_or(|p| matches!(p, Value::String(text) if !text.is_empty()))",
+      "replace": ".is_none_or(|p| !matches!(p, Value::Null) && !matches!(p, Value::String(text) if text.is_empty()))"
+    },
+    {
+      "name": "version constraints: a manifest's in_project may be empty",
+      "model_case": null,
+      "witness": "host-check-judge: tool-in-project-empty (exited) [29850cfc6c7d449e]",
+      "file": "src/host.rs",
+      "find": ".is_none_or(|p| matches!(p, Value::String(text) if !text.is_empty()))",
+      "replace": ".is_none_or(|p| matches!(p, Value::String(_)))"
+    },
+    {
+      "name": "version constraints: a manifest with an in_project is refused",
+      "model_case": null,
+      "witness": "host-check-judge: tool-in-the-project (exited) [cafa98d914054305]",
+      "file": "src/host.rs",
+      "find": ".is_none_or(|p| matches!(p, Value::String(text) if !text.is_empty()))",
+      "replace": ".is_none()"
+    },
+    {
+      "name": "run: a check without a verdict is recorded with what its final states",
+      "model_case": null,
+      "witness": "run-receipts-judge: a check without a verdict keeps neither how far it looked nor what it took for granted",
+      "file": "src/project_status.rs",
+      "find": "                without => match explanation(without) {\n                    Some(says) => says,\n",
+      "replace": "                without => match explanation(without) {\n                    Some((kind, mut says)) => {\n                        if let Ended::Verdict { stated, .. } = without {\n                            says.extend(stated.iter().cloned());\n                        }\n                        (kind, says)\n                    }\n"
+    },
+    {
+      "name": "trusted base: a result without a list counts as one that takes nothing for granted",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "        (\"stated\", Value::Bool(lists.len() == counting.len())),\n",
+      "replace": "        (\"stated\", Value::Bool(true)),\n"
+    },
+    {
+      "name": "trusted base: only the last result's list is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "lists.iter().flat_map(|list| list.array())",
+      "replace": "lists.iter().rev().take(1).flat_map(|list| list.array())"
+    },
+    {
+      "name": "trusted base: only the list of the result that gives the level is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "lists.iter().flat_map(|list| list.array())",
+      "replace": "counting.iter().max_by_key(|b| stated_level(b)).and_then(|b| b.opt(\"trusted_base\")).filter(|list| takes_for_granted(list)).iter().flat_map(|list| list.array())"
+    },
+    {
+      "name": "trusted base: the texts stand in the order of the results",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "    items.sort_by(|x, y| json::key_order(x.str(), y.str()));\n    items.dedup_by(|x, y| x.str() == y.str());\n",
+      "replace": "    let mut seen = BTreeSet::new();\n    items.retain(|x| seen.insert(x.str().to_owned()));\n"
+    },
+    {
+      "name": "trusted base: the texts are sorted by their bytes",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "    items.sort_by(|x, y| json::key_order(x.str(), y.str()));\n",
+      "replace": "    items.sort_by(|x, y| x.str().cmp(y.str()));\n"
+    },
+    {
+      "name": "trusted base: a text that two results give is shown twice",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "    items.dedup_by(|x, y| x.str() == y.str());\n",
+      "replace": ""
+    },
+    {
+      "name": "trusted base: a conflict shows no list",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "                f.push((\"trusted_base\", granted(&counting)));\n",
+      "replace": "                if status != \"conflict\" {\n                    f.push((\"trusted_base\", granted(&counting)));\n                }\n"
+    },
+    {
+      "name": "trusted base: a failure shows no list",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "                f.push((\"trusted_base\", granted(&counting)));\n",
+      "replace": "                if status != \"failed\" {\n                    f.push((\"trusted_base\", granted(&counting)));\n                }\n"
+    },
+    {
+      "name": "trusted base: a check without a result has an empty list",
+      "model_case": null,
+      "witness": "status-judge: a report shows how far a result looked and why a check has no answer",
+      "file": "src/status.rs",
+      "find": "            if status != \"unknown\" {\n                f.push((\"trusted_base\", granted(&counting)));\n",
+      "replace": "            f.push((\"trusted_base\", granted(&counting)));\n            if status != \"unknown\" {\n"
+    },
+    {
+      "name": "trusted base: a list with an empty text is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "        .filter(|list| takes_for_granted(list))\n",
+      "replace": "        .filter(|list| matches!(list, Value::Array(texts) if texts.iter().all(|t| matches!(t, Value::String(_)))))\n"
+    },
+    {
+      "name": "trusted base: a list of another shape counts as one",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "        (\"stated\", Value::Bool(lists.len() == counting.len())),\n",
+      "replace": "        (\"stated\", Value::Bool(counting.iter().all(|b| b.opt(\"trusted_base\").is_some()))),\n"
+    },
+    {
+      "name": "trusted base: the list of a writer who doesn't count is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "                f.push((\"trusted_base\", granted(&counting)));\n",
+      "replace": "                f.push((\"trusted_base\", granted(&evidence().map(|(_, b)| b).filter(|b| text(b, \"obligation\") == Some(name.as_str()) && text(b, \"platform\") == text(own, \"platform\") && stated_key(b).as_deref() == key.as_deref()).collect::<Vec<_>>())));\n"
+    },
+    {
+      "name": "trusted base: the list of a result on another platform is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "                f.push((\"trusted_base\", granted(&counting)));\n",
+      "replace": "                f.push((\"trusted_base\", granted(&evidence().map(|(_, b)| b).filter(|b| text(b, \"obligation\") == Some(name.as_str()) && (text(b, \"writer\") == text(own, \"writer\") || policy.get(\"trusted_writers\").array().iter().any(|w| text(b, \"writer\") == Some(w.str()))) && stated_key(b).as_deref() == key.as_deref()).collect::<Vec<_>>())));\n"
+    },
+    {
+      "name": "trusted base: the list of a result for other inputs is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "                f.push((\"trusted_base\", granted(&counting)));\n",
+      "replace": "                f.push((\"trusted_base\", granted(&evidence().map(|(_, b)| b).filter(|b| text(b, \"obligation\") == Some(name.as_str()) && (text(b, \"writer\") == text(own, \"writer\") || policy.get(\"trusted_writers\").array().iter().any(|w| text(b, \"writer\") == Some(w.str()))) && text(b, \"platform\") == text(own, \"platform\")).collect::<Vec<_>>())));\n"
+    },
+    {
+      "name": "trusted base: the list of an entry that is no record is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "                f.push((\"trusted_base\", granted(&counting)));\n",
+      "replace": "                f.push((\"trusted_base\", granted(&ledger.iter().filter(|(k, _)| k == \"evidence\").map(|(_, b)| b).filter(|b| counts(b, name, key.as_deref(), own, policy)).collect::<Vec<_>>())));\n"
+    },
+    {
+      "name": "trusted base: a check that takes something for granted loses its pass",
+      "model_case": null,
+      "witness": "status/a_result_shows_what_it_takes_for_granted",
+      "file": "src/status.rs",
+      "find": "            let status = evidence::status(counting.iter().filter_map(|b| text(b, \"verdict\")));\n",
+      "replace": "            let status = evidence::status(counting.iter().filter_map(|b| text(b, \"verdict\")));\n            let status = if status == \"passed\" && counting.iter().any(|b| b.opt(\"trusted_base\").is_some_and(|l| takes_for_granted(l) && !l.array().is_empty())) { \"unknown\" } else { status };\n"
+    },
+    {
+      "name": "trusted base: a check that takes something for granted is shown at the lowest level",
+      "model_case": null,
+      "witness": "status-judge: a result says what it takes for granted, and its provider what all its results do",
+      "file": "src/status.rs",
+      "find": "            let level = obligation_level(status, deciding.iter().map(|b| stated_level(b)));\n",
+      "replace": "            let level = obligation_level(status, deciding.iter().map(|b| stated_level(b)));\n            let level = if counting.iter().any(|b| b.opt(\"trusted_base\").is_some_and(|l| takes_for_granted(l) && !l.array().is_empty())) { level.min(1) } else { level };\n"
+    },
+    {
+      "name": "trusted base: a manifest may leave its list out",
+      "model_case": null,
+      "witness": "host-check-judge: manifest-without-a-trusted-base (exited) [8b223bf541d3c788]",
+      "file": "src/host.rs",
+      "find": "    if !manifest.opt(\"trusted_base\").is_some_and(crate::status::takes_for_granted) {\n",
+      "replace": "    if !manifest.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted) {\n"
+    },
+    {
+      "name": "trusted base: a manifest's list may be null",
+      "model_case": null,
+      "witness": "host-check-judge: trusted-base-null (exited) [e08cadb24b21c62b]",
+      "file": "src/host.rs",
+      "find": "    if !manifest.opt(\"trusted_base\").is_some_and(crate::status::takes_for_granted) {\n",
+      "replace": "    if !manifest.opt(\"trusted_base\").is_some_and(|l| matches!(l, Value::Null) || crate::status::takes_for_granted(l)) {\n"
+    },
+    {
+      "name": "trusted base: a manifest's list may be one text",
+      "model_case": null,
+      "witness": "host-check-judge: trusted-base-not-a-list (exited) [226580e2002cffda]",
+      "file": "src/host.rs",
+      "find": "    if !manifest.opt(\"trusted_base\").is_some_and(crate::status::takes_for_granted) {\n",
+      "replace": "    if !manifest.opt(\"trusted_base\").is_some_and(|l| matches!(l, Value::String(_)) || crate::status::takes_for_granted(l)) {\n"
+    },
+    {
+      "name": "trusted base: a manifest's list may hold a number",
+      "model_case": null,
+      "witness": "host-check-judge: trusted-base-with-a-number (exited) [cccd2e68b4e398f3]",
+      "file": "src/host.rs",
+      "find": "    if !manifest.opt(\"trusted_base\").is_some_and(crate::status::takes_for_granted) {\n",
+      "replace": "    if !manifest.opt(\"trusted_base\").is_some_and(|l| matches!(l, Value::Array(texts) if !texts.iter().any(|t| matches!(t, Value::String(s) if s.is_empty())))) {\n"
+    },
+    {
+      "name": "trusted base: a manifest's list may hold an empty text",
+      "model_case": null,
+      "witness": "host-check-judge: trusted-base-with-an-empty-text (exited) [5fa81e8d1252db43]",
+      "file": "src/host.rs",
+      "find": "    if !manifest.opt(\"trusted_base\").is_some_and(crate::status::takes_for_granted) {\n",
+      "replace": "    if !manifest.opt(\"trusted_base\").is_some_and(|l| matches!(l, Value::Array(texts) if texts.iter().all(|t| matches!(t, Value::String(_))))) {\n"
+    },
+    {
+      "name": "trusted base: the shape of a final's list is not checked",
+      "model_case": null,
+      "witness": "host-check-judge: assumptions-not-a-list (exited) [787cb5d589166e1d]",
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted)\n",
+      "replace": ""
+    },
+    {
+      "name": "trusted base: a final's list of null is read as none",
+      "model_case": null,
+      "witness": "host-check-judge: assumptions-null (exited) [d68b7bf655496b9e]",
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted)\n",
+      "replace": "        && f.opt(\"trusted_base\").is_none_or(|l| matches!(l, Value::Null) || crate::status::takes_for_granted(l))\n"
+    },
+    {
+      "name": "trusted base: a final's list may hold a number",
+      "model_case": null,
+      "witness": "host-check-judge: assumptions-with-a-number (exited) [523624a54ab5f2b6]",
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted)\n",
+      "replace": "        && f.opt(\"trusted_base\").is_none_or(|l| matches!(l, Value::Array(texts) if !texts.iter().any(|t| matches!(t, Value::String(s) if s.is_empty()))))\n"
+    },
+    {
+      "name": "trusted base: a final's list may hold an empty text",
+      "model_case": null,
+      "witness": "host-check-judge: assumptions-with-an-empty-text (exited) [3d863d2183ff6315]",
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted)\n",
+      "replace": "        && f.opt(\"trusted_base\").is_none_or(|l| matches!(l, Value::Array(texts) if texts.iter().all(|t| matches!(t, Value::String(_)))))\n"
+    },
+    {
+      "name": "trusted base: a final's list is checked only where the verdict counts",
+      "model_case": null,
+      "witness": "host-check-judge: malformed-assumptions-on-an-error (exited) [77bacd3589f2c2ab]",
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted)\n",
+      "replace": "        && (!matches!(f.text(\"verdict\"), Some(\"passed\" | \"failed\")) || f.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted))\n"
+    },
+    {
+      "name": "trusted base: the path of an attachment is looked at before a final's list",
+      "model_case": null,
+      "witness": "host-check-judge: two-faults-assumptions-and-attachment (exited) [0bd658cac2893c40]",
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted)\n        && f.opt(\"reach\").is_none_or(crate::status::is_reach);\n    if !shaped {\n        return Err(\"bad-final\");\n    }\n    let attachments: &[Value] = f.opt(\"attachments\").map_or(&[], Value::array);\n    let path_of = |a: &Value| a.text(\"path\").unwrap_or_default().to_owned();\n    if !attachments\n        .iter()\n        .all(|a| passes(&path_of(a)) && attachment(root, &path_of(a)).is_some())\n    {\n        return Err(\"bad-path\");\n    }\n",
+      "replace": "        && f.opt(\"reach\").is_none_or(crate::status::is_reach);\n    if !shaped {\n        return Err(\"bad-final\");\n    }\n    let attachments: &[Value] = f.opt(\"attachments\").map_or(&[], Value::array);\n    let path_of = |a: &Value| a.text(\"path\").unwrap_or_default().to_owned();\n    if !attachments\n        .iter()\n        .all(|a| passes(&path_of(a)) && attachment(root, &path_of(a)).is_some())\n    {\n        return Err(\"bad-path\");\n    }\n    if !f.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted) {\n        return Err(\"bad-final\");\n    }\n"
+    },
+    {
+      "name": "trusted base: an empty list in a final is refused",
+      "model_case": null,
+      "witness": "host-check-judge: takes-nothing-for-granted (exited) [13cd64243f6f736a]",
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"trusted_base\").is_none_or(crate::status::takes_for_granted)\n",
+      "replace": "        && f.opt(\"trusted_base\").is_none_or(|l| crate::status::takes_for_granted(l) && !l.array().is_empty())\n"
+    },
+    {
+      "name": "trusted base: what a result takes for granted is not recorded",
+      "model_case": null,
+      "witness": "run-receipts-judge: what a result takes for granted is kept and shown",
+      "file": "src/project_status.rs",
+      "find": "                    fields.extend(stated.iter().cloned());\n",
+      "replace": "                    fields.extend(stated.iter().filter(|(field, _)| *field != \"trusted_base\").cloned());\n"
+    },
+    {
+      "name": "trusted base: what a failed check takes for granted is not recorded",
+      "model_case": null,
+      "witness": "run-receipts-judge: what a result takes for granted is kept and shown",
+      "file": "src/project_status.rs",
+      "find": "                    fields.extend(stated.iter().cloned());\n",
+      "replace": "                    fields.extend(stated.iter().filter(|(field, _)| *field != \"trusted_base\" || verdict == \"passed\").cloned());\n"
+    },
+    {
+      "name": "trusted base: a check without a list is recorded with an empty one",
+      "model_case": null,
+      "witness": "run-receipts-judge: how far a check looked is kept and shown",
+      "file": "src/project_status.rs",
+      "find": "                    fields.extend(stated.iter().cloned());\n",
+      "replace": "                    fields.extend(stated.iter().cloned());\n                    if stated.iter().all(|(field, _)| *field != \"trusted_base\") {\n                        fields.push((\"trusted_base\", Value::Array(vec![])));\n                    }\n"
+    },
+    {
+      "name": "trusted base: a result's list is recorded sorted",
+      "model_case": null,
+      "witness": "run-receipts-judge: what a result takes for granted is kept and shown",
+      "file": "src/project_status.rs",
+      "find": "                    fields.extend(stated.iter().cloned());\n",
+      "replace": "                    fields.extend(stated.iter().map(|(field, value)| {\n                        let sorted = || texts(&sort_set(strings(Some(value)).unwrap_or_default()));\n                        (*field, if *field == \"trusted_base\" { sorted() } else { value.clone() })\n                    }));\n"
+    },
+    {
+      "name": "trusted base: what a provider takes for granted is not reported",
+      "model_case": null,
+      "witness": "status-judge: a result says what it takes for granted, and its provider what all its results do",
+      "file": "src/project_status.rs",
+      "find": "        (\"trusted_base\", canonical_set(&granted)),\n",
+      "replace": "        (\"trusted_base\", canonical_set(&[])),\n"
+    },
+    {
+      "name": "trusted base: a provider that takes nothing for granted is not named",
+      "model_case": null,
+      "witness": "status-judge: a result says what it takes for granted, and its provider what all its results do",
+      "file": "src/project_status.rs",
+      "find": "        (\"trusted_base\", canonical_set(&granted)),\n",
+      "replace": "        (\"trusted_base\", canonical_set(&granted.iter().filter(|one| !one.get(\"items\").array().is_empty()).cloned().collect::<Vec<_>>())),\n"
+    },
+    {
+      "name": "trusted base: a binding that was asked twice stands twice",
+      "model_case": null,
+      "witness": "status-judge: a binding that is asked twice has one entry",
+      "file": "src/project_status.rs",
+      "find": "        (\"trusted_base\", canonical_set(&granted)),\n",
+      "replace": "        (\"trusted_base\", Value::Array(granted)),\n"
+    },
+    {
+      "name": "trusted base: one provider's list stands under every binding",
+      "model_case": null,
+      "witness": "status-judge: a result says what it takes for granted, and its provider what all its results do",
+      "file": "src/project_status.rs",
+      "find": "        (\"trusted_base\", canonical_set(&granted)),\n",
+      "replace": "        (\"trusted_base\", canonical_set(&granted.iter().map(|one| {\n            json::object(vec![(\"binding\", one.get(\"binding\").clone()), (\"provider\", one.get(\"provider\").clone()), (\"items\", granted[0].get(\"items\").clone())])\n        }).collect::<Vec<_>>())),\n"
+    },
+    {
+      "name": "trusted base: the providers of intents are not named",
+      "model_case": null,
+      "witness": "status-judge: a result says what it takes for granted, and its provider what all its results do",
+      "file": "src/project_status.rs",
+      "find": "        project.name.as_deref(),\n        &mut granted,\n",
+      "replace": "        project.name.as_deref(),\n        &mut Vec::new(),\n"
+    },
+    {
+      "name": "trusted base: the providers of definitions are not named",
+      "model_case": null,
+      "witness": "status-judge: the provider of the definitions has an entry too",
+      "file": "src/project_status.rs",
+      "find": "definitions(input, bindings, &claims, &mut granted)?;",
+      "replace": "definitions(input, bindings, &claims, &mut Vec::new())?;"
+    },
+    {
+      "name": "trusted base: a provider's texts stand in its own order",
+      "model_case": null,
+      "witness": "status-judge: a result says what it takes for granted, and its provider what all its results do",
+      "file": "src/project_status.rs",
+      "find": "sort_set(strings(s.manifest.opt(\"trusted_base\")).unwrap_or_default())",
+      "replace": "(strings(s.manifest.opt(\"trusted_base\")).unwrap_or_default())"
+    },
+    {
+      "name": "trusted base: a text that a provider gives twice stands twice",
+      "model_case": null,
+      "witness": "status-judge: a result says what it takes for granted, and its provider what all its results do",
+      "file": "src/project_status.rs",
+      "find": "let items = sort_set(strings(s.manifest.opt(\"trusted_base\")).unwrap_or_default());",
+      "replace": "let mut items = strings(s.manifest.opt(\"trusted_base\")).unwrap_or_default();\n        items.sort_by(|a, b| order(a, b));"
+    },
+    {
+      "name": "trusted base: a check without a list shows what its provider takes for granted",
+      "model_case": null,
+      "witness": "status-judge: one provider behind two bindings has an entry for each",
+      "file": "src/project_status.rs",
+      "find": "        (\"judged\", judged),\n        (\"report\", report),\n",
+      "replace": "        (\"judged\", judged),\n        (\"report\", {\n            let all: Vec<Value> = granted.iter().flat_map(|one| one.get(\"items\").array()).cloned().collect();\n            let mixed = format!(r#\"\"trusted_base\":{{\"items\":{}\"#, json::encode(&canonical_set(&all)));\n            json::parse(json::encode(&report).replace(r#\"\"trusted_base\":{\"items\":[]\"#, &mixed).as_bytes()).unwrap_or(report)\n        }),\n"
+    },
+    {
+      "name": "trusted base: the space at the end of a result's text is left out",
+      "model_case": null,
+      "witness": "status-judge: texts that only look alike are different texts",
+      "file": "src/status.rs",
+      "find": "    let mut items: Vec<Value> = lists.iter().flat_map(|list| list.array()).cloned().collect();\n",
+      "replace": "    let mut items: Vec<Value> =\n        lists.iter().flat_map(|list| list.array()).map(|text| json::string(text.str().trim())).collect();\n"
+    },
+    {
+      "name": "trusted base: the space at the end of a provider's text is left out",
+      "model_case": null,
+      "witness": "status-judge: texts that only look alike are different texts",
+      "file": "src/project_status.rs",
+      "find": "        let items = sort_set(strings(s.manifest.opt(\"trusted_base\")).unwrap_or_default());\n",
+      "replace": "        let given = strings(s.manifest.opt(\"trusted_base\")).unwrap_or_default();\n        let items = sort_set(given.iter().map(|text| text.trim().to_owned()).collect());\n"
+    },
+    {
+      "name": "trusted base: only the first list of a binding is shown",
+      "model_case": null,
+      "witness": "status-judge: a provider that says something else when it is asked again has both entries",
+      "file": "src/project_status.rs",
+      "find": "        granted.push(json::object(vec![\n            (\"binding\", json::string(&binding.name)),\n            (\"provider\", json::string(&binding.provider)),\n            (\"items\", texts(&items)),\n        ]));\n",
+      "replace": "        if granted.iter().all(|entry| entry.text(\"binding\") != Some(binding.name.as_str())) {\n            granted.push(json::object(vec![\n                (\"binding\", json::string(&binding.name)),\n                (\"provider\", json::string(&binding.provider)),\n                (\"items\", texts(&items)),\n            ]));\n        }\n"
+    },
+    {
+      "name": "run: a check is told everything that the site says of a tool",
+      "model_case": null,
+      "witness": "run-receipts-judge: a check is told of a tool its name, version and digest and nothing else",
+      "file": "src/project_status.rs",
+      "find": "            .map(|t| fields_of(t, &[\"name\", \"version\", \"digest\"]))\n",
+      "replace": "            .cloned()\n"
+    },
+    {
+      "name": "isolation: a minimum that is no word of the scale asks for nothing",
+      "model_case": null,
+      "witness": "input-judge: a status scenario whose min_isolation is an unknown word is refused",
+      "file": "src/status.rs",
+      "find": "if asked.is_some_and(|value| !matches!(value, Value::String(word) if ISOLATION.contains(&word.as_str()))) {",
+      "replace": "if asked.is_some_and(|value| !matches!(value, Value::String(_))) {"
+    },
+    {
+      "name": "isolation: the weakest word among the results is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_how_its_runs_were_isolated",
+      "file": "src/status.rs",
+      "find": "let strongest = counting.iter().map(|b| isolation_rank(b.opt(\"isolation\"))).max().unwrap_or(0);",
+      "replace": "let strongest = counting.iter().map(|b| isolation_rank(b.opt(\"isolation\"))).min().unwrap_or(0);"
+    },
+    {
+      "name": "isolation: the word of the newest result is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_how_its_runs_were_isolated",
+      "file": "src/status.rs",
+      "find": "let strongest = counting.iter().map(|b| isolation_rank(b.opt(\"isolation\"))).max().unwrap_or(0);",
+      "replace": "let strongest = counting.iter().map(|b| isolation_rank(b.opt(\"isolation\"))).last().unwrap_or(0);"
+    },
+    {
+      "name": "isolation: a result without a word is shown as a promise",
+      "model_case": null,
+      "witness": "status/a_result_shows_how_its_runs_were_isolated",
+      "file": "src/status.rs",
+      "find": "let strongest = counting.iter().map(|b| isolation_rank(b.opt(\"isolation\"))).max().unwrap_or(0);",
+      "replace": "let strongest = counting.iter().map(|b| b.opt(\"isolation\").map_or(1, |word| isolation_rank(Some(word)))).max().unwrap_or(0);"
+    },
+    {
+      "name": "isolation: a word that isn't known is shown as a promise",
+      "model_case": null,
+      "witness": "status/a_result_shows_how_its_runs_were_isolated",
+      "file": "src/status.rs",
+      "find": "let strongest = counting.iter().map(|b| isolation_rank(b.opt(\"isolation\"))).max().unwrap_or(0);",
+      "replace": "let strongest = counting.iter().map(|b| { if matches!(b.opt(\"isolation\"), Some(Value::String(word)) if !ISOLATION.contains(&word.as_str())) { 1 } else { isolation_rank(b.opt(\"isolation\")) } }).max().unwrap_or(0);"
+    },
+    {
+      "name": "isolation: a pass below the minimum counts for its criterion",
+      "model_case": null,
+      "witness": "status/a_pass_below_the_isolation_minimum_counts_for_no_criterion",
+      "file": "src/status.rs",
+      "find": "status == \"passed\" && ((non_vacuity_minimum && vacuous()) || (!sampled && !isolated_enough(o.str())))\n",
+      "replace": "status == \"passed\" && { let _ = sampled; non_vacuity_minimum && vacuous() }\n"
+    },
+    {
+      "name": "isolation: a pass at the minimum is not enough",
+      "model_case": null,
+      "witness": "status/a_pass_below_the_isolation_minimum_counts_for_no_criterion",
+      "file": "src/status.rs",
+      "find": "isolated.get(name).is_some_and(|level| *level >= isolation_minimum);",
+      "replace": "isolation_minimum == 0 || isolated.get(name).is_some_and(|level| *level > isolation_minimum);"
+    },
+    {
+      "name": "isolation: a failure below the minimum is hidden",
+      "model_case": null,
+      "witness": "status/a_pass_below_the_isolation_minimum_counts_for_no_criterion",
+      "file": "src/status.rs",
+      "find": "failed |= fails_project(gate, checked_by.iter().map(|o| found(o).0));",
+      "replace": "failed |= fails_project(gate, checked_by.iter().map(|o| if isolated_enough(o.str()) { found(o).0 } else { \"unknown\" }));"
+    },
+    {
+      "name": "isolation: a planted defect's pass below the minimum shows that the check can fail",
+      "model_case": null,
+      "witness": "status/a_planted_defect_below_the_isolation_minimum_shows_nothing",
+      "file": "src/status.rs",
+      "find": "defects.iter().all(|(other, status)| *status == \"passed\" && isolated_enough(other))",
+      "replace": "defects.iter().all(|(_, status)| *status == \"passed\")"
+    },
+    {
+      "name": "isolation: a sample taken before the minimum counts with it",
+      "model_case": null,
+      "witness": "status/a_sample_from_before_the_isolation_minimum_does_not_count",
+      "file": "src/status.rs",
+      "find": "if isolation_minimum > 0 {",
+      "replace": "if false {"
+    },
+    {
+      "name": "isolation: a sample is held back by its check's own results",
+      "model_case": null,
+      "witness": "status/a_sample_from_before_the_isolation_minimum_does_not_count",
+      "file": "src/status.rs",
+      "find": "status == \"passed\" && ((non_vacuity_minimum && vacuous()) || (!sampled && !isolated_enough(o.str())))\n",
+      "replace": "status == \"passed\" && ((non_vacuity_minimum && vacuous()) || { let _ = sampled; !isolated_enough(o.str()) })\n"
+    },
+    {
+      "name": "isolation: a minimum of none takes a sample for something else",
+      "model_case": null,
+      "witness": "status/an_isolation_minimum_of_none_asks_for_nothing",
+      "file": "src/status.rs",
+      "find": "if isolation_minimum > 0 {",
+      "replace": "if policy.opt(\"min_isolation\").is_some() {"
+    },
+    {
+      "name": "isolation: a minimum of enforced is reached by best-effort",
+      "model_case": null,
+      "witness": "status-judge: a stronger isolation minimum is not reached by a weaker word",
+      "file": "src/status.rs",
+      "find": "isolated.get(name).is_some_and(|level| *level >= isolation_minimum);",
+      "replace": "isolated.get(name).is_some_and(|level| *level >= isolation_minimum.min(1));"
+    },
+    {
+      "name": "isolation: the policy's minimum doesn't reach the status rules",
+      "model_case": null,
+      "witness": "status-judge: the isolation minimum holds back a pass that was made with less",
+      "file": "src/project_status.rs",
+      "find": "    policy_fields.extend(input.min_isolation.iter().cloned().map(|value| (\"min_isolation\", value)));\n",
+      "replace": ""
+    },
+    {
+      "name": "isolation: a minimum that is another word is accepted",
+      "model_case": null,
+      "witness": "status-judge: an isolation minimum that is another word is refused",
+      "file": "src/project_status.rs",
+      "find": "isolation.is_some_and(|value| !matches!(value, Value::String(word) if status::ISOLATION.contains(&word.as_str())))",
+      "replace": "isolation.is_some_and(|value| !matches!(value, Value::String(_)))"
+    },
+    {
+      "name": "isolation: a minimum that is no text is accepted",
+      "model_case": null,
+      "witness": "status-judge: an isolation minimum that is true is refused",
+      "file": "src/project_status.rs",
+      "find": "isolation.is_some_and(|value| !matches!(value, Value::String(word) if status::ISOLATION.contains(&word.as_str())))",
+      "replace": "isolation.is_some_and(|value| matches!(value, Value::String(word) if !status::ISOLATION.contains(&word.as_str())))"
+    },
+    {
+      "name": "isolation: the evidence leaves the word out",
+      "model_case": null,
+      "witness": "run-receipts-judge: how a check's runs were isolated is kept and shown",
+      "file": "src/project_status.rs",
+      "find": "                    fields.push((\"isolation\", json::string(crate::status::ISOLATION[f.isolation])));\n",
+      "replace": ""
+    },
+    {
+      "name": "isolation: the strongest run of a check decides",
+      "model_case": null,
+      "witness": "run-receipts-judge: how a check's runs were isolated is kept and shown",
+      "file": "src/project_status.rs",
+      "find": "isolated.into_iter().min()",
+      "replace": "isolated.into_iter().max()"
+    },
+    {
+      "name": "isolation: the last run of a check decides",
+      "model_case": null,
+      "witness": "run-receipts-judge: how a check's runs were isolated is kept and shown",
+      "file": "src/project_status.rs",
+      "find": "isolated.into_iter().min()",
+      "replace": "isolated.into_iter().last()"
+    },
+    {
+      "name": "isolation: a report without a word is taken for a promise",
+      "model_case": null,
+      "witness": "run-receipts-judge: a report without a word, or with another one, promises nothing",
+      "file": "src/project_status.rs",
+      "find": "isolated[o.plan].push(crate::status::isolation_rank(report.opt(\"isolation\")));",
+      "replace": "isolated[o.plan].push(report.opt(\"isolation\").map_or(1, |word| crate::status::isolation_rank(Some(word))));"
+    },
+    {
+      "name": "isolation: a report's word that isn't known is taken for a promise",
+      "model_case": null,
+      "witness": "run-receipts-judge: a report without a word, or with another one, promises nothing",
+      "file": "src/project_status.rs",
+      "find": "isolated[o.plan].push(crate::status::isolation_rank(report.opt(\"isolation\")));",
+      "replace": "isolated[o.plan].push(if matches!(report.opt(\"isolation\"), Some(Value::String(word)) if !crate::status::ISOLATION.contains(&word.as_str())) { 1 } else { crate::status::isolation_rank(report.opt(\"isolation\")) });"
+    },
+    {
+      "name": "isolation: a pass below the minimum is not checked again",
+      "model_case": null,
+      "witness": "run-receipts-judge: a pass below the isolation minimum is checked again and then counts",
+      "file": "src/project_status.rs",
+      "find": "Some(\"passed\") if isolated < minimum =>",
+      "replace": "Some(\"passed\") if isolated < minimum && listed.is_empty() =>"
+    },
+    {
+      "name": "isolation: a pass at the minimum is checked again",
+      "model_case": null,
+      "witness": "run-receipts-judge: a pass below the isolation minimum is checked again and then counts",
+      "file": "src/project_status.rs",
+      "find": "Some(\"passed\") if isolated < minimum =>",
+      "replace": "Some(\"passed\") if isolated <= minimum && minimum > 0 =>"
+    },
+    {
+      "name": "isolation: a failure below the minimum is checked again",
+      "model_case": null,
+      "witness": "run-receipts-judge: a failure below the isolation minimum is not checked again",
+      "file": "src/project_status.rs",
+      "find": "Some(\"passed\") if isolated < minimum =>",
+      "replace": "Some(\"passed\" | \"failed\") if isolated < minimum =>"
+    },
+    {
+      "name": "isolation: a pass that stays below the minimum is checked again in the same run",
+      "model_case": null,
+      "witness": "run-receipts-judge: a pass that stays below the isolation minimum is tried once in each run",
+      "file": "src/project_status.rs",
+      "find": "if verdict == \"error\" || verdict == \"unavailable\")\n",
+      "replace": "if verdict == \"error\" || verdict == \"unavailable\" || (verdict == \"passed\" && item.isolation < crate::status::isolation_rank(input.min_isolation.as_ref())))\n"
+    },
+    {
+      "name": "isolation: a pass below the minimum fills a slot of a sample",
+      "model_case": null,
+      "witness": "run-receipts-judge: a pass below the isolation minimum is none of a sample's",
+      "file": "src/project_status.rs",
+      "find": "let counts = verdict == \"failed\" || crate::status::isolation_rank(body.opt(\"isolation\")) >= minimum;",
+      "replace": "let counts = minimum < 3;"
+    },
+    {
+      "name": "isolation: a result at the minimum fills no slot of a sample",
+      "model_case": null,
+      "witness": "run-receipts-judge: a result at the isolation minimum is one of a sample's",
+      "file": "src/project_status.rs",
+      "find": "let counts = verdict == \"failed\" || crate::status::isolation_rank(body.opt(\"isolation\")) >= minimum;",
+      "replace": "let counts = verdict == \"failed\" || crate::status::isolation_rank(body.opt(\"isolation\")) > minimum;"
+    },
+    {
+      "name": "run: a receipt leaves out the exit status",
+      "model_case": null,
+      "witness": "run-receipts-judge: how a check's runs were isolated is kept and shown",
+      "file": "src/project_status.rs",
+      "find": "                    fields.push((\"exit_status\", status.clone()));\n",
+      "replace": "                    let _ = status;\n"
+    },
+    {
+      "name": "run: a receipt keeps an exit status that is no number",
+      "model_case": null,
+      "witness": "run-receipts-judge: an exit status that is no number is not kept",
+      "file": "src/project_status.rs",
+      "find": "if let Some(status @ Value::Number(_)) = report.opt(\"exit_status\") {",
+      "replace": "if let Some(status) = report.opt(\"exit_status\") {"
+    },
+    {
+      "name": "isolation: the word of a writer who doesn't count is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_how_its_runs_were_isolated",
+      "file": "src/status.rs",
+      "find": "let strongest = counting.iter().map(|b| isolation_rank(b.opt(\"isolation\"))).max().unwrap_or(0);",
+      "replace": "let strongest = (evidence().map(|(_, b)| b).filter(|b| text(b, \"obligation\") == Some(name.as_str()) && text(b, \"platform\") == text(own, \"platform\") && stated_key(b).as_deref() == key.as_deref()).collect::<Vec<_>>()).iter().map(|b| isolation_rank(b.opt(\"isolation\"))).max().unwrap_or(0);"
+    },
+    {
+      "name": "isolation: the word of a result on another platform is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_how_its_runs_were_isolated",
+      "file": "src/status.rs",
+      "find": "let strongest = counting.iter().map(|b| isolation_rank(b.opt(\"isolation\"))).max().unwrap_or(0);",
+      "replace": "let strongest = (evidence().map(|(_, b)| b).filter(|b| text(b, \"obligation\") == Some(name.as_str()) && (text(b, \"writer\") == text(own, \"writer\") || policy.get(\"trusted_writers\").array().iter().any(|w| text(b, \"writer\") == Some(w.str()))) && stated_key(b).as_deref() == key.as_deref()).collect::<Vec<_>>()).iter().map(|b| isolation_rank(b.opt(\"isolation\"))).max().unwrap_or(0);"
+    },
+    {
+      "name": "isolation: the word of a result for other inputs is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_how_its_runs_were_isolated",
+      "file": "src/status.rs",
+      "find": "let strongest = counting.iter().map(|b| isolation_rank(b.opt(\"isolation\"))).max().unwrap_or(0);",
+      "replace": "let strongest = (evidence().map(|(_, b)| b).filter(|b| text(b, \"obligation\") == Some(name.as_str()) && (text(b, \"writer\") == text(own, \"writer\") || policy.get(\"trusted_writers\").array().iter().any(|w| text(b, \"writer\") == Some(w.str()))) && text(b, \"platform\") == text(own, \"platform\")).collect::<Vec<_>>()).iter().map(|b| isolation_rank(b.opt(\"isolation\"))).max().unwrap_or(0);"
+    },
+    {
+      "name": "isolation: the word of an entry that is no record is shown",
+      "model_case": null,
+      "witness": "status/a_result_shows_how_its_runs_were_isolated",
+      "file": "src/status.rs",
+      "find": "let strongest = counting.iter().map(|b| isolation_rank(b.opt(\"isolation\"))).max().unwrap_or(0);",
+      "replace": "let strongest = (ledger.iter().filter(|(k, _)| k == \"evidence\").map(|(_, b)| b).filter(|b| counts(b, name, key.as_deref(), own, policy)).collect::<Vec<_>>()).iter().map(|b| isolation_rank(b.opt(\"isolation\"))).max().unwrap_or(0);"
+    },
+    {
+      "name": "isolation: a pass below the minimum lends its level to a criterion",
+      "model_case": null,
+      "witness": "status/with_an_isolation_minimum_the_level_shown_is_that_of_a_pass_that_reaches_it",
+      "file": "src/status.rs",
+      "find": "obligation_level(status, deciding.iter().map(|b| stated_level(b)));",
+      "replace": "obligation_level(status, counting.iter().map(|b| stated_level(b)));"
+    },
+    {
+      "name": "isolation: a pass below the minimum lends its reach to its check",
+      "model_case": null,
+      "witness": "status/with_an_isolation_minimum_the_level_shown_is_that_of_a_pass_that_reaches_it",
+      "file": "src/status.rs",
+      "find": "f.push((\"reach\", stated_reach(deciding)));",
+      "replace": "f.push((\"reach\", stated_reach(&counting)));"
+    },
+    {
+      "name": "isolation: of a check that failed only the results at the minimum give the reach",
+      "model_case": null,
+      "witness": "status/with_an_isolation_minimum_the_level_shown_is_that_of_a_pass_that_reaches_it",
+      "file": "src/status.rs",
+      "find": "let enough = |b: &&Value| status == \"passed\" && isolation_rank",
+      "replace": "let enough = |b: &&Value| isolation_rank"
+    },
+    {
+      "name": "isolation: a sample taken for a weaker minimum counts",
+      "model_case": null,
+      "witness": "status/a_sample_for_a_weaker_isolation_minimum_does_not_count",
+      "file": "src/status.rs",
+      "find": "json::string(ISOLATION[isolation_minimum])",
+      "replace": "json::string(ISOLATION[isolation_minimum.min(1)])"
+    },
+    {
+      "name": "isolation: one planted defect at the minimum is enough",
+      "model_case": null,
+      "witness": "status/every_planted_defect_of_a_check_has_to_reach_the_isolation_minimum",
+      "file": "src/status.rs",
+      "find": "defects.iter().all(|(other, status)| *status == \"passed\" && isolated_enough(other))",
+      "replace": "defects.iter().all(|(_, status)| *status == \"passed\") && defects.iter().any(|(other, _)| isolated_enough(other))"
+    },
+    {
+      "name": "isolation: a failure below the minimum fills no slot of a sample",
+      "model_case": null,
+      "witness": "run-receipts-judge: a failure below the isolation minimum is one of a sample's",
+      "file": "src/project_status.rs",
+      "find": "let counts = verdict == \"failed\" || crate::status::isolation_rank(body.opt(\"isolation\")) >= minimum;",
+      "replace": "let counts = crate::status::isolation_rank(body.opt(\"isolation\")) >= minimum;"
+    },
+    {
+      "name": "isolation: a conflict below the minimum is checked again",
+      "model_case": null,
+      "witness": "run-receipts-judge: a conflict below the isolation minimum is not checked again",
+      "file": "src/project_status.rs",
+      "find": "Some(\"passed\") if isolated < minimum =>",
+      "replace": "Some(\"passed\" | \"conflict\") if isolated < minimum =>"
+    },
+    {
+      "name": "isolation: a planted defect's pass below the minimum is not checked again",
+      "model_case": null,
+      "witness": "run-receipts-judge: a planted defect's pass below the isolation minimum is checked again",
+      "file": "src/project_status.rs",
+      "find": "Some(\"passed\") if isolated < minimum =>",
+      "replace": "Some(\"passed\") if isolated < minimum && item.is_some_and(|item| item.opt(\"non_vacuous\").is_some()) =>"
+    },
+    {
+      "name": "reading: a fault gives the reason though the text is not JSON",
+      "model_case": null,
+      "witness": "input-judge: a preimage that breaks off after a repeated key is not-json",
+      "file": "src/json.rs",
+      "find": "    let (v, deepest) = p.read(limit)?;\n",
+      "replace": "    let read = p.read(limit);\n    let (v, deepest) = read.map_err(|reason| p.fault.unwrap_or(reason))?;\n"
+    },
+    {
+      "name": "reading: a repeated key counts after the value that follows it",
+      "model_case": null,
+      "witness": "input-judge: a preimage with a repeated key before a fraction is duplicate-key",
+      "file": "src/json.rs",
+      "find": "            self.note(\"duplicate-key\");\n",
+      "replace": "            {\n                // Looks at a number that follows before it notes the key.\n                let mut ahead = Parser {\n                    s: self.s,\n                    pos: self.pos,\n                    fault: None,\n                };\n                ahead.ws();\n                ahead.take(b':');\n                ahead.ws();\n                if matches!(ahead.peek(), Some(b'-' | b'0'..=b'9')) {\n                    let _ = ahead.number();\n                }\n                self.fault = self.fault.or(ahead.fault);\n                self.note(\"duplicate-key\");\n            }\n"
+    },
+    {
+      "name": "reading: the last fault of a text counts",
+      "model_case": null,
+      "witness": "input-judge: a preimage with a repeated key before a fraction is duplicate-key",
+      "file": "src/json.rs",
+      "find": "self.fault.get_or_insert(reason);",
+      "replace": "self.fault = Some(reason);"
+    },
+    {
+      "name": "reading: depth counts before every other fault",
+      "model_case": null,
+      "witness": "input-judge: a canonical text nested 65 levels deep with a key repeated is duplicate-key",
+      "file": "src/json.rs",
+      "find": "    if let Some(reason) = p.fault {\n",
+      "replace": "    if deepest > limit {\n        return Err(\"too-deep\");\n    }\n    if let Some(reason) = p.fault {\n"
+    },
+    {
+      "name": "reading: bytes that are not UTF-8 have another reason",
+      "model_case": null,
+      "witness": "input-judge: a canonical text of one byte that is not UTF-8 is not-json",
+      "file": "src/json.rs",
+      "find": "std::str::from_utf8(bytes).map_err(|_| \"not-json\")?",
+      "replace": "std::str::from_utf8(bytes).map_err(|_| \"invalid-string\")?"
+    },
+    {
+      "name": "core key: a preimage that is no object has a key",
+      "model_case": null,
+      "witness": "core-key-judge: a preimage that is a list",
+      "file": "src/canonical.rs",
+      "find": "    if !matches!(v, Value::Object(_)) {\n        return Err(\"not-an-object\");\n",
+      "replace": "    if !matches!(v, Value::Object(_)) {\n        return Ok(identity(v));\n"
+    },
+    {
+      "name": "core key: one member that is no text makes a sorted set",
+      "model_case": null,
+      "witness": "core-key-judge: targets: one member that is null",
+      "file": "src/canonical.rs",
+      "find": "let sorted = texts && ",
+      "replace": "let sorted = (texts || a.len() == 1) && "
+    },
+    {
+      "name": "core key: an unknown field counts before a platform",
+      "model_case": null,
+      "witness": "core-key-judge: a platform, a field that the definition does not have, and a set that is not sorted",
+      "file": "src/canonical.rs",
+      "find": "    if v.opt(\"platform\").is_some() || inputs.is_some_and(|i| i.opt(\"platform\").is_some()) {\n",
+      "replace": "    if matches!(v, Value::Object(o) if o.iter().any(|(k, _)| k != \"platform\" && !PREIMAGE.contains(&k.as_str()))) {\n        return Err(\"unknown-field\");\n    }\n    if v.opt(\"platform\").is_some() || inputs.is_some_and(|i| i.opt(\"platform\").is_some()) {\n"
+    },
+    {
+      "name": "core key: a set counts before an unknown field",
+      "model_case": null,
+      "witness": "core-key-judge: a field that the definition does not have, and a set that is not sorted",
+      "file": "src/canonical.rs",
+      "find": "    let unknown = unknown_field(v);\n",
+      "replace": "    if matches!(inputs.and_then(|i| i.opt(\"closure\")), Some(Value::Array(a)) if a.windows(2).any(|w| matches!((&w[0], &w[1]), (Value::String(x), Value::String(y)) if json::key_order(x, y) != Ordering::Less))) {\n        return Err(\"unsorted-set\");\n    }\n    let unknown = unknown_field(v);\n"
+    },
+    {
+      "name": "strict reading: a repeated key ends the reading of a line",
+      "model_case": null,
+      "witness": "host-check-judge: broken-off-after-a-repeated-key (exited) [f8d6f9909fe43ca5]",
+      "file": "src/jsonread.rs",
+      "find": "            self.note(\"duplicate-key\");\n",
+      "replace": "            return Err(\"duplicate-key\");\n"
+    },
+    {
+      "name": "strict reading: half a pair ends the reading of a line",
+      "model_case": null,
+      "witness": "host-check-judge: half-a-pair-in-a-broken-line (exited) [228ca1b9797465d6]",
+      "file": "src/jsonread.rs",
+      "find": "                '\"' => return Ok(out),\n",
+      "replace": "                '\"' if self.fault == Some(\"invalid-string\") => return Err(\"invalid-string\"),\n                '\"' => return Ok(out),\n"
+    },
+    {
+      "name": "strict reading: the last fault of a line counts",
+      "model_case": null,
+      "witness": "host-check-judge: repeated-key-before-a-fraction (exited) [fec8fc07cd65e4b0]",
+      "file": "src/jsonread.rs",
+      "find": "self.fault.get_or_insert(reason);",
+      "replace": "self.fault = Some(reason);"
+    },
+    {
+      "name": "strict reading: a repeated key counts after the value that follows it",
+      "model_case": null,
+      "witness": "host-check-judge: repeated-key-before-a-fraction (exited) [fec8fc07cd65e4b0]",
+      "file": "src/jsonread.rs",
+      "find": "            self.note(\"duplicate-key\");\n",
+      "replace": "            {\n                // Looks at a number that follows before it notes the key.\n                let mut ahead = Parser {\n                    s: self.s,\n                    pos: self.pos,\n                    strict: self.strict,\n                    fault: None,\n                };\n                ahead.ws();\n                ahead.take(b':');\n                ahead.ws();\n                if matches!(ahead.peek(), Some(b'-' | b'0'..=b'9')) {\n                    let _ = ahead.number();\n                }\n                self.fault = self.fault.or(ahead.fault);\n                self.note(\"duplicate-key\");\n            }\n"
+    },
+    {
+      "name": "acts: a checker that names no make counts as another make",
+      "model_case": null,
+      "witness": "acts/a_deterministic_tool_is_not_a_make",
+      "file": "src/acts.rs",
+      "find": "matches!((group(a), group(w)), (Some(x), Some(y)) if x != y);",
+      "replace": "match (group(a), group(w)) {\n        (Some(x), Some(y)) => x != y,\n        (None, Some(_)) => a.opt(\"make\").is_none(),\n        _ => false,\n    };"
     }
   ],
   "unit_defects": [

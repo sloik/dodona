@@ -24,6 +24,7 @@ mod tree;
 mod unicode;
 mod unicode_tables;
 mod varying;
+mod versions;
 mod wire;
 use json::Value;
 use std::io::{self, Read, Write};

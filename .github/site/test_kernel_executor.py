@@ -886,7 +886,7 @@ class BatchDriver(unittest.TestCase):
             cases[0]["wall_ms"] = 1250
             manifest.write_text(json.dumps({"out": str(out), "cases": cases}), encoding="utf-8")
 
-            def run(argv, *, cwd, capture_output, timeout=None):
+            def run(argv, *, cwd, capture_output, env=None, timeout=None):
                 self.assertTrue(capture_output)
                 pathlib.Path(cwd, "states.dump").write_text(argv[0], encoding="utf-8")
                 if argv == ["first"] and timeout is not None:
