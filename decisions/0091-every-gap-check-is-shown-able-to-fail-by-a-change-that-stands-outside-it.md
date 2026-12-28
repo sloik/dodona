@@ -1,7 +1,7 @@
 ---
 id: "0091"
 title: Every gap check is shown able to fail by a change that stands outside it
-status: proposed
+status: accepted
 date: 2026-12-27
 governs:
   - .github/workflows/lint.yml
@@ -62,3 +62,7 @@ The planted defects of the two kernels have shown what else can go wrong with a 
 - A control that holds although the check died of the change.
 - An ordinary edit of a check, one that keeps what it refuses, that makes its control fail.
 - A gap check that can't have a control of one of these three kinds.
+
+## Acceptance
+
+Accepted as written at `d6dd619c44484542e448b793e174f351af397dce` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/214-gap-controls` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "and the second time ends by itself and reports a problem, whatever words it uses." The key was sealed on #165 before the reviewer started (comment 8142904059, SHA-256 `bab5f5a897bccf9ddd5e94585aa26546bf7b3827b3ae7e41522c48107c435b6e`) and revealed with the full review after it.

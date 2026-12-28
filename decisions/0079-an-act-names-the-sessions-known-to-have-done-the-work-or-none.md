@@ -1,7 +1,7 @@
 ---
 id: "0079"
 title: An act names the sessions known to have done the work, or none
-status: proposed
+status: accepted
 date: 2026-12-24
 governs:
   - tools/confirm.py
@@ -83,3 +83,7 @@ Each check below came first and was seen to fail. All of it reaches `main` in on
 5. **`records/README.md`** and the briefs for reviewers say what the worker's session means and what it doesn't show. The briefs ask each reviewer for the name its harness knows it by.
 6. **Projects that use dodona** write the field themselves. [The guide](../docs/first-run.md) says what to put there and that an empty one earns nothing.
 7. **[`renovate.json`](../renovate.json)** puts `Session: renovate` into each commit of the update bot. Without that line, the check in 3 would refuse every update it proposes, and nobody could add it without rewriting the bot's commit.
+
+## Acceptance
+
+Accepted as written at `64b1dc28891503db99ad08f7e9b18dfd6a5dea6a` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/0079-stack` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "5. An unknown maker is shown and doesn't stop the entry, even when no session is known." The key was sealed on #165 before the reviewer started (comment 8142904059, SHA-256 `53a40c8f575e493829d62edc8b4601fe61cb988d74f782460a27a940b7c3eea1`) and revealed with the full review after it.
