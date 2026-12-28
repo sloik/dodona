@@ -20,7 +20,7 @@ On 17 November 2026, the evidence model's [Run 2](https://github.com/sloik/dodon
 | [reference-policy/ReferencePolicy.tla](reference-policy/ReferencePolicy.tla) | A change to the working policy stays visible alongside its verdict, and an unavailable protected reference stays visible |
 | [ledger/LedgerWrites.tla](ledger/LedgerWrites.tla) | What two kernels that append to one ledger file leave behind when they die, a write fails or the power goes |
 
-Each case looks at its model alone, and the provider says so with the kind `specification`. A criterion that rests on such cases and nothing else shows no level until its owner has confirmed that it is about the models ([decision 0099](../decisions/0099-a-check-says-whether-it-judged-a-specification-or-code-and-a-model-alone-gives-the-code-no-level.md)). What ties the code to them comes next.
+Each case looks at its model alone, and the provider says so with the kind `specification`. A criterion that rests on such cases and nothing else shows no level until its owner has confirmed that it is about the models ([decision 0099](../decisions/0099-a-check-says-whether-it-judged-a-specification-or-code.md)). What ties the code to them comes next.
 
 ## Checking the kernel against the models
 

@@ -18,7 +18,7 @@ amends:
 
 [Amended by 0104](0104-a-confirmation-covers-what-each-check-is-and-not-only-its-name.md), once that record is accepted and built: a review also stands for what each check is, a planted defect or not, where the check's name doesn't say it.
 
-[Amended by 0099](0099-a-check-says-whether-it-judged-a-specification-or-code-and-a-model-alone-gives-the-code-no-level.md), once that record is accepted and built: a review also stands for whether each check looked at a specification or at code, and for what the criterion's owner declares not applicable.
+[Amended by 0099](0099-a-check-says-whether-it-judged-a-specification-or-code.md), once that record is accepted and built: a review also stands for whether each check looked at a specification or at code, and for what the criterion's owner declares not applicable.
 
 ## Context
 

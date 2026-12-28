@@ -7567,8 +7567,9 @@ def reason_registry_problems(guide: str, shipped: set) -> list[str]:
     return found
 
 
-# Written like a code in a shipped provider, and none: encodings, the name of a tool, and words of the model judge and of an evidence class.
-NOT_A_CODE = {"utf-8", "utf-16-be", "node-packages", "bounded-model-check", "did-not-run", "no-violation", "temporal-violation"}
+# Written like a code in a shipped provider, and none: encodings, the name of a tool, words of the model judge and of an evidence class, and the evidence links.
+NOT_A_CODE = {"utf-8", "utf-16-be", "node-packages", "bounded-model-check", "did-not-run", "no-violation", "temporal-violation",
+              "specification-code", "code-runs", "runs-world"}
 
 
 def shipped_reason_codes(text: str) -> set:

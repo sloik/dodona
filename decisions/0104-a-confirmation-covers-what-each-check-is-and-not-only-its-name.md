@@ -19,7 +19,7 @@ amends:
 
 It amends [decision 0069](0069-a-confirming-review-is-not-repeated-until-it-gives-the-wanted-answer.md) in one point: what a review of a criterion stands for.
 
-[Amended by 0099](0099-a-check-says-whether-it-judged-a-specification-or-code-and-a-model-alone-gives-the-code-no-level.md), once that record is accepted and built: a confirmation also covers whether each check judged a specification or code.
+[Amended by 0099](0099-a-check-says-whether-it-judged-a-specification-or-code.md), once that record is accepted and built: a confirmation also covers whether each check judged a specification or code.
 
 ## Context
 
