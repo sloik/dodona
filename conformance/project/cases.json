@@ -116792,6 +116792,690 @@
   {
    "files": {
     "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "same\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n",
+    "m/c.txt": "same\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "conformance",
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "specified_by": [
+          "m/c.txt"
+         ],
+         "mapping": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt",
+          "m/c.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": {
+         "obligation": {
+          "$identity": {
+           "binding": "checks",
+           "name": "o1"
+          }
+         },
+         "kind": "conformance",
+         "inputs": {
+          "specified_by": {
+           "$identity": [
+            {
+             "$identity": {
+              "path": "m/a.txt",
+              "identity": "sha256:a6328afc76e9db71da297ebff4b0d3e7a7eb3b01d917c05a6573fef121b6ecb6"
+             }
+            }
+           ]
+          },
+          "mapping": {
+           "$identity": [
+            {
+             "$identity": {
+              "path": "m/c.txt",
+              "identity": "sha256:a6328afc76e9db71da297ebff4b0d3e7a7eb3b01d917c05a6573fef121b6ecb6"
+             }
+            }
+           ]
+          },
+          "targets": {
+           "$identity": [
+            {
+             "$identity": {
+              "path": "m/b.txt",
+              "identity": "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+             }
+            }
+           ]
+          },
+          "closure": {
+           "$identity": [
+            {
+             "$identity": {
+              "path": "m/b.txt",
+              "identity": "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+             }
+            },
+            {
+             "$identity": {
+              "path": "m/c.txt",
+              "identity": "sha256:a6328afc76e9db71da297ebff4b0d3e7a7eb3b01d917c05a6573fef121b6ecb6"
+             }
+            },
+            {
+             "$identity": {
+              "path": "m/a.txt",
+              "identity": "sha256:a6328afc76e9db71da297ebff4b0d3e7a7eb3b01d917c05a6573fef121b6ecb6"
+             }
+            }
+           ]
+          },
+          "tools": [],
+          "config": {
+           "$identity": {
+            "n": 1
+           }
+          },
+          "expect": "holds"
+         },
+         "provider": {
+          "name": "t.check",
+          "version": "1.0.0+296e5ec146549b6a+r0",
+          "protocol": "0.2"
+         }
+        },
+        "core_key": {
+         "$identity": {
+          "obligation": {
+           "$identity": {
+            "binding": "checks",
+            "name": "o1"
+           }
+          },
+          "kind": "conformance",
+          "inputs": {
+           "specified_by": {
+            "$identity": [
+             {
+              "$identity": {
+               "path": "m/a.txt",
+               "identity": "sha256:a6328afc76e9db71da297ebff4b0d3e7a7eb3b01d917c05a6573fef121b6ecb6"
+              }
+             }
+            ]
+           },
+           "mapping": {
+            "$identity": [
+             {
+              "$identity": {
+               "path": "m/c.txt",
+               "identity": "sha256:a6328afc76e9db71da297ebff4b0d3e7a7eb3b01d917c05a6573fef121b6ecb6"
+              }
+             }
+            ]
+           },
+           "targets": {
+            "$identity": [
+             {
+              "$identity": {
+               "path": "m/b.txt",
+               "identity": "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+              }
+             }
+            ]
+           },
+           "closure": {
+            "$identity": [
+             {
+              "$identity": {
+               "path": "m/b.txt",
+               "identity": "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+              }
+             },
+             {
+              "$identity": {
+               "path": "m/c.txt",
+               "identity": "sha256:a6328afc76e9db71da297ebff4b0d3e7a7eb3b01d917c05a6573fef121b6ecb6"
+              }
+             },
+             {
+              "$identity": {
+               "path": "m/a.txt",
+               "identity": "sha256:a6328afc76e9db71da297ebff4b0d3e7a7eb3b01d917c05a6573fef121b6ecb6"
+              }
+             }
+            ]
+           },
+           "tools": [],
+           "config": {
+            "$identity": {
+             "n": 1
+            }
+           },
+           "expect": "holds"
+          },
+          "provider": {
+           "name": "t.check",
+           "version": "1.0.0+296e5ec146549b6a+r0",
+           "protocol": "0.2"
+          }
+         }
+        },
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
+       }
+      }
+     }
+    ]
+   },
+   "name": "a pass ends when the specification and the mapping change places, though both hold the same text",
+   "why": "Decision 0100, rule 5. As with the code and its specification: m/a.txt was the specification and m/c.txt the mapping, and now it is the other way round.",
+   "expect": {
+    "status": {
+     "obligations": {
+      "o1": "unknown"
+     },
+     "intents": {
+      "i1": "open"
+     },
+     "project": "unknown"
+    },
+    "project_status": "unknown",
+    "project_doubts": []
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n",
+    "m/c.txt": "another\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "conformance",
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "mapping": [
+          "m/c.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt",
+          "m/c.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": {
+         "obligation": {
+          "$identity": {
+           "binding": "checks",
+           "name": "o1"
+          }
+         },
+         "kind": "conformance",
+         "inputs": {
+          "specified_by": {
+           "$identity": [
+            {
+             "$identity": {
+              "path": "m/a.txt",
+              "identity": "sha256:87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+             }
+            }
+           ]
+          },
+          "mapping": {
+           "$identity": [
+            {
+             "$identity": {
+              "path": "m/c.txt",
+              "identity": "sha256:a3a5e715f0cc574a73c3f9bebb6bc24f32ffd5b67b387244c2c909da779a1478"
+             }
+            }
+           ]
+          },
+          "targets": {
+           "$identity": [
+            {
+             "$identity": {
+              "path": "m/b.txt",
+              "identity": "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+             }
+            }
+           ]
+          },
+          "closure": {
+           "$identity": [
+            {
+             "$identity": {
+              "path": "m/b.txt",
+              "identity": "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+             }
+            },
+            {
+             "$identity": {
+              "path": "m/a.txt",
+              "identity": "sha256:87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+             }
+            },
+            {
+             "$identity": {
+              "path": "m/c.txt",
+              "identity": "sha256:a3a5e715f0cc574a73c3f9bebb6bc24f32ffd5b67b387244c2c909da779a1478"
+             }
+            }
+           ]
+          },
+          "tools": [],
+          "config": {
+           "$identity": {
+            "n": 1
+           }
+          },
+          "expect": "holds"
+         },
+         "provider": {
+          "name": "t.check",
+          "version": "1.0.0+296e5ec146549b6a+r0",
+          "protocol": "0.2"
+         }
+        },
+        "core_key": {
+         "$identity": {
+          "obligation": {
+           "$identity": {
+            "binding": "checks",
+            "name": "o1"
+           }
+          },
+          "kind": "conformance",
+          "inputs": {
+           "specified_by": {
+            "$identity": [
+             {
+              "$identity": {
+               "path": "m/a.txt",
+               "identity": "sha256:87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+              }
+             }
+            ]
+           },
+           "mapping": {
+            "$identity": [
+             {
+              "$identity": {
+               "path": "m/c.txt",
+               "identity": "sha256:a3a5e715f0cc574a73c3f9bebb6bc24f32ffd5b67b387244c2c909da779a1478"
+              }
+             }
+            ]
+           },
+           "targets": {
+            "$identity": [
+             {
+              "$identity": {
+               "path": "m/b.txt",
+               "identity": "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+              }
+             }
+            ]
+           },
+           "closure": {
+            "$identity": [
+             {
+              "$identity": {
+               "path": "m/b.txt",
+               "identity": "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+              }
+             },
+             {
+              "$identity": {
+               "path": "m/a.txt",
+               "identity": "sha256:87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+              }
+             },
+             {
+              "$identity": {
+               "path": "m/c.txt",
+               "identity": "sha256:a3a5e715f0cc574a73c3f9bebb6bc24f32ffd5b67b387244c2c909da779a1478"
+              }
+             }
+            ]
+           },
+           "tools": [],
+           "config": {
+            "$identity": {
+             "n": 1
+            }
+           },
+           "expect": "holds"
+          },
+          "provider": {
+           "name": "t.check",
+           "version": "1.0.0+296e5ec146549b6a+r0",
+           "protocol": "0.2"
+          }
+         }
+        },
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
+       }
+      }
+     }
+    ]
+   },
+   "name": "a pass ends when the text of its mapping changes",
+   "why": "Decision 0100, rule 5. Every file has the role that it had when the check passed. Only the mapping says something else now, so nobody has compared the code with the specification through it.",
+   "expect": {
+    "status": {
+     "obligations": {
+      "o1": "unknown"
+     },
+     "intents": {
+      "i1": "open"
+     },
+     "project": "unknown"
+    },
+    "project_status": "unknown",
+    "project_doubts": []
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
     "m/a.txt": "a\n",
     "m/b.txt": "b\n",
     "m/notes.md": "not claimed\n",

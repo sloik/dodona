@@ -11711,9 +11711,16 @@ def front_matter_says_accepted(text: str) -> bool:
     return re.search(r"^status: accepted\s*$", front, flags=re.M) is not None
 
 
+def _accepted_decisions() -> int:
+    return sum(front_matter_says_accepted(path.read_text(encoding="utf-8")) for path in sorted((ROOT / "decisions").glob("[0-9]*.md")))
+
+
 def _a_decision_is_accepted() -> bool:
-    return any(front_matter_says_accepted(path.read_text(encoding="utf-8"))
-               for path in sorted((ROOT / "decisions").glob("[0-9]*.md")))
+    return _accepted_decisions() > 0
+
+
+def _several_decisions_are_accepted() -> bool:
+    return _accepted_decisions() > 1
 
 
 # A sentence that was true when it was written, the document it stood in, and what in the tree makes it false.
@@ -11731,6 +11738,7 @@ OUTDATED_STATEMENTS = (
     ("ARCHITECTURE.md", "No numbered decision is accepted yet", _a_decision_is_accepted,
      "a record under decisions/ has status: accepted"),
     ("ARCHITECTURE.md", "all are proposals", _a_decision_is_accepted, "a record under decisions/ has status: accepted"),
+    ("ARCHITECTURE.md", "every other is a proposal", _several_decisions_are_accepted, "more than one record under decisions/ has status: accepted"),
 )
 
 
@@ -11784,18 +11792,20 @@ def gap_status_statements_match_the_tree() -> None:
     absent = outdated_statement_problems(lambda name: "Two kernels are built.", sample)
     if len(wrapped) != 1 or absent:
         problems.append("outdated statement control: a planted sentence was not judged by its condition")
-    # The sentence about accepted decisions, as it stood and as it reads once one is accepted.
+    # The sentence about accepted decisions: as it stood, as it read once one was accepted, and as it reads now, without a count.
     accepted = tuple((name, sentence, lambda: True, why) for name, sentence, now_false, why in OUTDATED_STATEMENTS
-                     if now_false is _a_decision_is_accepted)
+                     if now_false in (_a_decision_is_accepted, _several_decisions_are_accepted))
     before = ("The decisions behind this document are recorded in [`decisions/`](decisions/README.md). No numbered "
               "decision is accepted yet: all are proposals, and those marked `direction: owner` follow a direction "
               "the project owner gave.")
-    after = ("The decisions behind this document are recorded in [`decisions/`](decisions/README.md). One numbered "
-             "decision is accepted, [0052](decisions/0052-the-agents-building-dodona-own-it.md); every other is a "
-             "proposal, and those marked `direction: owner` follow a direction the project owner gave.")
-    if (not outdated_statement_problems(lambda name: before, accepted)
+    counted = ("The decisions behind this document are recorded in [`decisions/`](decisions/README.md). One numbered "
+               "decision is accepted, [0052](decisions/0052-the-agents-building-dodona-own-it.md); every other is a "
+               "proposal, and those marked `direction: owner` follow a direction the project owner gave.")
+    after = ("The decisions behind this document are recorded in [`decisions/`](decisions/README.md). The index there says which are "
+             "accepted, and an accepted one overrides this file.")
+    if (not all(outdated_statement_problems(lambda name, text=text: text, accepted) for text in (before, counted))
             or outdated_statement_problems(lambda name: after, accepted)):
-        problems.append("outdated statement control: the sentence that no decision is accepted was not told from its correction")
+        problems.append("outdated statement control: a sentence that counts the accepted decisions was not told from one that names the index")
     records = {"---\nid: \"1\"\nstatus: accepted\n---\n# A\n": True,
                "---\nid: \"1\"\nstatus: proposed\n---\n# A\n\nstatus: accepted\n": False, "# A\nstatus: accepted\n": False}
     if any(front_matter_says_accepted(text) is not expected for text, expected in records.items()):
