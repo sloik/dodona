@@ -18,6 +18,8 @@ function sortedCopy(list) {
 
 const SCHEDULE_FIELDS = ['condition', 'limit_days'];
 const SCOPE_FIELDS = ['configuration', 'scopes'];
+// In a check's name: what stands before the last one is the check that it is planted in (decision 0104 rule 2).
+const DEFECT_MARK = '::defect:';
 
 function hasSchedule(criterion) {
   return SCHEDULE_FIELDS.some((key) => Object.hasOwn(criterion, key));
@@ -118,13 +120,39 @@ function sampleDeclaration(plan) {
   return validDeclaration(plan) ? plan : null;
 }
 
+// The check that a name says its own is planted in, or null where it says that it is no planted defect.
+function toldByName(name) {
+  const at = name.lastIndexOf(DEFECT_MARK);
+  return at < 0 ? null : name.slice(0, at);
+}
+
+// Decision 0104: what these checks are, and the ones that they are planted in, wherever a name doesn't say it. For each
+// it gives the check it is planted in, or null for no planted defect. Of a check that the project doesn't have it says
+// nothing. Where every name says it, there is no field at all, so such a goal keeps the baseline it had before.
+function defectsUnsaid(names, obligations) {
+  const defects = {};
+  const seen = new Set();
+  const left = [...names];
+  while (left.length > 0) {
+    const name = left.pop();
+    if (seen.has(name) || !Object.hasOwn(obligations, name)) continue;
+    seen.add(name);
+    const of = typeof obligations[name].defect_of === 'string' ? obligations[name].defect_of : null;
+    if (of !== toldByName(name)) put(defects, name, of);
+    if (of !== null) left.push(of);
+  }
+  return Object.keys(defects).length > 0 ? { defects } : {};
+}
+
 // The baseline of an intent: the identity of everything that sets its bar.
-function baselineOf(intent) {
+function baselineOf(intent, obligations) {
   const criteria = {};
   for (const [name, criterion] of Object.entries(intent.criteria)) {
     put(criteria, name, criterionView(criterion));
   }
-  return identityOf({ owner: intent.owner, words: typeof intent.words === 'string' ? intent.words : '', children: sortedCopy(intent.children), criteria });
+  const checks = Object.values(intent.criteria).flatMap((criterion) => criterion.checked_by);
+  return identityOf({ owner: intent.owner, words: typeof intent.words === 'string' ? intent.words : '', children: sortedCopy(intent.children), criteria,
+    ...defectsUnsaid(checks, obligations) });
 }
 
 function needsSample(criterion, obligation) {
@@ -132,8 +160,8 @@ function needsSample(criterion, obligation) {
 }
 
 // The target of an act that says a check tests a criterion.
-function pairingTarget(intentId, criterion, obligation) {
-  return identityOf({ intent: intentId, criterion, obligation });
+function pairingTarget(intentId, criterion, obligation, obligations) {
+  return identityOf({ intent: intentId, criterion, obligation, ...defectsUnsaid([obligation], obligations) });
 }
 
 // The level an act record is graded at for an intent: as in acts scenarios,
@@ -393,7 +421,7 @@ function amendmentEffects(ledger, id, intent, baseline, policy) {
 
 function judgeIntent(id, intent, obligations, levels, ledger, state) {
   const policy = state.policy;
-  const baseline = baselineOf(intent);
+  const baseline = baselineOf(intent, state.obligations);
   // Every agreed act record in the ledger; an entry whose body is not an object takes part in no rule.
   const agreed = ledger.filter((entry) => entry.kind === 'act' && isObject(entry.body) && entry.body.result === 'agreed')
     .map((entry) => entry.body);
@@ -505,7 +533,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   const matchByCriterion = new Map();
   for (const [name, criterion] of Object.entries(intent.criteria)) {
     matchByCriterion.set(name, criterion.checked_by.map((obligation) => {
-      const target = pairingTarget(id, name, obligation);
+      const target = pairingTarget(id, name, obligation, state.obligations);
       const levels = agreed.filter((act) => act.kind === MATCH && act.target === target).map((act) => levelFor(act, intent, policy));
       return highest(levels);
     }));

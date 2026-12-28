@@ -20,6 +20,8 @@ fn sorted(v: &Value) -> Value {
 }
 const SCHEDULE_FIELDS: [&str; 2] = ["condition", "limit_days"];
 const SCOPE_FIELDS: [&str; 2] = ["configuration", "scopes"];
+/// In a check's name: what stands before the last one is the check that it is planted in (decision 0104 rule 2).
+const DEFECT_MARK: &str = "::defect:";
 
 fn criterion_view(criterion: &Value, gate: Option<&str>) -> Value {
     let mut fields = vec![
@@ -45,19 +47,41 @@ fn criterion_view(criterion: &Value, gate: Option<&str>) -> Value {
     json::object(fields)
 }
 
-fn baseline(i: &Value) -> String {
+/// Decision 0104: what these checks are, and the ones that they are planted in, wherever a name doesn't say it. For each
+/// it gives the check it is planted in, or null for no planted defect. Of a check that the project doesn't have it says
+/// nothing. Where every name says it, there is no field at all, so such a goal keeps the baseline it had before.
+fn defects_unsaid<'a>(names: impl Iterator<Item = &'a Value>, obligations: &'a Value) -> Option<(&'static str, Value)> {
+    let mut defects = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut left: Vec<&str> = names.map(Value::str).collect();
+    while let Some(name) = left.pop() {
+        let Some(check) = obligations.opt(name).filter(|_| seen.insert(name)) else { continue };
+        let of = text(check, "defect_of");
+        // What the name says: everything before the last mark, or no planted defect where it holds none.
+        if of != name.rsplit_once(DEFECT_MARK).map(|(told, _)| told) {
+            defects.push((name.to_owned(), of.map_or(Value::Null, json::string)));
+        }
+        left.extend(of);
+    }
+    (!defects.is_empty()).then_some(("defects", Value::Object(defects)))
+}
+
+fn baseline(i: &Value, obligations: &Value) -> String {
     let criteria = Value::Object(
         i.get("criteria").object().iter()
             .map(|(name, criterion)| (name.clone(), criterion_view(criterion, None)))
             .collect(),
     );
-    canonical::identity(&json::object(vec![
+    let checks = i.get("criteria").object().iter().flat_map(|(_, criterion)| criterion.get("checked_by").array());
+    let mut fields = vec![
         ("owner", i.get("owner").clone()),
         // The intent as written; the empty string when the scenario gives none.
         ("words", json::string(text(i, "words").unwrap_or(""))),
         ("children", sorted(i.get("children"))),
         ("criteria", criteria),
-    ]))
+    ];
+    fields.extend(defects_unsaid(checks, obligations));
+    canonical::identity(&json::object(fields))
 }
 const MAX_EXACT_SECOND: i64 = 9_007_199_254_740_991;
 
@@ -664,14 +688,17 @@ fn match_check(
     name: &str,
     criterion: &str,
     obligation: &Value,
+    obligations: &Value,
     intent: &Value,
     policy: &Value,
 ) -> usize {
-    let target = canonical::identity(&json::object(vec![
+    let mut fields = vec![
         ("intent", json::string(name)),
         ("criterion", json::string(criterion)),
         ("obligation", obligation.clone()),
-    ]));
+    ];
+    fields.extend(defects_unsaid(std::iter::once(obligation), obligations));
+    let target = canonical::identity(&json::object(fields));
     agreed(ledger, "match-check")
         .filter(|r| text(r, "target") == Some(target.as_str()))
         .map(|r| level(r, policy, intent))
@@ -973,7 +1000,7 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
         let amendment_total = amendment_count(amendments, &ledger);
         let mut pending = amendment_total;
         for (name, i) in intents.object() {
-            let base = baseline(i);
+            let base = baseline(i, &obligations);
             let confirmations = confirmations(&ledger, name, i, &base, policy);
             let confirmed = confirmations.iter().any(|l| *l >= floor);
             let effects = amendment_effects(&ledger, name, i, &base, policy);
@@ -1048,7 +1075,7 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                 // Decision 0055 rule 3: any pairing below the match-check floor caps the criterion.
                 let mut match_below = false;
                 for o in checked_by {
-                    let best = match_check(&ledger, name, cn, o, i, policy);
+                    let best = match_check(&ledger, name, cn, o, &obligations, i, policy);
                     match_below |= best < match_floor;
                     levels.push(("match-check", best));
                 }
@@ -1290,6 +1317,10 @@ mod tests {
     fn value(s: &str) -> Value {
         json::parse(s.as_bytes()).unwrap()
     }
+    // No check in these tests is a planted defect.
+    fn baseline(i: &Value) -> String {
+        super::baseline(i, &value("{}"))
+    }
     #[test]
     fn baseline_sorts_sets() {
         let a = value(
@@ -1489,8 +1520,8 @@ mod tests {
         assert_eq!(confirmations(&ledger, "i", &intent, &base, &policy), [1, 0]);
         assert!(confirmations(&ledger, "j", &intent, &base, &policy).is_empty());
         assert!(confirmations(&ledger, "i", &intent, "sha256:11", &policy).is_empty());
-        let ob = json::string("ob");
-        assert_eq!(match_check(&ledger, "i", "c", &ob, &intent, &policy), 0);
+        let (ob, checks) = (json::string("ob"), value(r#"{"ob":{}}"#));
+        assert_eq!(match_check(&ledger, "i", "c", &ob, &checks, &intent, &policy), 0);
         let target = canonical::identity(&value(
             r#"{"intent":"i","criterion":"c","obligation":"ob"}"#,
         ));
@@ -1499,12 +1530,9 @@ mod tests {
             act("match-check", "agreed", &target, "checker", "w"),
             act("match-check", "refused", &target, "checker", "w"),
         ];
-        assert_eq!(match_check(&ledger, "i", "c", &ob, &intent, &policy), 1);
-        assert_eq!(match_check(&ledger, "i", "d", &ob, &intent, &policy), 0);
-        assert_eq!(
-            match_check(&ledger[..1], "i", "c", &ob, &intent, &policy),
-            0
-        );
+        assert_eq!(match_check(&ledger, "i", "c", &ob, &checks, &intent, &policy), 1);
+        assert_eq!(match_check(&ledger, "i", "d", &ob, &checks, &intent, &policy), 0);
+        assert_eq!(match_check(&ledger[..1], "i", "c", &ob, &checks, &intent, &policy), 0);
     }
     #[test]
     fn levels_shown() {

@@ -37,7 +37,7 @@ That can turn a project from `unknown` to `passed`. Say a policy asks that each 
 
 **3. When a check becomes something else, its goals have to be confirmed again.** They are `draft` until then, as after any other change of what the owner confirmed. It doesn't matter in which direction it changes, or whether the check now belongs to another one.
 
-**4. A check that a planted defect is planted in is looked at as well,** and so on up to one that is no planted defect, also where the goal doesn't name it. Say a goal rests on `a::defect:long` alone. If `a` becomes a planted defect of `b`, the goal's check shows something else than before, although its own fields are the same.
+**4. A check that a planted defect is planted in is looked at as well,** and so on up to one that is no planted defect, also where the goal doesn't name it. Say a goal rests on `a::defect:long` alone. If `a` becomes a planted defect of `b`, the goal's check shows something else than before, although its own fields are the same. If a provider rejects such a check, nobody knows what it is, and the baseline says nothing about it. Its name stands for it until then, as in rule 8.
 
 **5. The act that says that a check tests its criterion covers it too.** The target of a `match-check` act gets the same field, for its one check.
 

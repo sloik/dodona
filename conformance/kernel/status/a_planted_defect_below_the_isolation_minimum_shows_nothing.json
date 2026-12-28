@@ -164,7 +164,7 @@
           "body": {
             "ticket": "t-1",
             "kind": "confirm-baseline",
-            "target": "sha256:f4afea7af53c07c87785a3b395a12a1affadf595b83b13eeb196556cafb304c7",
+            "target": "sha256:6bd72d90445e1024d909eae29f358e8514001c0a0669425ce86076e09b51fe31",
             "lineage": {
               "intent": "i1",
               "kind": "confirm-baseline"

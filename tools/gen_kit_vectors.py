@@ -466,19 +466,21 @@ def evidence(name: str, pre: dict, verdict: str = "passed", writer: str = "kerne
     return {"append": {"kind": "evidence", "body": body}}
 
 
-def baseline(intent: dict) -> str:
+def baseline(intent: dict, defects=None) -> str:
+    """`defects` is written out by the scenario: what each check is, where its name doesn't say it (decision 0104)."""
     return canonical.identity({"owner": intent["owner"], "words": intent.get("words", ""), "children": canonical.sort_set(intent.get("children", [])),
+                               **({"defects": defects} if defects is not None else {}),
                                "criteria": {c: {"words": v.get("words", ""), "gate": v["gate"], "checked_by": canonical.sort_set(v["checked_by"]),
                                                 **{k: v[k] for k in ("condition", "limit_days") if k in v}}
                                             for c, v in intent["criteria"].items()}})
 
 
-def link(intent_id: str, criterion: str, obligation: str) -> str:
-    return canonical.identity({"intent": intent_id, "criterion": criterion, "obligation": obligation})
+def link(intent_id: str, criterion: str, obligation: str, defects=None) -> str:
+    return canonical.identity({"intent": intent_id, "criterion": criterion, "obligation": obligation, **({"defects": defects} if defects is not None else {})})
 
 
-def confirm(intent_id: str, intent: dict, actor: str = None, **changes) -> dict:
-    record = act(kind="confirm-baseline", target=baseline(intent),
+def confirm(intent_id: str, intent: dict, actor: str = None, defects=None, **changes) -> dict:
+    record = act(kind="confirm-baseline", target=baseline(intent, defects),
                  lineage={"intent": intent_id, "kind": "confirm-baseline"},
                  actor={"id": actor or intent["owner"], "session": "s-owner", "started_by": "harness-1"},
                  worker={"id": intent["worker"], "session": "s-100"}, known_bad=None,
@@ -550,6 +552,82 @@ def schedules_that_cover(scenario, A: dict, policy: dict) -> None:
              [(confirmed("i1", fits), {}), (evidence("ob-a", A), {"intents": {"i1": report("delivered", "unrecorded")}, "project": {"status": "passed"}}),
               (delivered("i1", fits, 27392), {"intents": {"i1": report("uncovered", "invalid_schedule", delivered_at=None, due_at=None)}, "project": {"status": "unknown"}})],
              intents={"i1": fits}, as_of=1000)
+
+
+def what_a_confirmed_check_is(scenario, policy: dict) -> None:
+    """Decision 0104: a baseline says what each check is that its goal rests on, where the check's name doesn't say it."""
+    def goal(names: list[str]) -> dict:
+        return {"owner": "owner-1", "worker": "worker-1", "children": [], "criteria": {"c1": {"gate": "hard", "checked_by": names}}}
+
+    def project(planted: dict) -> dict:
+        """The checks, each with the one it is planted in, or None."""
+        return {name: {"preimage": preimage(f"code{n} x"), **({} if of is None else {"defect_of": of})} for n, (name, of) in enumerate(planted.items(), 1)}
+
+    def confirmed_as(name: str, why: str, rests_on: list[str], planted: dict, right, wrong: list, met: str = "fulfilled") -> None:
+        """Every check has passed. No confirmation of a goal with what is in `wrong` counts, and the one with what is in `right` does."""
+        intent, obligations = goal(rests_on), project(planted)
+        said, stands = baseline(intent, right), "passed" if met == "fulfilled" else "unknown"
+        scenario(name, "C29", why,
+                 [(evidence(check, obligations[check]["preimage"]), {}) for check in rests_on if check in obligations]
+                 + [({"append": {"kind": "act", "body": confirm("i1", intent, defects=other)}}, {"intents": {"i1": {"status": "draft", "baseline": said}}, "project": {"status": "unknown"}})
+                    for other in wrong]
+                 + [({"append": {"kind": "act", "body": confirm("i1", intent, defects=right)}}, {"intents": {"i1": {"status": met, "baseline": said}}, "project": {"status": stands}})],
+                 intents={"i1": intent}, obligations=obligations)
+
+    confirmed_as("a_check_that_became_a_planted_defect_is_confirmed_anew",
+                 "Decision 0104: ob-b was a check when the goal was confirmed. Now it is a planted defect of ob-a, and its name is the same. The confirmation from before doesn't count, nor does one that names another check, or names none.",
+                 ["ob-a", "ob-b"], {"ob-a": None, "ob-b": "ob-a"}, {"ob-b": "ob-a"}, [None, {"ob-b": "ob-c"}, {"ob-b": None}, ["ob-b"]])
+    confirmed_as("a_planted_defect_that_became_a_check_is_confirmed_anew",
+                 "Decision 0104, the other way round: the goal was confirmed with ob-b as a planted defect of ob-a, and now ob-b is a check. A goal whose checks are all what their names say has no field for them in its baseline, not even an empty one.",
+                 ["ob-a", "ob-b"], {"ob-a": None, "ob-b": None}, None, [{"ob-b": "ob-a"}, {"ob-b": None}, {}])
+    confirmed_as("a_name_can_say_that_a_check_is_what_it_is_not",
+                 "Decision 0104 rule 2: a name that holds `::defect:` says that the check is planted in the one before it. Here the first isn't a planted defect, and the second is planted in another check. The baseline says both, the first with null.",
+                 ["ob-a::defect:x", "ob-a::defect:y"], {"ob-a": None, "ob-b": None, "ob-a::defect:x": None, "ob-a::defect:y": "ob-b"},
+                 {"ob-a::defect:x": None, "ob-a::defect:y": "ob-b"}, [None, {"ob-a::defect:y": "ob-b"}, {"ob-a::defect:x": None}])
+    confirmed_as("a_goal_whose_checks_are_what_their_names_say_keeps_its_baseline",
+                 "Decision 0104 rule 1: each planted defect here has the name of its check before the last `::defect:`, so the baseline is what it was before that decision. ob-z has no such name, but the goal doesn't rest on it.",
+                 ["ob-a", "ob-a::defect:x", "ob-a::defect:x::defect:y"], {"ob-a": None, "ob-a::defect:x": "ob-a", "ob-a::defect:x::defect:y": "ob-a::defect:x", "ob-z": "ob-a"},
+                 None, [{}, {"ob-z": "ob-a"}, {"ob-a::defect:x": "ob-a", "ob-a::defect:x::defect:y": "ob-a::defect:x"}])
+    confirmed_as("the_check_that_a_planted_defect_is_planted_in_counts_too",
+                 "Decision 0104 rule 4: the goal rests on one planted defect of ob-a alone. ob-a is planted in ob-b by now, and ob-b in ob-c, so that defect shows something else than before. The baseline says it of both, although the goal names neither, and nothing of ob-c, which is a check as its name says.",
+                 ["ob-a::defect:x"], {"ob-a::defect:x": "ob-a", "ob-a": "ob-b", "ob-b": "ob-c", "ob-c": None},
+                 {"ob-a": "ob-b", "ob-b": "ob-c"}, [None, {"ob-a": "ob-b"}, {"ob-a": "ob-b", "ob-b": "ob-c", "ob-c": None}])
+    confirmed_as("checks_that_are_planted_in_one_another_come_to_an_end",
+                 "Decision 0104 rule 4: ob-a is planted in ob-b and ob-b in ob-a, and ob-c in itself. A project with such checks is refused (decision 0102). A kernel that is asked about them says of each what it is, once, and comes to an end.",
+                 ["ob-a", "ob-c"], {"ob-a": "ob-b", "ob-b": "ob-a", "ob-c": "ob-c"},
+                 {"ob-a": "ob-b", "ob-b": "ob-a", "ob-c": "ob-c"}, [None, {"ob-a": "ob-b", "ob-c": "ob-c"}])
+    confirmed_as("what_a_check_is_does_not_hang_on_how_its_name_is_spelt",
+                 "Decision 0104 rule 2: only `::defect:` in exactly these letters says something, and it says it with nothing before it too. Where two of them share a colon, the last one counts, so ob-a::defect::defect:x is what its name says. A name that a language uses for itself is a name like any other.",
+                 ["::defect:x", "ob-a::Defect:x", "ob-a::defect", "ob-a::defect::defect:x", "__proto__", "constructor::defect:x"],
+                 {"ob-a": None, "::defect:x": None, "ob-a::Defect:x": "ob-a", "ob-a::defect": "ob-a", "ob-a::defect::defect:x": "ob-a::defect", "__proto__": "constructor", "constructor": None, "constructor::defect:x": "constructor"},
+                 {"::defect:x": None, "ob-a::Defect:x": "ob-a", "ob-a::defect": "ob-a", "__proto__": "constructor"},
+                 [None, {"ob-a::Defect:x": "ob-a", "ob-a::defect": "ob-a", "__proto__": "constructor"}, {"::defect:x": None, "ob-a::Defect:x": "ob-a", "ob-a::defect": "ob-a"},
+                  {"::defect:x": None, "ob-a::Defect:x": "ob-a", "ob-a::defect": "ob-a", "ob-a::defect::defect:x": "ob-a::defect", "__proto__": "constructor"}])
+    confirmed_as("a_check_that_the_project_does_not_have_says_nothing",
+                 "Decision 0104 rule 4: nobody can say what a check is that the project doesn't have. The goal names ob-y::defect:z, which is missing, and two planted defects whose own checks are missing, because their provider rejected them. One of those has the empty name. None of them stands in the baseline.",
+                 ["ob-b::defect:x::defect:y", "::defect:w", "ob-y::defect:z"], {"ob-b::defect:x::defect:y": "ob-b::defect:x", "::defect:w": ""},
+                 None, [{"::defect:w": ""}, {"::defect:w": None}, {"ob-y::defect:z": None}, {"ob-b::defect:x": None}, {"ob-b::defect:x": None, "ob-y::defect:z": None}], met="open")
+
+    # The same for the act that says that a check tests its criterion, for its one check.
+    checks = {"ob-a": None, "ob-b": "ob-a", "ob-b::defect:x": "ob-b"}
+    two = {"owner": "owner-1", "worker": "worker-1", "children": [],
+           "criteria": {"c1": {"gate": "hard", "checked_by": ["ob-a"]}, "c2": {"gate": "hard", "checked_by": ["ob-b::defect:x"]}}}
+
+    def tests(criterion: str, obligation: str, defects=None) -> dict:
+        return {"append": {"kind": "act", "body": attest(act(target=link("i1", criterion, obligation, defects), lineage={"intent": "i1", "criterion": criterion, "kind": "match-check"}))}}
+
+    def apart(count: int, weakest: str = "match-check") -> dict:
+        return {"intents": {"i1": {"status": "open", "separation": {"weakest": "helper" if weakest == "confirm-baseline" else "self", "act": weakest, "apart_or_better": count, "of": 3}}}}
+
+    said = {"ob-b": "ob-a"}
+    scenario("a_pairing_says_what_its_check_is", "C36", "Decision 0104 rule 5: the act that says that a check tests its criterion holds what that check is, where its name doesn't say it. For ob-a that is nothing, although the goal has other checks. ob-b::defect:x is what its name says, but the check it is planted in is a planted defect itself.",
+             [({"append": {"kind": "act", "body": confirm("i1", two, defects=said)}}, apart(0)),
+              (tests("c1", "ob-a", said), apart(0)),
+              (tests("c1", "ob-a"), apart(1)),
+              (tests("c2", "ob-b::defect:x"), apart(1)),
+              (tests("c2", "ob-b::defect:x", {"ob-b": "ob-c"}), apart(1)),
+              (tests("c2", "ob-b::defect:x", said), apart(2, "confirm-baseline"))],
+             intents={"i1": two}, obligations=project(checks))
 
 
 def status() -> None:
@@ -663,6 +741,7 @@ def status() -> None:
               (evidence("ob-a", A), {"intents": {"i1": {"status": "uncovered", "gates": {"deferred_open": 1}, "score": {"met": 1, "of": 2}}}, "project": {"status": "unknown"}})],
              intents={"i1": loose})
     schedules_that_cover(scenario, A, policy)
+    what_a_confirmed_check_is(scenario, policy)
     scenario("nothing_required_is_never_a_pass", "C32", "A project whose policy requires nothing is reported as requiring nothing, whatever has been delivered.",
              [(act_c, {"project": {"status": "nothing-required"}}),
               (evidence("ob-a", A), {"intents": {"i1": {"status": "delivered"}}, "project": {"status": "nothing-required"}})],
@@ -1041,7 +1120,7 @@ def status() -> None:
                               "c3": {"gate": "soft", "checked_by": ["ob-defect"]}}}
     nv_obligations = {"ob-a": {"preimage": A}, "ob-b": {"preimage": B},
                       "ob-defect": {"preimage": C, "defect_of": "ob-a"}}
-    act_nv = {"append": {"kind": "act", "body": confirm("i1", nv_intent)}}
+    act_nv = {"append": {"kind": "act", "body": confirm("i1", nv_intent, defects={"ob-defect": "ob-a"})}}
 
     def nv(status, met, project, obligations, levels=None):
         expect = {"obligations": obligations,
