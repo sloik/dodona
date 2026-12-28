@@ -93596,6 +93596,7 @@
     "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"definitions\"\ncapabilities = [\"definition.index\"]\nprovider = \"t.definitions\"\nmatch = [\"src/*.txt\"]\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
     "m/a.txt": "a\n",
     "m/b.txt": "b\n",
+    "m/c.txt": "c\n",
     "src/api.txt": "an interface\n",
     "src/types.txt": "its types\n",
     "intents/1.md": "one\n",
@@ -93718,6 +93719,28 @@
          "inputs": [
           "m/a.txt",
           "m/b.txt"
+         ]
+        },
+        {
+         "name": "o3",
+         "kind": "conformance",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "mapping": [
+          "m/c.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 3
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt",
+          "m/c.txt"
          ]
         }
        ],
@@ -94357,7 +94380,8 @@
      "obligations": {
       "o1": "passed",
       "o1-broken": "unknown",
-      "o2": "unknown"
+      "o2": "unknown",
+      "o3": "unknown"
      },
      "intents": {
       "i1": "fulfilled"

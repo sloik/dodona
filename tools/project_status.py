@@ -424,6 +424,25 @@ def planted_in_another_kind(given: dict[str, tuple[str, str | None]]) -> str | N
     return None
 
 
+def take_lists(items: list[dict], claimed: list[str]) -> tuple[str, str] | None:
+    """Fill in the lists of files that these obligations leave out, and say what a host refuses in any of their lists, as a reason
+    and in words, or None (decisions 0086 and 0100). `claimed` names the files that the request gave. Each rule looks at every
+    obligation before the next one does. The provider kit asks this function too, so that an author hears of it there first."""
+    for item in items:
+        host.fill_lists(item, list(claimed))
+    for item in items:
+        inputs = item["inputs"]
+        if not strings(inputs) or inputs != sorted(set(inputs), key=sort_key) or not set(inputs) <= set(claimed):
+            return "bad-inputs", f"{item['name']}: `inputs` is no sorted list of files that its binding claims, or holds one twice"
+    for item in items:
+        if fault := host.fault_of_lists(item):
+            return "bad-inputs", f"{item['name']}: {fault}"
+    for item in items:
+        if not host.named_files(item) <= set(item["inputs"]):
+            return "unknown-file", item["name"]
+    return None
+
+
 def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims: dict, declared: list[dict]) -> tuple[dict, list, list, list]:
     """What each provider lists, what it could not make into a check, with its own words (decision 0082 rule 1), and which tools
     its checks are not given (decision 0092)."""
@@ -453,18 +472,8 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
         for item in items:  # decision 0102
             if item["expect"] != ("violated" if "defect_of" in item else "holds"):
                 raise Stop("bad-answer", f"binding {binding['name']}: {item['name']} expects `{item['expect']}`. It must be `violated` with a `defect_of`, and `holds` without one")
-        for item in items:
-            host.fill_lists(item, [f["path"] for f in files])
-        for item in items:
-            inputs = item["inputs"]
-            if not strings(inputs) or inputs != sorted(set(inputs), key=sort_key) or not set(inputs) <= set(identity):
-                raise Stop("bad-inputs", f"{item['name']}: `inputs` is no sorted list of files that its binding claims, or holds one twice")
-        for item in items:
-            if fault := host.fault_of_lists(item):  # decision 0100
-                raise Stop("bad-inputs", f"{item['name']}: {fault}")
-        for item in items:
-            if not host.named_files(item) <= set(item["inputs"]):
-                raise Stop("unknown-file", item["name"])
+        if fault := take_lists(items, list(identity)):
+            raise Stop(*fault)
         # Decision 0102: a planted defect is of another obligation of this answer. If the answer rejects that one, the defect shows nothing.
         names, rejected_names = {item["name"] for item in items}, {r["name"] for r in rejected}
         for item in (item for item in items if "defect_of" in item and item["defect_of"] not in names):

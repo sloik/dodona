@@ -5,8 +5,8 @@
 It judges part 3 of the provider kit (decision 0072), as `planted_provider.py` judges parts 1 and 2, whose session it
 uses. It checks that no line of a text file is longer than ten characters, and plants one defect for `narrow.txt`. In
 the modes `right`, `declares-a-file-it-may-lack`, `leaves-its-lists-out`, `lists-the-file-it-reads`, `can-use-a-tool-of-the-project`,
-`works-without-its-saw` and `fails-without-its-shelf` it must be accepted. Every other mode is wrong in one place or asks for
-what the planted site cannot do, and `answer-cases.json` says what the kit must report of it.
+`works-without-its-saw`, `fails-without-its-shelf` and `compares-code-with-a-specification` it must be accepted. Every other mode is
+wrong in one place or asks for what the planted site cannot do, and `answer-cases.json` says what the kit must report of it.
 """
 import pathlib
 import sys
@@ -27,6 +27,9 @@ BESIDE = {  # the tool that every run of these modes lists beside the ruler, and
     "passes-without-its-saw": ("saw", {False: "passed", True: "failed"}),
     "fails-without-its-shelf": ("shelf", {False: "failed", True: "passed"}),
 }
+# The modes that also check whether a file conforms to a specification (decision 0100): its longest line, counted in cells, is no
+# longer than `limit.txt` says, and `cell.txt` says how many cells one character takes. Neither of the two has a check of its own.
+CONFORMS, SETTINGS = ("compares-code-with-a-specification", "calls-all-code-conforming"), {"cell.txt", "limit.txt"}
 STAYED = pathlib.Path("stayed")  # what the mode `stays-changed` leaves behind, in the folder the kit made
 session_manifest = base.manifest
 
@@ -40,6 +43,8 @@ def manifest() -> dict:
         body["tools"].append({"name": "saw", "constraint": ">=0"})
     # No project is held to this constraint: a tool that stands in a project has no version, and its site states 0 (decision 0092).
     body["tools"] += [{"name": name, "constraint": ">=1", "in_project": place} for name, place in IN_PROJECT.get(MODE, {}).items()]
+    if MODE in CONFORMS:
+        body["capabilities"].append({"capability": "conformance.check", "strength": {"class": "planted", "rank": "sampled"}})
     if MODE == "offers-no-check":
         body["capabilities"] = [{"capability": "decision.index"}]
     return body
@@ -50,6 +55,8 @@ def obligations(paths: list[str]) -> list[dict]:
     for path in paths:
         if MODE == "compares-two-unlisted-files" and path == "copy.txt":
             continue  # a setting, with no check of its own
+        if MODE in CONFORMS and path in SETTINGS:
+            continue
         name = path.removesuffix(".txt")
         plain = {"name": name, "kind": "check", "specified_by": [path], "targets": [path], "expect": "holds", "config": {}, "inputs": [path]}
         if MODE == "lists-the-file-it-reads" and name == "wide":
@@ -57,6 +64,12 @@ def obligations(paths: list[str]) -> list[dict]:
         found.append(plain)
         if name == "narrow":
             found.append({**plain, "name": "narrow::defect:long-line", "expect": "violated", "defect_of": "narrow", "config": {"plant": "long-line"}})
+        if MODE in CONFORMS and SETTINGS <= set(paths):
+            conforms = {**plain, "name": f"{name}-conforms", "kind": "conformance", "specified_by": ["limit.txt"], "mapping": ["cell.txt"],
+                        "inputs": ["cell.txt", "limit.txt", path]}
+            found.append(conforms)
+            if name == "narrow":
+                found.append({**conforms, "name": "narrow-conforms::defect:long-line", "expect": "violated", "defect_of": "narrow-conforms", "config": {"plant": "long-line"}})
     if MODE == "adds-an-obligation":
         found.append({**found[0], "name": "extra"})
     if MODE == "repeats-an-obligation":
@@ -86,6 +99,9 @@ def verdict(obligation: dict, said: str, lacks: bool = False) -> dict:
     """What the ruler's output means for the obligation. No output is no answer, never a verdict."""
     planted = obligation["expect"] == "violated"
     answer = {"fits": "passed", "too": "failed"}.get(said.split(" ")[0])
+    if answer and obligation["kind"] == "conformance":
+        cell, limit = (int(pathlib.Path(path).read_text(encoding="utf-8")) for path in ("cell.txt", "limit.txt"))
+        answer = "passed" if int(said.split(" ")[-1]) * cell <= limit or MODE == "calls-all-code-conforming" else "failed"
     if answer and MODE == "needs-an-unlisted-file" and obligation["name"] == "narrow" and not pathlib.Path("wide.txt").is_file():
         answer = "failed"
     if answer and obligation["name"] == "wide":
@@ -138,7 +154,7 @@ def answer(request: dict, offered: list, started: dict) -> dict:
     elif body["op"] == "start":
         given_tools = [tool["name"] for tool in body["tools"]]
         started[ident] = body["obligation"], MODE in BESIDE and BESIDE[MODE][0] not in given_tools
-        path = body["obligation"]["specified_by"][0]
+        path = body["obligation"]["targets" if capability == "conformance.check" else "specified_by"][0]
         if MODE == "gives-up-without-a-run" and pathlib.Path(path).read_text(encoding="utf-8").startswith("the tool gives up"):
             given = {"final": {"verdict": "error", "reason": "no-answer"}}
         elif "ruler" not in given_tools and MODE != "asks-for-a-tool-it-was-not-given":

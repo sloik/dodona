@@ -13612,6 +13612,24 @@ def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide:
     return found
 
 
+def _faults_of_an_own_request(capability: str, count: int) -> list[str]:
+    """What is wrong with the provider kit's own request for this capability when it gives this many files: by its schema, and by
+    the rules on an obligation's lists that no schema can state (decision 0100)."""
+    import host
+
+    kit, files = run_provider_kit, [{"path": f"kit/file-{number:02}.txt", "identity": "sha256:" + "0" * 64} for number in range(count)]
+    body = kit.ask_body(capability, files, ["a-tool"])
+    found = kit.misfits({"type": "request", "id": "kit-1", "deadline_ms": 1, "capability": capability, "body": body})
+    if (asked := body.get("obligation")) and not found:
+        if host.CHECKED_UNDER.get(asked["kind"], capability) != capability:
+            found.append(f"a check of the kind `{asked['kind']}` is put to {host.CHECKED_UNDER[asked['kind']]}")
+        if fault := host.fault_of_lists(asked):
+            found.append(fault)
+        if not host.named_files(asked) <= {file["path"] for file in files}:
+            found.append("it names a file that it does not give")
+    return found
+
+
 def gap_provider_kit_shows_every_rule() -> None:
     """The kit judged hosts only, so nothing could say that a provider keeps the protocol (decision 0072). Every rule
     of the provider kit needs a planted provider that breaks it, the kit's own cases must run in CI, the guide must
@@ -13731,14 +13749,13 @@ def gap_provider_kit_shows_every_rule() -> None:
         if not schema_errors(value, shape, schemas, "messages.schema.json"):
             problems.append(f"provider kit: its schema reader accepts {what}")
 
-    # The kit's own requests: one for every capability, each fitting the schema; and one that does not fit is a defect
-    # of the kit, in a run with a provider that keeps every rule.
-    ref = {"path": "kit/a.txt", "identity": "sha256:" + "0" * 64}
-    capabilities = schemas["common.schema.json"]["$defs"]["capability"]["enum"]
-    for capability in capabilities:
-        asked = {"type": "request", "id": "kit-1", "deadline_ms": 1, "capability": capability,
-                 "body": kit.ask_body(capability, [ref, {**ref, "path": "kit/b.txt"}], ["a-tool"])}
-        problems.extend(f"provider kit: its own request for {capability} does not fit the schema: {wrong}" for wrong in kit.misfits(asked))
+    # The kit's own requests: one for every capability, with the fewest files it gives and with the most, each as a host would
+    # send it; and one that does not fit is a defect of the kit, in a run with a provider that keeps every rule.
+    for capability in schemas["common.schema.json"]["$defs"]["capability"]["enum"]:
+        problems.extend(f"provider kit: its own request for {capability} with {count} files is not one a host would send: {wrong}"
+                        for count in (kit.FEWEST, 64) for wrong in _faults_of_an_own_request(capability, count))
+    if not _faults_of_an_own_request("conformance.check", kit.FEWEST - 1):
+        problems.append("provider kit check: a request with too few files was not noticed")
     real = kit.ask_body
     provider = [sys.executable, str(ROOT / "conformance" / "provider" / "planted_provider.py")]
     with patch.object(kit, "ask_body", side_effect=lambda name, *rest: {} if name == "intent.index" else real(name, *rest)):
@@ -15285,14 +15302,16 @@ def _known_words(root: pathlib.Path) -> dict[str, set[str]]:
 
 def _variations(value, where: tuple = (), second: bool = True):
     """Each way to change one thing in a message, with the steps that lead there: a field left out, one more, one with an empty
-    name, something else in its place, another word that the protocol knows there, an item given twice, and, unless `second` is
-    false, twice with one thing changed."""
+    name, something else in its place, another word that the protocol knows there, a list in another order, an item given twice,
+    and, unless `second` is false, twice with one thing changed."""
     if isinstance(value, dict):
         yield (*where, "with a field that nobody knows"), {**value, "nobody": 1}
         yield from (((*where, "with an empty name"), {**value, "": inside}) for inside in list(value.values())[:1])
         for name, inside in value.items():
             yield (*where, name, "left out"), {key: kept for key, kept in value.items() if key != name}
             yield from ((at, {**value, name: changed}) for at, changed in _variations(inside, (*where, name), second))
+    if isinstance(value, list) and value != value[::-1]:
+        yield (*where, "in another order"), value[::-1]
     for number, item in enumerate(value) if isinstance(value, list) else ():
         yield (*where, number, "twice"), [*value, item]
         if second:
@@ -15302,6 +15321,14 @@ def _variations(value, where: tuple = (), second: bool = True):
     for other in (None, True, 0, -1, 2**53 - 1, "", "a b", "a/b", "../a", [], {}, ["a"], {"a": 1}, *known) if where else ():
         if json.dumps(other) != json.dumps(value):
             yield (*where, json.dumps(other)), other
+
+
+def _files_of_an_enumeration(message: dict) -> list[dict]:
+    """Every file that an enumeration names, as a request for it gives them."""
+    import host
+
+    named = {path for one in message["obligations"] for path in [*one.get("inputs", []), *host.named_files(one)]}
+    return [{"path": path, "identity": "sha256:" + "0" * 64} for path in sorted(named)]
 
 
 def _shape_judges(whole: dict, root: pathlib.Path) -> dict:
@@ -15334,7 +15361,7 @@ def _shape_judges(whole: dict, root: pathlib.Path) -> dict:
                 return str(refusal)
             return None
         return judge
-    files = claimed(path for one in whole["obligation.enumerate"]["obligations"] for field in ("inputs", "specified_by", "targets") for path in one.get(field, []))
+    files = claimed(file["path"] for file in _files_of_an_enumeration(whole["obligation.enumerate"]))
     listed = [{"binding": link["binding"], "name": link["obligation"]} for one in whole["intent.index"]["intents"] for criterion in one["criteria"] for link in criterion["links"]]
     return {
         "manifest": lambda message: None if host.manifest_has_its_shape(message) else "bad-manifest",
@@ -15346,30 +15373,38 @@ def _shape_judges(whole: dict, root: pathlib.Path) -> dict:
     }
 
 
-def _seen_by_the_provider_kit(said: str, message) -> bool:
-    """Whether the provider kit finds a fault in this part of what a provider says."""
+def _seen_by_the_provider_kit(said: str, message, files: list[dict]) -> bool:
+    """Whether the provider kit finds a fault in this part of what a provider says, after a request that gave these files."""
     if said == "manifest":
         return run_provider_kit.manifest_fault({"type": "manifest", "echo": "e", "manifest": message}) is not None
     capability, body = ("obligation.check", {said: message}) if said in ("next", "final") else (said, message)
-    return run_provider_kit.answer_fault(capability, {"type": "result", "id": "1", "capability": capability, "body": body}) is not None
+    return run_provider_kit.answer_fault(capability, {"type": "result", "id": "1", "capability": capability, "body": body}, files) is not None
 
 
-def _past_the_provider_kit(said: str, message, judge) -> tuple[int, list[str]]:
-    """How many changes in this message both the reference and the provider kit refuse, and those that only the reference does."""
-    both, unseen = 0, {}
+def _past_the_provider_kit(said: str, message, judge, files: list[dict]) -> tuple[int, list[str], set[str]]:
+    """How many changes in this message both the reference and the provider kit refuse, those that only the reference does, and
+    the reasons of LEFT_TO_A_HOST for which the kit let one pass."""
+    both, unseen, left = 0, {}, set()
     for where, changed in _variations(message):
-        if judge(changed) not in (SHAPE_REFUSALS[said], "bad-verdict"):
+        if (reason := judge(changed)) is None:
             continue
         place = "".join("[]" if isinstance(step, int) else f".{step}" for step in where[:-1]).lstrip(".")
-        if _seen_by_the_provider_kit(said, changed):
+        if _seen_by_the_provider_kit(said, changed, files):
             both += 1
+        elif reason in LEFT_TO_A_HOST.get(said, ()):
+            left.add(reason)
         else:
             unseen[f"`{place}` {where[-1]}"] = None
-    return both, list(unseen)
+    return both, list(unseen), left
 
 
+# The kit may leave these to a host, whose refusal has a reason of its own that says where the fault is. Any other it has to see,
+# also one with a reason that nobody has thought of yet. For a verdict, part 3 puts what the provider says to two hosts.
+LEFT_TO_A_HOST = {"obligation.enumerate": {"duplicate-obligation", "unknown-obligation"}, "intent.index": {"duplicate-intent", "duplicate-criterion", "unknown-link"},
+                  "final": {"bad-path", "strength-above-ceiling", "strength-class-mismatch"}}
 # What a host finds although the schema fits, each shown by one change. The comparison has to try them all.
-BEYOND_A_SCHEMA = {"definition.index": ["`definitions[]` twice"], "obligation.enumerate": ['`obligations[].kind` "specification"'],
+BEYOND_A_SCHEMA = {"definition.index": ["`definitions[]` twice"],
+                   "obligation.enumerate": ['`obligations[].kind` "specification"', "`obligations[].inputs` in another order", '`obligations[].mapping[]` "a b"', "`obligations[].inputs` []"],
                    "intent.index": [f"`intents[].criteria[].links[].varying.agree` {2**53 - 1}", f"`intents[].criteria[].links[].varying.runs` {2**53 - 1} in a second one",
                                     '`intents[].criteria[].links[].patterns[]` "a b"', "`intents[].criteria[].scopes` with an empty name"]}
 
@@ -15388,24 +15423,25 @@ def gap_the_provider_kit_sees_what_a_host_refuses() -> None:
     if whole.keys() != message_schemas.SAID.keys():
         problems.append(f"the kit has no message with every field for {sorted(message_schemas.SAID.keys() - whole.keys())}")
         return
-    changes = {(where[-1], json.dumps(changed)) for whole_one in ({"a": ["b"]}, {"a": "holds"}) for where, changed in _variations(whole_one)}  # control: a kind of change that is gone is noticed
-    if missing := {('"violated"', '{"a": "violated"}'), ("with a field that nobody knows", '{"a": ["b"], "nobody": 1}'), ("with an empty name", '{"a": ["b"], "": ["b"]}'), ("left out", "{}"), ("twice", '{"a": ["b", "b"]}'),
+    changes = {(where[-1], json.dumps(changed)) for whole_one in ({"a": ["b"]}, {"a": "holds"}, {"a": ["b", "c"]}) for where, changed in _variations(whole_one)}  # control: a kind of change that is gone is noticed
+    if missing := {('"violated"', '{"a": "violated"}'), ("with a field that nobody knows", '{"a": ["b"], "nobody": 1}'), ("with an empty name", '{"a": ["b"], "": ["b"]}'), ("left out", "{}"), ("twice", '{"a": ["b", "b"]}'), ("in another order", '{"a": ["c", "b"]}'),
                    ("null in a second one", '{"a": ["b", null]}'), ("null", '{"a": [null]}'), ("null", '{"a": null}')} - changes:
         problems.append(f"the comparison doesn't try these changes: {sorted(missing)}")
     with tempfile.TemporaryDirectory() as folder:
         (pathlib.Path(folder) / "evidence.txt").write_text("kept\n", encoding="utf-8")
-        judges = _shape_judges(whole, pathlib.Path(folder))
+        judges, files = _shape_judges(whole, pathlib.Path(folder)), _files_of_an_enumeration(whole["obligation.enumerate"])
         for said, message in whole.items():
-            if judges[said](message) is not None or _seen_by_the_provider_kit(said, message):
+            if judges[said](message) is not None or _seen_by_the_provider_kit(said, message, files):
                 problems.append(f"`{said}`: the message with every field is refused, so nothing can be compared")
                 continue
-            both, unseen = _past_the_provider_kit(said, message, judges[said])
+            both, unseen, left = _past_the_provider_kit(said, message, judges[said], files)
             problems.extend(f"every kernel refuses a `{said}` with {what}, and the provider kit doesn't see it" for what in unseen)
+            problems.extend(f"`{said}`: nothing that the comparison tries is left to a host for `{reason}`, so LEFT_TO_A_HOST says too much" for reason in sorted(LEFT_TO_A_HOST.get(said, set()) - left))
             if both < 50:
                 problems.append(f"`{said}`: only {both} changes were refused by both, so the comparison shows nothing")
             if beyond := BEYOND_A_SCHEMA.get(said):  # control: a kit that asks the schema alone is told about each of them
                 with patch.object(run_provider_kit, "index_fault", return_value=None):
-                    noticed = _past_the_provider_kit(said, message, judges[said])[1]
+                    noticed = _past_the_provider_kit(said, message, judges[said], files)[1]
                 problems.extend(f"`{said}`: the comparison doesn't notice a kit that lets {what} pass" for what in beyond if what not in noticed)
 
 

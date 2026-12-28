@@ -533,7 +533,7 @@ The kit starts your provider many times, each time in a private folder that is n
 - **The session** and **the wire** are the rules in the table. They are about how your provider talks, not whether it is right.
 - **Your answers**, judged for a verifier only: your verdicts are compared with those [the fixture you ship](#the-fixture-you-ship) expects, through both seed kernels. It is run when you give it `--fixture` and `--site`. Without them the report says `"fixture": "not-run"` and `"passes_the_kit": false`, and `session and wire judged; answers not judged`.
 
-Only a provider that passes all three parts passes the kit. One that offers no `obligation.check` never does: its answers are judged by nothing yet.
+Only a provider that passes all three parts passes the kit. One that offers no `obligation.check` never does, also not if it offers `conformance.check`: its answers are judged by nothing yet. If you offer both, your conformance checks are judged like the others: your fixture says what the right answer to each is, and both kernels ask for them under their own capability.
 
 | Rule | Part | What it requires |
 |---|---|---|
@@ -546,12 +546,12 @@ Only a provider that passes all three parts passes the kit. One that offers no `
 | `exit-after-shutdown` | session | After `shutdown` you send nothing more and exit with status 0 within one second |
 | `exit-after-close` | session | The same when your input closes without a `shutdown` |
 | `enumerate-too` | session | If you offer `obligation.check`, `artifact.build` or `conformance.check`, you offer `obligation.enumerate` |
-| `answer` | wire | Every request gets one answer: a `result` for the capability asked, or an `error`, that fits the schema. Exiting is no answer. The parts of an index also have to fit each other. No definition is listed twice. A check gets one plan in a criterion, and no plan asks for more agreeing runs than it has. A link names only patterns of its criterion's scopes, and every scope has a name. A planted defect is of the same `kind` as the check it is planted in |
+| `answer` | wire | Every request gets one answer: a `result` for the capability asked, or an `error`, that fits the schema. Exiting is no answer. The parts of an index also have to fit each other. No definition is listed twice. A check gets one plan in a criterion, and no plan asks for more agreeing runs than it has. A link names only patterns of its criterion's scopes, and every scope has a name. A planted defect is of the same `kind` as the check it is planted in. Each list of files in an obligation is sorted, with no file twice and none that you weren't given. A conformance check has a file in each of its three lists, and none in two of them |
 | `same-id` | wire | The answer carries the request's `id`. The kit's ids are not a count from 1 |
 | `in-time` | wire | The answer comes within the request's `deadline_ms` |
 | `unsupported` | wire | A request for a capability your manifest does not offer gets an `error` with the code `unsupported` |
 | `fixture` | answers | Your fixture keeps [every rule of a fixture](#the-fixture-you-ship), and names the tools of your manifest |
-| `enumerated` | answers | You enumerate exactly the obligations your fixture lists, once each, with `defect_of` where it says so. You reject nothing, and every input is sorted and among the files you were given |
+| `enumerated` | answers | You enumerate exactly the obligations your fixture lists, once each, with `defect_of` where it says so. You reject nothing, and each list of files is as the rule `answer` asks |
 | `verdicts` | answers | Each obligation gets the expected verdict through each kernel. A run a kernel refuses is no verdict. If a kernel refuses your answer for its shape, the kit names the field or the place |
 | `reach` | answers | Every `passed` and `failed` says how far the check looked, in the final's `reach` ([the rules for checks](#rules-for-checks-that-need-tools) say what to put there). The kit judges that it is there, not whether it is true |
 | `without-a-tool` | answers | Asked again without one of the tools that its runs used, your provider asks for no run with that tool and gives no false verdict. The answer to give is `unsupported` ([rules for checks](#rules-for-checks-that-need-tools)). `error` is taken too, and so is the expected verdict if you reach it in another way. If the tool stands in the project, `failed` is taken as well: a test may rightly fail in a project that lacks what it loads |
