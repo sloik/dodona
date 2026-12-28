@@ -11,6 +11,7 @@ what a file states is true: a claim marked checked is counted as marked checked.
     python tools/metrics.py --compare FILE [--messages FILE]                       # against an earlier --json
     python tools/metrics.py workflow-check FILE                                    # 1 if the gate workflow is unsafe
     python tools/metrics.py self-test [--no-mutants] [--first-failure]             # each planted change judged right
+    python tools/metrics.py self-test --part 2/4                                   # one of four parts of that work
 
 A ratcheted metric is a set of identities (scenario names, claim ids, defect names, ...),
 or a count where the items have none. Taking any identity away fails, even if another was
@@ -938,7 +939,32 @@ MUTANTS = [
     ("the workflow guard ignores self-hosted runners", 'if "self-hosted" in text:', "if False:"),
     ("the workflow guard misses git with options before the command", 'r"\\bgit\\b[^\\n]*?\\s(checkout|', 'r"\\bgit\\s+(checkout|'),
     ("the workflow guard misses pipes into a shell", 'if re.search(r"\\|\\s*(bash|', 'if False and re.search(r"\\|\\s*(bash|'),
+    ("a planted fault is in no part of the self-test", "rest[number - 2 :: parts - 1]", "rest[number - 1 :: parts - 1]"),
+    ("two parts plant the changes in the sources", "return number == 1, ", "return number < 3, "),
+    ("a part with nothing to judge passes", "        if not results:\n            raise", "        if False:\n            raise"),
+    ("a part beyond the last one is accepted", " or int(number) > int(parts):", ":"),
 ]
+
+# A fault that only some of the changes planted in the sources catch, and not every system can make those. The part of the
+# self-test that plants the changes judges it, because it knows which of them it had to leave out.
+NEEDS = {"error messages are printed raw": "named with line breaks"}
+
+
+def a_part(text: str) -> tuple[int, int]:
+    """Which part of the self-test is asked for: 2/4 is the second of four."""
+    number, _, parts = text.partition("/")
+    if not re.fullmatch(r"[1-9][0-9]*/[1-9][0-9]*", text) or int(number) > int(parts):
+        raise argparse.ArgumentTypeError(f"{text!r} is no part, such as 2/4")
+    return int(number), int(parts)
+
+
+def work_of(number: int, parts: int, faults: list[tuple[str, str, str]]) -> tuple[bool, list[tuple[str, str, str]]]:
+    """What one part of the self-test does: whether it plants the changes in the sources, and which faults it plants in this tool.
+    The first part plants the changes and the faults that need them. The others share out the rest of the faults."""
+    if parts == 1:
+        return True, faults
+    waiting, rest = ([fault for fault in faults if (fault[0] in NEEDS) is first] for first in (True, False))
+    return number == 1, waiting if number == 1 else rest[number - 2 :: parts - 1]
 
 # Unsafe edits of the gate workflow. The guard must notice each.
 UNSAFE_WORKFLOW_EDITS = [
@@ -986,9 +1012,11 @@ class FirstFailure(Exception):
     """A judgement was wrong, and the caller asked for no more than that."""
 
 
-def self_test(mutants: bool, first_failure: bool = False) -> int:
+def self_test(mutants: bool, first_failure: bool = False, part: tuple[int, int] = (1, 1)) -> int:
     """Plant changes in copies of the sources and require each to be judged as stated, through the CLI. With
-    `first_failure`, stop at the first one judged wrong: that already fails the self-test, and the rest cannot undo it."""
+    `first_failure`, stop at the first one judged wrong: that already fails the self-test, and the rest cannot undo it.
+    With a `part`, do only its share of the work: all parts together are the whole self-test."""
+    changes, faults = work_of(*part, MUTANTS)
     results: list[tuple[str, bool, str]] = []
     skipped: list[str] = []
     me = pathlib.Path(__file__).resolve()
@@ -1001,6 +1029,19 @@ def self_test(mutants: bool, first_failure: bool = False) -> int:
         if first_failure and not ok:
             print(f"stopped at the first failure: {len(results) - 1} of {len(results)} planted changes judged as expected")
             raise FirstFailure
+
+    def report() -> int:
+        if not results:
+            raise SystemExit(f"self-test: part {part[0]}/{part[1]} has nothing to judge, and that is no pass")
+        failed = [r for r in results if not r[1]]
+        for label, ok, detail in results:
+            print(_ascii(f"{'ok  ' if ok else 'FAIL'}  {label}" + ("" if ok else f": {detail}")))
+        for label in skipped:
+            print(_ascii(f"SKIP  {label}"))
+        print("\n" + (f"part {part[0]} of {part[1]}: " if part[1] > 1 else "")
+              + f"{len(results) - len(failed)} of {len(results)} planted changes judged as expected"
+              + (f"; {len(skipped)} not run on this system (listed as SKIP)" if skipped else ""))
+        return 1 if failed else 0
 
     with tempfile.TemporaryDirectory(prefix="dodona-metrics-") as tmp:
         tmpdir = pathlib.Path(tmp)
@@ -1045,6 +1086,41 @@ def self_test(mutants: bool, first_failure: bool = False) -> int:
             record(label, ok, f"exit {code}, expected {expect}" + (f", output must say {must_say!r}" if must_say else "")
                    + (f", the row of {fails} must fail" if fails else "") + ("" if ok else "\n" + out))
 
+        def plant_faults() -> None:
+            """Faults planted in this tool must each make its self-test fail."""
+            source = me.read_text(encoding="utf-8")
+            # The faults are planted in the code, never in the list of faults itself.
+            start = source.index("\nMUTANTS = [")
+            end = source.index("\n]\n", start) + 3
+            head, block, tail = source[:start], source[start:end], source[end:]
+            jobs = []
+            for label, old, new in faults:
+                # A mutant whose only catching plants could not run on this system is listed as not run, never as caught.
+                if label in NEEDS and any(NEEDS[label] in item for item in skipped):
+                    skipped.append(f"mutant '{label}': the plants that catch it cannot run on this system")
+                    continue
+                if (head + tail).count(old) != 1:
+                    record(f"mutant '{label}' can be planted", False, f"{old!r} is not in the tool exactly once")
+                    continue
+                mutated = head.replace(old, new, 1) + block + tail if old in head else head + block + tail.replace(old, new, 1)
+                root = copy(extra=(GATE_WORKFLOW, SELF_TEST_WORKFLOW))
+                (root / "tools").mkdir(exist_ok=True)
+                (root / "tools/metrics.py").write_text(mutated, encoding="utf-8")
+                jobs.append((label, root / "tools/metrics.py"))
+            # Recorded as each finishes, so a run stopped by a time limit still shows the mutants judged so far.
+            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                pending = {pool.submit(cli, "self-test", "--no-mutants", "--first-failure", tool=tool): label for label, tool in jobs}
+                for finished in concurrent.futures.as_completed(pending):
+                    label, (code, out) = pending[finished], finished.result()
+                    # Caught means the self-test judged and failed (1), not that the mutated tool crashed (2).
+                    record(f"mutant '{label}' is caught by the self-test",
+                           code == 1 and "planted changes judged as expected" in out, f"its self-test exited {code}")
+
+        if not changes:
+            if mutants:
+                plant_faults()
+            return report()
+
         base_root = copy()
         code, text = cli("--root", str(base_root), "--json", "--commit", "0" * 40)
         if code != 0:
@@ -1069,6 +1145,16 @@ def self_test(mutants: bool, first_failure: bool = False) -> int:
             old, new = old.replace("{BOOTSTRAP}", sha), new.replace("{BOOTSTRAP}", sha)
             ok = old in wf and bool(workflow_problems(wf.replace(old, new, 1)))
             record(f"the workflow guard notices {new.strip()[:70]!r}", ok, "cannot plant" if old not in wf else "not noticed")
+
+        # The parts that this self-test can run in. Between them they do everything once, and one that judges nothing is no pass.
+        shares = [[work_of(number, parts, MUTANTS) for number in range(1, parts + 1)] for parts in range(1, len(MUTANTS) + 3)]
+        record("between them, the parts of the self-test do everything once",
+               all([plants for plants, _ in share] == [True] + [False] * (len(share) - 1)
+                   and sorted(fault for _, given in share for fault in given) == sorted(MUTANTS)
+                   and NEEDS.keys() <= {fault[0] for fault in share[0][1]} for share in shares))
+        # Always without the planted faults: a faulty copy of this tool would otherwise plant them in itself again, without end.
+        for label, asked, says in (("a part with nothing to judge", "2/4", "nothing to judge"), ("a part beyond the last one", "5/4", "is no part"), ("a part of none", "1/0", "is no part")):
+            check(f"{label} is no pass", *cli("self-test", "--no-mutants", "--part", asked), 2, must_say=says)
 
         def judge(label: str, root: pathlib.Path, expect: int, messages: str = "", against: dict | None = None,
                   must_say: str | None = None, fails: str | None = None, markdown: bool = False) -> None:
@@ -1556,45 +1642,9 @@ def self_test(mutants: bool, first_failure: bool = False) -> int:
             record(f"git: {label} named with line breaks forges no line",
                    not any(l.startswith(("Result:", "::")) for l in lines), out)
 
-        # Faults planted in this tool must each make its self-test fail.
         if mutants:
-            source = me.read_text(encoding="utf-8")
-            # The faults are planted in the code, never in the list of faults itself.
-            start = source.index("\nMUTANTS = [")
-            end = source.index("\n]\n", start) + 3
-            head, block, tail = source[:start], source[start:end], source[end:]
-            jobs = []
-            # A mutant whose only catching plants could not run on this system is listed as not run, never as caught.
-            needs = {"error messages are printed raw": "named with line breaks"}
-            for label, old, new in MUTANTS:
-                if label in needs and any(needs[label] in item for item in skipped):
-                    skipped.append(f"mutant '{label}': the plants that catch it cannot run on this system")
-                    continue
-                if (head + tail).count(old) != 1:
-                    record(f"mutant '{label}' can be planted", False, f"{old!r} is not in the tool exactly once")
-                    continue
-                mutated = head.replace(old, new, 1) + block + tail if old in head else head + block + tail.replace(old, new, 1)
-                root = copy(extra=(GATE_WORKFLOW, SELF_TEST_WORKFLOW))
-                (root / "tools").mkdir(exist_ok=True)
-                (root / "tools/metrics.py").write_text(mutated, encoding="utf-8")
-                jobs.append((label, root / "tools/metrics.py"))
-            # Recorded as each finishes, so a run stopped by a time limit still shows the mutants judged so far.
-            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-                pending = {pool.submit(cli, "self-test", "--no-mutants", "--first-failure", tool=tool): label for label, tool in jobs}
-                for finished in concurrent.futures.as_completed(pending):
-                    label, (code, out) = pending[finished], finished.result()
-                    # Caught means the self-test judged and failed (1), not that the mutated tool crashed (2).
-                    record(f"mutant '{label}' is caught by the self-test",
-                           code == 1 and "planted changes judged as expected" in out, f"its self-test exited {code}")
-
-    failed = [r for r in results if not r[1]]
-    for label, ok, detail in results:
-        print(_ascii(f"{'ok  ' if ok else 'FAIL'}  {label}" + ("" if ok else f": {detail}")))
-    for label in skipped:
-        print(_ascii(f"SKIP  {label}"))
-    print(f"\n{len(results) - len(failed)} of {len(results)} planted changes judged as expected"
-          + (f"; {len(skipped)} not run on this system (listed as SKIP)" if skipped else ""))
-    return 1 if failed else 0
+            plant_faults()
+        return report()
 
 
 # --------------------------------------------------------------------------- main
@@ -1616,13 +1666,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", metavar="DIR", default=str(ROOT), help="the folder to measure")
     parser.add_argument("--no-mutants", action="store_true", help="with self-test: do not plant faults in this tool")
     parser.add_argument("--first-failure", action="store_true", help="with self-test: stop at the first planted change judged wrong")
+    parser.add_argument("--part", type=a_part, default=(1, 1), metavar="K/N", help="with self-test: do only this part of the work, such as 2/4")
     args = parser.parse_args(argv)
 
     if args.mode == "self-test":
         # A self-test that stops on its own error has judged nothing: that is 2, never 1, so a fault that
         # only breaks the tool is not counted as caught.
         try:
-            return self_test(not args.no_mutants, args.first_failure)
+            return self_test(not args.no_mutants, args.first_failure, args.part)
         except FirstFailure:
             return 1
         except SystemExit as stop:

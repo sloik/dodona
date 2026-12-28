@@ -773,6 +773,61 @@ def gap_metrics_self_test_anchors_exist() -> None:
                         "though replace_once replaces only the first")
 
 
+def self_test_part_problems(workflow: dict, awaited: tuple[str, ...]) -> list[str]:
+    """What keeps a system from running the whole metrics self-test. `awaited` are the names of its jobs that the site waits for."""
+    job = workflow_jobs(workflow).get("self-test") or {}
+    rows, found = ((job.get("strategy") or {}).get("matrix") or {}).get("include") or [], []
+    systems: dict[str, list] = {}
+    for row in rows:
+        systems.setdefault(str(row.get("os")), []).append(row.get("part"))
+    if {system.partition("-")[0] for system in systems} != {"macos", "ubuntu", "windows"}:
+        found.append(f"it runs on {sorted(systems)}, and dodona supports macOS, Linux and Windows")
+    for system, parts in systems.items():
+        if parts != [None] and sorted(map(str, parts)) != sorted(f"{number}/{len(parts)}" for number in range(1, len(parts) + 1)):
+            found.append(f"{system} runs the parts {[str(part) for part in parts]}, and they aren't the whole self-test")
+    command = "${{ matrix.python }} -I tools/metrics.py self-test ${{ matrix.part && format('--part {0}', matrix.part) }}"
+    if [step["run"] for step in job.get("steps") or [] if "run" in step] != [command]:
+        found.append("its one command isn't the self-test with the part that the matrix names")
+    names = [f"self-test ({', '.join(str(value) for value in row.values())})" for row in rows]
+    if sorted(names) != sorted(awaited):
+        found.append(f".github/site/renovate_shadow.py waits for other jobs than it has: {sorted(set(names) ^ set(awaited))}")
+    return found
+
+
+def gap_metrics_self_test_runs_in_full() -> None:
+    """The metrics self-test outgrew its time limit on Windows and now runs there in parts. A part that no job runs would leave its
+    planted faults unjudged, and every job would still be green. The site's list of these jobs was compared with nothing."""
+    text = (ROOT / ".github/workflows/metrics-self-test.yml").read_text(encoding="utf-8")
+    site = str(ROOT / ".github" / "site")
+    sys.path.insert(0, site)
+    try:
+        import renovate_shadow
+    except ImportError as err:
+        problems.append(f".github/site: nothing compares the jobs of the metrics self-test with the ones it waits for ({err})")
+        return
+    finally:
+        sys.path.remove(site)
+    awaited = renovate_shadow.WORKFLOWS["metrics-self-test.yml"][1]
+
+    def found(change=None) -> list[str]:
+        workflow = pinned_workflow_reader()().load(text)
+        if change:
+            job = workflow["jobs"]["self-test"]
+            change(job["strategy"]["matrix"]["include"], job)
+        return self_test_part_problems(workflow, awaited)
+
+    problems.extend(f"metrics-self-test.yml: {problem}" for problem in found())
+    for what, change, says in (
+            ("a part that no job runs", lambda rows, job: rows.pop(), "they aren't the whole self-test"),
+            ("a part that two jobs run", lambda rows, job: rows[-1].update(part=rows[-2]["part"]), "they aren't the whole self-test"),
+            ("a part beside the whole", lambda rows, job: rows[-1].pop("part"), "they aren't the whole self-test"),
+            ("a system left out", lambda rows, job: rows.pop(0), "dodona supports macOS, Linux and Windows"),
+            ("a command without the part", lambda rows, job: job["steps"][-1].update(run="${{ matrix.python }} -I tools/metrics.py self-test"), "isn't the self-test with the part"),
+            ("a job that nobody waits for", lambda rows, job: rows[0].update(python="python3.12"), "waits for other jobs than it has")):
+        if not any(says in problem for problem in found(change)):
+            problems.append(f"metrics self-test parts: {what} was not noticed")
+
+
 def gap_intent_claim_counts() -> None:
     """The intent's coverage note once disagreed with the checked claim inventory."""
     import intents
@@ -13685,6 +13740,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
               gap_rust_planted_defect_anchors_exist, gap_metrics_self_test_anchors_exist,
+              gap_metrics_self_test_runs_in_full,
               gap_unit_planted_defects_are_counted,
               gap_state_dump_defects_are_plantable,
               gap_js_status_exercises_retained_ledger_work,
