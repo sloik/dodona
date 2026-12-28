@@ -1,7 +1,7 @@
 ---
 id: "0092"
 title: A tool in a version that was ruled out is not given to a check
-status: proposed
+status: accepted
 date: 2026-12-27
 governs:
   - conformance/README.md
@@ -87,3 +87,7 @@ A provider that answers `unsupported` because of the version leaves just such a 
 - A tool in `not_given` that a check got, or one that was ruled out and isn't there.
 - A provider or a site in use that can't state a version in numbers.
 - A sound provider that breaks `without-a-tool`, for example because its tool has another task than its checks.
+
+## Acceptance
+
+Accepted as written at `2490a662c41ca155491c496face0f790dbfee48a` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/kernel-four` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "The same pass counts again only after the check has run again with a version that fits." The key was sealed on #165 before the reviewer started (comment 8150766008, SHA-256 `3e7d3b80e80cc6aaf6c71ee30cb60a453943af110dbf5c9f25a78be20ab6cc89`) and revealed with the full review after it (comment 8150828229).

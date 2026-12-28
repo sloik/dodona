@@ -851,6 +851,61 @@ def gap_metrics_self_test_anchors_exist() -> None:
                         "though replace_once replaces only the first")
 
 
+def self_test_part_problems(workflow: dict, awaited: tuple[str, ...]) -> list[str]:
+    """What keeps a system from running the whole metrics self-test. `awaited` are the names of its jobs that the site waits for."""
+    job = workflow_jobs(workflow).get("self-test") or {}
+    rows, found = ((job.get("strategy") or {}).get("matrix") or {}).get("include") or [], []
+    systems: dict[str, list] = {}
+    for row in rows:
+        systems.setdefault(str(row.get("os")), []).append(row.get("part"))
+    if {system.partition("-")[0] for system in systems} != {"macos", "ubuntu", "windows"}:
+        found.append(f"it runs on {sorted(systems)}, and dodona supports macOS, Linux and Windows")
+    for system, parts in systems.items():
+        if parts != [None] and sorted(map(str, parts)) != sorted(f"{number}/{len(parts)}" for number in range(1, len(parts) + 1)):
+            found.append(f"{system} runs the parts {[str(part) for part in parts]}, and they aren't the whole self-test")
+    command = "${{ matrix.python }} -I tools/metrics.py self-test ${{ matrix.part && format('--part {0}', matrix.part) }}"
+    if [step["run"] for step in job.get("steps") or [] if "run" in step] != [command]:
+        found.append("its one command isn't the self-test with the part that the matrix names")
+    names = [f"self-test ({', '.join(str(value) for value in row.values())})" for row in rows]
+    if sorted(names) != sorted(awaited):
+        found.append(f".github/site/renovate_shadow.py waits for other jobs than it has: {sorted(set(names) ^ set(awaited))}")
+    return found
+
+
+def gap_the_metrics_self_test_runs_in_full() -> None:
+    """The metrics self-test outgrew its time limit on Windows and now runs there in parts. A part that no job runs would leave its
+    planted faults unjudged, and every job would still be green. The site's list of these jobs was compared with nothing."""
+    text = (ROOT / ".github/workflows/metrics-self-test.yml").read_text(encoding="utf-8")
+    site = str(ROOT / ".github" / "site")
+    sys.path.insert(0, site)
+    try:
+        import renovate_shadow
+    except ImportError as err:
+        problems.append(f".github/site: nothing compares the jobs of the metrics self-test with the ones it waits for ({err})")
+        return
+    finally:
+        sys.path.remove(site)
+    awaited = renovate_shadow.WORKFLOWS["metrics-self-test.yml"][1]
+
+    def found(change=None) -> list[str]:
+        workflow = pinned_workflow_reader()().load(text)
+        if change:
+            job = workflow["jobs"]["self-test"]
+            change(job["strategy"]["matrix"]["include"], job)
+        return self_test_part_problems(workflow, awaited)
+
+    problems.extend(f"metrics-self-test.yml: {problem}" for problem in found())
+    for what, change, says in (
+            ("a part that no job runs", lambda rows, job: rows.pop(), "they aren't the whole self-test"),
+            ("a part that two jobs run", lambda rows, job: rows[-1].update(part=rows[-2]["part"]), "they aren't the whole self-test"),
+            ("a part beside the whole", lambda rows, job: rows[-1].pop("part"), "they aren't the whole self-test"),
+            ("a system left out", lambda rows, job: rows.pop(0), "dodona supports macOS, Linux and Windows"),
+            ("a command without the part", lambda rows, job: job["steps"][-1].update(run="${{ matrix.python }} -I tools/metrics.py self-test"), "isn't the self-test with the part"),
+            ("a job that nobody waits for", lambda rows, job: rows[0].update(python="python3.12"), "waits for other jobs than it has")):
+        if not any(says in problem for problem in found(change)):
+            problems.append(f"metrics self-test parts: {what} was not noticed")
+
+
 def gap_intent_claim_counts() -> None:
     """The intent's coverage note once disagreed with the checked claim inventory."""
     import intents
@@ -4361,6 +4416,44 @@ def gap_site_start_observation_counts_attempts() -> None:
     result = subprocess.run([sys.executable, str(tests)], cwd=ROOT, capture_output=True, text=True)
     if result.returncode:
         problems.append("site start observation controls failed: " + result.stderr.strip())
+
+
+def late_site_tests(workflows: list[dict], names: set[str]) -> set[str]:
+    """The site's tests that a workflow starts, but that no job of a pull request starts without waiting for other jobs than the route's."""
+    at_once, all_started = set(), set()
+    for workflow in workflows:
+        requested = "pull_request" in (workflow.get("on") or {})
+        for job in workflow_jobs(workflow).values():
+            needs = job.get("needs") or []
+            waits_for = {needs} if isinstance(needs, str) else set(needs)
+            script = "\n".join(str(step.get("run", "")) for step in job.get("steps", []))
+            started = {name for name in names if f".github/site/{name}" in script}
+            all_started |= started
+            if requested and waits_for <= {"scope"}:
+                at_once |= started
+    return all_started - at_once
+
+
+def gap_a_late_test_of_the_site_runs_here_too() -> None:
+    """The fixture of the vector evidence still held the old number of vectors, and only a job that starts after every platform has ended runs its test
+    (#547). So each such test, and each that only main runs, is run here as well."""
+    site, load = ROOT / ".github/site", pinned_workflow_reader()().load
+    workflows = [load(path.read_text(encoding="utf-8")) for path in sorted((ROOT / ".github/workflows").glob("*.yml"))]
+    for name in sorted(late_site_tests(workflows, {path.name for path in site.glob("test_*.py")})):
+        done = subprocess.run([sys.executable, str(site / name)], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+        if done.returncode:
+            problems.append(f".github/site/{name}, which a pull request starts late or not at all, fails: {done.stderr.strip()[-600:]}")
+
+    def starts(name: str, **job) -> dict:
+        return {"steps": [{"run": f"python3 .github/site/{name}"}], **job}
+
+    planted = [{"on": {"pull_request": None, "push": None}, "jobs": {"checks": starts("test_first.py", needs="scope"), "listed": starts("test_listed.py", needs=["scope"]),
+                                                                     "late": starts("test_late.py", needs=["scope", "checks"]), "after": starts("test_after.py", needs="checks"),
+                                                                     "again": starts("test_first.py", needs="checks")}},
+               {"on": {"push": {"branches": ["main"]}}, "jobs": {"main": starts("test_main.py"), "both": starts("test_listed.py")}}]
+    found = late_site_tests(planted, {"test_first.py", "test_listed.py", "test_late.py", "test_after.py", "test_main.py", "test_nowhere.py"})
+    if found != {"test_late.py", "test_after.py", "test_main.py"}:
+        problems.append(f"the check of the site's late tests found {sorted(found)} among the planted ones")
 
 
 def gap_site_model_requests_use_protected_policy() -> None:
@@ -13992,6 +14085,51 @@ def gap_a_record_says_when_it_is_built() -> None:
         problems.append(f"the check of records that say nothing is built found {found} among the planted ones")
 
 
+# How a page says that a record still waits to be accepted. True on the day it is written, and false from the acceptance on.
+WAITING = re.compile(r"(?i)\b(?:still|is|are|remains?) proposed\b|\(proposed\)|, proposed\b|\b(?:not|isn't)(?: yet)? accepted\b"
+                     r"|\b(?:once|until|when|if|after) (?:it|(?:that|this|the) record|(?:decision )?\d{4})(?: is|'s) accepted\b"
+                     r"|\bwaits? (?:for (?:its )?acceptance|to be accepted)\b")
+
+
+def pages_behind_an_acceptance(texts: dict[str, str]) -> list[str]:
+    """Sentences that call a decision record proposed, or say what follows once it is accepted, though no record that they name is proposed any
+    more. A record speaks for its own day, and so do a review and a recorded run, so those are left out."""
+    status = {number[1]: stated[1] for name, text in texts.items()
+              if (number := re.match(r"decisions/(\d{4})-", name)) and (stated := re.search(r"(?m)^status: *(\w+)", text))}
+    found = []
+    for name in sorted(texts):
+        if not name.endswith((".md", ".toml")) or name.startswith(("decisions/", "docs/reviews/", "spec/runs/")):
+            continue
+        for block in re.split(r"\n(?=\s*(?:\n|\||#|[-*] |\d+\. ))", texts[name]):  # a paragraph, a point of a list or a row of a table
+            for sentence in re.split(r"(?<=[.!?])\s+", " ".join(block.split())):
+                named = {status[number] for number in re.findall(r"\b\d{4}\b", sentence) if number in status}
+                if named and "proposed" not in named and WAITING.search(re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", sentence)):
+                    found.append(f"{name}: calls a record proposed that no longer is: {sentence[:200]}")
+    return found
+
+
+def gap_no_page_calls_an_accepted_record_proposed() -> None:
+    """Two pages went on calling decision 0064 proposed in the change that accepted it (#549), and a reader then takes a rule in force for an idea."""
+    texts = {}
+    for path in repo_files():
+        if path.suffix in {".md", ".toml"}:
+            texts[path.relative_to(ROOT).as_posix()] = path.read_text(encoding="utf-8")
+    problems.extend(pages_behind_an_acceptance(texts))
+    record, named = "decisions/{}-a.md".format, "decision {}".format
+    planted = {record(9001): "status: accepted\n", record(9002): "status: proposed\n", record(9003): "status: superseded\n",
+               record(9004): f"status: accepted\n\nOnce {named(9001)} is accepted, this ends.\n",
+               "docs/a.md": f"It goes by [{named(9001)}](../{record(9001)}), which is still\nproposed.\n",
+               "docs/b.md": "| Row | Once 9003 is accepted, this goes |\n",
+               "docs/c.md": f"[The rule](../{record(9001)}) (proposed) says so. It is old.\n",
+               "docs/d.md": f"{named(9001)} replaces 9002, which is still proposed.\n",
+               "docs/e.md": f"A proposed record gets the brief of {named(9001)}.\n",
+               "docs/f.md": f"{named(9001)} is accepted. The next one is still proposed.\n",
+               "docs/reviews/g.md": f"{named(9001)} is still proposed.\n"}
+    found = [problem.split(":", 1)[0] for problem in pages_behind_an_acceptance(planted)]
+    if found != ["docs/a.md", "docs/b.md", "docs/c.md"]:
+        problems.append(f"the check of pages that call an accepted record proposed found {found} among the planted ones")
+
+
 def unexplained_words(page: str, schema: dict) -> list[str]:
     """The words a report can give a project, an intent or a check that the page's table doesn't explain, and a check's reasons."""
     rows = re.findall(r"(?m)^\| (project|intent|check) ([^|]*) \| (.*) \|$", page.partition("\n## What the words mean\n")[2].partition("\n## ")[0])
@@ -15140,7 +15278,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_js_status_exercises_retained_ledger_work,
               gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_shards_run_on_their_declared_inputs, gap_no_file_stands_in_for_a_module, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses, gap_check_case_witnesses_name_a_printed_case,
               gap_site_driver_applies_case_timeouts,
-              gap_site_start_observation_counts_attempts,
+              gap_site_start_observation_counts_attempts, gap_a_late_test_of_the_site_runs_here_too,
+              gap_the_metrics_self_test_runs_in_full,
               gap_site_model_requests_use_protected_policy,
               gap_native_model_results_need_raw_evidence,
               gap_every_check_is_listed,
@@ -15226,7 +15365,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
     gap_a_run_of_some_cases_never_passes_for_all,
               gap_only_the_judge_names_a_runs_own_fields,
               gap_every_table_row_has_its_heads_cells,
-              gap_a_record_says_when_it_is_built,
+              gap_a_record_says_when_it_is_built, gap_no_page_calls_an_accepted_record_proposed,
               gap_the_short_report_says_why_a_project_is_not_passed,
               gap_a_changed_status_rule_is_listed,
               gap_the_first_run_page_explains_every_word_of_a_report,

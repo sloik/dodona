@@ -4,7 +4,7 @@ Desk study for [#373](https://github.com/sloik/dodona/issues/373) · sources rea
 
 No route studied here can replace the two seed kernels today. Each one proves some links between a rule and the running file, and leaves others to trust. The links left open are mostly the same everywhere: from the TLA+ model to the contract, and from the compiler's output to the file that runs on each platform. dodona's kit can judge both kinds of link by running a kernel, whatever it is written in. That is testing, not proof, and the build itself is not yet covered.
 
-**No toolchain is chosen here.** A choice needs its own review and a decision by the owner. The recommendations below use the criteria of [decision 0064](../../decisions/0064-qualifying-verification-technologies.md), which is still proposed. Nothing was installed, built or run. [#321](https://github.com/sloik/dodona/issues/321) and [#322](https://github.com/sloik/dodona/issues/322) stay parked, and nothing here commits to [stage 4](../../ARCHITECTURE.md). For background, see [Which verification technologies could help dodona?](verification-technologies.md).
+**No toolchain is chosen here.** A choice needs its own review and a decision by the owner. The recommendations below use the criteria of [decision 0064](../../decisions/0064-qualifying-verification-technologies.md). Nothing was installed, built or run. [#321](https://github.com/sloik/dodona/issues/321) and [#322](https://github.com/sloik/dodona/issues/322) stay parked, and nothing here commits to [stage 4](../../ARCHITECTURE.md). For background, see [Which verification technologies could help dodona?](verification-technologies.md).
 
 ## Sources
 

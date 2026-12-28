@@ -279,8 +279,8 @@ def read_trace_members(data: bytes) -> dict[str, bytes]:
             raise ReconciliationError("the trace has more members than a trace may have")
         seen: dict[str, str] = {}
         for member in members:
-            if not plain_member(member.filename):
-                raise ReconciliationError(f"trace member {member.filename!r} is not a plain relative path")
+            if member.orig_filename != member.filename or not plain_member(member.filename):
+                raise ReconciliationError(f"trace member {member.orig_filename!r} is not a plain relative path")
             folded = member.filename.casefold()
             if folded in seen:
                 raise ReconciliationError(f"trace member {member.filename} is listed more than once")

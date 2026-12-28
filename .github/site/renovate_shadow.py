@@ -27,7 +27,8 @@ WORKFLOWS = {
     "metrics.yml": (425853186, ("metrics only go up (judged by main)",)),
     "metrics-self-test.yml": (424635110, (
         "self-test (macos-26, python3)", "self-test (ubuntu-26.04, python3)",
-        "self-test (windows-2025, python)",
+        "self-test (windows-2025, python, 1/4)", "self-test (windows-2025, python, 2/4)",
+        "self-test (windows-2025, python, 3/4)", "self-test (windows-2025, python, 4/4)",
     )),
 }
 NOT_REQUIRED = ("metrics-self-test.yml",)  # everything else in WORKFLOWS is required by main's ruleset
