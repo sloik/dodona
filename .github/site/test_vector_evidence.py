@@ -19,6 +19,8 @@ SOURCE = "a" * 40
 RUST_TREE = "b" * 40
 JS_TREE = "c" * 40
 JUDGES = {"canonical": "sha256:" + "d" * 64, "path": "sha256:" + "e" * 64}
+# The groups of each suite, written down again here, so the test and conformance/project/vector-inventory.js count by themselves.
+GROUPS = {"canonical": ("accept", "reject"), "path": ("accept", "reject", "reject_bytes", "collisions")}
 
 
 def compact(record: dict) -> str:
@@ -30,12 +32,13 @@ class VectorEvidence(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name) / "staged"
-        self.ids = {}
+        self.ids, self.counts = {}, {}
         for suite, name in (("canonical", "canonical"), ("path", "paths")):
             path = Path(f"conformance/vectors/{name}.json")
             raw = (ROOT / path).read_bytes()
             self.write(path, raw)
             self.ids[suite] = "sha256:" + sha256(raw).hexdigest()
+            self.counts[suite] = sum(len(json.loads(raw)[group]) for group in GROUPS[suite])
         source = {"commit": SOURCE, "judges": JUDGES, "rust_tree": RUST_TREE, "javascript_tree": JS_TREE}
         self.write(Path("evidence/source.json"), compact(source).encode())
         for system in ("linux", "macos", "windows"):
@@ -43,7 +46,7 @@ class VectorEvidence(unittest.TestCase):
             build = {"commit": SOURCE, "platform": system, "kernel_tree": RUST_TREE, "binary": binary}
             self.write(Path(f"evidence/vectors/{system}/rust-build.json"), (compact(build) + "\n").encode())
             for kernel in ("rust", "javascript"):
-                for suite, count in (("canonical", 28), ("path", 71)):
+                for suite, count in self.counts.items():
                     header = {"commit": SOURCE, "platform": system, "kernel": kernel,
                               "suite": suite, "vectors": self.ids[suite], "judge": JUDGES[suite],
                               "runtime": binary if kernel == "rust" else JS_TREE}
