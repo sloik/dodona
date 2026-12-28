@@ -8685,7 +8685,7 @@ def gap_combined_trace_requires_claim_coverage() -> None:
                         "each in the project that resolves it")
     runs = next((item for item in criteria if item["id"] == "3"), {})
     check = "conformance/project/claim-runs.test.js*"
-    models = ["*/design*", "*/reach_*", "kernel/assumption_*", "executor-boundary/restart_design",
+    models = ["*/design*", "*/reach_*", "kernel/assumption_*", "ledger/assumption_*", "executor-boundary/restart_design",
               "intent/floor_blocks_weak_grantor"]
     if (set(runs.get("checks", [])) != {*models, check, f"out/claim-coverage/{check}"}
             or runs.get("scopes") != {"dodona-claim-coverage": [check],
