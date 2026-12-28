@@ -1303,9 +1303,9 @@
   {
    "check": "gap_readme_counts",
    "file": "README.md",
-   "find": ", most of them still only proposed",
+   "find": ", many of them still only proposed",
    "replace": "",
-   "says": "README.md: must say that most decisions are still only proposed exactly while that is so:"
+   "says": "README.md: must say that many decisions are still only proposed exactly while more than a quarter are:"
   },
   {
    "check": "gap_readme_kit_counts_can_change_separately",
