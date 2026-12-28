@@ -4321,10 +4321,10 @@
     {
       "name": "project status: a not_applicable that is not a list is accepted",
       "witness": "run_status_cases: evidence not applicable that is not a list is a bad answer",
-      "model_case": "(issue 249 kit)",
+      "model_case": null,
       "file": "project-status.js",
-      "find": "  return Array.isArray(links) && links.length > 0",
-      "replace": "  if (!Array.isArray(links)) return true;\n  return links.length > 0"
+      "find": " || isDeclaration(criterion.not_applicable)));",
+      "replace": " || (!Array.isArray(criterion.not_applicable) && delete criterion.not_applicable) || isDeclaration(criterion.not_applicable)));"
     },
     {
       "name": "ledger-append does not check the request depth at all",
@@ -8100,6 +8100,214 @@
       "file": "status.js",
       "find": "    if (kind !== 'check') put(kinds, name, kind);\n",
       "replace": "    if (kind !== 'check' && of === null) put(kinds, name, kind);\n"
+    },
+    {
+      "name": "status step 6: a key says `check` for every kind",
+      "model_case": null,
+      "witness": "run_status_cases: a pass from before the provider changed a check's kind does not count",
+      "file": "project-status.js",
+      "find": "          kind: item.kind,\n",
+      "replace": "          kind: 'check',\n"
+    },
+    {
+      "name": "status step 6: a key gives a specification's kind and says `check` for a build",
+      "model_case": null,
+      "witness": "run_status_cases: obligations of all four kinds are listed, and a confirmation names each that is not a check",
+      "file": "project-status.js",
+      "find": "          kind: item.kind,\n",
+      "replace": "          kind: item.kind === 'specification' ? item.kind : 'check',\n"
+    },
+    {
+      "name": "status step 5: a kind that nobody knows is taken",
+      "model_case": null,
+      "witness": "run_status_cases: a kind that nobody knows",
+      "file": "project-status.js",
+      "find": "KINDS.includes(own(item, 'kind'))",
+      "replace": "isString(own(item, 'kind'))"
+    },
+    {
+      "name": "status step 5: a kind that the protocol knows is refused",
+      "model_case": null,
+      "witness": "run_status_cases: obligations of all four kinds are listed, and a confirmation names each that is not a check",
+      "file": "project-status.js",
+      "find": "KINDS.includes(own(item, 'kind'))",
+      "replace": "KINDS.slice(0, -1).includes(own(item, 'kind'))"
+    },
+    {
+      "name": "status step 5: a planted defect may be of another kind than its check",
+      "model_case": null,
+      "witness": "run_status_cases: a planted defect of another kind than its check",
+      "file": "project-status.js",
+      "find": "    if (check !== undefined && check.preimage.kind !== preimage.kind) {\n",
+      "replace": "    if (check !== undefined && isPlanted(check) && check.preimage.kind !== preimage.kind) {\n"
+    },
+    {
+      "name": "status step 5: a planted defect may be of another kind than the planted defect that it is planted in",
+      "model_case": null,
+      "witness": "run_status_cases: a planted defect of another kind than the planted defect that it is planted in",
+      "file": "project-status.js",
+      "find": "    if (check !== undefined && check.preimage.kind !== preimage.kind) {\n",
+      "replace": "    if (check !== undefined && !isPlanted(check) && check.preimage.kind !== preimage.kind) {\n"
+    },
+    {
+      "name": "status step 5: a planted defect of a rejected check has to be of the kind `check`",
+      "model_case": null,
+      "witness": "run_status_cases: a planted defect of another kind whose check its provider rejects",
+      "file": "project-status.js",
+      "find": "    if (check !== undefined && check.preimage.kind !== preimage.kind) {\n",
+      "replace": "    if (of !== undefined && check === undefined && preimage.kind !== 'check') throw new Stop('bad-answer', name);\n    if (check !== undefined && check.preimage.kind !== preimage.kind) {\n"
+    },
+    {
+      "name": "status step 5: a planted defect's kind is judged before the later answers",
+      "model_case": null,
+      "witness": "run_status_cases: a planted defect of another kind beside a later answer that is refused",
+      "file": "project-status.js",
+      "find": "    for (const item of items.filter((planted) => isPlanted(planted) && !names.has(planted.defect_of))) {\n",
+      "replace": "    if (items.some((item) => isPlanted(item) && items.some((of) => of.name === item.defect_of && of.kind !== item.kind))) throw new Stop('bad-answer', binding.name);\n    for (const item of items.filter((planted) => isPlanted(planted) && !names.has(planted.defect_of))) {\n"
+    },
+    {
+      "name": "status step 5: a planted defect's kind is judged before the names are followed",
+      "model_case": null,
+      "witness": "run_status_cases: a planted defect of another kind beside planted defects in a circle",
+      "file": "project-status.js",
+      "find": "  const settled = new Set(); // From one planted defect to the next, the names must come to a check (decision 0102).\n",
+      "replace": "  if ([...found.values()].some(({ preimage, defect_of: of }) => found.has(of) && found.get(of).preimage.kind !== preimage.kind)) throw new Stop('bad-answer', 'kinds');\n  const settled = new Set(); // From one planted defect to the next, the names must come to a check (decision 0102).\n"
+    },
+    {
+      "name": "status step 7: a declaration may be empty",
+      "model_case": null,
+      "witness": "run_status_cases: a declaration that names no link",
+      "file": "project-status.js",
+      "find": "links.length > 0 && links.every(",
+      "replace": "links.every("
+    },
+    {
+      "name": "status step 7: a declaration may name a link that nobody knows",
+      "model_case": null,
+      "witness": "run_status_cases: a declaration that names a link nobody knows",
+      "file": "project-status.js",
+      "find": "links.every((link) => LINKS.includes(link))",
+      "replace": "isStrings(links)"
+    },
+    {
+      "name": "status step 7: a declaration may name a check instead of a link",
+      "model_case": null,
+      "witness": "run_status_cases: a declaration that names a check instead of a link",
+      "file": "project-status.js",
+      "find": "links.every((link) => LINKS.includes(link))",
+      "replace": "links.every((link) => isObject(link) || LINKS.includes(link))"
+    },
+    {
+      "name": "status step 7: a declaration may name a link twice",
+      "model_case": null,
+      "witness": "run_status_cases: a declaration that names a link twice",
+      "file": "project-status.js",
+      "find": " && new Set(links).size === links.length;",
+      "replace": ";"
+    },
+    {
+      "name": "doubt on a declaration: it stays although a rule reads it",
+      "model_case": null,
+      "witness": "run_status_cases: a goal about a specification is met once its owner says so",
+      "file": "project-status.js",
+      "find": "!(named && criterion.not_applicable.every((link) => link === LINKS[0]))",
+      "replace": "true"
+    },
+    {
+      "name": "doubt on a declaration: it stays until the owner has confirmed it",
+      "model_case": null,
+      "witness": "run_status_cases: a declaration that nobody has confirmed yet is not in doubt",
+      "file": "project-status.js",
+      "find": "Object.hasOwn(report.intents[id].no_code_checked ?? {}, name)",
+      "replace": "own(report.intents[id].no_code_checked, name)?.declared === true"
+    },
+    {
+      "name": "doubt on a declaration: it goes beside a check of code",
+      "model_case": null,
+      "witness": "run_status_cases: a declaration beside a check of code is in doubt",
+      "file": "project-status.js",
+      "find": "!(named && criterion.not_applicable.every((link) => link === LINKS[0]))",
+      "replace": "!(criterion.not_applicable.every((link) => link === LINKS[0]))"
+    },
+    {
+      "name": "doubt on a declaration: it goes for any link",
+      "model_case": null,
+      "witness": "run_status_cases: a declaration of another link is in doubt although nobody looked at code",
+      "file": "project-status.js",
+      "find": "!(named && criterion.not_applicable.every((link) => link === LINKS[0]))",
+      "replace": "!named"
+    },
+    {
+      "name": "doubt on a declaration: it goes although a second link is named",
+      "model_case": null,
+      "witness": "run_status_cases: a declaration that names a second link is in doubt",
+      "file": "project-status.js",
+      "find": "!(named && criterion.not_applicable.every((link) => link === LINKS[0]))",
+      "replace": "!(named && criterion.not_applicable.some((link) => link === LINKS[0]))"
+    },
+    {
+      "name": "doubt on a declaration: one that a rule reads hides another criterion's",
+      "model_case": null,
+      "witness": "run_status_cases: a declaration that a rule reads leaves another criterion's doubt",
+      "file": "project-status.js",
+      "find": "    .some(([name, criterion]) => declaresUnread(",
+      "replace": "    .every(([name, criterion]) => declaresUnread("
+    },
+    {
+      "name": "doubt on a schedule: a gate that is not deferred may have one",
+      "model_case": null,
+      "witness": "run_status_cases: a declaration that a rule reads leaves another criterion's doubt",
+      "file": "project-status.js",
+      "find": "  if (scheduled && criterion.gate !== 'deferred') return true;\n",
+      "replace": ""
+    },
+    {
+      "name": "doubt on a schedule: a deferred gate may not have one",
+      "model_case": null,
+      "witness": "run_status_cases: a deferred gate within its limit raises no doubt",
+      "file": "project-status.js",
+      "find": "  if (scheduled && criterion.gate !== 'deferred') return true;\n",
+      "replace": "  if (scheduled) return true;\n"
+    },
+    {
+      "name": "doubt on a declaration: it comes before the clock's",
+      "model_case": null,
+      "witness": "run_status_cases: a declaration on a deferred criterion is in doubt, after its clock",
+      "file": "project-status.js",
+      "find": "  if (clockUnresolved(report)) doubts.push(DOUBTS.clock);\n  if (report.project.varying_unresolved === true) doubts.push(DOUBTS.runs);\n  if (anyUnread(intents, report)) doubts.push(DOUBTS.unread);\n",
+      "replace": "  if (anyUnread(intents, report)) doubts.push(DOUBTS.unread);\n  if (clockUnresolved(report)) doubts.push(DOUBTS.clock);\n  if (report.project.varying_unresolved === true) doubts.push(DOUBTS.runs);\n"
+    },
+    {
+      "name": "run: an obligation of any kind is put to a check",
+      "model_case": null,
+      "witness": "run_run_cases: a run puts a specification to a check, and no build and no conformance obligation",
+      "file": "project-run.js",
+      "find": "(kind !== undefined && !CHECKED_KINDS.includes(kind))",
+      "replace": "false"
+    },
+    {
+      "name": "run: a specification is not put to a check",
+      "model_case": null,
+      "witness": "run_run_cases: a run puts a specification to a check, and no build and no conformance obligation",
+      "file": "project-run.js",
+      "find": "(kind !== undefined && !CHECKED_KINDS.includes(kind))",
+      "replace": "(kind !== undefined && kind !== 'check')"
+    },
+    {
+      "name": "run: a conformance obligation is put to a check",
+      "model_case": null,
+      "witness": "run_run_cases: a run puts a specification to a check, and no build and no conformance obligation",
+      "file": "project-run.js",
+      "find": "(kind !== undefined && !CHECKED_KINDS.includes(kind))",
+      "replace": "kind === 'build'"
+    },
+    {
+      "name": "run: a sample is booked of a build that nobody puts to a check",
+      "model_case": null,
+      "witness": "run_run_cases: a run books no sample of a build",
+      "file": "project-run.js",
+      "find": "    if (!sample || takingSession(sessions, planned) === null) continue;\n",
+      "replace": "    if (!sample || !sessions.some((each) => each.binding.name === planned.binding && each.offers_check)) continue;\n"
     }
   ],
   "unit_defects": [
