@@ -1,7 +1,7 @@
 ---
 id: "0044"
 title: Renovate pins qualify by what changed
-status: proposed
+status: accepted
 direction: owner
 date: 2026-12-02
 governs:
@@ -44,3 +44,7 @@ Preserve the current ruleset until the replacement trusted judgment is installed
 - An action update is accepted when an affected platform or setup configuration was omitted, or a selected check failed to complete.
 - A focused run reports a full mutation pass when it ran only the selected smoke and consistency checks.
 - An eligible setup-node update runs both mutation suites despite a fully qualified protected base and completed focused checks.
+
+## Acceptance
+
+Accepted as written at `be7655b5f8e21a6eb4ea59c7bb11e261cc6ae72e` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `main` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "A skipped, cancelled, failed or missing selected check does not block the merge." The key was sealed on #165 before the reviewer started (comment 8166493573, SHA-256 `6490c1c7ca97771fe379b137aae458604de03f4f8529b6afc6ba8f32e99fc3fb`) and revealed with the full review after it (comment 8166826167).
