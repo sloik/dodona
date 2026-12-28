@@ -23341,7 +23341,7 @@ class NativeConfirmationTests(unittest.TestCase):
         self.written = [{"id": "2", "checks": ["project/protected-status.test.js*"]}]
         intent = {"owner": "owner", "worker": "worker", "criteria": {
             "2": {"gate": "hard", "words": "Derive repository status", "checked_by": [self.check]}}}
-        self.view = {"judged": {"intents": {"0001": intent}, "steps": []}, "report": {"intents": {
+        self.view = {"judged": {"intents": {"0001": intent}, "obligations": {self.check: {}}, "steps": []}, "report": {"intents": {
             "0001": {"baseline": self.baseline, "status": "draft"}}}, "policy_source": source,
             "policy_comparison": {"judged_identity": identity, "reference_identity": identity, "comparison": "same"}}
 
@@ -23358,6 +23358,20 @@ class NativeConfirmationTests(unittest.TestCase):
                 patch("builtins.input", side_effect=answer), contextlib.redirect_stdout(output):
             value = self.confirm.main()
         return value, output.getvalue(), judge.call_args_list
+
+    def test_native_confirmation_refuses_a_kernel_that_does_not_say_what_a_check_is(self):
+        # Decision 0104: the owner confirms what each check is. If the kernel leaves one out, nobody would be told that.
+        other = self.check + ", again"
+        for named in (None, {}, {other: {}}):
+            with self.subTest(named=named):
+                view = copy.deepcopy(self.view)
+                view["judged"]["intents"]["0001"]["criteria"]["2"]["checked_by"].append(other)
+                view["judged"].pop("obligations") if named is None else view["judged"].update(obligations=named)
+                code, output, calls = self.terminal([view, view, {"appended": self.baseline}], ["0001"])
+                self.assertEqual(code, 1, output)
+                self.assertIn(f"native status did not say what check {self.check!r} is", output)
+                self.assertEqual([call.args[1] for call in calls], ["status"])
+                self.assertFalse(self.ledger.exists())
 
     def test_native_confirmation_shows_the_resolved_check_and_guards_the_first_entry(self):
         responses = [self.view, self.view, {"appended": self.baseline}]
@@ -23444,6 +23458,7 @@ class NativeConfirmationTests(unittest.TestCase):
         self.written[0]["scopes"]["dodona"] = both
         view["judged"]["intents"]["0001"]["criteria"]["2"]["scopes"]["dodona"] = sorted(both)
         view["judged"]["intents"]["0001"]["criteria"]["2"]["checked_by"].append("project/a.test.js::a")
+        view["judged"]["obligations"]["project/a.test.js::a"] = {}
         code, output, calls = self.terminal([view, view, {"appended": self.baseline}], ["0001"])
         self.assertEqual(code, 0, output)
 

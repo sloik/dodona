@@ -634,10 +634,13 @@ def judged_confirmation(intent_id: str, kernel: list[str], request: dict,
         for pattern in required:
             if not any(fnmatchcase(name, pattern) for name in checked_by):
                 raise DeliveryRefused(f"native status did not resolve criterion {item['id']} check {pattern!r}{where}")
+    checks, obligations = {name for criterion in criteria.values() for name in criterion["checked_by"]}, view["judged"].get("obligations", {})
+    if untold := sorted(checks - set(obligations)):
+        raise DeliveryRefused(f"native status did not say what check {untold[0]!r} is")
     entry = {"kind": "act", "body": record(intent_id, intent, report["baseline"], worked, identity)}
     details = {"owner": intent["owner"], "worker": intent["worker"], "policy": view["policy_source"],
                "criteria": criteria, "children": intent.get("children", []), "status": report["status"],
-               **unsaid({name for criterion in criteria.values() for name in criterion["checked_by"]}, view["judged"]["obligations"])}
+               **unsaid(checks, obligations)}
     if scoped:
         details["scopes"] = scoped
     return view, entry, details
