@@ -37,20 +37,25 @@ That can turn a project from `unknown` to `passed`. Say a policy asks that each 
 
 **3. When a check becomes something else, its goals have to be confirmed again.** They are `draft` until then, as after any other change of what the owner confirmed. It doesn't matter in which direction it changes, or whether the check now belongs to another one.
 
-**4. The act that says that a check tests its criterion covers it too.** The target of a `match-check` act gets a field `defect_of`, with the same value and in the same cases.
+**4. A check that a planted defect is planted in is looked at as well,** and so on up to one that is no planted defect, also where the goal doesn't name it. Say a goal rests on `a::defect:long` alone. If `a` becomes a planted defect of `b`, the goal's check shows something else than before, although its own fields are the same.
 
-**5. Only the checks count that the goal has in the project being judged** ([decision 0048](0048-confirmations-bind-to-the-project-that-resolves-checks.md)).
+**5. The act that says that a check tests its criterion covers it too.** The target of a `match-check` act gets the same field, for its one check.
 
-**6. A review stands for it as well.** Under 0069 the first valid review of a criterion counts for as long as its words, its gate and its checks stay the same. What its checks are belongs to that now, in the cases of rule 1.
+**6. The project being judged decides which checks a goal has and what they are** ([decision 0048](0048-confirmations-bind-to-the-project-that-resolves-checks.md)).
+
+**7. A review stands for it as well.** Under 0069 the first valid review of a criterion counts for as long as its words, its gate and its checks stay the same. What its checks are belongs to that now, in the cases of rule 1.
+
+**8. A confirmation from before this rule covers what the names say.** Its baseline has no such field, and that is how it is read.
 
 ## What this costs
 
-- **Two of dodona's six goals have to be confirmed again:** 0002, for 163 of its 245 checks, and 0006, for 49 of its 73. These are the planted defects among the model checks. They stand behind three criteria: 0002/2, 0002/3 and 0006/1. The other four goals keep their baselines, and with them their confirmations, their deliveries and the observation of 0003/3.
+- **Two of dodona's six goals have to be confirmed again:** 0002, for 163 of its 245 checks, and 0006, for 49 of its 73 (counted in `main` on 28 December 2026). These are the planted defects among the model checks. They stand behind three criteria: 0002/2, 0002/3 and 0006/1. The other four goals keep their baselines, and with them their confirmations, their deliveries and the observation of 0003/3.
 - **No check runs again.** In a goal whose baseline changes, the samples of a varying criterion would, because they are bound to it. dodona has no such criterion.
 - **A project elsewhere notices nothing** if its planted defects are named after their checks. Otherwise it confirms the goal once more.
 
 ## What this does not settle
 
+- **A check that was something else than its name says when its goal was confirmed, before this rule.** If it has become what its name says since then, the old confirmation counts for it. No rule can notice that, because nobody wrote down what the checks were. For dodona I compared the traces that both rounds of reviews looked at with the one of 27 December: each of their checks is still there, and none has changed what it is.
 - **A check that keeps its name, stays what it is and checks something else.** Its files are in its key, so it runs again, and the confirmation still counts. That is so on purpose: otherwise each edit of a test would need the owner.
 - **Whether a planted defect is a good one.** That is for the confirming reviewer to judge.
 
@@ -65,11 +70,12 @@ That can turn a project from `unknown` to `passed`. Say a policy asks that each 
 
 ## Cases and planted defects
 
-- **Cases for the status rules:** a check that becomes a planted defect under its old name, and one that stops being one; one that moves to another check; a name that says another check than the one it is planted in; a name with the mark twice; an ordinary check with the mark in its name. For each, the baseline from before doesn't count, and the right one does.
+- **Cases for the status rules:** a check that becomes a planted defect under its old name, and one that stops being one; one that moves to another check; one whose own check becomes a planted defect, in a goal that doesn't name that check; a name that says another check than the one it is planted in; a name with the mark twice; an ordinary check with the mark in its name. For each, the baseline from before doesn't count, and the right one does.
 - **A goal whose names say it all,** with its baseline written out by hand as it was before this record. It still counts.
 - **The same for a `match-check` act.**
+- **Checks that are planted in one another in a circle.** A project with such a circle is refused parts of it ([decision 0102](0102-a-planted-defect-is-of-a-check-in-its-own-providers-answer.md)), but a kernel that is asked about one has to come to an end.
 - **The whole path once, as in issue 539:** a project that is `unknown`, whose provider changes what a check is. It isn't `passed` afterwards.
-- **Planted defects in both kernels:** the field is left out, holds only the names, stands there empty, leaves the `null` out, or is worked out from the first mark in a name; the pairing's target leaves it out.
+- **Planted defects in both kernels:** the field is left out, holds only the names, stands there empty, leaves the `null` out, or is worked out from the first mark in a name; the check that a planted defect is planted in isn't looked at; the pairing's target leaves the field out.
 
 ## What would show this wrong
 
