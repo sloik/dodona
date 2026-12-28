@@ -30,9 +30,9 @@ dodona is a tool an AI agent can ask that question, so nobody has to take the ag
 
 - **Ledger.** The [judge](tools/run_ledger_cases.py) runs 119 ledger checks, including damage at every byte, two kernels writing at once and an append that waits while another entry is written, and three more where a system can set them up. One needs a folder that cannot be written. Another needs a lock being removed whose name is still taken, a state the judge sets up only on Windows. The third limits the size of a file so the next ledger entry cannot fit.
 
-- **Provider sessions.** Both kernels host providers. The [23 provider-session cases](conformance/provider/cases.json) exercise the exchanges between the host and a provider.
+- **Provider sessions.** Both kernels host providers. The [24 provider-session cases](conformance/provider/cases.json) exercise the exchanges between the host and a provider.
 
-- **Checker hosts.** The [213 checker-host cases](conformance/provider/check-cases.json) compare what the provider and executor record with what the contract requires the host to send. A host that forges those records can escape detection ([decision 0033](decisions/0033-a-kernel-hosts-providers.md)).
+- **Checker hosts.** The [214 checker-host cases](conformance/provider/check-cases.json) compare what the provider and executor record with what the contract requires the host to send. A host that forges those records can escape detection ([decision 0033](decisions/0033-a-kernel-hosts-providers.md)).
 
 A reference harness starts a checker and both kernels grade what it signs. The kit also [compares the two kernels](conformance/README.md#two-kernels-compared) on a thousand variations of the scenarios, with steps reshuffled and values changed. Both kernels can make the same mistake.
 

@@ -3,7 +3,8 @@
     python conformance/project/fixture_provider.py ANSWERS.json RECORD.jsonl
 
 ANSWERS.json holds `manifest` (the manifest to send; its echo is copied from hello unless
-`wrong_echo` is true), `manifest_later` (fields that the manifest has instead when the provider was started before), `checks` (for obligation.check, per obligation: `verdict`, `runs`, `by_exit` (passed when
+`wrong_echo` is true), `manifest_later` (fields that the manifest has instead when the provider was started before), `beside` (fields put
+beside `manifest` or, by capability, beside the `body` of an answer), `checks` (for obligation.check, per obligation: `verdict`, `runs`, `by_exit` (passed when
 the report's exit status is 0, failed otherwise), `strength_rank`, `no_tools_in_run`, `late_ms`, `edit_input` (a file changed while the check runs), `final_at_start`, `ends_at_start` (this verdict, with the plan's `reason`, and its `reach` and `trusted_base` where it has them, as the first answer),
 `strength_class`, `tool_digest`, `missing_input`, `outputs`, `neither_or_both`, `declares_inputs` (the first answer carries `declared`),
 `more_in_run`, `more_in_final`, `more_beside_final` (fields put into each run's description, into the final, and beside it), `break_at_result` (a reason: the answer to a run's
@@ -152,7 +153,7 @@ BROKEN = {
 
 def main() -> int:
     answers = json.loads(open(sys.argv[1], encoding="utf-8").read())
-    record = open(sys.argv[2], "a", encoding="utf-8")
+    record, beside = open(sys.argv[2], "a", encoding="utf-8"), answers.get("beside", {})
     if record.tell():  # an earlier session was recorded here
         answers["manifest"] |= answers.get("manifest_later", {})
 
@@ -170,7 +171,7 @@ def main() -> int:
         kind = message.get("type")
         if kind == "hello":
             echo = "not what was sent" if answers.get("wrong_echo") else message.get("echo", "")
-            send({"type": "manifest", "echo": echo, "manifest": answers["manifest"]})
+            send({"type": "manifest", "echo": echo, "manifest": answers["manifest"], **beside.get("manifest", {})})
         elif kind == "shutdown":
             return 0
         elif kind == "request":
@@ -203,7 +204,7 @@ def main() -> int:
                 wrong = plan.get("wrong_id_at_result") and run_result
                 send({"type": "result", "id": str(message["id"]) + "x" if wrong else message["id"], "capability": capability, "body": body})
             elif capability in answers:
-                send({"type": "result", "id": message["id"], "capability": capability, "body": answers[capability]})
+                send({"type": "result", "id": message["id"], "capability": capability, "body": answers[capability], **beside.get(capability, {})})
             else:
                 send({"type": "error", "id": message["id"], "code": "unsupported", "detail": "no answer in this case"})
 

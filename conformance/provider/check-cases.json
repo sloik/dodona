@@ -1253,6 +1253,21 @@
     {
       "mode": "well-behaved",
       "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-input",
+      "runs": 0,
+      "change_input": {
+        "asked.platform": {
+          "os": "linux",
+          "arch": "x86_64",
+          "release": "24.04"
+        }
+      },
+      "why": "Decision 0103. The run would have to name this platform, and may not hold the field. No provider could answer, so it's the host's own input that is refused."
+    },
+    {
+      "mode": "well-behaved",
+      "run": "exited",
       "whole_input": [
         "not",
         "an",

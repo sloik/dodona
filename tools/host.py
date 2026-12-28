@@ -154,6 +154,10 @@ def exchange_capped(proc, payload: bytes, timeout: float) -> bytes:
     return bytes(kept)
 
 
+# The refusals of a message for its shape. A kernel says no more than this word (decision 0103).
+OF_A_SHAPE = ("bad-manifest", "bad-description", "bad-final", "neither-or-both")
+
+
 class Refused(Exception):
     """The provider broke a rule. The reason is a stable code; `detail` says more, for a reader, where there is more to say."""
 
@@ -932,6 +936,8 @@ def binding(name: str) -> dict:
 def list_project(session: Session, root: pathlib.Path) -> tuple[list[dict], list[dict]]:
     files = [file_ref(root / p, root) for p in claimed(root, binding("kernel-models")["match"])]
     body = session.ask("obligation.enumerate", {"binding": "kernel-models", "definitions": [], "files": files})
+    if unknown := message_schemas.unknown_field("obligation.enumerate", body):
+        raise Refused("bad-answer", unknown)
     paths = [f["path"] for f in files]
     DECLARED_INPUTS.clear()
     obligations = []
@@ -1424,6 +1430,8 @@ def check(args) -> int:
     command = asked.get("output_reader")
     if "output_reader" in asked and (not strings(command) or not command or any("\x00" in word for word in command)):
         shaped = False
+    if shaped and message_schemas.unknown_field("platform", asked["platform"], message_schemas.PLATFORM):
+        shaped = False  # a run would have to name it and may hold no such field (decision 0103)
     if not shaped:
         print(json.dumps({"outcome": "refused", "reason": "bad-input"}))  # before the provider is started
         return 0
@@ -1436,13 +1444,14 @@ def check(args) -> int:
         return 0
     session = None
     reader = None
+    said: list = []
     try:
         if command is not None:
             try:
                 reader = DirectoryReader(command, root)
             except OSError as err:
                 raise Refused("output-reader-not-ready") from err
-        session = Session(asked["provider"], root, [], deadline_ms=asked.get("deadline_ms", 60000))
+        session = Session(asked["provider"], root, said, deadline_ms=asked.get("deadline_ms", 60000))
         driven = drive_check(session, asked["obligation"], asked["inputs"], asked["tools"], report_for, root, reader=reader)
         verdict = verdict_of(driven)
         answer = {"outcome": "verdict", "verdict": verdict}
@@ -1450,6 +1459,9 @@ def check(args) -> int:
             answer["reach"] = driven["final"].get("reach", "not-stated")  # how far it looked, as its provider says (decision 0080)
     except Refused as err:
         answer = {"outcome": "refused", "reason": str(err)}
+        heard = [entry["message"] for entry in said if entry["to"] == "kernel"]
+        if str(err) in OF_A_SHAPE and heard and (fault := message_schemas.first_fault(heard[-1])):
+            answer["detail"] = fault[:300]  # for whoever has to mend the provider. No judge reads it
     finally:
         try:
             if session is not None:

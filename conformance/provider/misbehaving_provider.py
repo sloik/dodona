@@ -79,7 +79,8 @@ def read():
 def manifest(echo):
     return {"type": "manifest", "echo": echo + (" changed" if MODE == "wrong-echo" else ""),
             "manifest": {"protocol": "0.3" if MODE == "unoffered-protocol-version" else "0.2", "name": "misbehaving", "version": "0",
-                         "capabilities": [{"capability": "decision.index"}], "tools": [], "trusted_base": []}}
+                         "capabilities": [{"capability": "decision.index"}], "trusted_base": [],
+                         **({"tools": [{"name": "checker", "constrain": "<1"}], "assumptions": []} if MODE == "fields-that-nobody-knows" else {"tools": []})}}
 
 
 def sleeper() -> None:
@@ -115,6 +116,8 @@ def main() -> None:
     if request is None:
         return
     answer = {"type": "result", "id": request.get("id"), "capability": request.get("capability"), "body": {"decisions": []}}
+    if MODE == "fields-that-nobody-knows":
+        answer["body"]["rejectd"] = [{"path": "decisions/0001.md", "code": "unread"}]
     if MODE == "wrong-id":
         answer["id"] = "not-the-id-that-was-asked"
     if MODE == "answers-with-an-error":

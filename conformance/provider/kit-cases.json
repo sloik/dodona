@@ -1,5 +1,5 @@
 {
-  "about": "What conformance/provider/run_provider_kit.py must say of planted_provider.py in each mode. `breaks` is every rule the kit must report as broken, with its reason, and nothing else may be reported; `not_run`, where given, is every rule the kit must report as not run, because the session ended before it was shown, and no other rule may be; `exit` is the kit's exit status. `judged`, where given, is the sentence the result must use for what was judged; whatever the case, the result must say that the provider does not pass the kit and name what was judged with what. `hello_ms` and `request_ms` are the deadlines the kit announces and keeps.",
+  "about": "What conformance/provider/run_provider_kit.py must say of planted_provider.py in each mode. `breaks` is every rule the kit must report as broken, with its reason, and nothing else may be reported; `not_run`, where given, is every rule the kit must report as not run, because the session ended before it was shown, and no other rule may be; `exit` is the kit's exit status. `judged`, where given, is the sentence the result must use for what was judged; `names`, where given, is what the kit must say of the broken rule, so that an author finds it; whatever the case, the result must say that the provider does not pass the kit and name what was judged with what. `hello_ms` and `request_ms` are the deadlines the kit announces and keeps.",
   "hello_ms": 5000,
   "request_ms": 1500,
   "cases": [
@@ -16,6 +16,13 @@
       "exit": 0,
       "judged": "session and wire judged; answers not judged",
       "why": "A second control: it offers decision.index, which part 3 will not judge either, so its result says no more than a verifier's."
+    },
+    {
+      "mode": "well-behaved-index-of-intents",
+      "breaks": [],
+      "exit": 0,
+      "judged": "session and wire judged; answers not judged",
+      "why": "A third control: an index of intents with a plan for a check that varies, and with a criterion of one project alone."
     },
     {
       "mode": "well-behaved-and-noisy-on-standard-error",
@@ -173,6 +180,31 @@
       ],
       "exit": 1,
       "why": "A tool's name is letters, digits, dots, underscores and hyphens. A host refuses any other, so that ${tool:NAME} can't hide a path."
+    },
+    {
+      "mode": "manifest-with-an-unknown-field",
+      "breaks": [
+        [
+          "manifest",
+          "not-schema-valid"
+        ]
+      ],
+      "not_run": [
+        "echo",
+        "offered-version",
+        "only-messages",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported"
+      ],
+      "exit": 1,
+      "names": "'assumptions' is not allowed",
+      "why": "A host refuses a manifest with a field that nobody knows, and the kit says which one it is (decision 0103)."
     },
     {
       "mode": "capability-listed-twice",
@@ -629,7 +661,8 @@
         "in-time"
       ],
       "exit": 1,
-      "why": "A result fits the schema of its capability."
+      "why": "A result fits the schema of its capability.",
+      "names": "'note' is not allowed"
     },
     {
       "mode": "definition-of-no-file",
@@ -645,6 +678,123 @@
       ],
       "exit": 1,
       "why": "A definition names the files it stands in, at least one. A host refuses an index with a definition of no file."
+    },
+    {
+      "mode": "definition-listed-twice",
+      "breaks": [
+        [
+          "answer",
+          "definition-twice"
+        ]
+      ],
+      "not_run": [
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "names": "'kit/file-00.txt' is listed twice",
+      "why": "No schema can say that a name stands once in a list. A host refuses such an index."
+    },
+    {
+      "mode": "asks-for-more-agreement-than-runs",
+      "breaks": [
+        [
+          "answer",
+          "impossible-plan"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "names": "'kit/often' needs 4 agreeing runs of 3",
+      "why": "No schema can compare the two numbers. A host refuses an index with a plan that no sample can meet."
+    },
+    {
+      "mode": "one-check-with-two-plans",
+      "breaks": [
+        [
+          "answer",
+          "two-plans"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "names": "'kit/often' has two plans",
+      "why": "No schema can compare two links. A host refuses a criterion that says two things about how often one check has to run."
+    },
+    {
+      "mode": "patterns-of-no-scope",
+      "breaks": [
+        [
+          "answer",
+          "foreign-pattern"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "names": "criterion '2': 'kit/once' names a pattern that none of the criterion's scopes has: ['other/*']",
+      "why": "A link names a pattern that isn't among those of its criterion's scopes. A host refuses it, and no schema can compare the two (decision 0048)."
+    },
+    {
+      "mode": "scope-without-a-name",
+      "breaks": [
+        [
+          "answer",
+          "nameless-scope"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "names": "criterion '2': a scope has an empty name",
+      "why": "A scope is named after a project. The names are the author's own, so the schema asks nothing of them, and a host refuses an empty one."
+    },
+    {
+      "mode": "final-with-a-misspelt-verdict",
+      "breaks": [
+        [
+          "answer",
+          "not-schema-valid"
+        ]
+      ],
+      "not_run": [
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "names": "'verdikt' is not allowed",
+      "why": "An answer to a check is a run or a verdict. The words are about the one that was meant, so they name the misspelt field."
+    },
+    {
+      "mode": "run-with-three-unknown-fields",
+      "breaks": [
+        [
+          "answer",
+          "not-schema-valid"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "names": "'stdin' is not allowed",
+      "why": "However many faults a run has, the words are about a run, and not about the verdict that it isn't."
     },
     {
       "mode": "error-with-an-unknown-code",

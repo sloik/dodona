@@ -7404,6 +7404,102 @@
       "file": "src/status.rs",
       "find": "    fields.extend(defects_unsaid(checks, obligations));\n",
       "replace": "    let every: Vec<Value> = obligations.object().iter().map(|(n, _)| json::string(n)).collect();\n    drop(checks);\n    fields.extend(defects_unsaid(every.iter(), obligations));\n"
+    },
+    {
+      "name": "fields: the platform of a site is not looked at",
+      "model_case": null,
+      "witness": "status-judge: a platform with a field that nobody knows",
+      "file": "src/project_status.rs",
+      "find": "    if let Some(unread) =\n        platform.and_then(|p| fields::first_unknown(\"next.platform\", \"site.platform\", p))\n    {\n        return bad(&unread);\n    }\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: the refusal of a site's platform says that it's a run's",
+      "model_case": null,
+      "witness": "status-judge: a platform with a field that nobody knows",
+      "file": "src/project_status.rs",
+      "find": "fields::first_unknown(\"next.platform\", \"site.platform\", p)",
+      "replace": "fields::unknown(\"next.platform\", p)"
+    },
+    {
+      "name": "fields: a site's platform may hold its system and its architecture alone",
+      "model_case": null,
+      "witness": "status-judge: a platform with every field that the protocol names",
+      "file": "src/project_status.rs",
+      "find": "        platform.and_then(|p| fields::first_unknown(\"next.platform\", \"site.platform\", p))\n",
+      "replace": "        platform.and_then(|p| match p {\n            Value::Object(held) if held.len() > 2 => Some(\"site.platform holds more\".to_owned()),\n            _ => None,\n        })\n"
+    },
+    {
+      "name": "fields: the platform of a check's input is not looked at",
+      "model_case": null,
+      "witness": "host-check-judge: well-behaved (exited) [52d66b530254c450]",
+      "file": "src/host.rs",
+      "find": ".filter(|p| is_object(Some(p)) && fields::unknown(\"next.platform\", p).is_none())?",
+      "replace": ".filter(|p| is_object(Some(p)))?"
+    },
+    {
+      "name": "fields: the list of checks that a run asks for is not looked at",
+      "model_case": null,
+      "witness": "run-receipts-judge: a run whose list of rejected checks is misspelt is refused",
+      "file": "src/project_status.rs",
+      "find": "    match s.ask_index(binding, capability, body) {\n        Ok(answer) => Ok((answer, s)),\n",
+      "replace": "    let asked = s.ask(capability, body);\n    match asked.or_else(|reason| stop(reason, format!(\"{}: {capability}\", binding.provider))) {\n        Ok(answer) => Ok((answer, s)),\n"
+    },
+    {
+      "name": "fields: only the first manifest is looked at",
+      "model_case": null,
+      "witness": "status-judge: a field that nobody knows in a manifest that is asked for again",
+      "file": "src/project_status.rs",
+      "find": "        if !manifest_ok(&m) || host::manifest(&m).is_none() {\n",
+      "replace": "        static GREETED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);\n        let again = GREETED.swap(true, std::sync::atomic::Ordering::Relaxed);\n        if !manifest_ok(&m) || (host::manifest(&m).is_none() && !again) {\n"
+    },
+    {
+      "name": "frame: a status refuses a further field beside a manifest",
+      "model_case": null,
+      "witness": "status-judge: fields that nobody knows beside a manifest and beside an answer",
+      "file": "src/project_status.rs",
+      "find": "        if !manifest_ok(&m) || host::manifest(&m).is_none() {\n",
+      "replace": "        if !manifest_ok(&m)\n            || !matches!(&m, Value::Object(held) if held.len() == 3)\n            || host::manifest(&m).is_none()\n        {\n"
+    },
+    {
+      "name": "frame: a status refuses a further field beside an answer's body",
+      "model_case": null,
+      "witness": "status-judge: fields that nobody knows beside a manifest and beside an answer",
+      "file": "src/project_status.rs",
+      "find": "        if a.text(\"type\") != Some(\"result\") || !is_object(a.opt(\"body\")) {\n",
+      "replace": "        if a.text(\"type\") != Some(\"result\")\n            || !is_object(a.opt(\"body\"))\n            || !matches!(&a, Value::Object(held) if held.len() == 4)\n        {\n"
+    },
+    {
+      "name": "frame: what stands beside an answer's body is taken for a part of it",
+      "model_case": null,
+      "witness": "status-judge: fields that nobody knows beside a manifest and beside an answer",
+      "file": "src/project_status.rs",
+      "find": "        Ok(a.get(\"body\").clone())\n    }\n    /// What this provider lists for `binding`",
+      "replace": "        let mut body = a.get(\"body\").clone();\n        if let (Value::Object(held), Some(beside)) = (&mut body, a.opt(\"rejected\")) {\n            held.retain(|(name, _)| name != \"rejected\");\n            held.push((\"rejected\".to_owned(), beside.clone()));\n        }\n        Ok(body)\n    }\n    /// What this provider lists for `binding`"
+    },
+    {
+      "name": "frame: what stands beside a manifest is taken for a part of it",
+      "model_case": null,
+      "witness": "status-judge: fields that nobody knows beside a manifest and beside an answer",
+      "file": "src/project_status.rs",
+      "find": "        self.manifest = m.opt(\"manifest\").cloned().unwrap_or(Value::Null);\n",
+      "replace": "        self.manifest = m.opt(\"manifest\").cloned().unwrap_or(Value::Null);\n        if let (Value::Object(held), Some(beside)) = (&mut self.manifest, m.opt(\"trusted_base\")) {\n            held.retain(|(name, _)| name != \"trusted_base\");\n            held.push((\"trusted_base\".to_owned(), beside.clone()));\n        }\n"
+    },
+    {
+      "name": "session: a manifest with a field that nobody knows is refused",
+      "model_case": null,
+      "witness": "session-judge: fields-that-nobody-knows",
+      "file": "src/session.rs",
+      "find": "    if !manifest_ok(&peer.read(until)?) {\n",
+      "replace": "    let opening = peer.read(until)?;\n    if !manifest_ok(&opening) || crate::fields::unknown(\"manifest\", opening.get(\"manifest\")).is_some() {\n"
+    },
+    {
+      "name": "session: an answer with a field that nobody knows is refused",
+      "model_case": null,
+      "witness": "session-judge: fields-that-nobody-knows",
+      "file": "src/session.rs",
+      "find": "    if let Some(fault) = answer_fault(&peer.read(until)?, \"1\", \"decision.index\") {\n        return Err(fault);\n    }\n",
+      "replace": "    let answer = peer.read(until)?;\n    if let Some(fault) = answer_fault(&answer, \"1\", \"decision.index\") {\n        return Err(fault);\n    }\n    if answer.get(\"body\").opt(\"rejectd\").is_some() {\n        return Err(\"unexpected\");\n    }\n"
     }
   ],
   "unit_defects": [

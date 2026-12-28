@@ -390,6 +390,13 @@ fn read_input(input: &[u8]) -> Step<Input> {
         Some((Some(os), Some(arch))) => (os, arch),
         _ => return bad("site.platform needs a string os and arch"),
     };
+    // Every run has to name this platform and may hold no such field, so no
+    // check could be answered (decision 0103).
+    if let Some(unread) =
+        platform.and_then(|p| fields::first_unknown("next.platform", "site.platform", p))
+    {
+        return bad(&unread);
+    }
     let (writer, runner) = match (site.text("writer"), site.text("runner")) {
         (Some(w), Some(r)) => (w.to_owned(), r.to_owned()),
         _ => return bad("site.writer and site.runner must be strings"),

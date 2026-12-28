@@ -7772,6 +7772,102 @@
       "file": "status.js",
       "find": "put(defects, name, of);",
       "replace": "defects[name] = of;"
+    },
+    {
+      "name": "fields: the platform of a site is not looked at",
+      "model_case": null,
+      "witness": "run_status_cases: a platform with a field that nobody knows",
+      "file": "project-status.js",
+      "find": "  if (unread !== null) throw new Stop('bad-input', unread);\n",
+      "replace": ""
+    },
+    {
+      "name": "fields: the refusal of a site's platform says that it's a run's",
+      "model_case": null,
+      "witness": "run_status_cases: a platform with a field that nobody knows",
+      "file": "project-status.js",
+      "find": "unknownField('next.platform', asked.site.platform, 'site.platform')",
+      "replace": "unknownField('next.platform', asked.site.platform)"
+    },
+    {
+      "name": "fields: a site's platform may hold its system and its architecture alone",
+      "model_case": null,
+      "witness": "run_status_cases: a platform with every field that the protocol names",
+      "file": "project-status.js",
+      "find": "  if (unread !== null) throw new Stop('bad-input', unread);\n",
+      "replace": "  if (unread !== null || Object.keys(asked.site.platform).length > 2) throw new Stop('bad-input', unread ?? 'site.platform holds more');\n"
+    },
+    {
+      "name": "fields: the platform of a check's input is not looked at",
+      "model_case": null,
+      "witness": "run_check_cases: well-behaved (exited) [52d66b530254c450]",
+      "file": "host-rules.js",
+      "find": "  if (!isObject(request.platform) || unknownField('next.platform', request.platform) !== null) return 'bad-input';\n",
+      "replace": "  if (!isObject(request.platform)) return 'bad-input';\n"
+    },
+    {
+      "name": "fields: the list of checks that a run asks for is not looked at",
+      "model_case": null,
+      "witness": "run_run_cases: a run whose list of rejected checks is misspelt is refused",
+      "file": "project-status.js",
+      "find": "    if (unknown !== null) throw new Stop('bad-answer', `binding ${binding.name}: ${unknown}`);\n",
+      "replace": "    if (unknown !== null && keep === null) throw new Stop('bad-answer', `binding ${binding.name}: ${unknown}`);\n"
+    },
+    {
+      "name": "fields: only the first manifest is looked at",
+      "model_case": null,
+      "witness": "run_status_cases: a field that nobody knows in a manifest that is asked for again",
+      "file": "project-status.js",
+      "find": "  if (hostRules.manifestProblem(manifest) !== null) {\n",
+      "replace": "  const again = openHello.greeted === true;\n  openHello.greeted = true;\n  if (hostRules.manifestProblem(manifest) !== null && !again) {\n"
+    },
+    {
+      "name": "frame: a status refuses a further field beside a manifest",
+      "model_case": null,
+      "witness": "run_status_cases: fields that nobody knows beside a manifest and beside an answer",
+      "file": "project-status.js",
+      "find": "  if (opening.message.type !== 'manifest' || opening.message.echo !== ECHO) throw",
+      "replace": "  if (opening.message.type !== 'manifest' || opening.message.echo !== ECHO || Object.keys(opening.message).length !== 3) throw"
+    },
+    {
+      "name": "frame: a status refuses a further field beside an answer's body",
+      "model_case": null,
+      "witness": "run_status_cases: fields that nobody knows beside a manifest and beside an answer",
+      "file": "project-status.js",
+      "find": "  if (message.type !== 'result' || !isObject(message.body)) return 'unexpected';\n",
+      "replace": "  if (message.type !== 'result' || !isObject(message.body) || Object.keys(message).length !== 4) return 'unexpected';\n"
+    },
+    {
+      "name": "frame: what stands beside an answer's body is taken for a part of it",
+      "model_case": null,
+      "witness": "run_status_cases: fields that nobody knows beside a manifest and beside an answer",
+      "file": "project-status.js",
+      "find": "  return { manifest, body: answer.message.body };\n",
+      "replace": "  const { rejected = answer.message.body.rejected } = answer.message;\n  return { manifest, body: { ...answer.message.body, ...(rejected === undefined ? {} : { rejected }) } };\n"
+    },
+    {
+      "name": "frame: what stands beside a manifest is taken for a part of it",
+      "model_case": null,
+      "witness": "run_status_cases: fields that nobody knows beside a manifest and beside an answer",
+      "file": "project-status.js",
+      "find": "  const manifest = own(opening.message, 'manifest');\n",
+      "replace": "  const { trusted_base: beside = own(opening.message, 'manifest')?.trusted_base } = opening.message;\n  const manifest = { ...own(opening.message, 'manifest'), trusted_base: beside };\n"
+    },
+    {
+      "name": "session: a manifest with a field that nobody knows is refused",
+      "model_case": null,
+      "witness": "run_provider_cases: fields-that-nobody-knows",
+      "file": "session.js",
+      "find": "  const badManifest = manifestProblem(opening.message);\n",
+      "replace": "  const badManifest = manifestProblem(opening.message)\n    ?? (require('./fields.js').unknownField('manifest', opening.message.manifest) === null ? null : 'bad-manifest');\n"
+    },
+    {
+      "name": "session: an answer with a field that nobody knows is refused",
+      "model_case": null,
+      "witness": "run_provider_cases: fields-that-nobody-knows",
+      "file": "session.js",
+      "find": "  const badAnswer = answerProblem(answer.message);\n",
+      "replace": "  const badAnswer = answerProblem(answer.message) ?? (Object.hasOwn(answer.message.body, 'rejectd') ? 'unexpected' : null);\n"
     }
   ],
   "unit_defects": [

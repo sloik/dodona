@@ -118,6 +118,8 @@ def verdict(obligation: dict, said: str, lacks: bool = False) -> dict:
     if answer is None:
         return {"verdict": "error", "reason": "no-answer"}
     result = {"verdict": answer, "strength": {"class": "planted", "rank": "sampled"}}
+    if MODE == "misspells-its-reach":
+        return result | {"raech": {"finished": True, "stated": {"files": 1}}}
     return result if MODE == "does-not-say-how-far-it-looked" else result | {"reach": {"finished": True, "stated": {"files": 1}}}
 
 
@@ -149,6 +151,8 @@ def answer(request: dict, offered: list, started: dict) -> dict:
                               "args": ["../" + args[0]] if MODE == "describes-a-run-no-host-accepts" else args,
                               "inputs": body["inputs"], "outputs": outputs(), "limits": {"wall_ms": 20000, "output_bytes": 1000},
                               "platform": body["platform"], "tools": [{"name": t["name"], "digest": t["digest"]} for t in body["tools"] if t["name"] in ("ruler", BESIDE.get(MODE, ("",))[0])]}}
+            if MODE == "hands-its-tools-back-whole":  # a request says of a tool which version it is, and a run may not
+                given["next"]["tools"] = [tool for tool in body["tools"] if tool["name"] == "ruler"]
             if MODE == "chooses-a-limit-from-an-unlisted-file" and body["obligation"].get("defect_of") and not pathlib.Path("wide.txt").is_file():
                 given["next"]["limits"]["output_bytes"] = 2000
     elif body["check"] in started:

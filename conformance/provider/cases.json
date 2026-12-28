@@ -131,6 +131,11 @@
       "why": "A session reads JSON as JSON: a fraction, a repeated key or deep nesting in a valid message is not malformed there (the strict reading belongs to a check)."
     },
     {
+      "mode": "fields-that-nobody-knows",
+      "outcome": "ok",
+      "why": "A session judges the exchange and not what is said in it (decision 0103): a field that no schema names, in the manifest or in the answer, is for whoever reads them. A check, a status and a run refuse it."
+    },
+    {
       "mode": "nan-in-an-answer",
       "outcome": "error",
       "reason": "malformed",

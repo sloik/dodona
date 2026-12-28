@@ -31,6 +31,7 @@ SAID = {
     "next": {"$ref": "#/$defs/run_description"},
     "final": {"$ref": "#/$defs/final_check"},
 }
+PLATFORM = {"$ref": "common.schema.json#/$defs/platform"}  # what a site says of its machine, and every run hands back
 
 
 @cache
@@ -115,8 +116,9 @@ def faults(value, shape: dict, known: dict, here: str, where: tuple = ()):
         yield from faults(value, branch, known, here, where)
     if "oneOf" in shape:
         found = [schema_errors(value, branch, known, here) for branch in shape["oneOf"]]
-        if sum(not errors for errors in found) != 1:
-            yield where, None, "it matches no single branch: " + "; ".join(min(found, key=len))
+        if sum(not errors for errors in found) != 1:  # told about the branch that was meant: one whose required fields are there
+            meant = [errors for branch, errors in zip(shape["oneOf"], found) if isinstance(value, dict) and set(branch.get("required", ())) <= value.keys()]
+            yield where, None, "it matches no single branch: " + "; ".join(min(meant or found, key=len))
     if "anyOf" in shape and not any(fits(branch) for branch in shape["anyOf"]):
         yield where, None, "it matches no branch"
 
@@ -126,13 +128,28 @@ def schema_errors(value, shape: dict, known: dict, here: str) -> list[str]:
     return [": ".join([*map(str, where), words]) for where, _, words in faults(value, shape, known, here)]
 
 
-def unknown_field(said: str, value) -> str | None:
-    """The first field in what a provider says that no schema names, and where it stands; or None (decision 0103)."""
-    for where, field, _ in faults(value, SAID[said], schemas(), MESSAGES):
+def unknown_field(said: str, value, shape: dict | None = None) -> str | None:
+    """The first field in what a provider says that no schema names, and where it stands; or None (decision 0103). With a
+    `shape` the value is anything that has one, and `said` is what to call it."""
+    for where, field, _ in faults(value, shape or SAID[said], schemas(), MESSAGES):
         if field is not None:
             steps = "".join(f"[{step}]" if isinstance(step, int) else f".{step}" for step in where)
             return f"{said}{steps} holds `{field}`, a field that the protocol does not name"
     return None
+
+
+def first_fault(message: dict) -> str | None:
+    """Where a provider's message does not fit its schema, in words, for whoever has to mend it; or None. In a manifest and in an
+    answer to a check a field that nobody knows goes first, because a field that is misspelt is a missing one too."""
+    if message["type"] not in ("manifest", "result", "error"):
+        return None
+    opening = message["type"] == "manifest"
+    holds = message if opening else message.get("body")
+    for said in ("manifest",) if opening else ("next", "final"):
+        if isinstance(holds, dict) and said in holds and (unknown := unknown_field(said, holds[said])):
+            return unknown
+    shape = {"$ref": "#/$defs/manifest_message" if opening else f"#/$defs/{message['type']}"}
+    return next(iter(schema_errors(message, shape, schemas(), MESSAGES)), None)
 
 
 def known_fields() -> dict[str, tuple[frozenset, bool]]:
