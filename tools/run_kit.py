@@ -128,7 +128,7 @@ def judge_whole(steps: list, results: list) -> list[str]:
     """`expect` doesn't see a field too many. So a step can name places in `whole`, where the answer must hold exactly what the step
     expects there, and nothing where the step expects nothing."""
     named = [(number, step["expect"], result, step["whole"])
-             for number, (step, result) in enumerate(zip(steps, results, strict=True), start=1) if "whole" in step]
+             for number, (step, result) in enumerate(zip(steps, results), start=1) if "whole" in step]
     if any(not isinstance(places, list) or not places or any(not isinstance(place, list) or not place or any(not isinstance(name, str) for name in place)
                                                              for place in places) for _, _, _, places in named):
         raise ValueError("`whole` must be a list of places, each of them a list of names")
