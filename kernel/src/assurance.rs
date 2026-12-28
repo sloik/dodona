@@ -1,10 +1,28 @@
-use crate::json::{self, Value};
+use crate::{
+    intent::GATES,
+    json::{self, Value},
+};
+use std::collections::BTreeMap;
 /// The assurance scale, weakest first.
 pub const SCALE: [&str; 6] = [
     "none", "asserted", "observed", "sampled", "bounded", "proven",
 ];
 pub fn rank(level: &str) -> Option<usize> {
     SCALE.iter().position(|l| *l == level)
+}
+/// What a policy's `min_shown` asks of each gate that it names, as ranks on the scale (decision 0097), or `None` where
+/// it can't be read: it is no object, or it holds another gate or a level that isn't on the scale.
+pub fn level_by_gate(value: Option<&Value>) -> Option<BTreeMap<&'static str, usize>> {
+    let levels = match value {
+        None => return Some(BTreeMap::new()),
+        Some(Value::Object(levels)) => levels,
+        Some(_) => return None,
+    };
+    let read = |(gate, level): &(String, Value)| match level {
+        Value::String(level) => Some((*GATES.iter().find(|known| *known == gate)?, rank(level)?)),
+        _ => None,
+    };
+    levels.iter().map(read).collect()
 }
 fn is(v: &Value, status: &str) -> bool {
     matches!(v, Value::String(s) if s == status)
@@ -75,5 +93,28 @@ mod tests {
             judge(&odd, &json::parse(br#"{"a":7}"#).unwrap()),
             ("none", "not-shown")
         );
+    }
+    #[test]
+    fn a_level_by_gate_is_read_whole_or_not_at_all() {
+        let read = |text: &str| level_by_gate(Some(&json::parse(text.as_bytes()).unwrap()));
+        assert_eq!(level_by_gate(None), Some(BTreeMap::new()));
+        assert_eq!(read("{}"), Some(BTreeMap::new()));
+        assert_eq!(
+            read(r#"{"deferred":"asserted","hard":"proven","soft":"none"}"#),
+            Some(BTreeMap::from([("deferred", 1), ("hard", 5), ("soft", 0)]))
+        );
+        for odd in [
+            "null",
+            "[]",
+            r#""bounded""#,
+            r#"{"hard":"exhaustive"}"#,
+            r#"{"hard":"Bounded"}"#,
+            r#"{"hard":null}"#,
+            r#"{"hard":4}"#,
+            r#"{"Hard":"bounded"}"#,
+            r#"{"hard":"bounded","open":"bounded"}"#,
+        ] {
+            assert_eq!(read(odd), None, "{odd}");
+        }
     }
 }

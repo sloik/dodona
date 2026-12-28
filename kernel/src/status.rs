@@ -1,6 +1,6 @@
 use crate::{
     acts::{self, text},
-    assurance, canonical, evidence,
+    assurance, canonical, evidence, host,
     intent::{self, Criterion},
     json::{self, Value},
     varying,
@@ -372,6 +372,22 @@ fn granted(counting: &[&Value]) -> Value {
         ("items", Value::Array(items)),
         ("stated", Value::Bool(lists.len() == counting.len())),
     ])
+}
+/// What the records that a pass has its level from say about their strength (decision 0097, rule 5): each class with
+/// its rank once, the strongest rank first, and those of one rank by class. A record that gives no such pair adds nothing.
+fn strengths(deciding: &[&Value]) -> Value {
+    let pair = |b: &&Value| {
+        let strength = b.opt("strength")?;
+        let word = text(strength, "rank")?;
+        Some((host::RANKS.iter().position(|known| *known == word)?, text(strength, "class")?.to_owned()))
+    };
+    let mut stated: Vec<(usize, String)> = deciding.iter().filter_map(pair).collect();
+    stated.sort_by(|(rank, class), (other, name)| other.cmp(rank).then_with(|| json::key_order(class, name)));
+    stated.dedup();
+    let shown = |(rank, class): (usize, String)| {
+        json::object(vec![("class", Value::String(class)), ("rank", json::string(host::RANKS[rank]))])
+    };
+    Value::Array(stated.into_iter().map(shown).collect())
 }
 /// A string inside an object inside the record, such as `actor.id`.
 fn sub<'a>(r: &'a Value, field: &str, name: &str) -> Option<&'a str> {
@@ -902,6 +918,9 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
         return Err("min_isolation is not none, best-effort or enforced".into());
     }
     let isolation_minimum = isolation_rank(asked);
+    // Read as `none`, a level that isn't on the scale would ask for nothing either (decision 0097).
+    let levels_asked = assurance::level_by_gate(policy.opt("min_shown"))
+        .ok_or("min_shown maps hard, soft and deferred to levels of the scale")?;
     let floor = floor(policy, "confirm-baseline");
     let maximum = policy.opt("max_deferred_days").and_then(whole_second).filter(|days| *days > 0);
     let sampling_floor = policy.opt("varying").map_or(Some((1, 0)), varying::policy);
@@ -976,6 +995,9 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
             } else if status != "conflict" {
                 f.push(("reach", stated_reach(deciding)));
             }
+            if status == "passed" {
+                f.push(("strength", strengths(deciding)));
+            }
             if status != "unknown" {
                 f.push(("trusted_base", granted(&counting)));
                 // Decision 0094 rule 4: the strongest word among the results that count.
@@ -1047,6 +1069,7 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
             let mut criteria = Vec::new();
             let mut shown = Vec::new();
             let mut no_code_checked = Vec::new();
+            let mut below_minimum = Vec::new();
             let mut varying_samples = Vec::new();
             let mut schedules = Vec::new();
             let mut observation_levels = Vec::new();
@@ -1189,7 +1212,7 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                         (status, level)
                     }
                 };
-                criteria.push(Criterion {
+                let mut criterion = Criterion {
                     gate: gate.into(),
                     // A schedule that an observation can meet covers a criterion that nothing checks; without one it is uncovered (decision 0075).
                     checks: if live_schedule && (can_be_met || !checked_by.is_empty()) {
@@ -1197,9 +1220,12 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                     } else {
                         checked_by.iter().map(|o| of(o).0.to_owned()).collect()
                     },
-                });
+                    below: false,
+                };
+                // The level that each of its checks reaches for it.
+                let reaches: Vec<(&str, usize)> = checked_by.iter().map(|o| (o.str(), of(o).1)).collect();
                 let level = if observed { assurance::rank("asserted").unwrap_or(0) }
-                    else { criterion_level(checked_by.iter().map(|o| of(o).1)) };
+                    else { criterion_level(reaches.iter().map(|(_, level)| *level)) };
                 let reached = if changed.is_some() || match_below {
                     level.min(1)
                 } else {
@@ -1216,7 +1242,39 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                         ("declared", Value::Bool(declared)),
                     ])));
                 }
-                shown.push((cn.as_str(), if no_code && !declared { 0 } else { reached }));
+                let shows = if no_code && !declared { 0 } else { reached };
+                shown.push((cn.as_str(), shows));
+                // A criterion that has what its gate calls for is met at the level that the policy asks of that gate, compared
+                // with the one that the report shows. Below it the report says what keeps it there: each check that reaches
+                // less for it, and each rule that allows it less whatever its checks reach. Of one that lacks something
+                // else the report says that already (decision 0097).
+                let asked = levels_asked.get(gate).copied().unwrap_or(0);
+                criterion.below = shows < asked;
+                if criterion.passing() && criterion.below {
+                    let weaker: BTreeMap<&str, usize> = reaches.iter().copied()
+                        .filter(|(_, reached)| !live_schedule && *reached < asked)
+                        .collect();
+                    let sampled = !live_schedule && checked_by.iter().any(|o| needs_sample(c, o.str()));
+                    let rules = [
+                        ("exception", "asserted", changed.is_some()),
+                        ("match-check", "asserted", match_below),
+                        ("observation", "asserted", live_schedule),
+                        ("varying", "sampled", sampled),
+                        ("no-code-checked", "none", no_code && !declared),
+                    ];
+                    let capped_by = rules.iter()
+                        .filter(|(_, allowed, holds)| *holds && assurance::rank(allowed) < Some(asked))
+                        .map(|(word, ..)| json::string(word));
+                    below_minimum.push((cn.clone(), json::object(vec![
+                        ("level", json::string(assurance::SCALE[shows])),
+                        ("asked", json::string(assurance::SCALE[asked])),
+                        ("checks", json::object(weaker.into_iter()
+                            .map(|(name, reached)| (name, json::string(assurance::SCALE[reached])))
+                            .collect())),
+                        ("capped_by", Value::Array(capped_by.collect())),
+                    ])));
+                }
+                criteria.push(criterion);
                 if !samples.is_empty() {
                     varying_samples.push((cn.clone(), Value::Object(samples.into_iter()
                         .map(|(name, sample)| (name.to_owned(), sample.details))
@@ -1237,9 +1295,10 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                 .collect();
             let (shown_level, shown_criterion) = headline(&shown);
             let gates = |gate: &str| criteria.iter().filter(|c| c.gate == gate).count();
+            // Its observation alone closes a deferred criterion, whatever level that gives it.
             let deferred_open = criteria
                 .iter()
-                .filter(|c| c.gate == "deferred" && !c.met())
+                .filter(|c| c.gate == "deferred" && !c.passing())
                 .count();
             let met = criteria.iter().filter(|c| c.met()).count();
             let subtotal = Subtree {
@@ -1284,6 +1343,8 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                     ("varying_samples", Value::Object(varying_samples)),
                 )).chain((!no_code_checked.is_empty()).then_some(
                     ("no_code_checked", Value::Object(no_code_checked)),
+                )).chain((!below_minimum.is_empty()).then_some(
+                    ("below_minimum", Value::Object(below_minimum)),
                 )).collect::<Vec<_>>(),
             ));
         }
@@ -1599,6 +1660,7 @@ mod tests {
         let c = |gate: &str| Criterion {
             gate: gate.into(),
             checks: Vec::new(),
+            below: false,
         };
         let (hard, soft) = (c("hard"), c("soft"));
         assert_eq!(
@@ -1614,6 +1676,24 @@ mod tests {
             (1, Some("a"))
         );
         assert_eq!(headline(&[]), (0, None));
+    }
+    #[test]
+    fn strengths_shown() {
+        let of = |texts: &[&str]| {
+            let records: Vec<Value> = texts.iter().map(|text| value(text)).collect();
+            json::encode(&strengths(&records.iter().collect::<Vec<_>>()))
+        };
+        let (weak, strong) = (r#"{"strength":{"class":"b","rank":"sampled"}}"#, r#"{"strength":{"class":"z","rank":"bounded","note":"n"}}"#);
+        assert_eq!(of(&[]), "[]");
+        assert_eq!(
+            of(&[weak, strong, weak, r#"{"strength":{"class":"a","rank":"sampled"}}"#]),
+            r#"[{"class":"z","rank":"bounded"},{"class":"a","rank":"sampled"},{"class":"b","rank":"sampled"}]"#
+        );
+        for silent in ["{}", r#"{"strength":"bounded"}"#, r#"{"strength":{"class":"a"}}"#, r#"{"strength":{"rank":"bounded"}}"#,
+                       r#"{"strength":{"class":7,"rank":"bounded"}}"#, r#"{"strength":{"class":"a","rank":"proven"}}"#] {
+            assert_eq!(of(&[silent]), "[]", "{silent}");
+        }
+        assert_eq!(of(&[r#"{"strength":{"class":"","rank":"documented"}}"#]), r#"[{"class":"","rank":"documented"}]"#);
     }
     #[test]
     fn floors() {

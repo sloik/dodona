@@ -26,25 +26,32 @@ pub fn hard_gate_floor(policy: &Value) -> Result<i64, String> {
 }
 /// What the check behind a criterion can say.
 pub const CHECKS: [&str; 4] = ["unknown", "passed", "failed", "conflict"];
-/// A criterion as the status rule sees it: its gate, and the status of each check behind it.
+/// A criterion as the status rule sees it: its gate, the status of each check behind it, and whether it shows less than
+/// the policy asks of that gate (decision 0097).
 pub struct Criterion {
     pub gate: String,
     pub checks: Vec<String>,
+    pub below: bool,
 }
 impl Criterion {
     fn one(gate: &str, check: &str) -> Criterion {
         Criterion {
             gate: gate.into(),
             checks: vec![check.into()],
+            below: false,
         }
     }
     /// Some check behind it is not passed.
     fn lacking(&self) -> bool {
         self.checks.iter().any(|s| s != "passed")
     }
-    /// It has at least one check and every one is passed.
-    pub fn met(&self) -> bool {
+    /// It has what its gate calls for: at least one check, and every one is passed.
+    pub fn passing(&self) -> bool {
         !self.checks.is_empty() && !self.lacking()
+    }
+    /// It has that, at the level that the policy asks of its gate.
+    pub fn met(&self) -> bool {
+        self.passing() && !self.below
     }
 }
 pub fn run(input: &Value) -> Result<Vec<Value>, String> {
@@ -303,6 +310,14 @@ mod tests {
         assert!(!c.met());
         c.checks.clear();
         assert!(!c.met());
+    }
+    #[test]
+    fn met_needs_the_level_asked_for() {
+        let mut c = Criterion::one("hard", "passed");
+        c.below = true;
+        assert!(c.passing() && !c.met());
+        c.checks[0] = "unknown".into();
+        assert!(!c.passing() && !c.met());
     }
     #[test]
     fn states_use_the_same_rules() {
