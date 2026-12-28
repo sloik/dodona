@@ -5,7 +5,7 @@ place in the repository that starts the model checker, and it is meant to be
 run by the site's executor in its sandbox, never directly: one executor job
 for the whole list is kinder to a shared queue than one job per case.
 
-    python3 batch_driver.py manifest.json
+    python3 batch_driver.py manifest.json OS/ARCH
 
 The manifest lists cases, each with a working directory, an argument list and
 a name. A supplied wall_ms bounds that case's process. The driver writes
@@ -14,12 +14,17 @@ status, "did-not-start" or "timed-out", and <out>/<name>.seconds with the
 seconds the case took, which the site uses only to group later cases into
 jobs. A timeout leaves diagnostic output and discards any partial kept file. Run anywhere but inside a job of the
 queue, the driver refuses with exit status 78 before reading anything.
+
+OS/ARCH is the platform the job was asked to run on. The queue has machines of more than one kind, so the driver
+measures the one it is on, writes that to <out>/platform.json, and on any other platform than the one it was given it
+refuses with exit status 78 before the first case (issue 544).
 """
 import hashlib
 import json
 import os
 import re
 import pathlib
+import platform
 import shutil
 import subprocess
 import sys
@@ -51,6 +56,15 @@ def inside_the_executor() -> bool:
     return groups == [f"0::/system.slice/tla-q-{job}.service"]
 
 
+def this_platform() -> dict:
+    """The platform this job runs on, as the machine itself says it, in the words of the site's file: its system, its architecture and,
+    where Python can tell, its C library."""
+    machine = platform.machine().lower()
+    libc = {"glibc": "gnu", "musl": "musl"}.get(platform.libc_ver()[0])
+    return {"os": {"darwin": "macos", "win32": "windows"}.get(sys.platform, sys.platform),
+            "arch": {"arm64": "aarch64", "amd64": "x86_64"}.get(machine, machine), **({"libc": libc} if libc else {})}
+
+
 def stated_version(printed: bytes, exit_status: int) -> str | None:
     """The version a Java runtime states on its own line, `openjdk version "21.0.13" ...` or `java version "..."`; None
     unless it exited 0 and the version is a release (digits and dots only: `21.0.13-ea` is not one)."""
@@ -70,6 +84,12 @@ def main() -> int:
     manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
     out = pathlib.Path(manifest["out"])
     out.mkdir(parents=True, exist_ok=True)
+    ran_on = this_platform()
+    (out / "platform.json").write_text(json.dumps(ran_on), encoding="utf-8")
+    here = f"{ran_on['os']}/{ran_on['arch']}"
+    if sys.argv[2:] != [here]:
+        print(f"refused: this machine is {here}, and the job was asked for {' '.join(sys.argv[2:]) or 'no platform'}", file=sys.stderr)
+        return 78
     environment = {name: os.environ[name] for name in HANDED_ON if name in os.environ}
     # What is about to be run: the digest of each program and library the site asked to have
     # measured. Done before the first case, so it is there even if the job is stopped later.

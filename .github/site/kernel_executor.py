@@ -14,8 +14,11 @@ nothing; it reports what ran:
   with the site's floor key. Other version measurements keep the measured file digest. Missing measurements use
   zeros. The kernel compares these keys with the ones requested and treats a mismatch as an error. Each run is
   reported with what its own job measured.
-- A job that did not end well, or whose end marker does not list every case it was sent, gives every run it was sent
-  the end `cancelled`. Other jobs' reports stand.
+- A report names the platform that its own job measured, never the one in the site's file (issue 544). The kernel
+  compares it with the platform asked for and treats a difference as an error. A run that no job ran names the
+  platform it was asked for.
+- A job that did not end well, whose end marker does not list every case it was sent, or that does not say where it
+  ran, gives every run it was sent the end `cancelled`. Other jobs' reports stand.
 - The run's wall limit goes to the case driver. A case that times out in a completed job is reported as
   `timed-out` with diagnostic output and without an exit status.
 - What each run printed is kept under out/kernel-runs/, inside the project, where the provider reads it. Nothing else
@@ -67,7 +70,6 @@ sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[2] / name) for name
 import host  # noqa: E402
 from pinned_executor import input_bytes  # noqa: E402
 
-PLATFORM = host.PLATFORM
 KEPT = pathlib.Path("out") / "kernel-runs"
 MEASURED = KEPT / "case-seconds.json"
 # Half the queue's hour, so that a job whose cases run twice as long as estimated still ends inside it.
@@ -275,9 +277,9 @@ def main() -> int:
     reports = []
     for item in batch["runs"]:
         key, name, run = item["run_key"], names[item["run_key"]], item["run"]
-        job = jobs.get(name) or {"complete": False, "fetched": None, "measured": {}, "versions": {}}
+        job = jobs.get(name) or {"complete": False, "fetched": None, "platform": None, "measured": {}, "versions": {}}
         # Both by the site's tool file names (java/bin/java), as the pins name them.
-        report = {"handle": name, "platform": PLATFORM, "tools_ran": tools_ran(run, pinned, job["measured"], job["versions"]),
+        report = {"handle": name, "platform": job["platform"] or host.PLATFORM, "tools_ran": tools_ran(run, pinned, job["measured"], job["versions"]),
                   "isolation": "best-effort", "outputs": []}
         printed = job["fetched"] / f"{name}.txt" if job.get("fetched") else None
         status = job["fetched"] / f"{name}.exit" if job.get("fetched") else None

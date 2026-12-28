@@ -180,11 +180,11 @@ def finished_report(root: Path, fetched: Path, where: dict, request_key: str, ha
         raise host.Refused("bad-queue-identity")
     output = fetched / "out"
     case = f"runs/{request_key}"
-    required = ("complete.json", "measured.json", "versions.json", f"{case}.exit", f"{case}.txt")
+    required = ("complete.json", "platform.json", "measured.json", "versions.json", f"{case}.exit", f"{case}.txt")
     if not all(host.plain_file(output, name) for name in required):
         raise host.Refused("unfinished-queue-report")
-    marker, measured, versions = (host.strict_load((output / name).read_bytes()) for name in required[:3])
-    if marker != {"cases": [case]} or not isinstance(measured, dict) or not isinstance(versions, dict):
+    marker, ran_on, measured, versions = (host.strict_load((output / name).read_bytes()) for name in required[:4])
+    if marker != {"cases": [case]} or not all(isinstance(each, dict) for each in (ran_on, measured, versions)):
         raise host.Refused("unfinished-queue-report")
     status = (output / f"{case}.exit").read_text(encoding="ascii")
     end = "timed-out" if status == "timed-out" else "exited"
@@ -205,7 +205,7 @@ def finished_report(root: Path, fetched: Path, where: dict, request_key: str, ha
     finally:
         temporary.unlink(missing_ok=True)
     tools, pins = requested_tools()
-    result = {"handle": handle, "platform": host.PLATFORM,
+    result = {"handle": handle, "platform": ran_on,
               "tools_ran": tools_ran({"tools": tools}, pins,
                                      {file: measured.get(path) for file, path in where.items()},
                                      {file: versions.get(path) for file, path in where.items()}),
@@ -227,7 +227,7 @@ def answer_request(root: Path, site: dict, settings: dict, command: tuple[str, s
             if not isinstance(key, str) or re.fullmatch(r"sha256:[0-9a-f]{64}", key) is None:
                 return {"code": "unavailable"}
             stage_bundle(root, work, site["tool_files"], key[7:], body.get("run"))
-            worker = (settings["worker_python"], "-I", "batch_driver.py", "manifest.json")
+            worker = (settings["worker_python"], "-I", "batch_driver.py", "manifest.json", host.platform_name())
             return submit_bundle(command, project, work, site.get("batch_timeout_seconds", 3600), worker, key)
         if operation not in ("poll", "cancel"):
             return {"code": "unsupported"}
