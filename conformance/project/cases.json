@@ -12056,7 +12056,8 @@
    "name": "inputs given as null",
    "why": "Null is not a list that was left out.",
    "expect": {
-    "refused": "bad-inputs"
+    "refused": "bad-inputs",
+    "names": "o1: `inputs` is no sorted list of files that its binding claims, or holds one twice"
    }
   },
   {
@@ -12856,7 +12857,8 @@
    "name": "inputs unsorted",
    "why": "inputs must be sorted.",
    "expect": {
-    "refused": "bad-inputs"
+    "refused": "bad-inputs",
+    "names": "o1: `inputs` is no sorted list of files that its binding claims, or holds one twice"
    }
   },
   {
@@ -12993,7 +12995,8 @@
    "name": "an input repeated",
    "why": "No input twice.",
    "expect": {
-    "refused": "bad-inputs"
+    "refused": "bad-inputs",
+    "names": "o1: `inputs` is no sorted list of files that its binding claims, or holds one twice"
    }
   },
   {
@@ -13130,7 +13133,8 @@
    "name": "an input not given",
    "why": "Every input is one of the files the binding claims.",
    "expect": {
-    "refused": "bad-inputs"
+    "refused": "bad-inputs",
+    "names": "o1: `inputs` is no sorted list of files that its binding claims, or holds one twice"
    }
   },
   {
@@ -13266,7 +13270,8 @@
    "name": "an input that is not a string",
    "why": "Inputs are paths.",
    "expect": {
-    "refused": "bad-inputs"
+    "refused": "bad-inputs",
+    "names": "o1: `inputs` is no sorted list of files that its binding claims, or holds one twice"
    }
   },
   {
@@ -26091,7 +26096,8 @@
    "name": "bindings are taken in order of name",
    "why": "The binding first by name breaks its rule first: 'checks' lists unsorted inputs, while 'more', written first in the file, names a file outside its inputs.",
    "expect": {
-    "refused": "bad-inputs"
+    "refused": "bad-inputs",
+    "names": "o1: `inputs` is no sorted list of files that its binding claims, or holds one twice"
    }
   },
   {
@@ -41112,7 +41118,8 @@
    "name": "inputs sorted by code point",
    "why": "Sorted by UTF-16 code units: m/😀.txt comes before m/～.txt.",
    "expect": {
-    "refused": "bad-inputs"
+    "refused": "bad-inputs",
+    "names": "o1: `inputs` is no sorted list of files that its binding claims, or holds one twice"
    }
   },
   {

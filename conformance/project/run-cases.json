@@ -29241,6 +29241,10 @@
     "recorded": {
      "o1": "passed"
     },
+    "written_kinds": [
+     "evidence",
+     "undecided"
+    ],
     "counts": {
      "obligations": 2,
      "not_checkable": 0,
@@ -29719,6 +29723,10 @@
     "recorded": {
      "o1": "passed"
     },
+    "written_kinds": [
+     "evidence",
+     "undecided"
+    ],
     "counts": {
      "obligations": 2,
      "not_checkable": 0,
@@ -31147,7 +31155,8 @@
    "name": "a conformance check answered under the capability of an ordinary one breaks the session",
    "why": "Decision 0100, rule 1. The binding lists both capabilities and the provider offers both, but an answer names the one that was asked for. Only that word is wrong in the answer to o2's report. As with any broken session, nothing is recorded for o1 either.",
    "expect": {
-    "refused": "wrong-capability"
+    "refused": "wrong-capability",
+    "written_kinds": []
    }
   },
   {
@@ -31361,7 +31370,8 @@
    "name": "an ordinary check answered under the capability of a conformance check breaks the session",
    "why": "Decision 0100, rule 1. The other way round.",
    "expect": {
-    "refused": "wrong-capability"
+    "refused": "wrong-capability",
+    "written_kinds": []
    }
   }
  ],
