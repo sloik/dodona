@@ -1,7 +1,7 @@
 ---
 id: "0102"
 title: A planted defect is of a check in its own provider's answer
-status: proposed
+status: accepted
 date: 2026-12-27
 governs:
   - MODEL.md
@@ -84,3 +84,7 @@ The cases come first and are seen to fail.
 - Nobody asks whether a check can fail, because planted defects name each other.
 - A result that was made for one check counts for another.
 - A provider that keeps to the protocol is refused.
+
+## Acceptance
+
+Accepted as written at `2490a662c41ca155491c496face0f790dbfee48a` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/kernel-four` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "`expect` is `holds` with a `defect_of`, and `violated` without one." The key was sealed on #165 before the reviewer started (comment 8150766008, SHA-256 `472b1b4469e0393c38f11c220f4b99ca60044deae96bb7d07090182aba690a0b`) and revealed with the full review after it (comment 8150840097).

@@ -4287,6 +4287,46 @@ def gap_site_start_observation_counts_attempts() -> None:
         problems.append("site start observation controls failed: " + result.stderr.strip())
 
 
+def late_site_tests(workflows: list[dict], names: set[str]) -> set[str]:
+    """The site's tests that a workflow starts, but that no job of a pull request starts without waiting for other jobs than the route's."""
+    at_once, all_started = set(), set()
+    for workflow in workflows:
+        requested = "pull_request" in (workflow.get("on") or {})
+        for job in workflow_jobs(workflow).values():
+            needs = job.get("needs") or []
+            waits_for = {needs} if isinstance(needs, str) else set(needs)
+            script = "\n".join(str(step.get("run", "")) for step in job.get("steps", []))
+            started = {name for name in names if f".github/site/{name}" in script}
+            all_started |= started
+            if requested and waits_for <= {"scope"}:
+                at_once |= started
+    return all_started - at_once
+
+
+def gap_a_late_test_of_the_site_runs_here_too() -> None:
+    """The fixture of the vector evidence still held the old number of vectors, and only a job that starts after every platform has ended runs its test
+    (#547). So each such test, and each that only main runs, is run here as well."""
+    site, load = ROOT / ".github/site", pinned_workflow_reader()().load
+    workflows = [load(path.read_text(encoding="utf-8")) for path in sorted((ROOT / ".github/workflows").glob("*.yml"))]
+    late = sorted(late_site_tests(workflows, {path.name for path in site.glob("test_*.py")}))
+    # The jobs that start them run on Linux, and two of the tests rely on its line ends and path names. So Windows is left out.
+    for name in late if sys.platform != "win32" else []:
+        done = subprocess.run([sys.executable, str(site / name)], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+        if done.returncode:
+            problems.append(f".github/site/{name}, which a pull request starts late or not at all, fails: {done.stderr.strip()[-600:]}")
+
+    def starts(name: str, **job) -> dict:
+        return {"steps": [{"run": f"python3 .github/site/{name}"}], **job}
+
+    planted = [{"on": {"pull_request": None, "push": None}, "jobs": {"checks": starts("test_first.py", needs="scope"), "listed": starts("test_listed.py", needs=["scope"]),
+                                                                     "late": starts("test_late.py", needs=["scope", "checks"]), "after": starts("test_after.py", needs="checks"),
+                                                                     "again": starts("test_first.py", needs="checks")}},
+               {"on": {"push": {"branches": ["main"]}}, "jobs": {"main": starts("test_main.py"), "both": starts("test_listed.py")}}]
+    found = late_site_tests(planted, {"test_first.py", "test_listed.py", "test_late.py", "test_after.py", "test_main.py", "test_nowhere.py"})
+    if found != {"test_late.py", "test_after.py", "test_main.py"}:
+        problems.append(f"the check of the site's late tests found {sorted(found)} among the planted ones")
+
+
 def gap_site_model_requests_use_protected_policy() -> None:
     """A native request must use the validated policy from its protected checkout."""
     tests = ROOT / ".github" / "site" / "test_model_request.py"
@@ -14967,7 +15007,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_js_status_exercises_retained_ledger_work,
               gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_shards_run_on_their_declared_inputs, gap_no_file_stands_in_for_a_module, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses, gap_check_case_witnesses_name_a_printed_case,
               gap_site_driver_applies_case_timeouts,
-              gap_site_start_observation_counts_attempts,
+              gap_site_start_observation_counts_attempts, gap_a_late_test_of_the_site_runs_here_too,
               gap_site_model_requests_use_protected_policy,
               gap_native_model_results_need_raw_evidence,
               gap_every_check_is_listed,

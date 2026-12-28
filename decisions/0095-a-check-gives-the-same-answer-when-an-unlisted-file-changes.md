@@ -1,7 +1,7 @@
 ---
 id: "0095"
 title: A check gives the same answer when an unlisted file changes
-status: proposed
+status: accepted
 date: 2026-12-27
 governs:
   - conformance/provider/
@@ -47,3 +47,7 @@ This samples the provider's behaviour on the fixture. The kit observes verdicts 
 - The kit accepts a verifier whose verdict depends on the presence or contents of an unlisted fixture file, or whose requested limit changes under one of the trials.
 - It refuses a verifier for reading a listed input, including one covered by an omitted list.
 - A stopped trial earns a pass, changes the author's files or leaves a later check with different bytes.
+
+## Acceptance
+
+Accepted as written at `2490a662c41ca155491c496face0f790dbfee48a` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/kernel-four` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "Compare each answer with the other kernel's answer before the trial." The key was sealed on #165 before the reviewer started (comment 8150766008, SHA-256 `a672fc7fdf4e7355f67c6f7b05c308fd00ad1c19328a052470e9bb40936fa529`) and revealed with the full review after it (comment 8150837468).

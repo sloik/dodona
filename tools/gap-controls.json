@@ -50,6 +50,13 @@
    "says": "must give platform-mismatch, not None"
   },
   {
+   "check": "gap_a_late_test_of_the_site_runs_here_too",
+   "file": ".github/site/test_vector_evidence.py",
+   "find": "for suite, count in self.counts.items():",
+   "replace": "for suite, count in ((\"canonical\", 28), (\"path\", 71)):",
+   "says": ".github/site/test_vector_evidence.py, which a pull request starts late or not at all, fails"
+  },
+  {
    "check": "gap_a_model_check_gets_only_the_variables_its_driver_names",
    "file": ".github/site/batch_driver.py",
    "find": "cwd=case[\"cwd\"], env=environment,",
