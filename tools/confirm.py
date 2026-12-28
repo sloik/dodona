@@ -131,7 +131,9 @@ confirmation command, listing every attempt, the two reviews included:
         "ended": "valid", "discarded", "control missed", "incomplete" or "unfinished", "judged": {"1": "sha256:..."}}]}
 
 `judged` names each criterion the attempt was given, as it was written then.
-The preview prints that identity as `criteria_as_written`. The command refuses
+The preview prints that identity as `criteria_as_written`. Whether a check is a
+planted defect, and of which check, belongs to it wherever the check's name does
+not say it (decision 0104); the preview shows that as `defects`. The command refuses
 a second valid review for one role and an unchanged criterion. It takes from
 the file how each attempt ended, and cannot tell whether the list is complete.
 """
@@ -158,6 +160,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import canonical  # noqa: E402
 import host  # noqa: E402
 import policy_input  # noqa: E402
+import project_status  # noqa: E402
 import sessions as known  # noqa: E402
 import status  # noqa: E402
 
@@ -633,7 +636,8 @@ def judged_confirmation(intent_id: str, kernel: list[str], request: dict,
                 raise DeliveryRefused(f"native status did not resolve criterion {item['id']} check {pattern!r}{where}")
     entry = {"kind": "act", "body": record(intent_id, intent, report["baseline"], worked, identity)}
     details = {"owner": intent["owner"], "worker": intent["worker"], "policy": view["policy_source"],
-               "criteria": criteria, "children": intent.get("children", []), "status": report["status"]}
+               "criteria": criteria, "children": intent.get("children", []), "status": report["status"],
+               **unsaid({name for criterion in criteria.values() for name in criterion["checked_by"]}, view["judged"]["obligations"])}
     if scoped:
         details["scopes"] = scoped
     return view, entry, details
@@ -645,10 +649,16 @@ ATTEMPT_ROLES = (*REVIEWER_ROLES, "pairings")  # 0073: a review of the pairings 
 ATTEMPT_ENDS = ("valid", "discarded", "control missed", "incomplete", "unfinished")
 
 
-def criteria_as_written(intent: dict) -> dict[str, str]:
-    """What a review of a criterion stands for: its words, its gate and its bound checks."""
+def unsaid(names, obligations: dict) -> dict:
+    """Decision 0104: the field `defects` with what these checks are, and no field at all where every name says it."""
+    defects = project_status.defects_unsaid(names, obligations)
+    return {"defects": defects} if defects else {}
+
+
+def criteria_as_written(intent: dict, obligations: dict) -> dict[str, str]:
+    """What a review of a criterion stands for: its words, its gate, its bound checks and what each of them is."""
     return {name: canonical.identity({"words": criterion.get("words", ""), "gate": criterion["gate"],
-                                      "checked_by": sorted(criterion["checked_by"])})
+                                      "checked_by": sorted(criterion["checked_by"]), **unsaid(criterion["checked_by"], obligations)})
             for name, criterion in sorted(intent["criteria"].items())}
 
 
@@ -762,13 +772,13 @@ def intent_pairings(intent: dict) -> list[Pairing]:
     return [(name, obligation) for name, criterion in sorted(intent["criteria"].items()) for obligation in criterion["checked_by"]]
 
 
-def pairing_target(intent_id: str, criterion: str, obligation: str) -> str:
-    return canonical.identity({"intent": intent_id, "criterion": criterion, "obligation": obligation})
+def pairing_target(intent_id: str, criterion: str, obligation: str, obligations: dict) -> str:
+    return canonical.identity({"intent": intent_id, "criterion": criterion, "obligation": obligation, **unsaid([obligation], obligations)})
 
 
-def match_act(intent_id: str, intent: dict, pairing: Pairing, session: str, worked: str) -> dict:
+def match_act(intent_id: str, intent: dict, pairing: Pairing, session: str, worked: str, obligations: dict) -> dict:
     return {"kind": "act", "body": {
-        "ticket": "match-" + secrets.token_hex(8), "kind": "match-check", "target": pairing_target(intent_id, *pairing),
+        "ticket": "match-" + secrets.token_hex(8), "kind": "match-check", "target": pairing_target(intent_id, *pairing, obligations),
         "lineage": {"intent": intent_id, "criterion": pairing[0], "kind": "match-check"}, "result": "agreed",
         "actor": {"id": intent["owner"], "session": session, "started_by": intent["worker"]},
         "worker": {"id": intent["worker"], "session": worked}}}
@@ -806,6 +816,17 @@ def match_checks(steps: list) -> list[dict]:
             and isinstance(entry.get("body"), dict) and entry["body"].get("kind") == "match-check"]
 
 
+def with_the_checks_they_are_planted_in(names, obligations: dict) -> dict:
+    """These checks and, for a planted defect, the check it is planted in, and so on: all that their targets rest on (decision 0104)."""
+    found, left = {}, list(names)
+    while left:
+        name = left.pop()
+        if name in obligations and name not in found:
+            found[name] = obligations[name]
+            left.append(obligations[name].get("defect_of"))
+    return found
+
+
 def level_together(kernel: list[str], judged: dict, intent_id: str, pairings: list[Pairing]) -> str:
     """What a kernel grades the weakest of these pairings: `self`, `helper`, or `apart` if any is higher than helper.
 
@@ -816,8 +837,9 @@ def level_together(kernel: list[str], judged: dict, intent_id: str, pairings: li
     for criterion, obligation in pairings:
         criteria.setdefault(criterion, {"gate": "hard", "words": "", "checked_by": []})["checked_by"].append(obligation)
     alone = {"owner": intent["owner"], "worker": intent["worker"], "children": [], "criteria": criteria}
-    targets = {pairing_target(intent_id, *pairing) for pairing in pairings}
-    asked = {**judged, "policy": {**judged["policy"], "required": [intent_id]}, "obligations": {}, "intents": {intent_id: alone},
+    obligations = with_the_checks_they_are_planted_in([obligation for _, obligation in pairings], judged["obligations"])
+    targets = {pairing_target(intent_id, *pairing, obligations) for pairing in pairings}
+    asked = {**judged, "policy": {**judged["policy"], "required": [intent_id]}, "obligations": obligations, "intents": {intent_id: alone},
              "steps": [{"do": {"append": {"kind": "act", "body": body}}} for body in match_checks(judged["steps"])
                        if body.get("target") in targets]}
     first = host.kernel(kernel, "scenario", asked)["results"][-1]["intents"][intent_id]
@@ -836,7 +858,7 @@ def pairing_levels(kernel: list[str], judged: dict, intent_id: str) -> dict[Pair
     pairings = intent_pairings(judged["intents"][intent_id])
     targets = {act["target"] for act in match_checks(judged["steps"]) if isinstance(act.get("target"), str)}
     levels = dict.fromkeys(pairings, "self")
-    held = [pairing for pairing in pairings if pairing_target(intent_id, *pairing) in targets]
+    held = [pairing for pairing in pairings if pairing_target(intent_id, *pairing, judged["obligations"]) in targets]
     # A kernel judges the intent anew after every act, so it is asked about a few pairings at a time, and about
     # each one alone only where a group is not all at `helper`.
     for start in range(0, len(held), PAIRINGS_ASKED_TOGETHER):
@@ -858,7 +880,7 @@ def earlier_acts_problem(levels: dict[Pairing, str], listed: list[Pairing]) -> s
 
 
 def matches_problem(intent_id: str, levels: dict[Pairing, str], listed: list[Pairing], acts: list[dict],
-                    session: str, confirmed: bool) -> str | None:
+                    session: str, confirmed: bool, obligations: dict) -> str | None:
     """Why the checks reviewer's file cannot be recorded. One bad pairing refuses the whole file."""
     unresolved = [pairing for pairing in listed if pairing not in levels]
     if unresolved:
@@ -868,7 +890,7 @@ def matches_problem(intent_id: str, levels: dict[Pairing, str], listed: list[Pai
         return f"a pairing is listed twice: {named(twice[0])}"
     mine = {act.get("target") for act in acts if isinstance(act.get("actor"), dict) and act["actor"].get("session") == session
             and isinstance(act.get("target"), str)}
-    again = [pairing for pairing in listed if pairing_target(intent_id, *pairing) in mine]
+    again = [pairing for pairing in listed if pairing_target(intent_id, *pairing, obligations) in mine]
     if again:
         return f"reviewer session {session} already has an act for {named(again[0])}"
     if not confirmed:
@@ -1071,7 +1093,7 @@ def record_trace_confirmation_at_terminal(args) -> int:
         elif mirror.exists():
             mirror.unlink()
         view, entry, details = judged_confirmation(args.intent, args.kernel, request, identity, done_by.field())
-    written = criteria_as_written(view["judged"]["intents"][args.intent])
+    written = criteria_as_written(view["judged"]["intents"][args.intent], view["judged"]["obligations"])
     if attempts is not None and (problem := attempts_problem(attempts, written, reviewers, reports)) is not None:
         raise DeliveryRefused(problem)
     if reviewers:
@@ -1085,7 +1107,7 @@ def record_trace_confirmation_at_terminal(args) -> int:
         else:
             session = reviewers[1] if reviewers else args.checks_reviewer
             confirmed = reviewers is not None or is_confirmed(args.kernel, judged, args.intent)
-            problem = matches_problem(args.intent, levels, listed, match_checks(judged["steps"]), session, confirmed)
+            problem = matches_problem(args.intent, levels, listed, match_checks(judged["steps"]), session, confirmed, judged["obligations"])
         if problem is not None:
             raise DeliveryRefused(problem)
     if listed is not None:
@@ -1134,14 +1156,14 @@ def record_matches(args, trace: pathlib.Path, before: dict, ledger: pathlib.Path
     alike = list(dict.fromkeys(works[pairing] for pairing in listed))
     listed = sorted(listed, key=lambda pairing: alike.index(works[pairing]))  # acts on the same work stand together
     signed = [*[(entry, done_by) for entry in confirmation],
-              *[(match_act(args.intent, intent, pairing, session, works[pairing].field()), works[pairing]) for pairing in listed]]
+              *[(match_act(args.intent, intent, pairing, session, works[pairing].field(), judged["obligations"]), works[pairing]) for pairing in listed]]
     entries = [entry for entry, _ in signed]
     reports = args.reports[1] if args.reviewers else args.checks_report
     shown = {"owner_ledger": str(ledger), "trace": {"commit": commit, "directory": str(trace)}, "scope": details,
              "checks_review": {"session": session, "report": reports}, "work_judged": work_shown([work for _, work in signed]), "pending_entries": entries,
-             **reviews_and_attempts(args, attempts, criteria_as_written(intent))}
+             **reviews_and_attempts(args, attempts, criteria_as_written(intent, judged["obligations"]))}
     print(json.dumps(shown, indent=2, ensure_ascii=True))
-    print_attempts_note(args, attempts, criteria_as_written(intent))
+    print_attempts_note(args, attempts, criteria_as_written(intent, judged["obligations"]))
     print(f"the intent has {len(levels)} pairings; the file covers {len(listed)}")
     for pairing in levels:
         if pairing not in listed:

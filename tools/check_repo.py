@@ -519,34 +519,50 @@ def gap_readme_counts() -> None:
         problems.append("spec/CLAIMS.md lists a claim id twice")
 
 
-def intents_as_resolved(project: str) -> dict[str, dict]:
-    """Each intent as a kernel resolves it for `project`, worked out from the files alone, with its baseline.
+def criteria_of_the_intents() -> dict[str, list[dict]]:
+    import intents as intents_tool
+    return {path.name[:4]: intents_tool.read(path)[1] for path in (ROOT / "intents").glob("[0-9]*.md")}
 
-    A model case is named by its folder and configuration. A test is named by the path in the criterion's pattern, its title
-    and its planted defects: the combined trace stages the file at that path."""
-    import canonical
-    import project_status
-    import status as status_tool
-    names = {f"{path.parent.name}/{case['config'].removesuffix('.cfg')}" for path in (ROOT / "spec").glob("*/expected.json")
-             for case in json.loads(path.read_text(encoding="utf-8"))["cases"]}
+
+def checks_as_enumerated(project: str) -> dict[str, dict]:
+    """The checks that `project` has for dodona's own intents, worked out from the files alone: under its name each has `defect_of`,
+    the check it is planted in, if it is a planted defect.
+
+    A model case is named by its folder and configuration, and the model provider says which case is planted in which. A test
+    is named by the path in the criterion's pattern, its title and its planted defects: the combined trace stages the file at that path."""
+    models = [{"path": path.relative_to(ROOT).as_posix()} for expected in sorted((ROOT / "spec").glob("*/expected.json"))
+              for path in sorted(expected.parent.iterdir()) if path.is_file()]
+    with contextlib.chdir(ROOT):
+        listed = load_tlc_provider().enumerate_obligations({"files": models})["obligations"]
+    checks = {item["name"]: {"defect_of": item["defect_of"]} if "defect_of" in item else {} for item in listed}
     files = {path.name: path for folder in ("conformance/project", "kernel2") for path in (ROOT / folder).glob("*.test.*")}
-    written = {path.name[:4]: status_tool.intents_tool.read(path)[1] for path in (ROOT / "intents").glob("[0-9]*.md")}
-    for item in (item for items in written.values() for item in items):
+    for item in (item for items in criteria_of_the_intents().values() for item in items):
         for pattern in item["scopes"].get(project, []) if "scopes" in item else item.get("checks", []):
             shown = pattern.removesuffix("*")
             file = shown.rsplit("/", 1)[-1]
             if file.endswith(".test.js") and file in files:
-                names.update(f"{shown}::{title}" for title in re.findall(r"^test\('([^'\\]+)'", files[file].read_text(encoding="utf-8"), re.M))
+                checks.update((f"{shown}::{title}", {}) for title in re.findall(r"^test\('([^'\\]+)'", files[file].read_text(encoding="utf-8"), re.M))
                 planted = json.loads(files[file.removesuffix("js") + "defects.json"].read_text(encoding="utf-8"))
-                names.update(f"{shown}::{entry['test']}::defect:{entry['name']}" for entry in planted)
-    intents = status_tool.read_intents(dict.fromkeys(names, ""))
+                checks.update((f"{shown}::{entry['test']}::defect:{entry['name']}", {"defect_of": f"{shown}::{entry['test']}"}) for entry in planted)
+    return checks
+
+
+def intents_as_resolved(project: str) -> dict[str, dict]:
+    """Each intent as a kernel resolves it for `project`, worked out from the files alone, with its baseline."""
+    import canonical
+    import project_status
+    import status as status_tool
+    checks, written = checks_as_enumerated(project), criteria_of_the_intents()
+    intents = status_tool.read_intents(dict.fromkeys(checks, ""))
     for name, intent in intents.items():
         for item in written[name]:
             if "scopes" in item:
                 intent["criteria"][item["id"]].update(
                     configuration=project, scopes={key: project_status.canonical_sorted(found) for key, found in item["scopes"].items()})
+        unsaid = project_status.defects_unsaid([check for item in intent["criteria"].values() for check in item["checked_by"]], checks)
         intent["baseline"] = canonical.identity({"owner": intent["owner"], "words": intent["words"], "criteria": intent["criteria"],
-                                                 "children": project_status.canonical_sorted(intent["children"])})
+                                                 "children": project_status.canonical_sorted(intent["children"]),
+                                                 **({"defects": unsaid} if unsaid else {})})
     return intents
 
 
@@ -585,6 +601,8 @@ def gap_dodonas_own_status_is_not_overstated() -> None:
     agreed = {(act["actor"]["id"], act["target"]) for act in acts if act["kind"] == "confirm-baseline" and act["result"] == "agreed"}
     if not agreed & {(intent["owner"], intent["baseline"]) for intent in intents.values()}:
         problems.append("no intent is confirmed as it stands: either none is, or this check works out a baseline another way than the kernels")
+    if not any("defect_of" in check and "::defect:" not in name for name, check in checks_as_enumerated("dodona").items()):
+        problems.append("no model of dodona's own is found to be planted in another one, so this check no longer sees what a confirmation covers (decision 0104)")
     problems.extend(shown_status_problems((ROOT / "intents/README.md").read_text(encoding="utf-8"),
                                           (ROOT / "README.md").read_text(encoding="utf-8"), intents, agreed))
     two = {"0001": {"owner": "o", "baseline": "a", "children": ["0002"]}, "0002": {"owner": "o", "baseline": "b", "children": []}}
@@ -657,17 +675,16 @@ def own_report_when_every_check_passes() -> dict:
     import canonical
     import ledger
     import policy_input
-    intents = intents_as_resolved("dodona")
-    names = sorted({name for intent in intents.values() for item in intent["criteria"].values() for name in item["checked_by"]})
+    intents, checks = intents_as_resolved("dodona"), checks_as_enumerated("dodona")
     provider = {"name": "p", "version": "1", "protocol": "0.2"}
-    preimages = {name: {"obligation": canonical.identity(name), "kind": "check", "inputs": {}, "provider": provider} for name in names}
+    preimages = {name: {"obligation": canonical.identity(name), "kind": "check", "inputs": {}, "provider": provider} for name in sorted(checks)}
     entries = [{"kind": entry["kind"], "body": entry["body"]} for entry in ledger.read(ROOT / "records/owner.ledger")["entries"]]
     entries += [{"kind": "evidence", "body": {"obligation": name, "preimage": preimage, "core_key": canonical.identity(preimage),
                                               "platform": "p", "writer": "w", "verdict": "passed",
                                               "level": "sampled" if ".test.js::" in name else "bounded"}} for name, preimage in preimages.items()]
     asked = {"kind": "status", "as_of": int(time.time()), "self": {"writer": "w", "platform": "p"},
              "policy": {**policy_input.from_bytes((ROOT / "policy.toml").read_bytes(), check_schema=False), "non_vacuity": False},
-             "obligations": {name: {"preimage": preimage} for name, preimage in preimages.items()},
+             "obligations": {name: {"preimage": preimage, **checks[name]} for name, preimage in preimages.items()},
              "intents": {name: {key: value for key, value in intent.items() if key != "baseline"} for name, intent in intents.items()},
              "steps": [{"do": {"append": entry}} for entry in entries]}
     # Only the last report is read. The `scenario` command would give one for each of some 280 entries.
@@ -677,6 +694,13 @@ def own_report_when_every_check_passes() -> dict:
     if done.returncode != 0:
         raise ValueError(f"the second kernel gave no report: {done.stderr.decode(errors='replace')[-400:]}")
     return json.loads(done.stdout)
+
+
+def other_baselines(report: dict, intents: dict[str, dict]) -> list[str]:
+    """The intents for which these checks work out another baseline than the kernel that made the report. What they say of a confirmation
+    would then be about something that no kernel looks at."""
+    return [f"intent {name}: the checks of this repository work out another baseline for it than the second kernel, so they judge its confirmation "
+            "wrongly (intents_as_resolved)" for name, intent in sorted(intents.items()) if report["intents"][name]["baseline"] != intent["baseline"]]
 
 
 def gap_the_trace_counts_what_the_ledger_closed() -> None:
@@ -689,7 +713,10 @@ def gap_the_trace_counts_what_the_ledger_closed() -> None:
         import trace_counts
     finally:
         sys.path.remove(site)
-    report = own_report_when_every_check_passes()
+    report, intents = own_report_when_every_check_passes(), intents_as_resolved("dodona")
+    problems.extend(other_baselines(report, intents))
+    if len(other_baselines(report, {**intents, "0001": {**intents["0001"], "baseline": intents["0002"]["baseline"]}})) != 1 + len(other_baselines(report, intents)):
+        problems.append("the comparison with the second kernel's baselines did not notice a wrong one")
     script = (ROOT / ".github/site/intent_trace_status.py").read_text(encoding="utf-8")
     listed = trace_counts.COUNTED.keys() | trace_counts.ONE_BY_ONE
     problems.extend(f".github/site/trace_counts.py: intent {name} is {'in neither list, so the trace would say nothing about it' if name in report['intents'] else 'not there any more'}"
@@ -9961,6 +9988,9 @@ def gap_match_acts_refusals_can_fail() -> None:
     tests = class_tests((ROOT / "tools/check_repo.py").read_text(encoding="utf-8"), "MatchActTests")
     required = {"test_a_confirmation_and_its_acts_are_recorded_together_and_a_kernel_counts_them",
                 "test_a_pairing_the_file_leaves_out_stays_at_self_and_is_named_before_the_write",
+                "test_an_act_says_what_its_check_is_where_the_name_does_not",
+                "test_an_act_stops_counting_when_its_check_becomes_something_else",
+                "test_planted_defect_a_target_that_does_not_say_what_its_check_is_is_refused",
                 "test_refuses_without_a_session_or_a_report",
                 "test_refuses_a_file_that_leaves_out_a_pairing_an_earlier_act_counts_for",
                 "test_an_earlier_act_is_found_by_its_target_and_not_by_its_lineage",
@@ -9979,22 +10009,34 @@ def gap_match_acts_refusals_can_fail() -> None:
     # The target both kernels already count, not one this check works out for itself.
     case = json.loads((ROOT / "conformance/kernel/status/a_match_check_is_found_by_its_target_alone.json").read_text(encoding="utf-8"))
     counted = case["steps"][1]["do"]["append"]["body"]["target"]
-    if confirm.pairing_target("i1", "c1", "ob-a") != counted:
+    if confirm.pairing_target("i1", "c1", "ob-a", {}) != counted:
         problems.append("confirm.py: a match-check act's target is not the one the conformance kit's kernels count")
+    case = json.loads((ROOT / "conformance/kernel/status/a_pairing_says_what_its_check_is.json").read_text(encoding="utf-8"))
+    levels = [step["expect"]["intents"]["i1"]["separation"]["apart_or_better"] for step in case["steps"]]
+    counted = [step["do"]["append"]["body"]["target"] for step, before, after in zip(case["steps"], [0, *levels], levels) if after > before]
+
+    def made(obligations: dict) -> list[str]:
+        return [confirm.pairing_target("i1", criterion, name, obligations)
+                for criterion, item in sorted(case["intents"]["i1"]["criteria"].items()) for name in item["checked_by"]]
+
+    if len(counted) != 2 or made(case["obligations"]) != counted:
+        problems.append("confirm.py: where a name does not say what its check is, a match-check act's target is not the one the kit's kernels count (decision 0104)")
+    if made({}) == counted:
+        problems.append("confirm.py: the case for decision 0104 holds no check whose name leaves out what it is")
     one, two = ("1", "tests/a::one"), ("1", "tests/a::two")
     none = {one: "self", two: "self"}
-    earlier = [{"target": confirm.pairing_target("0001", *one), "actor": {"session": "checks-session"}}]
+    earlier = [{"target": confirm.pairing_target("0001", *one, {}), "actor": {"session": "checks-session"}}]
     cases = {"a pairing that does not resolve": (none, [("9", one[1])], [], True),
              "a pairing listed twice": (none, [one, one], [], True),
              "a session that already has an act for the pairing": ({**none, one: "helper"}, [one], earlier, True),
              "an intent without a confirmation that counts": (none, [one], [], False),
              "an earlier act for a pairing the file leaves out": ({**none, two: "helper"}, [one], [], True)}
-    if confirm.matches_problem("0001", none, [one, two], [], "checks-session", True) is not None:
+    if confirm.matches_problem("0001", none, [one, two], [], "checks-session", True, {}) is not None:
         problems.append("confirm.py: a sound file of pairings was refused")
     source = (ROOT / "tools/confirm.py").read_text(encoding="utf-8")
     for plant, (find, replace) in MATCH_ACT_PLANTS.items():
         levels, listed, acts, confirmed = cases[plant]
-        if confirm.matches_problem("0001", levels, listed, acts, "checks-session", confirmed) is None:
+        if confirm.matches_problem("0001", levels, listed, acts, "checks-session", confirmed, {}) is None:
             problems.append(f"confirm.py: the match-check acts were accepted for what 0073 refuses: {plant}")
         if source.count(find) != 1:
             problems.append(f"confirm.py: the planted defect no longer applies: {plant}")
@@ -10002,7 +10044,7 @@ def gap_match_acts_refusals_can_fail() -> None:
         planted = types.ModuleType("planted_confirm")
         planted.__dict__["__file__"] = str(ROOT / "tools/confirm.py")
         exec(compile(source.replace(find, replace), "planted_confirm", "exec"), planted.__dict__)
-        if planted.matches_problem("0001", levels, listed, acts, "checks-session", confirmed) is not None:
+        if planted.matches_problem("0001", levels, listed, acts, "checks-session", confirmed, {}) is not None:
             problems.append(f"confirm.py: the planted defect did not take effect: {plant}")
 
 
@@ -18131,6 +18173,21 @@ class StatusJudgeTests(unittest.TestCase):
             run_status_cases.remove_fixture(never, wait=0.2, pause=0.01)
         self.assertGreater(never.calls, 1)
 
+    def test_a_check_may_be_named_like_a_table_of_the_judges_own(self):
+        """The judge kept the reference's intents and checks beside the preimages, as `$intents` and `$obligations`. A check may have
+        such a name, and then its preimage was gone and the baseline of its goal was another one."""
+        identity = run_status_cases.canonical.identity
+        for one, two in (("a", "b"), ("$intents", "$obligations"), ("$obligations", "$intents"), ("intents", "obligations")):
+            view = {"obligations": {one: {"preimage": {"is": 1}}, two: {"preimage": {"is": 2}, "defect_of": one}},
+                    "intents": {"i": {"owner": "o", "criteria": {"1": {"gate": "hard", "checked_by": [one, two]}}}}}
+            with self.subTest(one=one, two=two), patch.object(run_status_cases, "reference_status", return_value=({"judged": view}, None)):
+                found = run_status_cases._preimages(self.case, {})
+                self.assertEqual([run_status_cases.fill(f"$preimage:{name}", found) for name in (one, two)], [{"is": 1}, {"is": 2}])
+                self.assertEqual(run_status_cases.fill(f"$key:{one}", found), identity({"is": 1}))
+                self.assertEqual(run_status_cases.fill("$baseline:i", found), identity(
+                    {"owner": "o", "words": "", "children": [], "defects": {two: one},
+                     "criteria": {"1": {"words": "", "gate": "hard", "checked_by": sorted((one, two))}}}))
+
     case = {"name": "an empty ledger has a report", "files": {}, "providers": {}, "ledgers": [], "policy": {}, "expect": {}}
     reference = {"judged": {"kind": "status", "name": "this-project", "self": {}, "policy": {"min_hard_gates": 1},
                             "obligations": {}, "intents": {}, "steps": [{}]},
@@ -22594,8 +22651,16 @@ class MatchActTests(unittest.TestCase):
         entries = self.real_kernel(self.command, "ledger-read", {"ledger": str(self.ledger)})["entries"]
         return [entry["body"] for entry in entries]
 
-    def target(self, pairing):
-        return self.confirm.canonical.identity({"intent": "0001", "criterion": pairing[0], "obligation": pairing[1]})
+    def target(self, pairing, defects=None):
+        return self.confirm.canonical.identity({"intent": "0001", "criterion": pairing[0], "obligation": pairing[1], **({"defects": defects} if defects else {})})
+
+    def roles(self, of: dict):
+        """The provider now says that each of these checks is planted in the one beside it, or in none, and a new trace is published."""
+        for name, parent in of.items():
+            self.obligations.setdefault(name, {**self.obligations[self.ONE[1]]}).pop("defect_of", None)
+            if parent is not None:
+                self.obligations[name]["defect_of"] = parent
+        self.publish()
 
     def refused(self, reason, *argv, **given):
         before = self.ledger.read_bytes() if self.ledger.exists() else None
@@ -22643,6 +22708,42 @@ class MatchActTests(unittest.TestCase):
         self.assertEqual([act["target"] for act in self.acts()[1:]], [self.target(self.ONE), self.target(self.THREE)])
         separation = self.judge(self.ledger)["report"]["intents"]["0001"]["separation"]
         self.assertEqual((separation["weakest"], separation["act"]), ("self", "match-check"))
+
+    def test_an_act_says_what_its_check_is_where_the_name_does_not(self):
+        # Decision 0104. THREE is planted in TWO, and TWO in ONE, so the act for THREE says it of both.
+        self.roles({self.TWO[1]: self.ONE[1], self.THREE[1]: self.TWO[1]})
+        self.recorded(*self.both(), pairings=[self.ONE, self.TWO, self.THREE])
+        two = {self.TWO[1]: self.ONE[1]}
+        self.assertEqual([act["target"] for act in self.acts()[1:]],
+                         [self.target(self.ONE), self.target(self.TWO, two), self.target(self.THREE, {**two, self.THREE[1]: self.TWO[1]})])
+        separation = self.judge(self.ledger)["report"]["intents"]["0001"]["separation"]
+        self.assertEqual((separation["weakest"], separation["of"]), ("helper", 4))
+
+    def test_an_act_rests_on_checks_that_no_criterion_names(self):
+        four, five = "tests/c::four", "tests/c::five"
+        self.roles({five: None, four: five, self.ONE[1]: four})
+        self.recorded(*self.both(), pairings=[self.ONE])
+        self.assertEqual([act["target"] for act in self.acts()[1:]], [self.target(self.ONE, {self.ONE[1]: four, four: five})])
+
+    def test_an_act_stops_counting_when_its_check_becomes_something_else(self):
+        self.recorded(*self.both(), pairings=[self.ONE, self.TWO])
+        self.roles({self.TWO[1]: self.ONE[1]})
+        # The confirmation ended with it. TWO may be left out now, because no act counts for it any more.
+        output = self.recorded(*self.both("local-Later"), pairings=[self.ONE])
+        self.assertIn(f"stays at self: criterion 1, {self.TWO[1]}", output)
+
+    def test_a_reviewer_may_judge_again_a_check_that_became_something_else(self):
+        self.recorded(*self.both(), pairings=[self.TWO])
+        self.roles({self.TWO[1]: self.ONE[1]})
+        self.recorded(*self.both(), pairings=[self.TWO])
+        self.assertEqual([act["target"] for act in self.acts() if act["kind"] == "match-check"],
+                         [self.target(self.TWO), self.target(self.TWO, {self.TWO[1]: self.ONE[1]})])
+
+    def test_a_reviewer_is_shown_what_a_check_is_where_the_name_does_not_say_it(self):
+        shown = lambda output: json.loads(output[output.index("{"):output.rindex("\n}") + 2])["scope"]
+        self.assertNotIn("defects", shown(self.recorded(*self.both(), "--check-only")))
+        self.roles({self.TWO[1]: self.ONE[1]})
+        self.assertEqual(shown(self.recorded(*self.both(), "--check-only"))["defects"], {self.TWO[1]: self.ONE[1]})
 
     def test_check_only_shows_everything_and_writes_nothing(self):
         output = self.recorded(*self.both(), "--check-only", pairings=[self.ONE])
@@ -22766,7 +22867,8 @@ class MatchActTests(unittest.TestCase):
 
     # Planted defects: the first copy writes an act the file does not list and is stopped by the kernel's own
     # reading of the copy; the second also drops that reading, and the act is written, so the reading is what stops it.
-    EVERY_PAIRING = ("works[pairing].field()), works[pairing]) for pairing in listed]", "done_by.field()), done_by) for pairing in intent_pairings(intent)]")
+    EVERY_PAIRING = ("works[pairing].field(), judged[\"obligations\"]), works[pairing]) for pairing in listed]",
+                     "done_by.field(), judged[\"obligations\"]), done_by) for pairing in intent_pairings(intent)]")
 
     def test_planted_defect_an_act_for_a_pairing_the_file_does_not_list_is_refused(self):
         self.plant(self.EVERY_PAIRING)
@@ -22778,8 +22880,13 @@ class MatchActTests(unittest.TestCase):
         self.assertIn(self.target(self.TWO), [act["target"] for act in self.acts()])
 
     def test_planted_defect_a_wrong_target_is_refused(self):
-        self.plant(('"criterion": criterion, "obligation": obligation})', '"criterion": criterion, "obligation": obligation, "x": 1})'))
+        self.plant(('"criterion": criterion, "obligation": obligation, ', '"criterion": criterion, "obligation": obligation, "x": 1, '))
         self.refused("would not count as reviewed", *self.both(), pairings=[self.ONE])
+
+    def test_planted_defect_a_target_that_does_not_say_what_its_check_is_is_refused(self):
+        self.roles({self.TWO[1]: self.ONE[1]})
+        self.plant(("**unsaid([obligation], obligations)})", "})"))
+        self.refused("would not count as reviewed", *self.both(), pairings=[self.ONE, self.TWO])
 
     def test_planted_defect_without_the_refusal_about_earlier_acts_the_intent_is_confirmed_again(self):
         self.recorded(*self.both(), pairings=[self.ONE, self.TWO])
@@ -22945,12 +23052,12 @@ class AttemptListTests(unittest.TestCase):
     write_inputs, setUp, publish, judge, put_files = (MatchActTests.write_inputs, MatchActTests.setUp, MatchActTests.publish,
                                                       MatchActTests.judge, MatchActTests.put_files)
     run_tool, both, alone, acts = MatchActTests.run_tool, MatchActTests.both, MatchActTests.alone, MatchActTests.acts
-    refused, recorded, plant = MatchActTests.refused, MatchActTests.recorded, MatchActTests.plant
+    refused, recorded, plant, roles = MatchActTests.refused, MatchActTests.recorded, MatchActTests.plant, MatchActTests.roles
 
-    def as_written(self, name, **changed):
+    def as_written(self, name, defects=None, **changed):
         criterion = {**self.criteria[name], **changed}
         return self.confirm.canonical.identity({"words": criterion["words"], "gate": criterion["gate"],
-                                                "checked_by": sorted(criterion["checked_by"])})
+                                                "checked_by": sorted(criterion["checked_by"]), **({"defects": defects} if defects else {})})
 
     def attempt(self, role, session, judged=None, ended="valid", report=""):
         return {"role": role, "session": session, "ended": ended,
@@ -23010,6 +23117,20 @@ class AttemptListTests(unittest.TestCase):
                 first = self.attempt("checks", "local-First", {"2": self.as_written("2", **change)})
                 code, output = self.run_tool(*self.both(), *self.listing(first), "--check-only")
                 self.assertEqual(code, 0, output)
+
+    def test_a_check_that_became_something_else_is_a_change_too(self):
+        # Decision 0104. ONE is now planted in THREE, which only criterion 2 names, and THREE in a check that no criterion names.
+        first = self.attempt("checks", "local-First", {name: self.as_written(name) for name in self.criteria})
+        self.roles({"tests/c::four": None, self.THREE[1]: "tests/c::four", self.ONE[1]: self.THREE[1]})
+        three = {self.THREE[1]: "tests/c::four"}
+        now = {"1": self.as_written("1", {**three, self.ONE[1]: self.THREE[1]}), "2": self.as_written("2", three)}
+        for pairings in (None, [self.TWO]):
+            with self.subTest(pairings=pairings):
+                output = self.recorded(*self.both(), *self.listing(first, named=self.named(now)), "--check-only", pairings=pairings)
+                shown = json.loads(output[output.index("{"):output.rindex("\n}") + 2])
+                self.assertEqual(shown["criteria_as_written"], now)
+                self.assertNotIn("as it is written now", output, "both listed reviews judged both criteria as they are now")
+        self.refused("second valid review", *self.both(), *self.listing(self.attempt("checks", "local-First", {"2": now["2"]}), named=self.named(now)))
 
     def test_a_review_of_the_pairings_alone_is_no_second_review(self):
         self.recorded(*self.both(), *self.listing(self.attempt("pairings", "local-Pairs")))
