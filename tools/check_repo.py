@@ -14495,12 +14495,14 @@ def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
     checks = {"good": {"status": "passed"}, "bad": {"status": "failed"}, "split": {"status": "conflict"}}
 
     def report(final: str, inner: str, required=("i",), doubts=(), unapplied=(), goal=None, criterion=None, amended=None,
-               asks=True, good=None, floor=None, had=None, planted=None, **statuses) -> dict:
+               asks=True, good=None, floor=None, had=None, planted=None, unmet=("other",), **statuses) -> dict:
         intents, answers = json.loads(json.dumps(goals)), json.loads(json.dumps(shown))
+        for name in unmet:  # as in a kernel's report: a criterion that isn't met shows no level, and a hard one keeps its intent open
+            answers[name] = {"status": "open", "criterion_levels": {"1": "none"}}
         if goal:
             intents[goal]["criteria"]["1"] = criterion
         if amended:
-            answers[goal]["amended_criteria"] = {"1": amended}
+            answers[goal].update(amended_criteria={"1": amended}, criterion_levels={"1": "asserted"})  # an exception allows no more
         for name, status in statuses.items():
             answers[name]["status"] = status
         policy = {"required": list(required), "non_vacuity": asks, **({"min_isolation": floor} if floor else {})}
@@ -14511,15 +14513,15 @@ def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
 
     timed = {"gate": "deferred", "checked_by": ["split"], "condition": "See the live result.", "limit_days": 2}
     sampled = {"gate": "hard", "checked_by": ["good"], "varying": {"good": {"runs": 3, "agree": 2}}}
-    wrong_sample = report("failed", "failed", goal="i", criterion=sampled, i="open")
+    wrong_sample = report("failed", "failed", goal="i", criterion=sampled, unmet=("i", "other"))
     wrong_sample["report"]["intents"]["i"]["varying_samples"] = {"1": {"good": {"verdict": "failed", "completed": [1, 2, 3]}}}
-    no_sample = report("unknown", "unknown", goal="i", criterion={**bad, "varying": {"bad": {"runs": 3, "agree": 2}}}, i="open")
+    no_sample = report("unknown", "unknown", goal="i", criterion={**bad, "varying": {"bad": {"runs": 3, "agree": 2}}}, unmet=("i", "other"))
     no_sample["report"]["intents"]["i"]["varying_samples"] = {"1": {"bad": {"verdict": "unknown", "completed": []}}}
-    enough_samples = report("unknown", "unknown", goal="i", criterion=sampled, i="draft", child="fulfilled", floor="best-effort", had="none", required=("i",))
+    enough_samples = report("unknown", "unknown", goal="i", criterion=sampled, i="draft", floor="best-effort", had="none", unmet=("child", "grandchild", "other"))
     enough_samples["judged"]["intents"]["i"]["children"] = []
     enough_samples["report"]["intents"]["i"]["varying_samples"] = {"1": {"good": {"verdict": "passed", "completed": [1, 2, 3]}}}
     open_samples = copy.deepcopy(enough_samples)
-    open_samples["report"]["intents"]["i"]["varying_samples"] = {"1": {"good": {"verdict": "pending", "completed": []}}}
+    open_samples["report"]["intents"]["i"].update(varying_samples={"1": {"good": {"verdict": "pending", "completed": []}}}, criterion_levels={"1": "none"})
     undefined = report("unknown", "unknown", doubts=["a required intent's child is not defined"], i="open")
     undefined["judged"]["intents"]["i"]["children"].append("nobody")
     unplanted = "check good passed and does not count, because no mistake is planted for it: intent i, criterion 1"
@@ -14531,52 +14533,53 @@ def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
         "a required intent that is not there": (report("unknown", "unknown", required=("i", "gone")), ["intent gone is required, and no intent has that id"]),
         "a draft": (report("unknown", "unknown", i="draft"), ["intent i is draft"]),
         "an intent nobody requires": (report("passed", "passed", other="draft"), []),
-        "a failed check in a child": (report("failed", "failed", goal="child", criterion=bad, i="open"),
-                                      ["intent i is open", "check bad is failed: intent child, criterion 1"]),
-        "a conflict after the delivery": (report("failed", "failed", goal="i", criterion=timed, i="delivered"),
+        "a failed check in a child": (report("failed", "failed", goal="child", criterion=bad, i="open", unmet=("child", "other")),
+                                      ["intent i is open", "intent child is open, and intent i needs it", "check bad is failed: intent child, criterion 1"]),
+        "a conflict after the delivery": (report("failed", "failed", goal="i", criterion=timed, i="delivered", unmet=("i", "other")),
                                           ["check split is conflict: intent i, criterion 1"]),
         "a failed sample": (wrong_sample, ["intent i is open", "check good is failed: intent i, criterion 1"]),
         "a check an exception took away": (report("unknown", "unknown", goal="i", criterion=bad, amended=hard, i="draft"), ["intent i is draft"]),
-        "a failed check that holds nothing back": (report("unknown", "unknown", goal="i", criterion={**bad, "gate": "soft"}, i="draft"), ["intent i is draft"]),
-        "a failed check behind a gate nobody can read": (report("failed", "failed", goal="i", criterion={**bad, "gate": "hrad"}, i="open"),
+        "a failed check that holds nothing back": (report("unknown", "unknown", goal="i", criterion={**bad, "gate": "soft"}, i="draft", unmet=("i", "other")), ["intent i is draft"]),
+        "a failed check behind a gate nobody can read": (report("failed", "failed", goal="i", criterion={**bad, "gate": "hrad"}, unmet=("i", "other")),
                                                          ["intent i is open", "check bad is failed: intent i, criterion 1"]),
         "a failed check that needs a sample": (no_sample, ["intent i is open"]),
-        "a failed check two intents further down": (report("failed", "failed", goal="grandchild", criterion=bad, i="open"),
-                                                    ["intent i is open", "check bad is failed: intent grandchild, criterion 1"]),
+        "a failed check two intents further down": (report("failed", "failed", goal="grandchild", criterion=bad, i="open", child="open", unmet=("grandchild", "other")),
+                                                    ["intent i is open", "intent child is open, and intent i needs it", "intent grandchild is open, and intent child needs it",
+                                                     "check bad is failed: intent grandchild, criterion 1"]),
         "an intent nobody confirmed, two further down": (
             report("unknown", "unknown", i="open", child="open", grandchild="draft"),
             ["intent i is open", "intent child is open, and intent i needs it", "intent grandchild is draft, and intent child needs it"]),
         "a child nobody defined": (undefined, ["doubt: a required intent's child is not defined", "intent i is open"]),
         "a required intent that stands twice": (report("unknown", "unknown", required=("i", "i"), i="draft"), ["intent i is draft"]),
         "a passed check with no mistake planted for it": (
-            report("unknown", "unknown", good="none-planted", i="open", child="open", grandchild="open"),
+            report("unknown", "unknown", good="none-planted", unmet=goals),
             ["intent i is open", "intent child is open, and intent i needs it", unplanted, "intent grandchild is open, and intent child needs it",
              *(unplanted.replace("intent i", f"intent {name}") for name in ("child", "grandchild"))]),
         "a passed check whose planted mistake went unnoticed": (
-            report("unknown", "unknown", required=("grandchild",), good="not-shown", grandchild="open"),
+            report("unknown", "unknown", required=("grandchild",), good="not-shown", unmet=goals),
             ["intent grandchild is open", "check good passed and does not count, because a check with a mistake planted for it has not passed: "
                                           "intent grandchild, criterion 1"]),
         "a passed check that was shown to notice its mistake": (report("unknown", "unknown", good="shown", i="draft"), ["intent i is draft"]),
         "no mistake planted, and the policy doesn't ask": (report("unknown", "unknown", good="none-planted", asks=False, i="draft"), ["intent i is draft"]),
         "no mistake planted for a check that is not needed yet": (
-            report("unknown", "unknown", required=("grandchild",), good="none-planted", goal="grandchild", criterion={**timed, "checked_by": ["good"]}, grandchild="draft"),
+            report("unknown", "unknown", required=("grandchild",), good="none-planted", goal="grandchild", criterion={**timed, "checked_by": ["good"]}, grandchild="draft", unmet=goals),
             ["intent grandchild is draft"]),
         "a passed check with less isolation than the policy asks for": (
-            report("unknown", "unknown", required=("grandchild",), floor="enforced", had="best-effort", grandchild="open"),
+            report("unknown", "unknown", required=("grandchild",), floor="enforced", had="best-effort", unmet=goals),
             ["intent grandchild is open", "check good passed and does not count, because the policy asks for isolation enforced, and its runs had best-effort: intent grandchild, criterion 1"]),
         "a passed check whose results say nothing of isolation": (
-            report("unknown", "unknown", required=("grandchild",), floor="best-effort", grandchild="open"),
+            report("unknown", "unknown", required=("grandchild",), floor="best-effort", unmet=goals),
             ["intent grandchild is open", "check good passed and does not count, because the policy asks for isolation best-effort, and its runs had none: intent grandchild, criterion 1"]),
         "a passed check with as much isolation as the policy asks for": (
             report("unknown", "unknown", required=("grandchild",), floor="best-effort", had="best-effort", grandchild="draft"), ["intent grandchild is draft"]),
         "too little isolation for a check that is not needed yet": (
-            report("unknown", "unknown", required=("grandchild",), floor="best-effort", had="none", goal="grandchild", criterion={**timed, "checked_by": ["good"]}, grandchild="draft"),
+            report("unknown", "unknown", required=("grandchild",), floor="best-effort", had="none", goal="grandchild", criterion={**timed, "checked_by": ["good"]}, grandchild="draft", unmet=goals),
             ["intent grandchild is draft"]),
         "a planted mistake noticed with too little isolation": (
-            report("unknown", "unknown", required=("grandchild",), good="not-shown", floor="best-effort", had="best-effort", planted={"p": {"status": "passed", "isolation": "none"}}, grandchild="open"),
+            report("unknown", "unknown", required=("grandchild",), good="not-shown", floor="best-effort", had="best-effort", planted={"p": {"status": "passed", "isolation": "none"}}, unmet=goals),
             ["intent grandchild is open", "check good passed and does not count, because a check with a mistake planted for it had too little isolation: intent grandchild, criterion 1"]),
         "one planted mistake unnoticed, and another noticed with too little isolation": (
-            report("unknown", "unknown", required=("grandchild",), good="not-shown", floor="best-effort", had="best-effort", grandchild="open",
+            report("unknown", "unknown", required=("grandchild",), good="not-shown", floor="best-effort", had="best-effort", unmet=goals,
                    planted={"p": {"status": "passed", "isolation": "none"}, "q": {"status": "failed", "isolation": "best-effort"}}),
             ["intent grandchild is open", "check good passed and does not count, because a check with a mistake planted for it has not passed: intent grandchild, criterion 1"]),
         "samples with enough isolation of a check whose own results had none": (enough_samples, ["intent i is draft"]),
