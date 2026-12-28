@@ -466,21 +466,22 @@ def evidence(name: str, pre: dict, verdict: str = "passed", writer: str = "kerne
     return {"append": {"kind": "evidence", "body": body}}
 
 
-def baseline(intent: dict, defects=None) -> str:
-    """`defects` is written out by the scenario: what each check is, where its name doesn't say it (decision 0104)."""
+def baseline(intent: dict, defects=None, kinds=None) -> str:
+    """`defects` and `kinds` are written out by the scenario: what each check is, where its name doesn't say it (decision 0104), and the kind of each that isn't `check` (decision 0099)."""
     return canonical.identity({"owner": intent["owner"], "words": intent.get("words", ""), "children": canonical.sort_set(intent.get("children", [])),
-                               **({"defects": defects} if defects is not None else {}),
+                               **({"defects": defects} if defects is not None else {}), **({"kinds": kinds} if kinds is not None else {}),
                                "criteria": {c: {"words": v.get("words", ""), "gate": v["gate"], "checked_by": canonical.sort_set(v["checked_by"]),
-                                                **{k: v[k] for k in ("condition", "limit_days") if k in v}}
+                                                **{k: v[k] for k in ("condition", "limit_days", "not_applicable") if k in v}}
                                             for c, v in intent["criteria"].items()}})
 
 
-def link(intent_id: str, criterion: str, obligation: str, defects=None) -> str:
-    return canonical.identity({"intent": intent_id, "criterion": criterion, "obligation": obligation, **({"defects": defects} if defects is not None else {})})
+def link(intent_id: str, criterion: str, obligation: str, defects=None, kinds=None) -> str:
+    return canonical.identity({"intent": intent_id, "criterion": criterion, "obligation": obligation,
+                               **({"defects": defects} if defects is not None else {}), **({"kinds": kinds} if kinds is not None else {})})
 
 
-def confirm(intent_id: str, intent: dict, actor: str = None, defects=None, **changes) -> dict:
-    record = act(kind="confirm-baseline", target=baseline(intent, defects),
+def confirm(intent_id: str, intent: dict, actor: str = None, defects=None, kinds=None, **changes) -> dict:
+    record = act(kind="confirm-baseline", target=baseline(intent, defects, kinds),
                  lineage={"intent": intent_id, "kind": "confirm-baseline"},
                  actor={"id": actor or intent["owner"], "session": "s-owner", "started_by": "harness-1"},
                  worker={"id": intent["worker"], "session": "s-100"}, known_bad=None,
@@ -630,6 +631,197 @@ def what_a_confirmed_check_is(scenario, policy: dict) -> None:
              intents={"i1": two}, obligations=project(checks))
 
 
+def whether_code_was_looked_at(scenario, policy: dict) -> None:
+    """Decision 0099: checks that looked at no code give their criterion no level, until its owner confirms that it is about the
+    specification itself. What each step expects was worked out by hand from conformance/README.md."""
+    itself, left_out = ["specification-code"], object()
+
+    def goal(**criteria) -> dict:
+        return {"owner": "owner-1", "worker": "worker-1", "children": [], "criteria": criteria}
+
+    def by(*checks, gate="hard", **more) -> dict:
+        return {"gate": gate, "checked_by": list(checks), **more}
+
+    def project(kinds: dict, planted: dict | None = None) -> dict:
+        """The checks, each with the kind that its preimage gives, and the one it is planted in, if it is."""
+        checks = {}
+        for n, (name, kind) in enumerate(kinds.items(), 1):
+            pre = dict(preimage(f"code{n} x"), kind=kind)
+            if kind is left_out:
+                del pre["kind"]
+            checks[name] = {"preimage": pre, **({"defect_of": planted[name]} if planted and name in planted else {})}
+        return checks
+
+    def ran(checks: dict, name: str, level: str = "bounded", verdict: str = "passed") -> dict:
+        return evidence(name, checks[name]["preimage"], level=level, verdict=verdict)
+
+    def confirmed(intent: dict, vouched: bool = False, **said) -> dict:
+        record = confirm("i1", intent, **said)
+        return {"append": {"kind": "act", "body": attest(record) if vouched else record}}
+
+    def shows(levels: dict, no_code: dict, project_status: str | None = None, **more) -> dict:
+        """`no_code` gives for each criterion that no check of code stands behind the level that its checks reach, and whether its
+        owner's declaration counts. Every other criterion must be missing in the report's list."""
+        named = {c: {"level": level, "declared": declared} for c, (level, declared) in no_code.items()}
+        return {"intents": {"i1": {"criterion_levels": levels, **({"no_code_checked": named} if named else {}), **more}},
+                **({"project": {"status": project_status}} if project_status else {})}
+
+    exactly = [["intents", "i1", "criterion_levels"], ["intents", "i1", "no_code_checked"]]
+    checks, of_model = project({"model": "specification", "unit": "check"}), {"model": "specification"}
+
+    intent = goal(c1=by("model"), c2=by("unit", gate="soft"))
+    scenario("a_model_alone_gives_the_code_no_level", "C31", "Decision 0099 rule 3: only a specification was checked for c1. It is met as soon as that check has passed, but it shows no level, and the report says what the check reaches. A test for c2 changes nothing about it.",
+             [(confirmed(intent, kinds=of_model), shows({"c1": "none", "c2": "none"}, {"c1": ("none", False)}, "unknown", status="open", score={"met": 0, "of": 2})),
+              (ran(checks, "model"), shows({"c1": "none", "c2": "none"}, {"c1": ("bounded", False)}, "passed", status="fulfilled", score={"met": 1, "of": 2}, shown={"level": "none", "weakest_criterion": "c1"})),
+              (ran(checks, "unit", "sampled"), shows({"c1": "none", "c2": "sampled"}, {"c1": ("bounded", False)}, "passed", status="fulfilled", score={"met": 2, "of": 2}, shown={"level": "none", "weakest_criterion": "c1"}))],
+             intents={"i1": intent}, obligations=checks, whole=exactly)
+
+    said, unsaid, alone = goal(c1=by("model", not_applicable=itself)), goal(c1=by("model")), {"model": checks["model"]}
+    waits = shows({"c1": "none"}, {"c1": ("bounded", False)}, "unknown", status="draft", shown={"level": "none", "weakest_criterion": "c1"})
+    counts = shows({"c1": "bounded"}, {"c1": ("bounded", True)}, "passed", status="fulfilled", shown={"level": "bounded", "weakest_criterion": "c1"})
+
+    def gate(to: str) -> dict:
+        return {"set_gate": {"intent": "i1", "criterion": "c1", "to": to}}
+    scenario("an_owner_confirms_that_a_criterion_is_about_the_specification", "C31", "Decision 0099 rule 4: c1 declares that the link from the specification to the code doesn't apply. That counts once its owner has confirmed the goal with the declaration, and not when somebody else has, or when the goal was confirmed without it. A changed gate ends it until the goal stands again as it was confirmed. While the gate is deferred, the report names no criterion at all. A check that failed shows no level either way.",
+             [(ran(checks, "model"), waits), (confirmed(said, kinds=of_model, actor="someone-else"), waits), (confirmed(unsaid, kinds=of_model), waits),
+              (confirmed(said, kinds=of_model), counts), (gate("soft"), waits), (gate("deferred"), shows({"c1": "none"}, {}, "unknown", status="draft")), (gate("hard"), counts),
+              (ran(checks, "model", verdict="failed"), shows({"c1": "none"}, {"c1": ("none", True)}, "failed", status="open"))],
+             intents={"i1": said}, obligations=alone, whole=exactly)
+    scenario("a_declaration_counts_at_the_policys_floor_and_not_below_it", "C31", "Decision 0099 rule 4: the policy asks for a confirmation by a session apart. The owner's word alone is below that, so it confirms neither the goal nor its declaration. Vouched for by a harness it does.",
+             [(ran(checks, "model"), {}), (confirmed(said, kinds=of_model), waits), (confirmed(said, vouched=True, kinds=of_model), counts)],
+             intents={"i1": said}, obligations=alone, pol=dict(policy, floors=dict(policy["floors"], **{"confirm-baseline": "apart"})), whole=exactly)
+
+    links = {"c1": ["code-runs"], "c2": ["runs-world"], "c3": ["code-runs", "runs-world"], "c4": ["code-runs", "specification-code"], "c5": ["code-runs", "runs-world", "specification-code"]}
+    intent = goal(**{c: by("model", not_applicable=declared) for c, declared in links.items()})
+    scenario("a_declaration_about_another_link_says_nothing_about_the_code", "C31", "Decision 0099 rule 4: only specification-code says that a criterion is about the specification, alone or beside other links. The other two say nothing about it, confirmed or not.",
+             [(ran(checks, "model"), shows(dict.fromkeys(links, "none"), {c: ("bounded", False) for c in links}, "unknown", status="draft")),
+              (confirmed(intent, kinds=of_model), shows({"c1": "none", "c2": "none", "c3": "none", "c4": "bounded", "c5": "bounded"},
+                                                       {"c1": ("bounded", False), "c2": ("bounded", False), "c3": ("bounded", False), "c4": ("bounded", True), "c5": ("bounded", True)},
+                                                       "passed", status="fulfilled", shown={"level": "none", "weakest_criterion": "c1"}))],
+             intents={"i1": intent}, obligations=alone, whole=exactly)
+
+    checks = project({"model": "specification", "unit": "check", "seam": "conformance"})
+    intent = goal(c1=by("model", "unit"), c2=by("model", "unit", not_applicable=itself), c3=by("model", "seam"), c4=by("unit", not_applicable=itself), c5=by("model"))
+    nothing = {"c1": "none", "c2": "none", "c3": "none", "c4": "none", "c5": "none"}
+    scenario("a_check_of_code_beside_a_model_gives_the_weaker_level", "C31", "Decision 0099 rule 3: with a test or a conformance check beside the model, somebody looked at code. The criterion then shows the weakest level of all its checks, as before, and a declaration has no meaning there. That holds before those checks have run, and when they fail. Only c5 has nobody who looked at code.",
+             [(confirmed(intent, kinds={"model": "specification", "seam": "conformance"}), shows(nothing, {"c5": ("none", False)}, "unknown", status="open")),
+              (ran(checks, "model", "proven"), shows(nothing, {"c5": ("proven", False)}, "unknown", status="open")),
+              (ran(checks, "unit", "sampled"), shows({**nothing, "c1": "sampled", "c2": "sampled", "c4": "sampled"}, {"c5": ("proven", False)}, "unknown", status="open")),
+              (ran(checks, "seam"), shows({"c1": "sampled", "c2": "sampled", "c3": "bounded", "c4": "sampled", "c5": "none"}, {"c5": ("proven", False)}, "passed", status="fulfilled")),
+              (ran(checks, "unit", "sampled", verdict="failed"), shows({**nothing, "c3": "bounded"}, {"c5": ("proven", False)}, "failed", status="open"))],
+             intents={"i1": intent}, obligations=checks, whole=exactly)
+
+    x, y = "unit::defect:x", "model::defect:y"
+    checks = project({"model": "specification", "unit": "check", x: "check", y: "specification"}, {x: "unit", y: "model"})
+    intent = goal(c1=by("model", x), c2=by(x), c3=by(y), c4=by("unit", x), c5=by("model", "unit", x))
+    scenario("a_planted_defect_is_no_look_at_code", "C31", "Decision 0099 rule 3: a planted defect shows that its check notices a mistake. It doesn't say whether the code has one, so beside a model it is no look at code, although its kind is check. A criterion that rests on nothing but planted defects of a test keeps the level it had, because no check of another kind stands behind it. One that rests on a planted defect of a model shows none.",
+             [(confirmed(intent, kinds={"model": "specification", y: "specification"}), shows(nothing, {"c1": ("none", False), "c3": ("none", False)}, "unknown", status="open")),
+              (ran(checks, "model"), {}), (ran(checks, "unit", "sampled"), {}), (ran(checks, x), {}),
+              (ran(checks, y), shows({"c1": "none", "c2": "bounded", "c3": "none", "c4": "sampled", "c5": "sampled"}, {"c1": ("bounded", False), "c3": ("bounded", False)}, "passed", status="fulfilled"))],
+             intents={"i1": intent}, obligations=checks, whole=exactly)
+
+    other = {"built": "build", "again": "reproducibility", "odd": "Check", "empty": "", "without": left_out, "number": 7, "null": None, "list": ["check"]}
+    checks = project({**other, "unit": "check"})
+    intent = goal(**{f"c{n}": by(name) for n, name in enumerate(other, 1)}, c9=by("built", "unit"), d1=by("built", not_applicable=itself))
+    unseen = {f"c{n}": "none" for n in range(1, 9)}
+    scenario("a_build_or_a_kind_that_nobody_can_read_is_no_look_at_code", "C31", "Decision 0099 rule 3: a build looked at no code, and neither did a check whose kind nobody knows: a word that is spelt otherwise, an empty one, none at all, a number, null or a list. A test beside it did. An owner can declare it for such a criterion too. A confirmation gives each word as it stands, and null where there is no text.",
+             [(ran(checks, name), {}) for name in checks]
+             + [(confirmed(intent, kinds={"built": "build", "again": "reproducibility", "odd": "Check", "empty": "", "without": None, "number": None, "null": None, "list": None}),
+                 shows({**unseen, "c9": "bounded", "d1": "bounded"}, {**{c: ("bounded", False) for c in unseen}, "d1": ("bounded", True)}, "passed", status="fulfilled"))],
+             intents={"i1": intent}, obligations=checks, whole=exactly)
+
+    checks = project({"model": "specification", "unit": "check"})
+    intent = goal(c1=by(not_applicable=itself), c2=by("gone", not_applicable=itself), c3=by("gone", "model"), c4=by("gone", "unit"), c5=by("model", not_applicable=itself))
+    scenario("a_criterion_without_a_check_is_not_about_the_specification", "C31", "Decision 0099 rule 3: c1 has no check, and c2 only one that the project doesn't have. Nobody knows whether that one looked at code, so the report names neither, whatever they declare. Beside the check of the model it changes nothing about c3, which isn't met.",
+             [(ran(checks, "model"), {}), (ran(checks, "unit"), {}),
+              (confirmed(intent, kinds=of_model), shows({"c1": "none", "c2": "none", "c3": "none", "c4": "none", "c5": "bounded"}, {"c3": ("none", False), "c5": ("bounded", True)}, "unknown", status="uncovered"))],
+             intents={"i1": intent}, obligations=checks, whole=exactly)
+
+    dated = {"condition": "See the live result.", "limit_days": 2}
+    intent = goal(c1=by("unit"), c2=by("model", gate="deferred", **dated), c3=by("model", gate="soft"), c4=by("model", gate="deferred", not_applicable=itself, **dated))
+    handed = {"intent": "i1", "baseline": baseline(intent, kinds=of_model), "confirmation": canonical.identity(confirm("i1", intent, kinds=of_model)), "delivered_at": 100}
+    seen = {**confirm("i1", intent, kinds=of_model), "kind": "close-deferred", "lineage": {"intent": "i1", "kind": "close-deferred"}, "observed_at": 500,
+            "target": canonical.identity({"intent": "i1", "baseline": handed["baseline"], "criterion": "c2", "criterion_identity": canonical.identity({"words": "", "gate": "deferred", "checked_by": ["model"], **dated}),
+                                          "delivery": canonical.identity(handed), "grant": None, "observed_at": 500})}
+    before = {"c1": "bounded", "c2": "none", "c3": "none", "c4": "none"}
+    scenario("a_deferred_criterion_is_judged_by_its_observation_and_not_by_a_kind", "C31", "Decision 0099 rule 9: whoever makes the observation looks at the thing itself. So a deferred criterion that it closes shows asserted, although its only check is one of a specification, and the report never names a deferred criterion, declared or not. The soft one beside it is named as ever.",
+             [(ran(checks, "model"), {}), (ran(checks, "unit"), {}), (confirmed(intent, kinds=of_model), shows(before, {"c3": ("bounded", False)}, "passed", status="delivered")),
+              ({"append": {"kind": "delivery", "body": handed}}, shows(before, {"c3": ("bounded", False)}, "passed", status="delivered")),
+              ({"append": {"kind": "act", "body": seen}}, shows({**before, "c2": "asserted"}, {"c3": ("bounded", False)}, "passed", status="delivered"))],
+             intents={"i1": intent}, obligations=checks, as_of=1000, whole=exactly)
+
+    intent = goal(c1=by("unit"), c2=by("model", gate="deferred", **dated), c3=by("model"), c4=by("model", not_applicable=itself), c5=by("model", gate="deferred", not_applicable=itself, **dated))
+
+    def moves(criterion: str, *gates: str) -> list[dict]:
+        schedule = [(field, json.dumps(value)) for field, value in dated.items()]
+        return [{"what": f"criteria/{criterion}/gate", "from": gates[0], "to": gates[1]},
+                *({"what": f"criteria/{criterion}/{field}", "from": "null" if gates[1] == "deferred" else value, "to": value if gates[1] == "deferred" else "null"} for field, value in schedule)]
+    delta = {"name": "regate", "intent": "i1", "ticket": "gate-1", "granted_by": "owner-1", "reason": "The observation comes later for one and is not needed for two.",
+             "changes": [*moves("c2", "deferred", "hard"), *moves("c3", "hard", "deferred"), *moves("c5", "deferred", "hard")]}
+    grant = {**confirm("i1", intent, kinds=of_model), "kind": "grant-amendment", "ticket": "gate-1", "lineage": {"intent": "i1", "kind": "grant-amendment"},
+             "target": canonical.identity({"baseline": baseline(intent, kinds=of_model), "amendment": delta}), "amendment": delta}
+    scenario("an_exception_settles_a_gate_before_anybody_asks_for_code", "C31", "Decision 0099 rule 9: which gate a criterion has is settled first. The exception makes c2 and c5 hard, so the report names them now, with the level that an exception leaves at most. It makes c3 deferred, so that one is named no more. A declaration stays with its criterion, and is shown with it.",
+             [(ran(checks, "model"), {}), (ran(checks, "unit"), {}),
+              (confirmed(intent, kinds=of_model), shows({"c1": "bounded", "c2": "none", "c3": "none", "c4": "bounded", "c5": "none"}, {"c3": ("bounded", False), "c4": ("bounded", True)}, "passed", status="delivered")),
+              ({"append": {"kind": "act", "body": grant}}, shows({"c1": "bounded", "c2": "none", "c3": "none", "c4": "bounded", "c5": "asserted"}, {"c2": ("asserted", False), "c4": ("bounded", True), "c5": ("asserted", True)}, "passed", status="delivered",
+                                                               amended_criteria={"c5": {"words": "", "gate": "hard", "checked_by": ["model"], "not_applicable": itself}}))],
+             intents={"i1": intent}, obligations=checks, whole=exactly)
+
+    # What the owner confirms: the declaration, and the kind of each check.
+    pair = project({"ob-a": "check", "ob-b": "check"})
+    declared = goal(c1=by("ob-a", not_applicable=itself), c2=by("ob-b", gate="deferred"))
+    scenario("a_not_applicable_declaration_is_part_of_the_baseline", "C29", "A criterion's not_applicable declaration is part of the baseline the owner confirms (issue 249): a confirmation of the baseline without it confirms nothing, and one of the baseline with it does. Its check is one of code here, so the declaration changes no level (decision 0099).",
+             [(confirmed(goal(c1=by("ob-a"), c2=by("ob-b", gate="deferred"))), {"intents": {"i1": {"status": "draft"}}}), (confirmed(declared), {"intents": {"i1": {"status": "open"}}})],
+             intents={"i1": declared}, obligations=pair)
+
+    turned = {"ob-a": pair["ob-a"], "ob-b": {"preimage": dict(pair["ob-b"]["preimage"], kind="specification")}}
+    intent, old = goal(c1=by("ob-a"), c2=by("ob-b")), {"ob-b": "specification"}
+
+    def stands(status: str, project_status: str, kinds=None) -> dict:
+        return {"intents": {"i1": {"status": status, "baseline": baseline(intent, kinds=kinds)}}, "project": {"status": project_status}}
+    scenario("a_check_that_turned_from_a_specification_to_code_ends_the_confirmation", "C29", "Decision 0099 rules 2 and 10: ob-b checked a specification when the goal was confirmed. Now it says that it checks code, under the same name. The confirmation from before doesn't count any more, nor the result, and a new one that still says specification doesn't either. As soon as the check says again what was confirmed, both count again.",
+             [(ran(turned, "ob-a"), {}), (ran(turned, "ob-b"), {}), (confirmed(intent, kinds=old), stands("fulfilled", "passed", old)),
+              ({"change": {"obligation": "ob-b", "preimage": pair["ob-b"]["preimage"]}}, stands("draft", "unknown")), (confirmed(intent, kinds=old), stands("draft", "unknown")),
+              (confirmed(intent), stands("open", "unknown")), (ran(pair, "ob-b"), stands("fulfilled", "passed")),
+              ({"change": {"obligation": "ob-b", "preimage": turned["ob-b"]["preimage"]}}, stands("fulfilled", "passed", old))],
+             intents={"i1": intent}, obligations=turned)
+
+    def confirmed_as(name: str, why: str, intent: dict, checks: dict, right: dict, wrong: list[dict], met: str) -> None:
+        """Every check has passed. No confirmation with what is in `wrong` counts, and the one with what is in `right` does."""
+        is_so = {"baseline": baseline(intent, **right)}
+        scenario(name, "C29", why, [(ran(checks, check), {}) for check in checks]
+                 + [(confirmed(intent, **other), {"intents": {"i1": {"status": "draft", **is_so}}, "project": {"status": "unknown"}}) for other in wrong]
+                 + [(confirmed(intent, **right), {"intents": {"i1": {"status": met, **is_so}}, "project": {"status": "passed" if met == "fulfilled" else "unknown"}})],
+                 intents={"i1": intent}, obligations=checks)
+
+    odd = {"ob-b": "specification", "without": None, "number": None, "__proto__": "specification"}
+    confirmed_as("a_confirmation_gives_the_kind_of_each_check_that_is_not_check",
+                 "Decision 0099 rule 10: the baseline gives the kind of each check that isn't check, and null where a preimage gives none that is text. It gives nothing for a check of code, or for one that the project doesn't have. A name that a language uses for itself is a name like any other.",
+                 goal(c1=by("ob-a", "ob-b", "gone"), c2=by("without", "number", "__proto__", "constructor")),
+                 project({"ob-a": "check", "ob-b": "specification", "without": left_out, "number": 7, "__proto__": "specification", "constructor": "check"}), {"kinds": odd},
+                 [{}, {"kinds": {}}, {"kinds": {**odd, "ob-a": "check"}}, {"kinds": {**odd, "ob-b": "build"}}, {"kinds": {**odd, "ob-b": None}}, {"kinds": {**odd, "number": "7"}}, {"kinds": {**odd, "gone": None}},
+                  {"kinds": {name: kind for name, kind in odd.items() if name != "without"}}, {"kinds": {name: kind for name, kind in odd.items() if name != "__proto__"}}, {"kinds": sorted(odd)}, {"defects": odd}], "open")
+    chain = {x: "check", "unit": "specification", "ob-b": "build"}
+    chained = {"defects": {"unit": "ob-b"}, "kinds": {"unit": "specification", "ob-b": "build"}}
+    confirmed_as("the_kind_of_the_check_that_a_planted_defect_is_planted_in_counts_too",
+                 "Decision 0099 rule 10: the goal rests on one planted defect of unit alone. The baseline gives the kinds of unit and of ob-b, in which unit is planted, although the goal names neither, and nothing of ob-z. A project with such a mix of kinds is refused. A kernel that is asked about it says of each what it is.",
+                 goal(c1=by(x)), project({**chain, "ob-z": "specification"}, {x: "unit", "unit": "ob-b"}), chained,
+                 [{}, {"defects": chained["defects"]}, {"kinds": chained["kinds"]}, {**chained, "kinds": {"unit": "specification"}}, {**chained, "kinds": {"ob-b": "build"}}, {**chained, "kinds": {**chained["kinds"], "ob-z": "specification"}}], "fulfilled")
+
+    checks = project({"ob-a": "check", "model": "specification", y: "specification"}, {y: "model"})
+    intent, both = goal(c1=by("ob-a"), c2=by(y)), {"model": "specification", y: "specification"}
+
+    def tests(criterion: str, obligation: str, kinds=None) -> dict:
+        return {"append": {"kind": "act", "body": attest(act(target=link("i1", criterion, obligation, kinds=kinds), lineage={"intent": "i1", "criterion": criterion, "kind": "match-check"}))}}
+
+    def apart(count: int, weakest: str = "match-check") -> dict:
+        return {"intents": {"i1": {"status": "open", "separation": {"weakest": "helper" if weakest == "confirm-baseline" else "self", "act": weakest, "apart_or_better": count, "of": 3}}}}
+    scenario("a_pairing_says_which_kind_its_check_is", "C36", "Decision 0099 rule 10: the act that says that a check tests its criterion holds the kind of that check, and of the one it is planted in, where it isn't check. For ob-a that is nothing, although the goal has other checks.",
+             [(confirmed(intent, kinds=both), apart(0)), (tests("c1", "ob-a", both), apart(0)), (tests("c1", "ob-a"), apart(1)), (tests("c2", y), apart(1)), (tests("c2", y, {y: "specification"}), apart(1)),
+              (tests("c2", y, both), apart(2, "confirm-baseline"))],
+             intents={"i1": intent}, obligations=checks)
+
+
 def status() -> None:
     A, B = preimage("code a"), preimage("code b")
     A2 = preimage("code a2")
@@ -639,14 +831,15 @@ def status() -> None:
               "floors": {"confirm-baseline": "helper", "match-check": "self"},
               "attestors": POLICY["attestors"], "makes": POLICY["makes"]}
 
-    def scenario(name, claim, why, steps, intents=None, pol=None, obligations=None, amendments=None, as_of=None, covers=()):
+    def scenario(name, claim, why, steps, intents=None, pol=None, obligations=None, amendments=None, as_of=None, covers=(), whole=()):
+        """`whole` names the places that each step with an expectation compares as they stand (tools/run_kit.py)."""
         put(f"conformance/kernel/status/{name}.json", {
             "kind": "status", "name": name, "claim": claim, "covers": list(covers), "why": why,
             **({"amendments": amendments} if amendments is not None else {}),
             "self": {"writer": "kernel-a", "platform": "p1"}, **({"as_of": as_of} if as_of is not None else {}), "policy": pol or policy,
             "obligations": obligations or {"ob-a": {"preimage": A}, "ob-b": {"preimage": B}},
             "intents": intents or {"i1": intent},
-            "steps": [{"do": d, "expect": e} for d, e in steps]})
+            "steps": [{"do": d, "expect": e, **({"whole": list(whole)} if whole and e else {})} for d, e in steps]})
 
     U = {"status": "unknown", "reason": "never-run"}
     P, F = {"status": "passed"}, {"status": "failed"}
@@ -742,6 +935,7 @@ def status() -> None:
              intents={"i1": loose})
     schedules_that_cover(scenario, A, policy)
     what_a_confirmed_check_is(scenario, policy)
+    whether_code_was_looked_at(scenario, policy)
     scenario("nothing_required_is_never_a_pass", "C32", "A project whose policy requires nothing is reported as requiring nothing, whatever has been delivered.",
              [(act_c, {"project": {"status": "nothing-required"}}),
               (evidence("ob-a", A), {"intents": {"i1": {"status": "delivered"}}, "project": {"status": "nothing-required"}})],

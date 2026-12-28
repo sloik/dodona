@@ -3,7 +3,7 @@
   "name": "a_not_applicable_declaration_is_part_of_the_baseline",
   "claim": "C29",
   "covers": [],
-  "why": "A criterion's not_applicable declaration is part of the baseline the owner confirms (issue 249): a confirmation of the baseline without it confirms nothing, and one of the baseline with it does. No status rule honours the declaration yet.",
+  "why": "A criterion's not_applicable declaration is part of the baseline the owner confirms (issue 249): a confirmation of the baseline without it confirms nothing, and one of the baseline with it does. Its check is one of code here, so the declaration changes no level (decision 0099).",
   "self": {
     "writer": "kernel-a",
     "platform": "p1"
@@ -34,17 +34,17 @@
   "obligations": {
     "ob-a": {
       "preimage": {
-        "obligation": "sha256:042a022299a9ace7de8d960a2ec8533d627b4b2c375629cf05de0df8894cd907",
+        "obligation": "sha256:d7c95de092606f4633d030a1f24c6642a5c45ffa959197c1721974baa251f669",
         "kind": "check",
         "inputs": {
           "specified_by": [
             "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
           ],
           "targets": [
-            "sha256:1cb781ea5c85eae8d095acf5fa607d855a1c34f4bd39ff86afc7a79720955291"
+            "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5"
           ],
           "closure": [
-            "sha256:1cb781ea5c85eae8d095acf5fa607d855a1c34f4bd39ff86afc7a79720955291",
+            "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5",
             "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
           ],
           "tools": [
@@ -65,17 +65,17 @@
     },
     "ob-b": {
       "preimage": {
-        "obligation": "sha256:042a022299a9ace7de8d960a2ec8533d627b4b2c375629cf05de0df8894cd907",
+        "obligation": "sha256:3ce65ca43565c6b75fca74383ae46beca6e26692bbb992b9ad1ee5e95f92f1be",
         "kind": "check",
         "inputs": {
           "specified_by": [
             "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
           ],
           "targets": [
-            "sha256:5cdc5e62e9ab46c230bc591c0e9c56de6e2c40300fee21b5b9d352380e7ed4e1"
+            "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54"
           ],
           "closure": [
-            "sha256:5cdc5e62e9ab46c230bc591c0e9c56de6e2c40300fee21b5b9d352380e7ed4e1",
+            "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54",
             "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
           ],
           "tools": [
@@ -107,10 +107,7 @@
             "ob-a"
           ],
           "not_applicable": [
-            {
-              "binding": "checks",
-              "obligation": "ob-a"
-            }
+            "specification-code"
           ]
         },
         "c2": {
@@ -175,7 +172,7 @@
           "body": {
             "ticket": "t-1",
             "kind": "confirm-baseline",
-            "target": "sha256:caceab7371112cd5df6e7a484048836abccc9da2bb812fa000c34c4ea3ec17c9",
+            "target": "sha256:895e04fe9772f0cf0bb4da399e26e1f5c63050f2ec35b663bb8a5f4d0ef807a2",
             "lineage": {
               "intent": "i1",
               "kind": "confirm-baseline"
