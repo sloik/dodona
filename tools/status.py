@@ -390,28 +390,34 @@ def lacks_only_a_level(report: dict, intent: str, ident: str, criterion: dict, l
     return bool(criterion["checked_by"])
 
 
-def says_too_low(report: dict, intent: str, ident: str, criterion: dict, loose: dict[str, str]) -> bool:
-    """Whether `below_minimum` says of a criterion what follows from the policy and the rest of the report (decision 0097). It says
-    nothing, unless the criterion lacks only the level that the policy asks of its gate. Then it gives both levels and everything
-    that allows less than the one asked. Two of these things stand nowhere else in a report: the level of an ordinary check, and
-    which match is below the policy's floor. For them its word is taken, if the level shown follows from it."""
+def level_follows(report: dict, intent: str, ident: str, criterion: dict, loose: dict[str, str]) -> bool:
+    """Whether the level of a criterion, and what `below_minimum` says of it, follow from the policy and the rest of the report
+    (decision 0097). One that lacks more than a level shows none, and no other shows more than a rule allows that holds for it.
+    `below_minimum` says nothing, unless the criterion lacks only the level that the policy asks of its gate. Then it gives both
+    levels and everything that allows less than the one asked. Two of these things stand nowhere else in a report: the level of an
+    ordinary check, and which match is below the policy's floor, unless too few acts are apart for all of the criterion's to reach
+    it. For them its word is taken, if the level shown follows from it."""
     result, policy, scale = report["report"]["intents"][intent], report["judged"]["policy"], project_status.SCALE
     shown, asked = result.get("criterion_levels", {}).get(ident), policy.get("min_shown", {}).get(gate_in_force(criterion), "none")
-    less = scale[:scale.index(asked)]
-    if shown not in less or not lacks_only_a_level(report, intent, ident, criterion, loose):
+    less, observed, whole = scale[:scale.index(asked)], gate_in_force(criterion) == "deferred", lacks_only_a_level(report, intent, ident, criterion, loose)
+    links = [] if observed else criterion["checked_by"]
+    varying, no_code = [link for link in links if link in criterion.get("varying", {})], result.get("no_code_checked", {}).get(ident, {"declared": True})
+    holds = {"exception": ident in result.get("amended_criteria", {}), "observation": observed, "varying": bool(varying), "no-code-checked": not no_code["declared"]}
+    allowed = [CAPS[word][0] for word in holds if holds[word]] if whole else ["none"]
+    if shown is not None and any(scale.index(shown) > scale.index(level) for level in allowed):
+        return False
+    if shown not in less or not whole:
         return ident not in result.get("below_minimum", {})
     told = result.get("below_minimum", {}).get(ident)
     if not isinstance(told, dict) or told.keys() != {"level", "asked", "checks", "capped_by"} or (told["level"], told["asked"]) != (shown, asked):
         return False
-    checks, rules, observed = told["checks"], told["capped_by"], gate_in_force(criterion) == "deferred"
+    checks, rules = told["checks"], told["capped_by"]
     if not isinstance(checks, dict) or not isinstance(rules, list) or not all(level in less for level in checks.values()):
         return False
-    links = [] if observed else criterion["checked_by"]
-    varying, no_code = [link for link in links if link in criterion.get("varying", {})], result.get("no_code_checked", {}).get(ident, {"declared": True})
-    floor, weakest = policy.get("floors", {}).get("match-check", "self"), result.get("separation", {}).get("weakest")
-    low_match = weakest in project_status.LEVELS[:project_status.LEVELS.index(floor)]
-    holds = {"exception": ident in result.get("amended_criteria", {}), "match-check": low_match and "match-check" in rules, "observation": observed,
-             "varying": bool(varying), "no-code-checked": not no_code["declared"]}
+    grades, matches, apart = project_status.LEVELS, len(criterion["checked_by"]), result.get("separation", {})
+    floor = grades.index(policy.get("floors", {}).get("match-check", "self"))
+    too_few = floor >= grades.index("apart") and apart.get("apart_or_better", matches) < matches
+    holds["match-check"] = matches > 0 and apart.get("weakest") in grades[:floor] and (too_few or "match-check" in rules)
     if rules != [word for word, (allows, _) in CAPS.items() if holds[word] and allows in less]:
         return False
     if not checks.keys() <= set(links) or any(checks.get(link) != ("sampled" if "sampled" in less else None) for link in varying):
@@ -420,6 +426,21 @@ def says_too_low(report: dict, intent: str, ident: str, criterion: dict, loose: 
     reached = shown if no_code["declared"] else no_code["level"]
     causes = [*checks.values(), *(CAPS[word][0] for word in rules if word != "no-code-checked")]
     return min(causes, key=scale.index, default=None) == (reached if reached in less else None)
+
+
+def counts_what_is_met(report: dict, intent: str, criteria: dict[str, dict], loose: dict[str, str]) -> bool:
+    """Whether the score and the status of an intent fit its criteria (decision 0097, rule 2). One that is not met, for its level or
+    for another reason, is missing in the score, and a hard one keeps the intent from being delivered. A deferred one without its
+    observation keeps it from being fulfilled. The score of an intent with children takes in theirs, so there only its bounds count."""
+    result, children = report["report"]["intents"][intent], report["judged"]["intents"][intent].get("children", [])
+    whole = {name: lacks_only_a_level(report, intent, name, criterion, loose) for name, criterion in criteria.items()}
+    unmet = [name for name in criteria if not whole[name] or name in result.get("below_minimum", {})]
+    if result["status"] in ("delivered", "fulfilled") and any(gate_in_force(criteria[name]) == "hard" for name in unmet):
+        return False
+    if result["status"] == "fulfilled" and any(gate_in_force(criteria[name]) == "deferred" and not whole[name] for name in unmet):
+        return False
+    score = result.get("score")
+    return score is None or len(criteria) - len(unmet) <= score["met"] <= score["of"] - len(unmet) and (bool(children) or score["of"] == len(criteria))
 
 
 def native_criteria(report: dict) -> dict:
@@ -476,10 +497,12 @@ def native_criteria(report: dict) -> dict:
                         current[link] = native["obligations"].get(link, {"status": "unknown"})["status"]
                 if not set(current.values()) <= verdicts:
                     raise ValueError(f"{ident} criterion {name} has an invalid verdict")
-            if not says_too_low(report, ident, name, criterion, loose):
-                raise ValueError(f"{ident} criterion {name}: what the report says about the level the policy asks for doesn't follow from the rest of it")
+            if not level_follows(report, ident, name, criterion, loose):
+                raise ValueError(f"{ident} criterion {name}: what the report says about its level doesn't follow from the rest of it")
             if not lacks_only_a_level(report, ident, name, criterion, loose) or levels.get(name) == "none" or name in below:
                 unshown.append(name)
+        if not counts_what_is_met(report, ident, criteria, loose):
+            raise ValueError(f"{ident} has a score or a status that counts a criterion which is not met")
 
         row = {"intent": ident, "status": result["status"], "criteria_not_shown": unshown, "checks_by_criterion": checks}
         for field, values in (("criterion_words", words), ("criterion_levels", levels), ("no_code_checked", no_code), ("below_minimum", below),

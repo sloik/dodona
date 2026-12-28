@@ -7804,14 +7804,15 @@ def gap_native_status_lists_unshown_criteria() -> None:
         without = {**behind, "asks": "bounded", "shown": "asserted", "no_code_checked": {}}  # An exception and a match keep this one at `asserted`.
         granted = {"level": "asserted", "asked": "sampled", "checks": {}, "capped_by": ["exception", "match-check"]}
         unseen = {"level": "none", "asked": "bounded", "checks": {}, "capped_by": ["no-code-checked"]}
-        two, elsewhere = {"criterion": {"checked_by": ["good", "more"]}}, {"policy": {"floors": {"match-check": "helper"}}, "separation": {"weakest": "self"}}
+        two, elsewhere = {"criterion": {"checked_by": ["good", "more"]}}, {"policy": {"floors": {"match-check": "helper"}}, "separation": {"weakest": "self", "apart_or_better": 0}}
+        enough = {"policy": {"floors": {"match-check": "apart"}}, "separation": {"weakest": "helper", "apart_or_better": 1}}
         loose = {"criterion": vary, "varying_samples": behind["varying_samples"], "good": {"isolation": "none"}, "policy": {"min_isolation": "enforced"}}
         less = "sampled, and the policy asks for bounded: check good reaches sampled"
         nothing = ("none, and the policy asks for proven: check good reaches sampled, an accepted exception allows asserted at most, a match below the policy's floor "
                    "allows asserted at most, a check on something that varies allows sampled at most, none of its checks looked at code")
         for named, given, words in (
                 (weak, {}, less), (weak, {"gate": "Hard"}, less), (weak, {"gate": "soft"}, None), (closed, observed, None), (capped, behind, nothing),
-                (weak, two, less), (weak, elsewhere, less), (weak, {"good": {"non_vacuous": "not-shown"}}, less),
+                (weak, two, less), (weak, elsewhere, less), (weak, enough, less), (weak, {"good": {"non_vacuous": "not-shown"}}, less),
                 ({**weak, "capped_by": ["varying"]}, loose, less + ", a check on something that varies allows sampled at most"),
                 (granted, {**without, "asks": "sampled"}, "asserted, and the policy asks for sampled: an accepted exception allows asserted at most, "
                                                           "a match below the policy's floor allows asserted at most"),
@@ -7841,6 +7842,9 @@ def gap_native_status_lists_unshown_criteria() -> None:
                 ("a match below a floor that every act reaches", {**weak, "level": "asserted", "checks": {}, "capped_by": ["match-check"]},
                  {"shown": "asserted", "policy": {"floors": {"match-check": "helper"}}, "separation": {"weakest": "helper"}}),
                 ("a match below a floor that the policy doesn't set", {**weak, "level": "asserted", "checks": {}, "capped_by": ["match-check"]}, {"shown": "asserted", "separation": {"weakest": "self"}}),
+                ("no match below the floor, and no act is apart", {**weak, "level": "asserted", "checks": {}, "capped_by": ["exception"]},
+                 {"shown": "asserted", "amended_criteria": {"2": ordinary}, "policy": {"floors": {"match-check": "apart"}}, "separation": {"weakest": "helper", "apart_or_better": 0}}),
+                ("a match for a criterion without a check", {**closed, "asked": "bounded", "capped_by": ["match-check", "observation"]}, {**observed, **elsewhere, "criterion": {"checked_by": []}}),
                 ("a check that varies, and none does", {**weak, "capped_by": ["varying"]}, {}), ("an observation of a hard criterion", closed, {"shown": "asserted"}),
                 ("no look at code, and nothing else says so", {**weak, "level": "none", "checks": {}, "capped_by": ["no-code-checked"]}, {"shown": "none"}),
                 ("no look at code beside a check that explains the level", {**weak, "capped_by": ["no-code-checked"]}, {}),
@@ -7855,8 +7859,38 @@ def gap_native_status_lists_unshown_criteria() -> None:
                 ("a rule twice", {**capped, "capped_by": ["exception", "exception", "match-check", "varying", "no-code-checked"]}, behind), ("a field that nobody knows", {**weak, "why": "x"}, {}),
                 ("a field too few", {"level": "sampled", "asked": "bounded", "checks": {"good": "sampled"}}, {}), ("nothing at all", None, {})):
             said = low(None if told == "left out" else {"2": told}, **given)
-            if said.returncode != 1 or said.stdout or "native status report refused: i criterion 2: what the report says about the level" not in said.stderr:
+            if said.returncode != 1 or said.stdout or "native status report refused: i criterion 2: what the report says about its level doesn't follow" not in said.stderr:
                 problems.append(f"tools/status.py took a report whose below_minimum holds {what}: {said.stderr}")
+        for what, given in (("fails", {"good": {"status": "failed"}}), ("has nothing behind it", {"criterion": {"checked_by": []}}), ("waits for an observation", {"gate": "deferred"}),
+                            ("has an exception", {"shown": "observed", "amended_criteria": {"2": ordinary}}), ("an observation has closed", {**observed, "shown": "observed"}),
+                            ("rests on a check that varies", {"shown": "bounded", "criterion": vary, "varying_samples": behind["varying_samples"]}),
+                            ("rests on one that varies, under an exception", {"shown": "sampled", "varying_samples": behind["varying_samples"], "amended_criteria": behind["amended_criteria"]})):
+            said = low(None, asks="none", **given)
+            if said.returncode != 1 or said.stdout or "native status report refused: i criterion 2: what the report says about its level doesn't follow" not in said.stderr:
+                problems.append(f"tools/status.py took a report with too high a level for a criterion that {what}: {said.stdout}{said.stderr}")
+        # A criterion that isn't met is missing in the score. A hard one keeps the intent from being delivered, and one without its observation from being fulfilled.
+        waiting, soft = {"gate": "deferred", "deferred_schedule": {"2": {"state": "waiting"}}}, {"gate": "soft"}
+        def tree(own: bool, met: int) -> subprocess.CompletedProcess:
+            """The readout of an intent and its child with a criterion each, of which one is met: the parent's own, or the child's."""
+            one, other = ((dict(ordinary, checked_by=links), level) for links, level in ((["good"], "sampled"), ([], "none"))[:: 1 if own else -1])
+            asked = {"i": {"criteria": {"2": one[0]}, "children": ["j", "gone"]}, "j": {"criteria": {"1": other[0]}}}
+            given = {"i": {"status": "uncovered", "criterion_levels": {"2": one[1]}, "score": {"met": met, "of": 2}},
+                     "j": {"status": "draft", "criterion_levels": {"1": other[1]}, "score": {"met": 0 if own else 1, "of": 1}}}
+            return invoke({**report, "judged": {**judged, "intents": asked}, "report": {**native, "intents": given}})
+        for good, what, said in (
+                (True, "a score without it", low({"2": weak}, score={"met": 0, "of": 1})), (False, "it in the score", low({"2": weak}, score={"met": 1, "of": 1})),
+                (False, "it in a score with one criterion too many", low({"2": weak}, score={"met": 1, "of": 2})),
+                (True, "a score with one that is met", low(None, "bounded", score={"met": 1, "of": 1})), (False, "a score without one that is met", low(None, "bounded", score={"met": 0, "of": 1})),
+                (False, "a delivered intent", low({"2": weak}, status="delivered")), (False, "a fulfilled intent", low({"2": weak}, status="fulfilled")),
+                (False, "a delivered intent with a failed check", low(None, "none", good={"status": "failed"}, status="delivered")),
+                (True, "a fulfilled intent with a soft one", low({"2": weak}, status="fulfilled", score={"met": 0, "of": 1}, **soft)), (False, "a soft one in the score", low({"2": weak}, score={"met": 1, "of": 1}, **soft)),
+                (True, "a fulfilled intent whose observation shows too little", low({"2": closed}, status="fulfilled", score={"met": 0, "of": 1}, **observed)),
+                (True, "a delivered intent that waits for an observation", low(None, "none", status="delivered", score={"met": 0, "of": 1}, **waiting)),
+                (False, "a fulfilled intent that waits for an observation", low(None, "none", status="fulfilled", **waiting)),
+                (True, "a parent's score with its own", tree(True, 1)), (False, "a parent's score without its own", tree(True, 0)),
+                (True, "a parent's score with its child's", tree(False, 1)), (False, "a parent's score with its own too", tree(False, 2))):
+            if (said.returncode, "refused: i has a score or a status that counts a criterion which is not met" in said.stderr) != ((0, False) if good else (1, True)):
+                problems.append(f"tools/status.py must {'take' if good else 'refuse'} {what}, of a criterion that isn't met or is: {said.stdout}{said.stderr}")
         for what, told, given in (("a criterion that is not there", {"2": weak, "3": weak}, {}), ("a list of names", ["2"], {}), ("nothing, and the report gives no levels", None, {"shown": None})):
             said = low(told, **given)
             if said.returncode != 1 or said.stdout or "native status report refused:" not in said.stderr:
@@ -20470,6 +20504,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertEqual([line for line in self.said("status")[1].splitlines() if "granted" in line], [])
         answer = copy.deepcopy(self.ANSWER)
         answer["trusted_base"] = [{"binding": "a", "provider": "p", "items": ["the clock", "the machine"]}, {"binding": "b", "provider": "q", "items": []}]
+        answer["report"]["intents"]["0001"]["status"] = "open"  # its own check isn't among those below
         answer["report"]["obligations"] = {
             "one": {"status": "passed", "trusted_base": {"items": ["a lemma; or two", 'an "axiom"\\'], "stated": True}}, "three": {"status": "unknown", "reason": "never-run"},
             "two": {"status": "conflict", "trusted_base": {"items": [], "stated": False}}}
@@ -20496,7 +20531,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             with self.subTest(policy=policy, status=status, shown=shown, checked_by=checked_by):
                 intents = {"0001": {"criteria": {"1": {"gate": "hard", "checked_by": ["s"]}, "2": {"gate": "soft", "checked_by": checked_by}}}}
                 answer = {**self.ANSWER, "judged": {**self.ANSWER["judged"], "policy": policy, "intents": intents},
-                          "report": {**self.ANSWER["report"], "obligations": {"t": {"status": status, "non_vacuous": shown}}}}
+                          "report": {"intents": {"0001": {**self.ANSWER["report"]["intents"]["0001"], "status": "open"}}, "obligations": {"t": {"status": status, "non_vacuous": shown}}}}
                 lines = self.said("status", answer=answer)[1].splitlines()
                 self.assertEqual(lines[lines.index(f"check t {status}") + 1:-1], wanted)
                 self.assertEqual([line for line in lines if "does not count" in line], wanted)  # said once, and of this check
@@ -20508,6 +20543,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             answer = copy.deepcopy(self.ANSWER)
             answer["judged"]["policy"] |= {"non_vacuity": vacuity, **({"min_isolation": asks} if asks else {})}
             answer["judged"]["intents"]["0001"]["criteria"]["1"]["checked_by"] = list(rests_on)
+            answer["report"]["intents"]["0001"]["status"] = "open"
             if samples:
                 answer["judged"]["intents"]["0001"]["criteria"]["1"]["varying"] = {"t": {"min_runs": 3, "min_agree_percent": 67}}
                 answer["report"]["intents"]["0001"]["varying_samples"] = {"1": {"t": {"verdict": samples}}} if samples != "none" else {}
@@ -20620,6 +20656,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
 
         failed = copy.deepcopy(self.ANSWER) | {"project_status": "failed", "counts": {**self.COUNTS, "obligations": 2, "reused": 2}}
         failed["report"]["obligations"] = {"t": {"status": "failed"}, "u": {"status": "passed"}}
+        failed["report"]["intents"]["0001"]["status"] = "open"
         failed["judged"] |= {"obligations": {"t": {"preimage": now}, "u": {"preimage": before}},
                              "steps": [{"do": {"set_gate": {}}}, result(now, "failed", "a"), result(now, "passed", "b"), result(before, "failed", "c"), result(before, "passed", "d")]}
         self.assertEqual(told("run", failed), ["check t failed", "check u passed"])  # nothing is kept here, as for a result from another machine
@@ -20745,6 +20782,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         # A status has no run of its own to tell about.
         self.assertNotIn("ended as", self.said("status", answer=run_run_cases.status_part(answer))[1])
         # Why a check has no answer stands in the ledger, so every report says it, with who said it (decision 0080).
+        answer["report"]["intents"]["0001"]["status"] = "open"
         answer["report"]["obligations"] = {
             "a": {"status": "unknown", "reason": "unavailable", "undecided": {"reason": "still-running", "by": "host"}}, "b": {"status": "unknown", "reason": "error", "undecided": {"reason": "no-licence", "by": "provider"}},
             "c": {"status": "unknown", "reason": "unsupported", "unsupported_reason": "no-build"}, "d": {"status": "unknown", "reason": "unsupported", "unsupported_reason": "no-reason-given"}}
