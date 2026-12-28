@@ -12,7 +12,9 @@ and must print one JSON object:
 
 The shape of a result is described in conformance/README.md. Every field a
 scenario expects must be present and equal in value and in type (`true` is
-not 1, and 1.0 is not 1); fields it does not mention are ignored. An answer
+not 1, and 1.0 is not 1); fields it does not mention are ignored, unless the
+step names their place in `whole`. There the answer must hold exactly what the
+step expects, and nothing where the step expects nothing. An answer
 that names a key twice, or holds NaN or Infinity, is not read. Exit status is 0 if every scenario matched, 1 if the suite completed
 with mismatches, and 2 if a process did not complete or no scenarios ran.
 
@@ -50,6 +52,18 @@ def same(actual, expected) -> bool:
     if isinstance(expected, list):
         return len(actual) == len(expected) and all(same(a, e) for a, e in zip(actual, expected))
     return actual == expected
+
+
+ABSENT = object()  # what stands at a place that a value doesn't have
+
+
+def at(value, place: list[str]):
+    """What stands in `value` at `place`, a list of names, or ABSENT."""
+    for name in place:
+        if not isinstance(value, dict) or name not in value:
+            return ABSENT
+        value = value[name]
+    return value
 
 
 def read_answer(output: str):
@@ -110,6 +124,27 @@ def judge_artifacts(files: dict, steps: list, results: list) -> list[str]:
     return differences
 
 
+def judge_whole(steps: list, results: list) -> list[str]:
+    """`expect` doesn't see a field too many. So a step can name places in `whole`, where the answer must hold exactly what the step
+    expects there, and nothing where the step expects nothing."""
+    named = [(number, step["expect"], result, step["whole"])
+             for number, (step, result) in enumerate(zip(steps, results, strict=True), start=1) if "whole" in step]
+    if any(not isinstance(places, list) or not places or any(not isinstance(place, list) or not place or any(not isinstance(name, str) for name in place)
+                                                             for place in places) for _, _, _, places in named):
+        raise ValueError("`whole` must be a list of places, each of them a list of names")
+    ever = {place[-1] for _, expect, _, places in named for place in places if at(expect, place) is not ABSENT}
+    differences = []
+    for number, expect, result, places in named:
+        for place in places:
+            if place[-1] not in ever:
+                raise ValueError(f"no step expects anything at {'/'.join(place)}, so a misspelt place would pass as well")
+            wanted, found = at(expect, place), at(result, place)
+            if not isinstance(at(result, place[:-1]), dict) or not same(found, wanted):
+                wanted, found = ("nothing" if value is ABSENT else json.dumps(value, sort_keys=True) for value in (wanted, found))
+                differences.append(f"step {number}: {'/'.join(place)} must be exactly {wanted}, got {found}")
+    return differences
+
+
 def judge(scenario: dict, output: str) -> list[str]:
     """Return the list of differences; empty means the scenario matched."""
     try:
@@ -124,6 +159,7 @@ def judge(scenario: dict, output: str) -> list[str]:
         if not contains(result, step["expect"]):
             diffs.append(f"step {number}: expected {json.dumps(step['expect'], sort_keys=True)}, "
                          f"got {json.dumps(result, sort_keys=True)}")
+    diffs.extend(judge_whole(steps, results))
     if "artifact_files" in scenario or any("artifact_check" in step for step in steps):
         files = scenario.get("artifact_files")
         if not isinstance(files, dict) or not files:

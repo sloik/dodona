@@ -914,7 +914,7 @@ def gap_kit_shown_claims_are_exercised() -> None:
 
 def gap_kit_judge_hides_the_answers() -> None:
     """The kit judge sent each scenario to the kernel whole; a program that echoed the expected results passed all of them."""
-    asked = run_kit.question({"kind": "k", "claim": "C0", "covers": ["x"], "why": "w", "steps": [{"do": {"a": 1}, "expect": {"b": 2}}]})
+    asked = run_kit.question({"kind": "k", "claim": "C0", "covers": ["x"], "why": "w", "steps": [{"do": {"a": 1}, "expect": {"b": 2}, "whole": [["b"]]}]})
     if "expect" in json.dumps(asked) or any(k in asked for k in ("claim", "covers", "why")):
         problems.append("tools/run_kit.py shows the kernel the expected results or the notes about a scenario")
 
@@ -5904,6 +5904,20 @@ def gap_kit_judge_is_strict() -> None:
     for output, should_match in typed_cases:
         if (run_kit.judge(typed, output) == []) != should_match:
             problems.append(f"kit judge: wrong answer for typed kernel output {output!r}")
+    # A field too many is ignored, unless the step names its place. The second step expects nothing there.
+    place = ["o1", "named"]
+    exact = {"steps": [{"do": {}, "expect": {"o1": {"named": {"c1": 1}}}, "whole": [place]}, {"do": {}, "expect": {}, "whole": [place]}]}
+    one = {"o1": {"named": {"c1": 1}, "extra": 1}}
+    for results, should_match in (([one, {"o1": {"extra": 1}}], True), ([{"o1": {"named": {"c1": 1, "c2": 1}}}, {"o1": {}}], False),
+                                  ([one, {"o1": {"named": {}}}], False), ([{"o1": {}}, {"o1": {}}], False), ([one, {}], False), ([one, {"o1": 1}], False)):
+        if (run_kit.judge(exact, json.dumps({"results": results})) == []) != should_match:
+            problems.append(f"kit judge: wrong answer for {results} at a place that is compared as it stands")
+    for places in ([], "o1", [[]], ["o1"], [["o1", 1]], [["o1", "nmaed"]], [place, ["o1", "nmaed"]]):
+        try:
+            run_kit.judge({"steps": [dict(exact["steps"][0], whole=places)]}, json.dumps({"results": [one]}))
+        except ValueError:
+            continue
+        problems.append(f"kit judge: a step that compares {places!r} as it stands must be unfinished, as nobody could tell a misspelt place")
 
 
 def gap_kit_judge_reads_the_selected_artifact() -> None:
