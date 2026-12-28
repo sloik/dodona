@@ -49,7 +49,7 @@ With each of them a project can be `passed` that isn't with the right spelling. 
 
 ## What this costs
 
-- **Nobody I could measure is refused.** I ran the checks of six projects and kept every message. The 181 messages come from seven providers, and agents had written four of those from the guide alone. dodona's own project gave 246 more. No message holds a field that no schema names.
+- **Nobody I could measure is refused.** I ran the checks of six projects and kept every message. The 181 messages come from seven providers, and agents had written four of those from the guide alone. dodona's own project gave 246 more. No message holds a field that no schema names. An eighth provider, which an agent had written [for `buf lint`, from the documents alone](https://github.com/sloik/dodona/issues/274#issuecomment-8087354337), went through this change's provider kit. Its messages fit the schemas, and both kernels reach the verdicts that its fixture expects. It fails that kit for a reason older than this change: it doesn't say how far its checks looked ([decision 0080](0080-a-check-that-ended-without-an-answer-leaves-a-record-that-says-why.md)).
 - **Two of these providers leave `constraint` out.** That is why rule 4 doesn't go further.
 - **A provider that uses a new field is refused by an older kernel,** which passed over it until now. Providers and kernels of one checkout belong together, and a project pins both. For an optional field that a newer protocol adds, the author has to know which dodona the project uses.
 - **The kernels hold the names of the fields,** a second time beside the schemas. Rule 5 keeps the lists together.
