@@ -598,6 +598,16 @@ def preview_confirmation(intent_id: str, kernel: list[str], request: dict,
     return judged_confirmation(intent_id, kernel, request, identity, worked)[1:]
 
 
+def what_the_checks_are(view: dict, names: set[str]) -> dict:
+    """The kernel's word on each check of the project. The owner confirms what the goal's checks are (decision 0104), so none may be missing."""
+    told = view["judged"].get("obligations")
+    told = told if isinstance(told, dict) else {}
+    for name in sorted({*names, *told}):
+        if not isinstance(told.get(name), dict) or not isinstance(told[name].get("defect_of", ""), str):
+            raise DeliveryRefused(f"native status did not say what check {name!r} is")
+    return told
+
+
 def judged_confirmation(intent_id: str, kernel: list[str], request: dict,
                         identity: tuple[str, str], worked: str) -> tuple[dict, dict, dict]:
     """The kernel's own view of the project, with the confirmation it would take and what the reviewer is shown."""
@@ -634,13 +644,11 @@ def judged_confirmation(intent_id: str, kernel: list[str], request: dict,
         for pattern in required:
             if not any(fnmatchcase(name, pattern) for name in checked_by):
                 raise DeliveryRefused(f"native status did not resolve criterion {item['id']} check {pattern!r}{where}")
-    checks, obligations = {name for criterion in criteria.values() for name in criterion["checked_by"]}, view["judged"].get("obligations", {})
-    if untold := sorted(checks - set(obligations)):
-        raise DeliveryRefused(f"native status did not say what check {untold[0]!r} is")
+    checks = {name for criterion in criteria.values() for name in criterion["checked_by"]}
     entry = {"kind": "act", "body": record(intent_id, intent, report["baseline"], worked, identity)}
     details = {"owner": intent["owner"], "worker": intent["worker"], "policy": view["policy_source"],
                "criteria": criteria, "children": intent.get("children", []), "status": report["status"],
-               **unsaid(checks, obligations)}
+               **unsaid(checks, what_the_checks_are(view, checks))}
     if scoped:
         details["scopes"] = scoped
     return view, entry, details

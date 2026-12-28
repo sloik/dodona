@@ -23361,17 +23361,30 @@ class NativeConfirmationTests(unittest.TestCase):
 
     def test_native_confirmation_refuses_a_kernel_that_does_not_say_what_a_check_is(self):
         # Decision 0104: the owner confirms what each check is. If the kernel leaves one out, nobody would be told that.
-        other = self.check + ", again"
-        for named in (None, {}, {other: {}}):
-            with self.subTest(named=named):
+        other, planted_in = self.check + ", again", {"defect_of": "a check"}
+        for changed, missed in (({}, self.check), ({"obligations": {}}, self.check), ({"obligations": {other: {}}}, self.check),
+                                ({"obligations": None}, self.check), ({"obligations": [self.check, other]}, self.check),
+                                *(({"obligations": {self.check: said, other: {}}}, self.check)
+                                  for said in (None, 42, *({"defect_of": of} for of in (None, False, 1, [])))),
+                                ({"obligations": {self.check: planted_in, other: {}, "a check": 42}}, "a check"),
+                                ({"obligations": {self.check: planted_in, other: {}, "a check": {"defect_of": 1}}}, "a check")):
+            with self.subTest(changed=changed):
                 view = copy.deepcopy(self.view)
                 view["judged"]["intents"]["0001"]["criteria"]["2"]["checked_by"].append(other)
-                view["judged"].pop("obligations") if named is None else view["judged"].update(obligations=named)
+                del view["judged"]["obligations"]
+                view["judged"].update(changed)
                 code, output, calls = self.terminal([view, view, {"appended": self.baseline}], ["0001"])
                 self.assertEqual(code, 1, output)
-                self.assertIn(f"native status did not say what check {self.check!r} is", output)
+                self.assertIn(f"native status did not say what check {missed!r} is", output)
                 self.assertEqual([call.args[1] for call in calls], ["status"])
                 self.assertFalse(self.ledger.exists())
+
+    def test_native_confirmation_takes_a_check_that_is_planted_in_a_rejected_one(self):
+        # Rule 4 of decision 0104: the project may not have the check that another one is planted in. Its provider rejected it.
+        self.view["judged"]["obligations"][self.check] = {"defect_of": "a rejected check"}
+        code, output, _ = self.terminal([self.view, self.view, {"appended": self.baseline}], ["0001"])
+        self.assertEqual(code, 0, output)
+        self.assertEqual(json.loads(output[output.index("{"):output.rindex("}") + 1])["scope"]["defects"], {self.check: "a rejected check"})
 
     def test_native_confirmation_shows_the_resolved_check_and_guards_the_first_entry(self):
         responses = [self.view, self.view, {"appended": self.baseline}]
