@@ -27,6 +27,7 @@ This part is for the checks reviewer ([decision 0073](../decisions/0073-the-chec
 
 - **A family of cases may be judged together, never by name alone.** You may give one verdict for all the cases of one model once you have read the model and its list of expected outcomes, and have compared that list with the cases bound to the criterion. Name the family, the number of cases and the file you compared. A case the comparison leaves over is judged on its own.
 - **A planted defect bound beside the check it must break is judged with that check.** It tests the criterion when the check does and the defect breaks something the words ask for. Where the words are about planted defects, judge it like any other check.
+- **Whether a check is a planted defect, and of which check, belongs to what you judge** ([decision 0104](../decisions/0104-a-confirmation-covers-what-each-check-is-and-not-only-its-name.md)). A name such as `CHECK::defect:NAME` says it. For every other planted defect the preview says it under `defects`, with the check it is planted in. If a check becomes something else later, your verdict on it no longer counts.
 - **A pairing you doubt does not test its criterion** for this purpose. Say what you doubt.
 - **Say so if an earlier act is no longer true.** The intent cannot be confirmed again while an act counts for a pairing you do not say tests its criterion, and the tool records no act either while an earlier act counts for a pairing your file leaves out.
 
