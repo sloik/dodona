@@ -20760,6 +20760,25 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertEqual(lines("none", False), [f'{nothing} If the criterion is not about code, its owner can declare that and confirm it: "not_applicable": ["specification-code"]'])
         self.assertEqual(lines("bounded", True, not_applicable=links), ["  criterion 1 is not about code, as its owner has confirmed, and none of its checks looked at any"])
 
+    def test_a_conformance_check_says_what_it_compares(self):
+        """Decision 0100, rule 8. Such a pass is worth no more than the specification and the files that tie it to the code, so whoever reads it sees their names."""
+        def told(**lists) -> list[str]:
+            answer = copy.deepcopy(self.ANSWER)
+            files = {"specified_by": ["m.cfg", "m.tla"], "mapping": ["map.js"], "targets": ["app.js"], **lists}
+            answer["judged"]["obligations"] = {"t": {"preimage": {}, **files}, "t::defect:x": {"preimage": {}, "defect_of": "t", **files}, "u": {"preimage": {}}}
+            answer["report"]["obligations"] = {"t": {"status": "passed"}, "t::defect:x": {"status": "passed"}, "u": {"status": "passed"}}
+            return self.said("status", answer=answer)[1].splitlines()
+        lines = told()
+        at = lines.index("check t passed")
+        self.assertEqual(lines[at + 1:at + 4], ["  compares app.js with its specification in m.cfg, m.tla, through map.js", "check t::defect:x passed", "check u passed"])
+        many = [f"f{number}.js" for number in range(6)]
+        for role in ("targets", "specified_by", "mapping"):
+            with self.subTest(role):
+                self.assertIn("f0.js, f1.js, f2.js, f3.js, f4.js and 1 more", told(**{role: many})[at + 1])
+                self.assertIn("f0.js, f1.js, f2.js, f3.js, f4.js", told(**{role: many[:5]})[at + 1])
+                self.assertNotIn("more", told(**{role: many[:5]})[at + 1])
+        self.assertIn("compares a\\nproject passed with", told(targets=["a\nproject passed"])[at + 1])
+
     def test_a_criterion_below_the_level_that_the_policy_asks_for_says_why(self):
         def lines(shown: str, asked: str, checks: dict, *rules: str) -> list[str]:
             answer = copy.deepcopy(self.ANSWER) | {"project_status": "unknown"}

@@ -485,8 +485,9 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
                            "config": canonical.identity(item["config"]), "expect": item["expect"]},
                 "provider": {"name": sess.manifest["name"], "version": version, "protocol": sess.manifest["protocol"]}},
                 # Decision 0055 rule 4: a planted defect names the obligation it guards.
-                # Decision 0100 rule 8: a conformance check names the files that its result is worth no more than.
-                **{field: item[field] for field in ("defect_of", "mapping") if field in item}}
+                **({"defect_of": item["defect_of"]} if "defect_of" in item else {}),
+                # Decision 0100 rule 8: a conformance check names its files. Its result is worth no more than its specification and its mapping.
+                **({role: item[role] for role in host.ROLES} if "mapping" in item else {})}
             listed.append({"binding": binding["name"], "name": item["name"]})
             ENUMERATED[item["name"]] = {"binding": binding, "item": item, "inputs": given, "tools": tools}
         unchecked += [{"binding": binding["name"], "name": r["name"], **{key: r[key] for key in ("code", "detail") if isinstance(r.get(key), str)}}
