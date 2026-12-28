@@ -126,7 +126,7 @@
         "path": "conformance/project/cases.json",
         "collection": "cases",
         "match": {
-          "name": "a pass ends when the text of its mapping changes"
+          "name": "a pass under a key that leaves the mapping out does not count for a conformance check"
         }
       },
       {

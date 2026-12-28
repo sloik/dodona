@@ -117458,7 +117458,7 @@
     ]
    },
    "name": "a pass ends when the text of its mapping changes",
-   "why": "Decision 0100, rule 5. Every file has the role that it had when the check passed. Only the mapping says something else now, so nobody has compared the code with the specification through it.",
+   "why": "Decision 0100, rule 5. Every file has the role that it had when the check passed. Only the mapping says something else now, so nobody has compared the code with the specification through it. The key says so twice, because the closure holds the mapping's text too.",
    "expect": {
     "status": {
      "obligations": {
