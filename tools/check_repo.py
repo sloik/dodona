@@ -626,6 +626,33 @@ def gap_dodonas_own_status_is_not_overstated() -> None:
             problems.append(f"the check of dodona's own shown status judges {what} wrongly: {found}")
 
 
+def gap_intent_status_examples() -> None:
+    """The guide claimed a full score for every fulfilled intent and a recorded delivery for every delivered one.
+    Check the two counterexamples against the answers that the kit asks both kernels for."""
+    guide = " ".join((ROOT / "intents/README.md").read_text(encoding="utf-8").split())
+
+    def reports(case: str, example: str, mistaken: str) -> list[dict]:
+        path = f"conformance/kernel/status/{case}.json"
+        if f"[{example}](../{path})" not in guide or mistaken in guide:
+            problems.append(f"intents/README.md: show the counterexample from {path}: {example}")
+        data = json.loads((ROOT / path).read_text(encoding="utf-8"))
+        return [step.get("expect", {}) for step in data["steps"]]
+
+    soft = reports("a_failing_soft_gate_leaves_the_project_passed", "`fulfilled` with 1 of 2 criteria met",
+                   "`fulfilled` means every criterion is met")
+    if not any(row.get("obligations", {}).get("ob-b", {}).get("status") == "failed"
+               and row.get("intents", {}).get("i1", {}).get("status") == "fulfilled"
+               and row["intents"]["i1"].get("score") == {"met": 1, "of": 2}
+               for row in soft):
+        problems.append("the soft gate example no longer shows a failed check and a fulfilled intent with 1 of 2 criteria met")
+
+    deferred = reports("a_schedule_covers_a_deferred_criterion_nothing_checks", "`delivered` while the delivery is `unrecorded`",
+                       "`delivered` means the delivery is recorded")
+    if not any(intent.get("status") == "delivered" and intent.get("deferred_schedule", {}).get("c2", {}).get("state") == "unrecorded"
+               for row in deferred for intent in row.get("intents", {}).values()):
+        problems.append("the deferred gate example no longer shows a delivered intent with its delivery unrecorded")
+
+
 def confirmation_count_problems(table: str, readme: str, pitch: str) -> list[str]:
     """Only a draft lacks a current confirmation. An open parent can have one even while it waits for a child."""
     rows = intent_status_rows(table)
@@ -15195,6 +15222,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_readme_kit_counts_can_change_separately,
               gap_documents_give_a_decisions_present_status,
               gap_dodonas_own_status_is_not_overstated,
+              gap_intent_status_examples,
               gap_confirmation_counts_follow_the_table,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
