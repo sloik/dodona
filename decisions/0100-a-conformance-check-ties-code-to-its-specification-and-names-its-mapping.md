@@ -1,0 +1,130 @@
+---
+id: "0100"
+title: A conformance check ties code to its specification, and names the files that map them
+status: proposed
+date: 2026-12-28
+governs:
+  - ARCHITECTURE.md
+  - MODEL.md
+  - conformance/README.md
+  - conformance/project/
+  - conformance/provider/
+  - docs/configuration.md
+  - docs/writing-a-provider.md
+  - protocol/evidence-record.schema.json
+  - protocol/messages.schema.json
+  - protocol/project-evidence.schema.json
+  - protocol/project-status.schema.json
+  - protocol/provider-manifest.schema.json
+  - records/confirmation-brief.md
+supersedes: []
+amends:
+  - "0086"
+  - "0099"
+---
+
+# 0100. A conformance check ties code to its specification, and names the files that map them
+
+It carries out [decision 0012](0012-spec-to-code-conformance-is-an-explicit-seam.md), which is still `proposed` and has to be accepted before this one or with it. It amends [decision 0086](0086-an-answer-may-leave-its-file-lists-out-and-a-key-holds-one-digest-for-each-list.md), rules 1 and 2: what an obligation of this kind targets when it doesn't say so, and what its key holds. It also amends [decision 0099](0099-a-check-says-whether-it-judged-a-specification-or-code.md), rule 7: somebody asks for this kind of check now.
+
+## Context
+
+Decision 0012 makes the link from a specification to code an obligation of its own, which a `conformance.check` provider answers. The protocol has messages for it, and an obligation can already say that it is of this kind. But no kernel asks for one: `run` refuses the check with `check-not-offered`. And nothing says where a kernel gets the `mapping` that its request must hold: the files that say which part of the code stands for which part of the specification.
+
+So a project with a model and code can show that the model is right and that the code passes its tests. That the code behaves like the model, it can't show. Since decision 0099 the report says so.
+
+[A trial by hand](../docs/reviews/2026-12-22-checkout-conformance-trial.md) shows what such a check is good for. It replayed seven events of the checkout example and compared each step with the specification. It caught a program that charges once and never settles the order. A test that counts the charges missed that.
+
+## Decision
+
+**1. `run` asks for it.** It puts an obligation of the kind `conformance` to `conformance.check`, and one of the kind `check` or `specification` to `obligation.check`, as before. If the binding doesn't list that capability, or its provider's manifest doesn't offer it, the check isn't started (`check-not-offered`). `dodona check`, which judges one obligation that it is given, goes by the kind in the same way.
+
+**2. The obligation names its mapping,** in `mapping`, beside `specified_by` and `targets`: a sorted list of at least one of its inputs. An obligation of this kind needs the list, and no other kind may have it.
+
+**3. It has two sides.** At least one file stands in `specified_by` and at least one in `targets`, and no file stands in two of the three lists. An obligation that leaves out `targets` targets each of its inputs that neither `specified_by` nor `mapping` names. An empty list isn't one that was left out.
+
+**4. `specified_by` and `targets` are sorted, with each file once, for every kind.** The protocol says already that they are sorted, and no kernel looks. The key doesn't hold their order, but the provider gets it. So a provider that takes the first file, or pairs the files by their place, can be asked something else under the same key.
+
+**5. The key names each file in its role.** Its `kind` is `conformance`, and its `inputs` hold `mapping` beside what the key of a check holds. In this key the lists `specified_by`, `mapping` and `targets` are made from the path and the content of each file, as `closure` is, and each of the four is one digest. So a result ends when its mapping changes, and also when two files with the same text change places.
+
+**6. The exchange is that of a check.** The `obligation` in its start keeps its `mapping`, as it keeps its `specified_by` and `targets`. The request had a field of its own for the mapping, and that one goes: with one place for it, two can't contradict each other. The mapping's files are inputs like the others, so a run may read them, and every run has to hold them, like each file that the obligation names (`missing-input`). The rules for a run, a verdict, its reach and its trusted base are the same.
+
+**7. The strength is that of `conformance.check`.** The class and the highest rank are those that the manifest gives for this capability, and not those for `obligation.check`. The class names the method, such as trace replay. The rank says how much was compared: `exhaustive` for everything, `bounded` for everything within stated limits, `sampled` for some of it. A run that only looks whether the mapping is complete has compared no behavior. Its rank is `documented` and its level `asserted`: somebody says that the two belong together.
+
+**8. In a report it is a check of code.** Its kind stands in the key of what was judged, so "the model was checked" and "the code conforms to it" stay two results. A criterion with both shows the weaker level. Beside that key, in `judged`, stands `mapping` with the names of the files, because the check is worth no more than they are. No rule reads them. Whoever confirms that such a check fits its criterion has to.
+
+### The start of such a check
+
+```json
+{"op": "start",
+ "obligation": {"binding": "conformance", "name": "checkout/follows-its-model", "kind": "conformance",
+                "specified_by": ["spec/checkout/Checkout.tla"], "mapping": ["spec/checkout/mapping.cjs"],
+                "targets": ["checkout.cjs"], "expect": "holds", "config": {}},
+ "inputs": [{"path": "checkout.cjs", "identity": "sha256:…"},
+            {"path": "spec/checkout/Checkout.tla", "identity": "sha256:…"},
+            {"path": "spec/checkout/mapping.cjs", "identity": "sha256:…"}],
+ "tools": [{"name": "node", "version": "24.23.0", "digest": "sha256:…"}],
+ "platform": {"os": "linux", "arch": "aarch64"}}
+```
+
+### What is refused, and in which order
+
+Each step looks at every obligation of the answer before the next one begins, as the contract's step 5 does today:
+
+1. `bad-answer`: `mapping` is there for another kind, or isn't there for this one, or isn't a list of at least one text.
+2. What was left out is filled in.
+3. `bad-inputs`: one of the lists isn't sorted or names a file twice. Then, for this kind only: a side has no file, or a file stands in two of the three lists.
+4. `unknown-file`: a file of one of the three lists isn't among the inputs.
+5. The rules on names follow as before.
+
+The rules on planted defects ([decision 0102](0102-a-planted-defect-is-of-a-check-in-its-own-providers-answer.md)) hold as they are. A planted defect has the kind of the check that it names, so one of a conformance check names a mapping too.
+
+`dodona check` refuses a `mapping` that breaks step 1 as `bad-input`, and one that breaks step 4 as `unknown-file`, before it starts the provider.
+
+## What can change for a project
+
+- **A provider that sends an unsorted list, or a file twice, gets no report** until it sorts the list. The refusal names the obligation and the list.
+- **An obligation of the kind `conformance` without a `mapping` is refused,** and so is a mapping on any other kind. I know of no provider that gives either.
+
+No result goes stale: the keys of all other kinds stay as they are.
+
+## What it doesn't catch
+
+- **A mapping that pairs the wrong things.** The provider's trusted base says so, the report names the files, and a planted defect shows only that the check notices that one mistake.
+- **A mapping that changed after somebody confirmed the goal.** The result ends and the check runs again, but the confirmation stays, as it does when a test changes.
+- **A model check and a conformance check of two different specifications.** The report names the checks, and no kernel compares what they are about.
+- **Code that the project doesn't deliver.** The check judges the files that its targets name.
+
+## What this does not decide
+
+- **A proof against a contract that nobody has tied to the model.** It is a check of code against its own contract, so its kind is `check`. How the kit makes sure of that belongs to [#322](https://github.com/sloik/dodona/issues/322), which is parked.
+- **Builds.** Where a compiled program runs, a build ties it to its source, and no kernel asks for builds yet.
+- **Files with the same text in other keys.** The key of a `check` holds only the content of `specified_by` and `targets`. If two files with the same text change places there, no key changes. To mend that, every key would have to change once.
+- **Claim C37.** It compares both kernels with the answers of two models, state by state, and stays outside the project's own report. Three things are missing: the list of states has to be tied to the model that it was made from, an unfinished comparison has to end differently from a wrong answer, and the first kernel is a compiled program, so it needs a build.
+
+## What it costs
+
+- The contract, the schemas of the messages, the manifest, the evidence and the report, both kernels, the reference and the provider kit change. Asking, reading the answer and the limit on the rank are fixed to `obligation.check` in all of them. Claim C37 binds some of these files, so it needs a recorded run.
+- The kit's one key of this kind changes. Its `mapping` is a list there, from before decision 0086.
+- **A first provider comes with it, in a pull request of its own.** It replays the checkout example, so that these rules are tried on something real before anybody accepts them.
+
+## Alternatives considered
+
+- **The request keeps a field of its own for the mapping,** with the identity of each file. The same identities stand in `inputs`, and the key of a run is made from the obligation and the inputs. So a second place would need a rule of its own everywhere.
+- **The project's configuration names the mapping.** Then it stands in two places, and only the provider knows which files its check reads.
+- **`obligation.check` serves this kind too.** Then a verifier gets questions that it can't answer, and a manifest can't give the two kinds of answers a strength of their own.
+- **A mapping is an input like any other.** Then an obligation that leaves out `targets` targets its mapping, a run may leave it out without a word, and nobody can see from the report which files tie the two sides.
+- **A side may be empty.** Then a check of the mapping alone would count as a check of code.
+
+## Cases and planted defects
+
+- **The answer:** a mapping that is missing, empty, unknown, unsorted, listed twice, or given for each other kind; an obligation with no specification, one with no target, and one that leaves its targets out and has none left; a file on two sides, for each pair of lists; for each kind, `specified_by` and `targets` unsorted and with a file twice; two obligations with different faults, for each two steps of the order; a planted defect of a conformance check.
+- **The key:** a mapping that changed after the pass; two files with the same text that change places between each two of the three lists; targets left out and written out.
+- **The run:** a binding or a manifest without the capability, and the same with a result that counts; a provider that offers `conformance.check` and no `obligation.check`; one session with a check of each kind, one after the other; a run that leaves out the mapping; a rank that is allowed for `obligation.check` and not for this one, and the other way round; another class than the manifest's; `documented`; a varying criterion.
+- **The report:** a criterion with a model check and a conformance check; one with a conformance check alone; one that rests on `documented`; the mapping's files beside the key.
+- **`dodona check`:** the same exchange for one obligation, with a mapping that is missing, empty, given for another kind, not among the inputs, or left out of a run.
+- **Planted defects in both kernels:** `obligation.check` is asked instead; the key leaves the mapping out, says `check`, or holds only the content; the limit of the other capability counts; a mapping file becomes a target; a side without a file is taken, and so is a file on two sides; a list that isn't sorted is taken; a mapping that isn't an input is taken; a run without the mapping is taken; the report leaves the files out.
+
+## What would show this wrong
+
+A report says that code conforms to a specification although no conformance check of it counts. Or a result stays valid after its mapping has changed. Or projects write mappings that say what their provider could have worked out by itself: then naming them is work for nothing.

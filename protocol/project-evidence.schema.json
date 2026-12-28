@@ -127,6 +127,7 @@
             "specified_by": { "$ref": "#/$defs/list_digest" },
             "targets": { "$ref": "#/$defs/list_digest" },
             "closure": { "$ref": "#/$defs/list_digest" },
+            "mapping": { "$ref": "common.schema.json#/$defs/identity", "description": "Only in the key of a conformance check, and always one digest (decision 0100, rule 5)." },
             "config": { "$ref": "common.schema.json#/$defs/identity" },
             "expect": { "type": "string" },
             "tools": {
@@ -153,7 +154,10 @@
             "protocol": { "type": "string" }
           }
         }
-      }
+      },
+      "if": { "properties": { "kind": { "const": "conformance" } }, "required": ["kind"] },
+      "then": { "properties": { "inputs": { "required": ["mapping"] } } },
+      "else": { "properties": { "inputs": { "not": { "required": ["mapping"] } } } }
     }
   }
 }

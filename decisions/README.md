@@ -135,6 +135,7 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0096](0096-a-planted-defect-is-judged-by-the-cases-it-names.md) | A planted defect is judged by the cases it names | accepted |
 | [0097](0097-a-policy-asks-for-a-level-by-gate-and-a-report-shows-where-each-level-comes-from.md) | A policy asks for a level by gate, and a report shows where each level comes from | proposed |
 | [0099](0099-a-check-says-whether-it-judged-a-specification-or-code.md) | A check says whether it judged a specification or code, and a model alone gives the code no level | proposed |
+| [0100](0100-a-conformance-check-ties-code-to-its-specification-and-names-its-mapping.md) | A conformance check ties code to its specification, and names the files that map them | proposed |
 | [0101](0101-two-bindings-may-check-the-same-file.md) | Two bindings may check the same file | accepted |
 | [0102](0102-a-planted-defect-is-of-a-check-in-its-own-providers-answer.md) | A planted defect is of a check in its own provider's answer | accepted |
 | [0103](0103-a-field-that-nobody-knows-in-a-providers-message-is-refused.md) | A field that nobody knows in a provider's message is refused | proposed |

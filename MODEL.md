@@ -48,8 +48,9 @@ Obligations are **enumerated by providers**, not invented by the kernel, because
 | Field | Meaning |
 |---|---|
 | `name` | Stable locator within the binding. Survives edits to the content |
-| `specified_by`, `targets` | Definition or artifact names. Without `targets`, it targets each of its inputs that `specified_by` does not name |
-| `kind` | What the answer is about: `check` for files that the project runs or delivers, `specification` for a specification alone, `build`, `conformance` or `reproducibility`. It is part of the key |
+| `specified_by`, `targets` | Definition or artifact names. Without `targets`, it targets each of its inputs that neither `specified_by` nor `mapping` names |
+| `mapping` | For an obligation of the kind `conformance`, and only there: the files that say which part of the code stands for which part of the specification. They count in the key, and the report names them |
+| `kind` | What the answer is about: `check` for files that the project runs or delivers, `specification` for a specification alone, `conformance` for whether code behaves as a specification says, `build` or `reproducibility`. It is part of the key |
 | `expect` | `holds` or `violated` |
 | `defect_of` | For a planted defect, and only there: the obligation whose check it must break, one that the same provider gives in the same answer |
 | `config` | Bounds, flags, seeds, worker counts and limits |

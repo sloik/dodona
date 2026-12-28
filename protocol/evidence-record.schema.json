@@ -44,6 +44,31 @@
           "required": ["strength"]
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "conformance"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "inputs": {
+            "required": ["mapping"]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "inputs": {
+            "not": {
+              "required": ["mapping"]
+            }
+          }
+        }
+      }
     }
   ],
   "patternProperties": {
@@ -160,11 +185,8 @@
           "description": "What the obligation expects. Part of the core key."
         },
         "mapping": {
-          "type": "array",
-          "items": {
-            "$ref": "common.schema.json#/$defs/identity"
-          },
-          "description": "For conformance: the files that say which part of the implementation answers to which part of the specification. A set, sorted."
+          "$ref": "common.schema.json#/$defs/identity",
+          "description": "For a conformance check, and only there: the files that say which part of the code stands for which part of the specification. In such a key this digest and those of specified_by and targets are made from the path and the content of each file, as closure is (decision 0100, rule 5)."
         }
       }
     },

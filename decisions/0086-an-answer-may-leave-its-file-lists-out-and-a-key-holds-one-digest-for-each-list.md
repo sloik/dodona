@@ -58,6 +58,8 @@ The kernel fills both in before it does anything else with the answer. So the ru
 
 Nothing else in the key changes. `tools`, `artifacts`, `declared` and `mapping` stay as they are.
 
+[Amended by 0100](0100-a-conformance-check-ties-code-to-its-specification-and-names-its-mapping.md), once that record is accepted and built: an obligation of the kind `conformance` that leaves out `targets` targets each of its inputs that neither `specified_by` nor `mapping` names. In its key `mapping` is one digest too, and the lists are made from the path and the content of each file.
+
 **3. Older entries stay records.** A list in one of the three places is still valid, sorted and without repeats as before, and its entry's key still fits it. So an older ledger isn't damaged, and none of its entries is counted as rejected. They only don't count for today's keys.
 
 ## What this costs
