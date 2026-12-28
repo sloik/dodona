@@ -20245,7 +20245,8 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertEqual(lines("bounded", False), [f'{nothing} What they did look at reaches bounded. If the criterion is not about code, its owner can declare that and confirm it: "not_applicable": ["specification-code"]'])
         self.assertEqual(lines("bounded", False, not_applicable=links),
                          [f"{nothing} What they did look at reaches bounded. The criterion declares that it is not about code, and that counts once its owner has confirmed it"])
-        self.assertEqual(lines("bounded", False, not_applicable=["code-runs"])[0], lines("bounded", False)[0])  # another link says nothing about the code
+        self.assertEqual(lines("bounded", False, not_applicable=["code-runs"]),  # another link says nothing about the code, and it stays declared
+                         [lines("bounded", False)[0].replace('["specification-code"]', '["code-runs", "specification-code"]')])
         self.assertEqual(lines("none", False), [f'{nothing} If the criterion is not about code, its owner can declare that and confirm it: "not_applicable": ["specification-code"]'])
         self.assertEqual(lines("bounded", True, not_applicable=links), ["  criterion 1 is not about code, as its owner has confirmed, and none of its checks looked at any"])
 

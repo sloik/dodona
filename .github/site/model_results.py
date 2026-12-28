@@ -193,9 +193,15 @@ def require_trace_model_criterion(root: pathlib.Path, status: dict) -> None:
     _, criteria, _ = read_intent(root / "intents/0006-intent-to-delivery-is-traceable.md")
     criterion, = [item for item in criteria if item["id"] == "1"]
     expected = criterion.get("checks", [])
-    judged = status["judged"]["intents"]["0006"]["criteria"]["1"]["checked_by"]
-    if not expected or judged != expected:
+    judged = status["judged"]["intents"]["0006"]["criteria"]["1"]
+    if not expected or judged["checked_by"] != expected:
         raise ValueError("the native intent 0006 model criterion does not link every authored case")
+    # Decision 0099: what the report shows for it rests on this declaration and on the kind of each case.
+    if sorted(judged.get("not_applicable", [])) != sorted(criterion.get("not_applicable", [])):
+        raise ValueError("the native intent 0006 model criterion declares something else than its author wrote")
+    looked_at = status["judged"]["obligations"]
+    if any(looked_at.get(name, {}).get("preimage", {}).get("kind") != "specification" for name in expected):
+        raise ValueError("a linked intent 0006 model case does not say that it judged a specification")
     report = status["report"]
     obligations = report["obligations"]
     if any(obligations.get(name, {}).get("status") != "passed" for name in expected):

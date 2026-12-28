@@ -469,9 +469,10 @@ def looked_at_no_code(name: str, told: dict, criterion: dict) -> str:
     if told["declared"]:
         return f"  criterion {name} is not about code, as its owner has confirmed, and none of its checks looked at any"
     reaches = "" if told["level"] == "none" else f" What they did look at reaches {told['level']}."
+    declared = criterion.get("not_applicable", [])
     return (f"  criterion {name} shows no level: none of its checks looked at code.{reaches} "
-            + ("The criterion declares that it is not about code, and that counts once its owner has confirmed it" if "specification-code" in criterion.get("not_applicable", []) else
-               'If the criterion is not about code, its owner can declare that and confirm it: "not_applicable": ["specification-code"]'))
+            + ("The criterion declares that it is not about code, and that counts once its owner has confirmed it" if "specification-code" in declared else
+               f'If the criterion is not about code, its owner can declare that and confirm it: "not_applicable": {json.dumps([*declared, "specification-code"])}'))
 
 
 def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[str, int]) -> list[str]:
