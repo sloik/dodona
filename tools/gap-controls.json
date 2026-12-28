@@ -1652,8 +1652,8 @@
   {
    "check": "gap_status_report_names_policy_on_pass",
    "file": "protocol/status.schema.json",
-   "find": "\"const\": \"passed\"",
-   "replace": "\"const\": \"failed\"",
+   "find": "\"project\": {\n            \"properties\": {\n              \"status\": {\n                \"const\": \"passed\"",
+   "replace": "\"project\": {\n            \"properties\": {\n              \"status\": {\n                \"const\": \"failed\"",
    "says": "a passed project must require policy.identity"
   },
   {
