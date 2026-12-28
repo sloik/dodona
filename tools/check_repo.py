@@ -549,10 +549,14 @@ def intents_as_resolved(project: str) -> dict[str, dict]:
     return intents
 
 
+def intent_status_rows(table: str) -> list[tuple[str, str]]:
+    return re.findall(r"^\| \[(\d{4})\]\([^)]*\) \|.*\| ([a-z]+) \|$", table, re.M)
+
+
 def shown_status_problems(table: str, readme: str, intents: dict[str, dict], agreed: set[tuple[str, str]]) -> list[str]:
     """What the table of intents and the README say of dodona's own status that the owner's recorded confirmations do not
     allow. `agreed` holds the owner and the baseline of each confirmation."""
-    rows = dict(re.findall(r"^\| \[(\d{4})\]\([^)]*\) \|.*\| ([a-z]+) \|$", table, re.M))
+    rows = dict(intent_status_rows(table))
     if set(rows) != set(intents):
         return ["intents/README.md: the table must give each intent's status today, in one word"]
     found, met = [], {"fulfilled", "delivered"}
@@ -598,6 +602,51 @@ def gap_dodonas_own_status_is_not_overstated() -> None:
         found = shown_status_problems(table, f"Here the project's own status is `{said}`.", two, given)
         if [text for text in found if wanted is None or wanted not in text] or (wanted is not None and not found):
             problems.append(f"the check of dodona's own shown status judges {what} wrongly: {found}")
+
+
+def confirmation_count_problems(table: str, readme: str, pitch: str) -> list[str]:
+    """Only a draft lacks a current confirmation. An open parent can have one even while it waits for a child."""
+    rows = intent_status_rows(table)
+    if not rows or len(dict(rows)) != len(rows):
+        return ["intents/README.md: the confirmation counts need one row per intent"]
+    total = len(rows)
+    drafts = sum(status == "draft" for _, status in rows)
+    numbers = {word: str(n) for n, word in enumerate("zero one two three four five six seven eight nine ten".split())}
+    numbers.update(no="0", none="0")
+
+    def agrees(text: str, pattern: str, *expected: int) -> bool:
+        counts = [tuple(numbers.get(word, word) for word in match.groups()) for match in re.finditer(pattern, text.lower(), re.M)]
+        return counts == [tuple(map(str, expected))]
+
+    found = []
+    # Read the whole count. The end of "twenty-one" should never count as "one".
+    if not agrees(readme, r"(?:^|\. )(\w+) of the (\w+) intents (?:are|is) confirmed\b", total - drafts, total):
+        found.append(f"README.md: the seed's status must say how many intents are confirmed ({total - drafts} of {total})")
+    if not agrees(readme, r"\bdue again for (\w+) of the (\w+)\.(?=\s|$)", drafts, total):
+        found.append(f"README.md: the roadmap must say how many confirmations are due again ({drafts} of {total})")
+    if not agrees(pitch, r"(?:^|\. |^- \*\*)(\w+) intents? waits? to be confirmed again\b", drafts):
+        found.append(f"docs/pitch.md: the number of intents waiting for confirmation must be {drafts}")
+    return found
+
+
+def gap_confirmation_counts_follow_the_table() -> None:
+    """The ledger model made a third intent a draft. The project still said unknown, so two stale summaries went unnoticed."""
+    table, readme, pitch = [(ROOT / path).read_text(encoding="utf-8") for path in ("intents/README.md", "README.md", "docs/pitch.md")]
+    problems.extend(confirmation_count_problems(table, readme, pitch))
+    table = "| [0001](a) | parent | | open |\n| [0002](b) | child | 0001 | fulfilled |\n| [0003](c) | child | 0001 | draft |"
+    readme = "Two of the three intents are confirmed. Due again for one of the three."
+    pitch = "One intent waits to be confirmed again."
+    if confirmation_count_problems(table, readme, pitch):
+        problems.append("confirmation counts: a confirmed parent above a draft was counted wrongly")
+    for what, summary, page in (
+            ("confirmed", readme.replace("Two", "One"), pitch),
+            ("due again", readme.replace("one", "two"), pitch),
+            ("total in the status", readme.replace("three intents", "four intents"), pitch),
+            ("total in the roadmap", readme.replace("three.", "three hundred."), pitch),
+            ("partial number", readme, "Twenty-one intents wait to be confirmed again."),
+            ("waiting", readme, "Two intents wait to be confirmed again.")):
+        if not confirmation_count_problems(table, summary, page):
+            problems.append(f"confirmation counts: a wrong number ({what}) was not noticed")
 
 
 def own_report_when_every_check_passes() -> dict:
@@ -14528,6 +14577,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_readme_kit_counts_can_change_separately,
               gap_documents_give_a_decisions_present_status,
               gap_dodonas_own_status_is_not_overstated,
+              gap_confirmation_counts_follow_the_table,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
               gap_vocabulary_is_the_same_everywhere, gap_nothing_private_or_unportable,

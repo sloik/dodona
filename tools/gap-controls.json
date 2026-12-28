@@ -351,6 +351,13 @@
    "says": "combined intent trace: exercise the exact provider guide receipt, its deferred criterion, stale source and malformed preimage controls"
   },
   {
+   "check": "gap_confirmation_counts_follow_the_table",
+   "file": "intents/README.md",
+   "find": "| [0001](0001-dodona.md) |",
+   "replace": "| [0000](0000.md) | An extra intent | | draft |\n| [0001](0001-dodona.md) |",
+   "says": "docs/pitch.md: the number of intents waiting for confirmation"
+  },
+  {
    "check": "gap_counted_evidence_shares_node_pin",
    "file": ".github/workflows/checks.yml",
    "find": "tools/run_kit.py -- node",
