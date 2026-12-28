@@ -1,0 +1,221 @@
+{
+  "model": "LedgerWrites.tla",
+  "tool": {
+    "name": "tla2tools",
+    "version": "1.7.4",
+    "requires": [
+      "a Java runtime"
+    ],
+    "digest": "pinned by the stage-0 site"
+  },
+  "arguments": [
+    "-workers",
+    "1",
+    "-config",
+    "<config>",
+    "LedgerWrites.tla"
+  ],
+  "exit_codes": {
+    "0": "completed, no violation",
+    "12": "safety violation found",
+    "other": "did not complete; counts as neither outcome"
+  },
+  "bounds": "two kernels and a stranger, three appends in all, two deaths or power losses, one failed write or flush; one look at the ledger in the two cases about a lost entry that somebody saw",
+  "cases": [
+    {
+      "config": "design.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Two kernels and a stranger append to one ledger, while kernels die, the power goes and a write fails."
+    },
+    {
+      "config": "mutant_tell_before_flush.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect: tell the caller before the line is flushed.",
+      "of": "ToldIsKept"
+    },
+    {
+      "config": "mutant_tell_a_failure.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect: tell the caller that a failed write is written.",
+      "of": "ToldIsKept"
+    },
+    {
+      "config": "mutant_undo_too_much.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect: cut one line too many off after a failed write.",
+      "of": "ToldIsKept"
+    },
+    {
+      "config": "mutant_no_lock.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect: append without waiting for the lock.",
+      "of": "NeverCorrupt"
+    },
+    {
+      "config": "mutant_read_before_lock.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect: read the last entry before taking the lock.",
+      "of": "NeverCorrupt"
+    },
+    {
+      "config": "mutant_append_behind_torn.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect: append behind torn bytes without cutting them off.",
+      "of": "NeverCorrupt"
+    },
+    {
+      "config": "mutant_count_the_torn_entry.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect: count an entry whose line isn't finished.",
+      "of": "OnlyWholeAndOwn"
+    },
+    {
+      "config": "mutant_count_a_stranger.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect: count an entry whatever writer it names.",
+      "of": "OnlyWholeAndOwn"
+    },
+    {
+      "config": "mutant_hide_the_torn_end.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect: read past torn bytes without a word.",
+      "of": "CutOffIsSaid"
+    },
+    {
+      "config": "mutant_leave_the_piece.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect: leave the unfinished line behind after a failed write.",
+      "of": "RefusedForAReason"
+    },
+    {
+      "config": "mutant_ignore_the_guard.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect: append although the last entry isn't the one that the caller named.",
+      "of": "GuardIsKept"
+    },
+    {
+      "config": "assumption_clear_a_live_lock.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Broken assumption: Nobody removes the lock file of a kernel that still runs.",
+      "of": "NeverCorrupt"
+    },
+    {
+      "config": "assumption_disk_keeps_a_later_piece.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Broken assumption: After a power loss the disk holds a beginning of what was written, never the end of a line without its middle.",
+      "of": "NeverCorrupt"
+    },
+    {
+      "config": "assumption_disk_forgets_a_new_file.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Broken assumption: Once a new ledger's content is flushed, the disk also keeps its name. No kernel flushes the folder.",
+      "of": "ToldIsKept"
+    },
+    {
+      "config": "assumption_stranger_takes_the_name.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Broken assumption: Nobody who may write the file appends an entry under an accepted kernel's name.",
+      "of": "OnlyWholeAndOwn"
+    },
+    {
+      "config": "reach_seen_and_lost.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "A limit: somebody reads an entry before it is flushed, and a power loss takes it.",
+      "of": "NoSeenEntryLost"
+    },
+    {
+      "config": "unreach_seen_and_lost_readers_wait_for_the_flush.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C18: readers only look at a flushed ledger, so reach_seen_and_lost can find no lost entry and its check fails.",
+      "of": "NoSeenEntryLost"
+    },
+    {
+      "config": "reach_torn_end_healed.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "An append cuts off what a dead kernel left and is told as written.",
+      "of": "NoTornEndHealed"
+    },
+    {
+      "config": "unreach_torn_end_healed_never_heal.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C18: an append never cuts torn bytes off, so reach_torn_end_healed can find none and its check fails.",
+      "of": "NoTornEndHealed"
+    },
+    {
+      "config": "reach_two_told.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Two appends are told as written.",
+      "of": "NoTwoTold"
+    },
+    {
+      "config": "unreach_two_told_tell_only_one.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C18: only one caller is ever told, so reach_two_told can find no second one and its check fails.",
+      "of": "NoTwoTold"
+    },
+    {
+      "config": "reach_refusal_for_a_change.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "An append is refused because another one came first.",
+      "of": "NoRefusalForAChange"
+    },
+    {
+      "config": "unreach_refusal_for_a_change_ignore_the_guard.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C18: the named entry is never compared, so reach_refusal_for_a_change can find no refusal and its check fails.",
+      "of": "NoRefusalForAChange"
+    },
+    {
+      "config": "reach_line_lost_to_the_power.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "A power loss takes a whole line that was not flushed.",
+      "of": "NoLineLostToThePower"
+    },
+    {
+      "config": "unreach_line_lost_to_the_power_power_loss_keeps_all.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C18: a power loss keeps everything, so reach_line_lost_to_the_power can find no lost line and its check fails.",
+      "of": "NoLineLostToThePower"
+    },
+    {
+      "config": "reach_guarded_append_after_a_failure.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "After a write that failed and was undone, an append that names the same last entry is told as written.",
+      "of": "NoGuardedAppendAfterAFailure"
+    },
+    {
+      "config": "unreach_guarded_append_after_a_failure_give_up_after_a_failure.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C18: a kernel refuses every append after a failure, so reach_guarded_append_after_a_failure can find none and its check fails.",
+      "of": "NoGuardedAppendAfterAFailure"
+    }
+  ]
+}

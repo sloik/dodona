@@ -831,6 +831,17 @@ mod tests {
             json::encode(&json::string(path))
         )
     }
+    /// The check is asked as soon as the lock is held. An append that had read the ledger before that
+    /// would cut the second entry off again.
+    #[test]
+    fn an_entry_written_before_the_lock_was_held_stays_and_is_followed() {
+        let path = scratch("followed");
+        fs::write(&path, entries(&["a"]).1).unwrap();
+        let another_kernel = || fs::write(&path, entries(&["a", "b"]).1).is_ok();
+        append_entries_if(&path, "evidence", &[json::string("c")], Duration::ZERO, &another_kernel).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), entries(&["a", "b", "c"]).1);
+        let _ = fs::remove_file(&path);
+    }
     /// Issue 255: on Windows a lock being removed refuses its name and cannot be seen. Whether the
     /// folder takes another file tells that apart from a folder that cannot be written.
     #[test]

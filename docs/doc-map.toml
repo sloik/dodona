@@ -144,6 +144,12 @@ docs = ["spec/CLAIMS.md", "spec/README.md"]
 why = "The claim and model index describe protected policy comparison and its recorded runs."
 
 [[rule]]
+id = "ledger-model"
+code = ["spec/ledger/**"]
+docs = ["spec/CLAIMS.md", "spec/README.md"]
+why = "The claim and model index describe what the model shows of the ledger file, its assumptions, and its recorded run."
+
+[[rule]]
 id = "configuration"
 code = ["dodona.toml", "policy.toml"]
 docs = ["docs/configuration.md", "MODEL.md"]

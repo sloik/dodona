@@ -72,12 +72,6 @@
         "line": "def test_adding_a_platform_retains_the_existing_pin(self):"
       }
     ],
-    "C18": [
-      {
-        "path": "conformance/kernel/status/which_records_count.json",
-        "scenario": "which_records_count"
-      }
-    ],
     "C20": [
       {
         "path": "kernel2/test-plant.js",

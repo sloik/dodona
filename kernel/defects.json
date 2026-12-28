@@ -716,7 +716,10 @@
       "model_case": null,
       "file": "src/status.rs",
       "find": "        && writer.is_some_and(|writer| trusted_writer(writer, own, policy))",
-      "replace": ""
+      "replace": "",
+      "model_witnesses": {
+        "ledger/mutant_count_a_stranger": "status/records_from_elsewhere_do_not_count"
+      }
     },
     {
       "name": "any platform counts",
@@ -1028,7 +1031,10 @@
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "write_lines(&mut f, contents.end as u64, line(&entry).as_bytes())",
-      "replace": "write_lines(&mut f, data.len() as u64, line(&entry).as_bytes())"
+      "replace": "write_lines(&mut f, data.len() as u64, line(&entry).as_bytes())",
+      "model_witnesses": {
+        "ledger/mutant_append_behind_torn": "ledger-judge: torn at every byte of the last entry"
+      }
     },
     {
       "name": "ledger: an append to a corrupt ledger is allowed",
@@ -1044,7 +1050,10 @@
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "    let start = Instant::now();\n    loop {",
-      "replace": "    let start = Instant::now();\n    if !name.is_empty() {\n        return Ok(Some(Lock(String::new())));\n    }\n    loop {"
+      "replace": "    let start = Instant::now();\n    if !name.is_empty() {\n        return Ok(Some(Lock(String::new())));\n    }\n    loop {",
+      "model_witnesses": {
+        "ledger/mutant_no_lock": "ledger-judge: a held lock refuses an append"
+      }
     },
     {
       "name": "ledger: the lock is not released",
@@ -3537,7 +3546,10 @@
       "model_case": null,
       "file": "src/ledger.rs",
       "find": "write_lines(&mut f, contents.end as u64, line(&entry).as_bytes())",
-      "replace": "f.set_len(contents.end as u64).and_then(|_| f.append(line(&entry).as_bytes())).and_then(|_| f.sync_all()).map_err(|e| failed(\"cannot write the ledger\", e))"
+      "replace": "f.set_len(contents.end as u64).and_then(|_| f.append(line(&entry).as_bytes())).and_then(|_| f.sync_all()).map_err(|e| failed(\"cannot write the ledger\", e))",
+      "model_witnesses": {
+        "ledger/mutant_leave_the_piece": "ledger-judge: a short write leaves only whole entries and a guarded retry works"
+      }
     },
     {
       "name": "ledger: a conditional append ignores the reviewed head",
@@ -3545,7 +3557,10 @@
       "file": "src/ledger.rs",
       "find": "    if expected.is_some_and(|want| contents.torn || want != previous.as_deref()) {\n        return Ok(refused(\"changed\"));\n    }",
       "replace": "    if expected.is_some_and(|_| contents.torn) {\n        return Ok(refused(\"changed\"));\n    }",
-      "witness": "ledger-judge: a conditional append against a stale head preserves the ledger bytes"
+      "witness": "ledger-judge: a conditional append against a stale head preserves the ledger bytes",
+      "model_witnesses": {
+        "ledger/mutant_ignore_the_guard": "ledger-judge: a conditional append against a stale head preserves the ledger bytes"
+      }
     },
     {
       "name": "status: a deferred observation ignores its exact target",
@@ -7214,6 +7229,61 @@
       "file": "src/session.rs",
       "find": "    if a.text(\"capability\") != Some(capability) {\n        return Some(\"wrong-capability\");\n    }\n    None\n",
       "replace": "    if a.text(\"capability\") != Some(capability) {\n        return Some(\"wrong-capability\");\n    }\n    if matches!(a, Value::Object(fields) if fields.len() != 4) {\n        return Some(\"unexpected\");\n    }\n    None\n"
+    },
+    {
+      "name": "ledger-append: the ledger is read before its lock is held",
+      "witness": "ledger-judge: an entry written while an append waits for the lock is followed",
+      "model_case": null,
+      "file": "src/ledger.rs",
+      "find": "    let mut seen_held = false;\n    let Some(_lock) = lock(path, wait, &mut seen_held, &create_new)? else {\n        return Ok(refused(if seen_held { \"locked\" } else { \"not-writable\" }));\n    };\n    // From here the lock is held; it is released when `_lock` goes out of\n    // scope, after the file has been written, synced and closed.\n    let data = load(path)?;\n",
+      "replace": "    let data = load(path)?;\n    let mut seen_held = false;\n    let Some(_lock) = lock(path, wait, &mut seen_held, &create_new)? else {\n        return Ok(refused(if seen_held { \"locked\" } else { \"not-writable\" }));\n    };\n    // From here the lock is held; it is released when `_lock` goes out of\n    // scope, after the file has been written, synced and closed.\n",
+      "model_witnesses": {
+        "ledger/mutant_read_before_lock": "ledger-judge: an entry written while an append waits for the lock is followed"
+      }
+    },
+    {
+      "name": "ledger-append: a write that failed is answered as written",
+      "witness": "ledger-judge: a short write leaves only whole entries and a guarded retry works",
+      "model_case": null,
+      "file": "src/ledger.rs",
+      "find": "    write_lines(&mut f, contents.end as u64, line(&entry).as_bytes()).map_err(|why| match why {\n        NotWritten::Failed(reason) | NotWritten::Unconfirmed(reason) => reason,\n        other => format!(\"cannot write the ledger: {other:?}\"),\n    })?;\n",
+      "replace": "    let _ = write_lines(&mut f, contents.end as u64, line(&entry).as_bytes());\n",
+      "model_witnesses": {
+        "ledger/mutant_tell_a_failure": "ledger-judge: a short write leaves only whole entries and a guarded retry works"
+      }
+    },
+    {
+      "name": "ledger-append: a write that failed takes entries before it along",
+      "witness": "ledger-judge: a short write leaves only whole entries and a guarded retry works",
+      "model_case": null,
+      "file": "src/ledger.rs",
+      "find": "    match f.set_len(keep).and_then(|_| f.sync()) {\n",
+      "replace": "    match f.set_len(keep.saturating_sub(lines.len() as u64)).and_then(|_| f.sync()) {\n",
+      "model_witnesses": {
+        "ledger/mutant_undo_too_much": "ledger-judge: a short write leaves only whole entries and a guarded retry works"
+      }
+    },
+    {
+      "name": "ledger: a torn ending is not said",
+      "witness": "ledger-judge: torn at every byte of the last entry",
+      "model_case": null,
+      "file": "src/ledger.rs",
+      "find": "(\"torn\", Value::Bool(c.torn)),",
+      "replace": "(\"torn\", Value::Bool(false)),",
+      "model_witnesses": {
+        "ledger/mutant_hide_the_torn_end": "ledger-judge: torn at every byte of the last entry"
+      }
+    },
+    {
+      "name": "ledger: a last line without its line feed counts",
+      "witness": "ledger-judge: torn at every byte of the last entry",
+      "model_case": null,
+      "file": "src/ledger.rs",
+      "find": "    Ok(Contents {\n        entries,\n        end,\n",
+      "replace": "    let mut end = end;\n    if let Some(e) = entry(&data[end..], &earlier) {\n        entries.push(e);\n        end = data.len();\n    }\n    Ok(Contents {\n        entries,\n        end,\n",
+      "model_witnesses": {
+        "ledger/mutant_count_the_torn_entry": "ledger-judge: torn at every byte of the last entry"
+      }
     }
   ],
   "unit_defects": [
@@ -7503,6 +7573,28 @@
       "find": "ledgers.iter().position(|listed| *listed == ledger)",
       "replace": "ledgers.iter().rposition(|listed| *listed == ledger)",
       "unit_witness": "project_status::run_input::tests::the_ledger_must_be_listed"
+    },
+    {
+      "name": "ledger: an append is confirmed before its entries are on the disk",
+      "model_case": "ledger/mutant_tell_before_flush",
+      "file": "src/ledger.rs",
+      "find": "    let Err(e) = f.append(lines).and_then(|_| f.sync()) else {\n",
+      "replace": "    let Err(e) = f.append(lines) else {\n",
+      "unit_witness": "project_status::run_input::record_tests::a_write_that_fails_leaves_none_of_its_entries"
+    },
+    {
+      "name": "ledger: the cut after a failed write is not flushed",
+      "file": "src/ledger.rs",
+      "find": "    match f.set_len(keep).and_then(|_| f.sync()) {\n",
+      "replace": "    match f.set_len(keep) {\n",
+      "unit_witness": "project_status::run_input::record_tests::a_write_that_fails_leaves_none_of_its_entries"
+    },
+    {
+      "name": "run: the ledger is read before its lock is held",
+      "file": "src/ledger.rs",
+      "find": "    let mut held = false;\n    let Some(_lock) = lock(path, wait, &mut held, &create_new).map_err(NotWritten::Failed)? else {\n        return Err(match held {\n            true => NotWritten::Locked,\n            false => NotWritten::Failed(\"the ledger's folder cannot be written\".into()),\n        });\n    };\n    // From here the lock is held, and released when `_lock` is dropped,\n    // after the file has been written, synced and closed.\n    if !permitted() {\n        return Err(NotWritten::NotPermitted);\n    }\n    let data = load(path).map_err(NotWritten::Failed)?;\n",
+      "replace": "    let data = load(path).map_err(NotWritten::Failed)?;\n    let mut held = false;\n    let Some(_lock) = lock(path, wait, &mut held, &create_new).map_err(NotWritten::Failed)? else {\n        return Err(match held {\n            true => NotWritten::Locked,\n            false => NotWritten::Failed(\"the ledger's folder cannot be written\".into()),\n        });\n    };\n    // From here the lock is held, and released when `_lock` is dropped,\n    // after the file has been written, synced and closed.\n    if !permitted() {\n        return Err(NotWritten::NotPermitted);\n    }\n",
+      "unit_witness": "ledger::tests::an_entry_written_before_the_lock_was_held_stays_and_is_followed"
     }
   ]
 }

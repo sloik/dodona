@@ -18,6 +18,7 @@ On 17 November 2026, the evidence model's [Run 2](https://github.com/sloik/dodon
 | [liveness/Liveness.tla](liveness/Liveness.tla) | Every obligation is eventually decided, under stated assumptions |
 | [executor-boundary/ExecutorBoundary.tla](executor-boundary/ExecutorBoundary.tla) | Configured executor selection, report identity, retained handles, and [journal recovery across a restart](executor-boundary/ExecutorRestart.tla) |
 | [reference-policy/ReferencePolicy.tla](reference-policy/ReferencePolicy.tla) | A change to the working policy stays visible alongside its verdict, and an unavailable protected reference stays visible |
+| [ledger/LedgerWrites.tla](ledger/LedgerWrites.tla) | What two kernels that append to one ledger file leave behind when they die, a write fails or the power goes |
 
 ## Checking the kernel against the models
 

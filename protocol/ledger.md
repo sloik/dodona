@@ -68,6 +68,8 @@ The host reads and validates the ledger and checks permission and freshness unde
 
 The chain and the checksums show that a ledger has not been damaged or edited in the middle. They do not show who wrote it. Anyone who can write the file can append a well-formed entry. Whether an entry counts depends on its content: an evidence record counts only if its key matches the inputs it states and its writer is one the reader accepts; an act counts above the lowest levels only if a harness the policy names has vouched for it. Those rules are in [the data model](../MODEL.md) and the conformance kit.
 
+Two limits show only when the power goes. A reader doesn't take the lock, so it can see an entry that is written and not on the disk yet, and that entry can be gone afterwards. No caller had been told that it is written. And a kernel makes sure that the content of a new ledger reaches the disk, not the folder that holds its name. A file system that keeps the two apart can lose a new ledger with its first entries, confirmed ones included. [The model of these rules](../spec/CLAIMS.md#modelled-in-ledgerledgerwritestla) states both.
+
 ## Why a check has no answer
 
 Entries of two kinds say why a check ended without a verdict. They give no verification credit, and a current accepted verdict takes precedence over both.

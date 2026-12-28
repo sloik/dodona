@@ -52,8 +52,8 @@ test('every modeled defect has a witnessed native scenario', () => {
 
   for (const kernel of ['rust', 'javascript']) {
     const rust = kernel === 'rust';
-    const { defects } = json(`evidence/${kernel}/defects.json`);
-    const { witnesses } = json(`evidence/${kernel}/receipt.json`);
+    const { defects, unit_defects: unitDefects } = json(`evidence/${kernel}/defects.json`);
+    const { witnesses, unit_witnesses: unitWitnesses } = json(`evidence/${kernel}/receipt.json`);
     const covered = new Set();
     for (const defect of defects) {
       const registered = [[defect.model_case, defect.witness], ...Object.entries(defect.model_witnesses ?? {})];
@@ -69,8 +69,15 @@ test('every modeled defect has a witnessed native scenario', () => {
         if (Object.hasOwn(index.native_executor_runs, model)) {
           expected.push(`${rust ? 'native-executor-recovery-judge' : 'native-executor-recovery'}: ${index.native_executor_runs[model]}`);
         }
+        if (Object.hasOwn(index.ledger_cases, model)) {
+          expected.push(`${rust ? 'ledger-judge' : 'run_ledger_cases'}: ${index.ledger_cases[model]}`);
+        }
         if (expected.includes(witness)) covered.add(model);
       }
+    }
+    // Nothing shows some defects from outside. In each kernel a unit test rejects those.
+    for (const { name, model_case: model, unit_witness: witness } of unitDefects) {
+      if (Object.hasOwn(index.unit_tests, model ?? '') && unitWitnesses[name]?.includes(`unit: ${witness}`)) covered.add(model);
     }
     const missing = [...cases.keys()].filter((name) => !covered.has(name));
     assert.deepEqual(missing, [], `${kernel} has no observed native witness for ${missing.join(', ')}`);

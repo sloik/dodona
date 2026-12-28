@@ -351,6 +351,13 @@
    "says": "combined intent trace: exercise the exact provider guide receipt, its deferred criterion, stale source and malformed preimage controls"
   },
   {
+   "check": "gap_confirmation_counts_follow_the_table",
+   "file": "intents/README.md",
+   "find": "| [0001](0001-dodona.md) |",
+   "replace": "| [0000](0000.md) | An extra intent | | draft |\n| [0001](0001-dodona.md) |",
+   "says": "docs/pitch.md: the number of intents waiting for confirmation"
+  },
+  {
    "check": "gap_counted_evidence_shares_node_pin",
    "file": ".github/workflows/checks.yml",
    "find": "tools/run_kit.py -- node",
@@ -811,8 +818,8 @@
   {
    "check": "gap_ledger_guards_have_named_witnesses",
    "file": "kernel2/defects.json",
-   "find": "a conditional append against a stale head preserves the ledger bytes",
-   "replace": "a conditional append against a stale head preserves the ledger byteq",
+   "find": "\"witness\": \"run_ledger_cases: a conditional append against a stale head preserves the ledger bytes",
+   "replace": "\"witness\": \"run_ledger_cases: a conditional append against a stale head preserves the ledger byteq",
    "says": "kernel2: ledger: a conditional append ignores the reviewed head needs the witness run_ledger_cases: a conditional append against a stale head preserves the ledger bytes"
   },
   {

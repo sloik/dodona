@@ -2,7 +2,9 @@
   "kind": "status",
   "name": "records_from_elsewhere_do_not_count",
   "claim": "C18",
-  "covers": [],
+  "covers": [
+    "ledger/mutant_count_a_stranger"
+  ],
   "why": "A record written by another kernel, or on another platform, is not this kernel's evidence. It is not rejected as damaged; it simply does not count.",
   "self": {
     "writer": "kernel-a",
