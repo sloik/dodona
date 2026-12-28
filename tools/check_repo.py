@@ -6825,18 +6825,17 @@ def c37_binding_problems(root: pathlib.Path, claims: str, index: dict) -> list[s
             listed.setdefault(kernel, {}).update(names)
     found = []
     files = c37_bound_set(root)
-    # The record's hashes are worked out when it is written. What the comparison was made with stands in its own list.
-    lists = {run["id"]: _files_the_run_lists(root, run) for run in entries}
-    for run_id, own in lists.items():
+    # The record's hashes are worked out when it is written. What a comparison was made with stands in its own list.
+    for run in entries:
+        own = _files_the_run_lists(root, run)
         if own is None:
-            found.append(f"{run_id}: the list of the files it was made with, input-files.sha256.txt, is missing "
+            found.append(f"{run['id']}: the list of the files it was made with, input-files.sha256.txt, is missing "
                          "or cannot be read (decision 0058)")
-    if None not in lists.values():
-        made_with = {name: digest for own in lists.values() for name, digest in own.items()}
-        for name in files:
-            if name in bound and made_with.get(name) != bound[name]:
-                found.append(f"C37's run {number} binds {name}, but the list of the files it was made with "
-                             f"{'gives another hash for it' if name in made_with else 'does not name it'} (decision 0058)")
+            continue
+        for name, digest in run.get("other_files", {}).items():
+            if name in files and own.get(name) != digest:
+                found.append(f"{run['id']} binds {name}, but the list of the files it was made with "
+                             f"{'gives another hash for it' if name in own else 'does not name it'} (decision 0058)")
     for name in files:
         if name not in bound:
             found.append(f"C37's run {number} does not bind {name}, which decides the states comparison "
@@ -7016,6 +7015,19 @@ def gap_c37_run_binds_what_decides_states() -> None:
             if len(said) != 1 or wanted not in said[0]:
                 problems.append(f"the C37 binding guard says {said} of a run whose own list is wrong, not one problem with: {wanted}")
             own.write_text(listed, encoding="utf-8", newline="\n")
+        # A run can have several entries, one for each comparison. Another one's list doesn't show what this one was made with.
+        sound = dict(fixture_run, id="run-9-sound", outputs="run-9/sound")
+        (own.parent.parent / "sound").mkdir()
+        (own.parent.parent / "sound" / own.name).write_text(listed, encoding="utf-8", newline="\n")
+        for text, wanted in ((listed.replace(entries[name], ""), "does not name it"),
+                             (listed.replace(entries[name], f"{'0' * 64}  {name}\n"), "gives another hash for it")):
+            own.write_text(text, encoding="utf-8", newline="\n")
+            for runs in ([fixture_run, sound], [sound, fixture_run]):
+                said = c37_binding_problems(root, fixture_claims, {"runs": runs})
+                if len(said) != 1 or not said[0].startswith(f"{fixture_run['id']} binds {name}, ") or wanted not in said[0]:
+                    problems.append(f"the C37 binding guard says {said} of two entries of a run, {[run['id'] for run in runs]}, "
+                                    f"where {fixture_run['id']}'s own list {wanted.replace('it', name)}")
+        own.write_text(listed, encoding="utf-8", newline="\n")
         lists = root / "spec" / "intent" / "dump-defects.json"
         lists.write_text(json.dumps({"defects": [{"kernel": "kernel2", "name": "j2"}]}), encoding="utf-8")
         if not any("changes kernel2/other.js" in p for p in c37_binding_problems(root, fixture_claims, {"runs": [fixture_run]})):
