@@ -6950,6 +6950,19 @@ def listed_defects_current(run: dict, root: pathlib.Path = ROOT) -> bool:
         for kernel, names in listed.items())
 
 
+def _files_the_run_lists(root: pathlib.Path, run: dict) -> dict[str, str] | None:
+    """The files a comparison was made with, from the list it wrote beside its results: {path: SHA-256}.
+    None if the list is missing, holds a line that is no entry, or names a file twice."""
+    path = root / "spec" / "runs" / str(run.get("outputs")) / "input-files.sha256.txt"
+    try:
+        rows = [re.fullmatch(r"([0-9a-f]{64})  (\S+)", line) for line in path.read_text(encoding="utf-8").splitlines()]
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not all(rows) or len({row[2] for row in rows}) != len(rows):
+        return None
+    return {row[2]: row[1] for row in rows}
+
+
 def c37_binding_problems(root: pathlib.Path, claims: str, index: dict) -> list[str]:
     """What the run C37 cites leaves unbound of what decides the states comparison (decision 0058)."""
     row = next((line for line in claims.splitlines() if line.startswith("| C37 |")), None)
@@ -6970,6 +6983,17 @@ def c37_binding_problems(root: pathlib.Path, claims: str, index: dict) -> list[s
             listed.setdefault(kernel, {}).update(names)
     found = []
     files = c37_bound_set(root)
+    # The record's hashes are worked out when it is written. What a comparison was made with stands in its own list.
+    for run in entries:
+        own = _files_the_run_lists(root, run)
+        if own is None:
+            found.append(f"{run['id']}: the list of the files it was made with, input-files.sha256.txt, is missing "
+                         "or cannot be read (decision 0058)")
+            continue
+        for name, digest in run.get("other_files", {}).items():
+            if name in files and own.get(name) != digest:
+                found.append(f"{run['id']} binds {name}, but the list of the files it was made with "
+                             f"{'gives another hash for it' if name in own else 'does not name it'} (decision 0058)")
     for name in files:
         if name not in bound:
             found.append(f"C37's run {number} does not bind {name}, which decides the states comparison "
@@ -7125,11 +7149,43 @@ def gap_c37_run_binds_what_decides_states() -> None:
         fixture_run = {"id": "run-9-fixture", "model": "kernel", "files": {}, "claims": ["C37"],
                        "other_files": {name: hashlib.sha256((root / name).read_bytes()).hexdigest()
                                        for name in C37_FIXTURE_BOUND},
-                       "listed_defects": c37_listed_defect_digests(root)}
+                       "listed_defects": c37_listed_defect_digests(root), "outputs": "run-9/every-state"}
         fixture_claims = "| C37 | Both kernels give the model's answer | **checked**, run 9 |\n"
+        own = root / "spec" / "runs" / "run-9" / "every-state" / "input-files.sha256.txt"
+        own.parent.mkdir(parents=True)
+        entries = {name: f"{digest}  {name}\n" for name, digest in fixture_run["other_files"].items()}
+        listed = "".join(entries.values())
+        own.write_text(listed, encoding="utf-8", newline="\n")
         if c37_binding_problems(root, fixture_claims, {"runs": [fixture_run]}) or not run_files_current(fixture_run, root):
             problems.append("the C37 binding guard refused a fixture run that binds what decides its comparison: "
                             f"{c37_binding_problems(root, fixture_claims, {'runs': [fixture_run]})}")
+        # What the run says it was made with: a bound file it does not name, or names with another hash, shows nothing.
+        name = "kernel/src/json.rs"
+        for text, wanted in ((listed.replace(entries[name], ""), f"binds {name}, but the list of the files it was made with does not name it"),
+                             (listed.replace(entries[name], f"{'0' * 64}  {name}\n"),
+                              f"binds {name}, but the list of the files it was made with gives another hash for it"),
+                             (listed + entries[name], "is missing or cannot be read"), (listed + "no entry\n", "is missing or cannot be read"),
+                             (None, "is missing or cannot be read")):
+            own.unlink()
+            if text is not None:
+                own.write_text(text, encoding="utf-8", newline="\n")
+            said = c37_binding_problems(root, fixture_claims, {"runs": [fixture_run]})
+            if len(said) != 1 or wanted not in said[0]:
+                problems.append(f"the C37 binding guard says {said} of a run whose own list is wrong, not one problem with: {wanted}")
+            own.write_text(listed, encoding="utf-8", newline="\n")
+        # A run can have several entries, one for each comparison. Another one's list doesn't show what this one was made with.
+        sound = dict(fixture_run, id="run-9-sound", outputs="run-9/sound")
+        (own.parent.parent / "sound").mkdir()
+        (own.parent.parent / "sound" / own.name).write_text(listed, encoding="utf-8", newline="\n")
+        for text, wanted in ((listed.replace(entries[name], ""), "does not name it"),
+                             (listed.replace(entries[name], f"{'0' * 64}  {name}\n"), "gives another hash for it")):
+            own.write_text(text, encoding="utf-8", newline="\n")
+            for runs in ([fixture_run, sound], [sound, fixture_run]):
+                said = c37_binding_problems(root, fixture_claims, {"runs": runs})
+                if len(said) != 1 or not said[0].startswith(f"{fixture_run['id']} binds {name}, ") or wanted not in said[0]:
+                    problems.append(f"the C37 binding guard says {said} of two entries of a run, {[run['id'] for run in runs]}, "
+                                    f"where {fixture_run['id']}'s own list {wanted.replace('it', name)}")
+        own.write_text(listed, encoding="utf-8", newline="\n")
         lists = root / "spec" / "intent" / "dump-defects.json"
         lists.write_text(json.dumps({"defects": [{"kernel": "kernel2", "name": "j2"}]}), encoding="utf-8")
         if not any("changes kernel2/other.js" in p for p in c37_binding_problems(root, fixture_claims, {"runs": [fixture_run]})):
@@ -17907,7 +17963,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     """The host-check judge (tools/run_check_cases.py) judges only an answer the host completed with exit 0 (issue 41).
     A host that exited other than 0 after printing a valid refusal, could not start or ran out of time, printed no
     JSON object, or left records that cannot be read is unfinished, never a match or a mismatch. A completed wrong
-    answer is a mismatch named in `rejected` by its label and content digest. Only the ten curated preflight refusals
+    answer is a mismatch named in `rejected` by its label and content digest. Only the curated preflight refusals
     may leave no transcript and no process id. Every host is a stand-in: no process is started, probed or signalled.
     The stand-in also answers the judge before issue 41, which started the host through Popen and a pipe."""
 
@@ -18014,9 +18070,9 @@ class CheckHostJudgeTests(unittest.TestCase):
                 ("deep-line-complete", "too-deep"), ("deep-line-cut-short", "malformed"),
                 ("deep-line-after-a-fraction", "not-an-integer"), ("deep-line-before-a-repeated-key", "duplicate-key")):
             self.assertEqual(by_mode[mode], reason)
-        self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
+        self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 9 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
-        # The judge's own preflight is read from the curated case alone, and names exactly these ten.
+        # The judge's own preflight is read from the curated case alone, and names exactly these.
         self.assertEqual([i for i, c in enumerate(cases) if run_check_cases.preflight(c)], pre)
         self.assertFalse(run_check_cases.preflight(dict(cases[pre[0]], outcome="verdict")))
         self.assertFalse(run_check_cases.preflight(dict(cases[pre[0]], runs=1)))
@@ -18044,9 +18100,11 @@ class CheckHostJudgeTests(unittest.TestCase):
                 self.assertIn(f"{judge}: {self.label(case)}", [entry.get("witness") for entry in defects])
 
     def test_valid_refusals_with_exit_0_match_and_the_report_is_typed(self):
-        code, summary, lines, _, destructive = self.judge(self.only_preflight())
-        self.assertEqual((code, summary), (0, {"cases": 10, "judged": 10, "skipped": 0, "matched": 10,
-                                               "all_matched": True, "unfinished": 0, "rejected": []}))
+        cases = self.only_preflight()
+        code, summary, lines, _, destructive = self.judge(cases)
+        self.assertEqual((code, summary), (0, {"cases": len(cases), "judged": len(cases), "skipped": 0,
+                                               "matched": len(cases), "all_matched": True, "unfinished": 0,
+                                               "rejected": []}))
         self.assertEqual(lines, [f"match    {self.label(c)}" for c in self.only_preflight()])
         self.assertEqual(destructive, [])
 
@@ -18054,9 +18112,10 @@ class CheckHostJudgeTests(unittest.TestCase):
         # The red of issue 41 here: a valid refusal printed by a host that exited 1 was a match.
         for exit_code in (1, 2, -9, 0xC0000005):
             with self.subTest(exit_code=exit_code):
-                code, summary, lines, _, _ = self.judge(self.only_preflight(), {0: {"code": exit_code}})
+                cases = self.only_preflight()
+                code, summary, lines, _, _ = self.judge(cases, {0: {"code": exit_code}})
                 self.assertEqual((code, summary.get("unfinished"), summary.get("rejected"), summary.get("matched")),
-                                 (2, 1, [], 9))
+                                 (2, 1, [], len(cases) - 1))
                 self.assertTrue(lines[0].startswith("UNFINISHED "))
 
     def test_exit_0_without_a_json_object_naming_an_outcome_is_unfinished(self):
@@ -18073,7 +18132,7 @@ class CheckHostJudgeTests(unittest.TestCase):
             with self.subTest(answer=answer):
                 code, summary, lines, _, _ = self.judge(cases, {0: {"stdout": json.dumps(answer).encode("utf-8")}})
                 self.assertEqual((code, summary.get("unfinished"), summary.get("rejected"), summary.get("matched")),
-                                 (1, 0, [self.label(cases[0])], 9))
+                                 (1, 0, [self.label(cases[0])], len(cases) - 1))
                 self.assertTrue(lines[0].startswith(f"MISMATCH {self.label(cases[0])}: "))
 
     def test_a_host_that_could_not_start_or_ran_out_of_time_is_unfinished(self):
@@ -18111,7 +18170,7 @@ class CheckHostJudgeTests(unittest.TestCase):
         self.assertEqual((code, summary.get("unfinished")), (1, 0))
 
     def test_the_whole_census_on_each_platform(self):
-        total = len(self.spec["cases"])
+        total, before = len(self.spec["cases"]), len(self.preflight())
         for platform, skipped in (("linux", 0), ("darwin", 0), ("win32", 3)):
             with self.subTest(platform=platform):
                 code, summary, lines, sent, destructive = self.judge(self.spec["cases"], platform=platform)
@@ -18120,7 +18179,7 @@ class CheckHostJudgeTests(unittest.TestCase):
                                  (total, judged, skipped))
                 self.assertEqual((len(sent), destructive), (judged, []))
                 self.assertEqual(summary["matched"] + summary["unfinished"] + len(summary["rejected"]), judged)
-                self.assertEqual((summary["matched"], summary["unfinished"], code), (10, judged - 10, 2))
+                self.assertEqual((summary["matched"], summary["unfinished"], code), (before, judged - before, 2))
                 self.assertEqual(sum(line.startswith("skip     ") for line in lines), skipped)
 
     def test_the_exact_text_is_given_through_private_files_not_pipes(self):
