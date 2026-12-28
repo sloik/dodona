@@ -13320,6 +13320,181 @@ def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
                 problems.append(f"tools/status.py: {name}: the short report says {said}, not {wanted}")
 
 
+# Decision 0079, rule 7: the entries made before it was built. Their worker's session is a text that names nobody.
+MADE_WITHOUT_SESSIONS = frozenset({"owner-e0bc133f5f393be6", "owner-cee9dbde280e5a13", "owner-90ee0ed2c033f31f",
+                                   "owner-a726853a6d324fc1", "owner-55c04eab28cd5360", "owner-c6110b63c7a0a877",
+                                   "observation-5a2eca08d173b044"})
+WHOSE_WORK = "### Commits whose maker is not known"
+
+
+def whose_work_problems(entries: list[dict], page: str) -> list[str]:
+    """What is wrong between the acts in the owner's ledger and the table that says whose work each of them judges."""
+    import check_docs
+    import sessions
+
+    found: list[str] = []
+    acts = {entry["body"]["ticket"]: entry["body"] for entry in entries if entry["kind"] == "act"}
+    order = list(acts)
+    said: dict[str, list[str]] = {ticket: [] for ticket in acts}
+    for cells in check_docs.table_rows(page, WHOSE_WORK):
+        row = re.fullmatch(r"`([^`]+)`(?: to `([^`]+)` \((\d+)\))?", cells[0])
+        if row is None or len(cells) != 3:
+            found.append(f"a row cannot be read: {' | '.join(cells)}")
+            continue
+        first, last = row[1], row[2] or row[1]
+        if first not in acts or last not in acts:
+            found.append(f"a row names {first if first not in acts else last}, which the ledger does not hold")
+            continue
+        covered = order[order.index(first):order.index(last) + 1]
+        for ticket in covered:
+            said[ticket].append(cells[2])
+        if len(covered) != int(row[3] or 1):
+            found.append(f"the row from {first} counts {row[3] or 1} entries, and it covers {len(covered)}")
+        if len({(act["kind"], act["lineage"]["intent"], str(act.get("worker"))) for act in map(acts.get, covered)} | {
+                (acts[first]["kind"], cells[1], str(acts[first].get("worker")))}) != 1:
+            found.append(f"the row from {first} covers entries of another kind, intent or worker")
+    for ticket, act in acts.items():
+        worker, shown = act.get("worker", {}).get("session", ""), said[ticket]
+        if worker == "":
+            if shown:
+                found.append(f"{ticket} names nobody whose work it judges, so it needs no row")
+        elif worker == "not-recorded":
+            if ticket not in MADE_WITHOUT_SESSIONS:
+                found.append(f"{ticket} says `not-recorded` where the sessions stand that did the work (decision 0079)")
+            elif shown != ["not recorded"]:
+                found.append(f"{ticket} needs one row that says `not recorded`, and has {shown}")
+        elif (names := sessions.listed(worker)) is None:
+            found.append(f"{ticket} says {worker!r} where the sessions stand that did the work, and that is no list of sessions")
+        else:
+            by = act["actor"]["session"]
+            several = sessions.listed(by, "reviewers:") or [] if act["kind"] == "confirm-baseline" else []
+            judges = [by] if sessions.is_name(by) else several if len(several) > 1 else []
+            if not judges:
+                found.append(f"{ticket} is by {by!r}, which is neither a session nor the list of a confirmation's reviewers")
+            if own := sorted(set(judges) & set(names)):
+                found.append(f"{ticket} is by {own[0]}, which did some of the work it judges")
+            if len(shown) != 1 or not re.fullmatch(r"\d+", shown[0], re.ASCII):
+                found.append(f"{ticket} needs one row with the number of commits whose maker is not known, and has {shown}")
+    return found
+
+
+def gap_every_entry_says_whose_work_it_judges() -> None:
+    """A confirmation's worker had the session `not-recorded`. To a kernel that is a name unlike the reviewers', so it graded the
+    entry `helper` (issue 469). Decision 0079 puts the sessions there that are known to have done the work, and the number of
+    commits whose maker nobody knows into a table, because a kernel shows neither the gap nor a reviewer among the workers."""
+    import ledger
+
+    entries = ledger.read(ROOT / "records/owner.ledger")["entries"]
+    problems.extend(f"records/README.md, {WHOSE_WORK!r}: {problem}"
+                    for problem in whose_work_problems(entries, (ROOT / "records/README.md").read_text(encoding="utf-8")))
+
+    def act(ticket: str, worker: str = "workers:a+b", actor: str = "reviewers:c+d", kind: str = "confirm-baseline") -> dict:
+        return {"kind": "act", "body": {"ticket": ticket, "kind": kind, "lineage": {"intent": "0001", "kind": kind},
+                                        "actor": {"id": "o", "session": actor}, "worker": {"id": "w", "session": worker}}}
+
+    def found_in(acts: list[dict], rows: list[str]) -> list[str]:
+        return whose_work_problems(acts, f"\n{WHOSE_WORK}\n\n| Entries | Intent | Commits |\n|---|---|---|\n" + "\n".join(rows) + "\n")
+
+    matches = [act(f"match-{number}", actor="d", kind="match-check") for number in (1, 2)]
+    sound, old = [act("owner-1"), *matches, act("owner-2", "")], max(MADE_WITHOUT_SESSIONS)
+    one, two, former = "| `owner-1` | 0001 | 3 |", "| `match-1` to `match-2` (2) | 0001 | 0 |", f"| `{old}` | 0001 | not recorded |"
+    if refused := found_in([*sound, act(old, "not-recorded")], [one, two, former]):
+        problems.append(f"the check of whose work each entry judges refuses sound entries: {refused}")
+    for what, reason, acts, rows in (
+            ("a new entry with the old text", "says `not-recorded`", [act("owner-1", "not-recorded"), *matches], ["| `owner-1` | 0001 | not recorded |", two]),
+            ("an old entry without its row", "one row that says", [*sound, act(old, "not-recorded")], [one, two]),
+            ("an old entry with a number", "one row that says", [*sound, act(old, "not-recorded")], [one, two, f"| `{old}` | 0001 | 0 |"]),
+            ("a word where sessions stand", "no list of sessions", [act("owner-1", "unknown"), *matches], [one, two]),
+            ("a word in the list of sessions", "no list of sessions", [act("owner-1", "workers:a+unknown"), *matches], [one, two]),
+            ("a list without a session", "no list of sessions", [act("owner-1", "workers:"), *matches], [one, two]),
+            ("a session named twice", "no list of sessions", [act("owner-1", "workers:a+a"), *matches], [one, two]),
+            ("a name that begins like a list", "no list of sessions", [act("owner-1", "workers:a+reviewers:b"), *matches], [one, two]),
+            ("a judge that is no session", "neither a session nor", [act("owner-1", actor="reviewers:c+d "), *matches], [one, two]),
+            ("two judges without the word for them", "neither a session nor", [act("owner-1", actor="c+d"), *matches], [one, two]),
+            ("a list of one reviewer", "neither a session nor", [act("owner-1", actor="reviewers:c"), *matches], [one, two]),
+            ("one reviewer named twice", "neither a session nor", [act("owner-1", actor="reviewers:c+c"), *matches], [one, two]),
+            ("a match checked by a list", "neither a session nor", [act("owner-1", actor="reviewers:c+d", kind="match-check")], [one]),
+            ("a reviewer among the workers", "is by c", [act("owner-1", "workers:a+c"), *matches], [one, two]),
+            ("a checks reviewer alone among the workers", "is by b", [act("owner-1", actor="b", kind="match-check")], [one]),
+            ("an entry without a row", "owner-1 needs one row", sound, [two]),
+            ("an entry with two rows", "owner-1 needs one row", sound, [one, one, two]),
+            ("a row that gives no number", "owner-1 needs one row", sound, ["| `owner-1` | 0001 | a few |", two]),
+            ("a row for an entry that names nobody", "needs no row", sound, [one, two, "| `owner-2` | 0001 | 0 |"]),
+            ("a row for another intent", "of another kind", sound, [one.replace("0001", "0002"), two]),
+            ("a row over two kinds of entries", "of another kind", sound, ["| `owner-1` to `match-2` (3) | 0001 | 3 |"]),
+            ("a row that counts wrong", "and it covers 2", sound, [one, two.replace("(2)", "(3)")]),
+            ("a row for no entry", "does not hold", sound, [one, two, "| `owner-3` | 0001 | 0 |"]),
+            ("a row nobody can read", "cannot be read", sound, [one, two, "| owner-3 | 0001 | 0 |"])):
+        noticed = found_in(acts, rows)
+        if len(noticed) != 1 or reason not in noticed[0]:
+            problems.append(f"the check of whose work each entry judges answers {noticed} to {what}")
+
+
+def gap_the_update_bot_names_itself_in_its_commits() -> None:
+    """Decision 0079 refuses a commit that changes a file and names no session. Renovate's commits named none, and nobody can add a line to
+    them without rewriting them. So that required check would have stopped every update it proposes."""
+    import sessions
+
+    line = "Session: renovate"
+    starts = sessions.starts_of((ROOT / sessions.CONFIGURATION).read_text(encoding="utf-8"))
+    if sessions.named_in(f"Update a dependency\n\n{line}", starts) != ["renovate"]:
+        problems.append(f"the reader of decision 0079 finds no session named renovate in a commit with the line {line!r}")
+
+    def bodies(value) -> list:
+        """What the configuration, or a rule in it for some packages, puts under the title of a commit."""
+        inside = value.values() if isinstance(value, dict) else value if isinstance(value, list) else []
+        return ([value["commitBody"]] if isinstance(value, dict) and "commitBody" in value else []) + [body for each in inside for body in bodies(each)]
+
+    def wrong(settings: dict) -> str | None:
+        if "commitBody" not in settings:
+            return "says nothing that goes into every commit (`commitBody`)"
+        for body in bodies(settings):
+            if body != line:  # Renovate reads it as a template, so a condition in it can drop the line from some commits
+                return f"puts {body!r} into a commit. Only {line!r} alone is sure to name the bot in each of them"
+        return None
+
+    own = json.loads((ROOT / "renovate.json").read_text(encoding="utf-8"))
+    if problem := wrong(own):
+        problems.append(f"renovate.json {problem}: decision 0079 asks each commit for its session")
+    good = {"commitBody": line}
+    if problem := wrong({**good, "packageRules": [good]}):
+        problems.append(f"the check of the update bot's commits refuses a sound configuration: it {problem}")
+    for what, settings in {"no line": {}, "a line only for some packages": {"packageRules": [good]}, "a word where a name belongs": {"commitBody": "Session: unknown"},
+                           "a label that nobody reads": {"commitBody": "Made by: renovate"}, "no name for some packages": {**good, "packageRules": [{"commitBody": ""}]},
+                           "a name for some versions only": {"commitBody": f"{{{{#if isMajor}}}}\n{line}\n{{{{/if}}}}"}, "the name of another bot": {"commitBody": "Session: a-bot"}}.items():
+        if wrong(settings) is None:
+            problems.append(f"the check of the update bot's commits accepts {what}")
+
+
+def gap_a_tool_that_a_workflow_takes_alone_runs_alone() -> None:
+    """The metrics job takes tools/check_docs.py out of `main` and starts it where nothing else of this repository is. An import of
+    another tool passes every check of the change that adds it, and stops that required job for every change after it."""
+    pinned_workflow_reader()
+    reader = pathlib.Path(sys.modules["ruamel.yaml"].__file__).parents[2]  # where the pinned wheel is unpacked
+    start = "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name='__main__')"
+    used = {"tools/check_docs.py": ["jobs", "--repo", str(ROOT), "--head", "HEAD", "--own", ".github/workflows/metrics.yml", "--name", "metrics-main-checker"]}
+
+    def fails(tool: str, source: str) -> str | None:
+        with tempfile.TemporaryDirectory(prefix="dodona-alone-") as work:
+            alone = pathlib.Path(work, pathlib.PurePosixPath(tool).name)
+            alone.write_text(source, encoding="utf-8")
+            done = subprocess.run([sys.executable, "-I", "-c", start, str(reader), str(alone), *used.get(tool, ["--help"])], capture_output=True, cwd=work,
+                                  timeout=120, env={name: value for name, value in os.environ.items() if name != "GITHUB_STEP_SUMMARY"})
+        return (done.stderr or done.stdout).decode("utf-8", "replace").strip().split("\n")[-1] if done.returncode else None
+
+    taken = {tool for path in sorted((ROOT / ".github/workflows").glob("*.yml"))
+             for tool in re.findall(r'git show "\$\w+:([\w/.-]+\.py)" >', path.read_text(encoding="utf-8"))}
+    if not taken >= {"tools/check_docs.py", "tools/metrics.py"}:
+        problems.append(f".github/workflows/metrics.yml: the tools it takes out of main are not recognised: {sorted(taken)}")
+    for tool in sorted(taken):
+        source = (ROOT / tool).read_text(encoding="utf-8")
+        if said := fails(tool, source):
+            problems.append(f"{tool}: a workflow starts it with nothing else of this repository beside it, and there it ends with: {said}")
+        planted = source.replace("\nimport argparse\n", "\nimport argparse\nimport ledger\n", 1)
+        if "No module named 'ledger'" not in (fails(tool, planted) or ""):
+            problems.append(f"the check that {tool} runs alone does not notice an import of another tool")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_readme_kit_counts_can_change_separately,
               gap_documents_give_a_decisions_present_status,
@@ -13485,7 +13660,9 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_the_short_report_says_why_a_project_is_not_passed,
               gap_a_changed_status_rule_is_listed,
               gap_the_first_run_page_explains_every_word_of_a_report,
-              gap_every_gap_check_has_a_control]
+              gap_every_gap_check_has_a_control,
+              gap_every_entry_says_whose_work_it_judges, gap_the_update_bot_names_itself_in_its_commits,
+              gap_a_tool_that_a_workflow_takes_alone_runs_alone]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
@@ -18998,20 +19175,21 @@ class ObservationReportTests(unittest.TestCase):
 
     LINKS = ["https://example.org/issues/274#trial", "https://example.org/issues/274#fixture"]
 
-    def observe(self, criterion: str, reports, intent: str = "0003"):
+    def observe(self, criterion: str, reports, intent: str = "0003", worked: str = "workers:session-builder", observer: str = "s"):
         """Record an observation as at a terminal, with a kernel that says yes. Gives the calls to it and what was printed."""
         import confirm
         head = "sha256:" + "1" * 64
-        person = {"id": "a", "session": "s"}
+        person = {"id": "a", "session": observer}
         with tempfile.TemporaryDirectory() as work:
             root = pathlib.Path(work).resolve()
             (root / "owner.ledger").touch()
             (root / "request.json").write_text(json.dumps({"root": str(root), "owner_ledger": "owner.ledger", "as_of": 9}), encoding="utf-8")
-            (root / "observed.json").write_text(json.dumps({"criterion": criterion, "observed_at": 5, "actor": person, "worker": person}), encoding="utf-8")
+            (root / "observed.json").write_text(json.dumps({"criterion": criterion, "observed_at": 5, "actor": person,
+                                                              "worker": {"id": "b", "session": worked}}), encoding="utf-8")
             args = argparse.Namespace(native_request=root / "request.json", observation=root / "observed.json", as_of=None, kernel=["kernel"],
-                                      intent=intent, reports=reports)
+                                      intent=intent, reports=reports, makers=None)
             told = io.StringIO()
-            with patch.object(confirm, "delivery_ledger_head", return_value=head), \
+            with patch.object(confirm, "delivery_ledger_head", return_value=head), patch.object(confirm.known, "read", side_effect=observed_history), \
                     patch.object(confirm, "preview_observation", side_effect=lambda *_: ({"kind": "act", "body": {}}, {"owner": "o"})), \
                     patch.object(confirm.host, "kernel", return_value={"appended": head}) as kernel, \
                     patch("builtins.input", return_value=f"{intent}/{criterion}") as asked, contextlib.redirect_stdout(told):
@@ -19036,6 +19214,36 @@ class ObservationReportTests(unittest.TestCase):
 
     def test_another_criterion_is_observed_without_reports(self):
         self.assertEqual(self.observe("4", None, "0001")[:3], (0, 1, 1))
+
+    def test_work_that_no_rule_names_is_still_that_of_listed_sessions(self):
+        self.assertEqual(self.observe("6", None, "0001", worked="workers:s-1+s-2")[:3], (0, 1, 1))
+        for worked, why in (("s-1", "must list the sessions"), ("workers:", "must list the sessions"), ("workers:s-1+s-1", "must list the sessions"),
+                            ("workers:s-1+unknown", "must list the sessions"), ("workers:s-1+reviewers:s", "must list the sessions"),
+                            ("workers:s-1+s", "s did some of the work")):
+            with self.subTest(worked=worked):
+                ended, appended, asked, _ = self.observe("6", None, "0001", worked=worked)
+                self.assertIn(why, str(ended))
+                self.assertEqual((appended, asked), (0, 0))
+
+    def test_the_worker_is_every_session_known_to_have_done_the_work(self):
+        for worked, why in (("not-recorded", "names no session"), ("s-1", "workers:session-builder"), ("workers:session-builder+s-1", "must name every session")):
+            with self.subTest(worked=worked):
+                ended, appended, asked, _ = self.observe("3", self.LINKS, worked=worked)
+                self.assertIn(why, str(ended))
+                self.assertEqual((appended, asked), (0, 0))
+
+    def test_a_session_that_did_the_work_does_not_observe_it(self):
+        ended, appended, asked, _ = self.observe("3", self.LINKS, observer="session-builder")
+        self.assertIn("session-builder changed this repository", str(ended))
+        self.assertEqual((appended, asked), (0, 0))
+
+    def test_an_observer_is_one_session(self):
+        for observer in ("reviewers:s", "workers:s", "s ", "s+s-3", "unknown"):
+            for criterion, reports, intent in (("3", self.LINKS, "0003"), ("6", None, "0001")):
+                with self.subTest(observer=observer, criterion=criterion):
+                    ended, appended, asked, _ = self.observe(criterion, reports, intent, observer=observer)
+                    self.assertIn("names no session", str(ended))
+                    self.assertEqual((appended, asked), (0, 0))
 
     def test_the_command_line_takes_reports_with_an_observation(self):
         import confirm
@@ -19100,7 +19308,7 @@ class TrialObservationTests(unittest.TestCase):
         case = json.loads((ROOT / "conformance/kernel/status/a_timely_helper_observation_closes_a_dated_gate.json").read_text(encoding="utf-8"))
         return [case["steps"][0]["do"]["append"], {"kind": "act", "body": agreed}, {"kind": "delivery", "body": handed_over}]
 
-    def observe(self, *, intent="0003", criterion="3", reports=None, session="trial-7", history=HISTORY, check_only=False, floor="helper", times=1, shown_due=0,
+    def observe(self, *, intent="0003", criterion="3", reports=None, session="trial-7", history=HISTORY, check_only=False, floor="helper", times=1, shown_due=0, heads=None,
                 clock=POSTED + 60, trial=(), **changed):
         """Record an observation, and give how it ended, the requests to write it, and what was printed. The ledger holds what was asked to be written, once."""
         import confirm
@@ -19147,10 +19355,11 @@ class TrialObservationTests(unittest.TestCase):
                 return self.real(self.KERNEL, verb, payload)
 
             args = argparse.Namespace(intent=intent, trace=root / "trace", observation=root / "observed.json", kernel=["kernel"], check_only=check_only,
-                                      reports=[self.TRIAL, self.OTHER] if reports is None else reports)
+                                      reports=[self.TRIAL, self.OTHER] if reports is None else reports, makers=None)
             told = io.StringIO()
-            with patch.object(confirm, "ROOT", root), patch.object(confirm, "rebuild_trace", side_effect=rebuilt), \
-                    patch.object(confirm, "git_head", return_value="c" * 40), patch.object(confirm, "history_of", return_value=history), \
+            with patch.object(confirm, "ROOT", root), patch.object(confirm.known, "read", side_effect=observed_history), \
+                    patch.object(confirm, "rebuild_trace", side_effect=rebuilt), \
+                    patch.object(confirm, "git_head", return_value="c" * 40, side_effect=heads), patch.object(confirm, "history_of", return_value=history), \
                     patch.object(confirm.host, "kernel", side_effect=kernel), contextlib.redirect_stdout(told):
                 for _ in range(times):
                     try:
@@ -19169,6 +19378,8 @@ class TrialObservationTests(unittest.TestCase):
         self.assertEqual(appended, [])
 
     def test_the_trial_session_records_it_at_the_time_its_report_was_posted(self):
+        import confirm
+
         ended, (written,), told = self.observe()
         self.assertEqual(ended, 0)
         body = written["body"]
@@ -19179,6 +19390,12 @@ class TrialObservationTests(unittest.TestCase):
         for link in (self.TRIAL, self.OTHER):
             self.assertEqual((told.count(f'"report": "{link}"'), told.count(f": {link}\n")), (1, 1))  # in what is reviewed, and in what the committing change must link
         self.assertIn(f"opens {self.TRIAL}, compares the time it was posted with 2026-12-25T14:30:00Z", told)
+        self.assertIn(confirm.COMMITTED_BY_ANOTHER, told.split("Recorded")[1])
+
+    def test_nothing_is_recorded_if_the_checkout_moved_after_or_before_the_work_was_looked_up(self):
+        for seen in (["c" * 40, "e" * 40], ["e" * 40, "c" * 40]):
+            with self.subTest(seen=seen):
+                self.refused("this checkout moved off the traced commit during review", heads=iter(seen))
 
     def test_check_only_records_nothing(self):
         ended, appended, told = self.observe(check_only=True)
@@ -19244,6 +19461,12 @@ class TrialObservationTests(unittest.TestCase):
                 with self.assertRaisesRegex(confirm.DeliveryRefused, "a part of the history"):
                     confirm.history_of(head)
 
+    def test_the_observation_names_who_did_the_work_and_none_of_them_makes_it(self):
+        _, (written,), told = self.observe()
+        self.assertEqual(written["body"]["worker"]["session"], "workers:session-builder")
+        self.assertIn(f"| `{written['body']['ticket']}` | 0003 | 0 |", told)
+        self.refused("changed this repository", session="session-builder")
+
     def test_the_time_is_the_reports_and_falls_after_the_delivery(self):
         self.refused("before the delivery", posted_at="2026-12-19T00:00:00Z")
         for posted_at in ("2026-12-25 14:30:00", "2026-12-25T14:30:00+01:00", "2026-12-25T14:3:00Z", "2026-02-30T00:00:00Z", 1_798_209_000, None):
@@ -19301,6 +19524,173 @@ class TrialObservationTests(unittest.TestCase):
                         contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                     confirm.main()
             self.assertEqual(record.call_count, 1)
+
+
+class KnownSessionsTests(unittest.TestCase):
+    """Which sessions did the work an act judges is read from what each commit changed itself and from its message
+    (decision 0079). The history here holds a rename, a merge that git made alone and one that somebody resolved."""
+
+    CONFIGURATION = '[[names]]\nline = "Harness-Session"\nbefore = "https://h.example/code/"\n\n[[names]]\nline = "Session"\nbefore = ""\n'
+    WORDS = [f"word {number}" for number in range(12)]
+
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.root = root = pathlib.Path(folder.name).resolve()
+        cls.made: dict[str, str] = {}
+        words = list(cls.WORDS)
+
+        def git(*command: str, fails: bool = False) -> str:
+            done = subprocess.run(["git", "-C", str(root), "-c", "user.name=a", "-c", "user.email=a@example.org", "-c", "commit.gpgsign=false",
+                                   "-c", "core.autocrlf=false", "-c", "merge.conflictStyle=merge", *command], capture_output=True, text=True, timeout=60)
+            if done.returncode and not fails:
+                raise AssertionError(done.stderr)
+            return done.stdout.strip()
+
+        def write(name: str, *, line: int | None = None, word: str = "") -> None:
+            if line is not None:
+                words[line] = word
+            (root / name).parent.mkdir(exist_ok=True)
+            (root / name).write_bytes(("\n".join(words) + "\n").encode())
+
+        def commit(label: str, *said: str) -> None:
+            git("add", "-A")
+            git("commit", "-q", "--allow-empty", "-m", "\n".join([label, "", *said]))
+            cls.made[label] = git("rev-parse", "HEAD")
+
+        cls.git = staticmethod(git)
+        git("init", "-q", "-b", "line")
+        write("records/sessions.toml")
+        (root / "records/sessions.toml").write_text(cls.CONFIGURATION, encoding="utf-8")
+        write("intents/0001-one.md")
+        commit("first", "Harness-Session: https://h.example/code/session_a")
+        (root / "a.txt").write_text("a\n", encoding="utf-8")
+        commit("elsewhere")
+        write("intents/0001-one.md", line=5, word="five")
+        commit("two sittings", "Harness-Session: https://h.example/code/session_b", "Session: sitting-7")
+        git("checkout", "-q", "-b", "side")
+        write("intents/0001-one.md", line=11, word="eleven")
+        commit("side")
+        git("checkout", "-q", "line")
+        words[:] = (root / "intents/0001-one.md").read_text(encoding="utf-8").split("\n")[:-1]
+        write("intents/0001-one.md", line=0, word="zero")
+        commit("start", "Session: sitting-8")
+        git("merge", "-q", "--no-ff", "-m", "made by git", "side")
+        cls.made["made by git"] = git("rev-parse", "HEAD")
+        git("mv", "intents/0001-one.md", "intents/0001-first.md")
+        commit("renamed", "Session: sitting-9")
+        words[:] = (root / "intents/0001-first.md").read_text(encoding="utf-8").split("\n")[:-1]
+        git("checkout", "-q", "-b", "clash")
+        write("intents/0001-first.md", line=5, word="V")
+        commit("clash", "Session: sitting-10")
+        git("checkout", "-q", "line")
+        write("intents/0001-first.md", line=5, word="5")
+        commit("other", "Session: sitting-8")
+        git("merge", "-q", "--no-ff", "-m", "x", "clash", fails=True)
+        write("intents/0001-first.md", line=5, word="five of five")
+        commit("resolved", "Session: sitting-11")
+
+    def history(self, answers=None, *, commit="HEAD"):
+        import sessions
+
+        return sessions.read(self.root, commit, answers)
+
+    def refused(self, why: str, act) -> str:
+        import sessions
+
+        with self.assertRaises(sessions.Unusable) as stopped:
+            act()
+        self.assertIn(why, str(stopped.exception))
+        return str(stopped.exception)
+
+    def test_every_session_that_changed_a_file_is_known_and_a_merge_that_git_made_is_nobodys_work(self):
+        work = self.history({self.made["side"]: "unknown"}).work(["intents/0001-first.md"])
+        self.assertEqual(set(work.commits), {self.made[label] for label in ("first", "two sittings", "side", "start", "renamed", "clash", "other", "resolved")})
+        self.assertEqual(set(work.sessions), {"session_a", "session_b", "sitting-7", "sitting-8", "sitting-9", "sitting-10", "sitting-11"})
+        self.assertEqual((work.sessions[:3], work.sessions[-1]), (("session_a", "session_b", "sitting-7"), "sitting-11"))  # by their first commit
+        self.assertEqual(work.unknown, (self.made["side"],))
+        self.assertEqual(work.field(), "workers:" + "+".join(work.sessions))
+        before = self.history(commit=self.made["two sittings"]).work(["intents/0001-one.md"])
+        self.assertEqual(before.sessions, ("session_a", "session_b", "sitting-7"))  # nothing after the commit that is judged
+
+    def test_whoever_worked_on_the_project_is_known_from_every_branch_and_whose_work_this_is_only_from_this_history(self):
+        apart = self.git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "x\n\nSession: sitting-13\nThanks to sitting-14, who looked on")
+        self.git("update-ref", "refs/remotes/origin/apart", apart)
+        self.addCleanup(self.git, "update-ref", "-d", "refs/remotes/origin/apart")
+        early = self.history(commit=self.made["two sittings"])
+        self.assertEqual(early.work(["intents/0001-one.md"]).sessions, ("session_a", "session_b", "sitting-7"))
+        self.assertEqual({"session_a", "sitting-11", "sitting-13", "sitting-14"} - early.makers(), {"sitting-14"})  # one before, one after, one on another branch
+
+    def test_a_commit_that_names_no_session_is_asked_about(self):
+        asked = self.refused("1 of the 8 commits", lambda: self.history().work(["intents/0001-first.md"]))
+        self.assertIn(f"{self.made['side']} ", asked)
+        self.assertNotIn(self.made["elsewhere"], asked)  # it touched another file
+        self.assertIn("sitting-12", self.history({self.made["side"]: "sitting-12"}).work(["intents/0001-first.md"]).sessions)
+        self.assertEqual(self.history({"others": "unknown"}).work(["intents/0001-first.md"]).unknown, (self.made["side"],))
+        self.assertEqual(self.history({"others": "unknown"}).work(["a.txt"]).field(), "")  # nothing is known, so nothing is written
+
+    def test_an_answer_that_cannot_be_right_is_refused(self):
+        side = self.made["side"]
+        for why, answers in (("can only be `unknown`", {"others": "sitting-1"}), ("names its session itself", {self.made["first"]: "sitting-1"}),
+                             ("is no commit in", {"0" * 40: "sitting-1"}), ("is no commit in", {side[:12]: "sitting-1"}),
+                             ("one plain name", {side: "not-recorded"}), ("one plain name", {side: "a b"}), ("one plain name", {side: ""}),
+                             ("one plain name", {side: 7})):
+            with self.subTest(answers=answers):
+                self.refused(why, lambda answers=answers: self.history(answers))
+
+    def test_only_a_name_after_a_configured_label_names_a_session(self):
+        import sessions
+
+        starts = sessions.starts_of(self.CONFIGURATION)
+        for message in ("Session: ", "Session: not-recorded", "Session: unknown", " Session: s", "Session: two words", "session: s", "Their Session: s",
+                        "Harness-Session: https://other.example/code/session_a", "Harness-Session: session_a", "Session:s", "Session: reviewers:s", "Session: workers:s"):
+            with self.subTest(message=message):
+                self.assertEqual(sessions.named_in(f"A change\n\n{message}\n", starts), [])
+        self.assertEqual(sessions.named_in("A\n\nSession: b\nHarness-Session: https://h.example/code/a \nSession: b\n", starts), ["b", "a"])
+
+    def test_a_folder_is_everything_below_it_and_a_path_nobody_made_is_refused(self):
+        work = self.history({"others": "unknown"}).work(["records/", "a.txt"])
+        self.assertEqual((work.commits, work.sessions), ((self.made["first"], self.made["elsewhere"]), ("session_a",)))
+        self.refused("no commit in this history", lambda: self.history().work(["intents/0002-two.md"]))
+        self.refused("no commit in this history", lambda: self.history(commit=self.made["first"]).work(["a.txt"]))
+
+    def test_every_commit_that_changes_a_file_must_name_a_session_once_the_configuration_is_there(self):
+        import sessions
+
+        def unnamed(head: str, base: str = self.made["first"]) -> set[str]:
+            return {each.ident for each in sessions.unnamed(self.root, base, head, sessions.starts_of(self.CONFIGURATION))}
+
+        def made(tree: str, *parents: str, said: str = "x") -> str:
+            return self.git("commit-tree", tree, *(part for parent in parents for part in ("-p", parent)), "-m", said)
+
+        whole, without = self.git("rev-parse", "HEAD^{tree}"), self.git("rev-parse", "HEAD:intents")  # the second lacks the configuration
+        known = {self.made["elsewhere"], self.made["side"]}
+        self.assertEqual(unnamed("HEAD"), known)  # and not the merge that git made alone
+        self.assertEqual(unnamed("HEAD", self.made["two sittings"]), {self.made["side"]})  # only what the change adds
+        self.assertEqual(unnamed(made(whole, "HEAD")), known)  # a commit that changes nothing
+        gone = made(without, "HEAD")
+        self.assertEqual(unnamed(gone), known | {gone})
+        after = made(whole, gone)
+        self.assertEqual(unnamed(after), known | {gone, after})  # taking the configuration away for a while excuses nobody
+        older = made(without)  # it does not follow the commit that brought the configuration
+        self.assertEqual(unnamed(made(whole, "HEAD", older, said="x\n\nSession: sitting-12")), known)
+
+    def test_a_checkout_without_the_whole_history_cannot_say_who_did_the_work(self):
+        shallow = self.root / ".git/shallow"
+        shallow.write_bytes(self.made["renamed"].encode("ascii") + b"\n")
+        self.addCleanup(shallow.unlink)
+        self.refused("a part of the history", self.history)
+
+    def test_a_configuration_that_names_no_line_is_refused(self):
+        import sessions
+
+        for text in ("", "names = []\n", "[[names]]\nline = 'Session'\n", "[[names]]\nline = 'A b'\nbefore = ''\n", "[[names]]\nline = 'S'\nbefore = 1\n",
+                     self.CONFIGURATION + "more = 1\n", "more = 1\n" + self.CONFIGURATION, "names = 1", "["):
+            with self.subTest(text=text):
+                self.refused("records/sessions.toml", lambda text=text: sessions.starts_of(text))
+        starts = sessions.starts_of((ROOT / sessions.CONFIGURATION).read_text(encoding="utf-8"))  # this project's own
+        self.assertEqual(sessions.named_in("A\n\nSession: evening-7\n", starts), ["evening-7"])
 
 
 class TraceDeliveryTests(unittest.TestCase):
@@ -19586,7 +19976,7 @@ class TraceConfirmationTests(unittest.TestCase):
             self.assertFalse(self.ledger.exists())
 
     def test_planted_defect_a_record_that_drops_the_reviewer_sessions_is_refused(self):
-        dropped = lambda intent_id, intent, baseline, identity=None: self.original_record(intent_id, intent, baseline, None)
+        dropped = lambda intent_id, intent, baseline, worked, identity=None: self.original_record(intent_id, intent, baseline, worked)
         self.original_record = self.confirm.record
         with patch.object(self.confirm, "record", side_effect=dropped):
             code, output, calls = self.run_reviewed()
@@ -19757,13 +20147,14 @@ class TraceConfirmationTests(unittest.TestCase):
         self.assertIn("the owner ledger changed during review", output)
 
     def test_trace_confirmation_refuses_a_checkout_moved_during_review(self):
-        heads = iter([self.commit, "e" * 40])
-        with patch.object(self.confirm, "git_head", side_effect=lambda: next(heads)):
-            self.head_patch = True
-            code, output, calls = self.run_trace(["0001"], [self.view, self.view])
-        self.assertEqual(code, 1, output)
-        self.assertIn("this checkout moved off the traced commit during review", output)
-        self.assertFalse(self.ledger.exists())
+        self.head_patch = True
+        for seen in ([self.commit, self.commit, "e" * 40], ["e" * 40, self.commit, self.commit]):  # after, or before, the work was looked up
+            heads = iter(seen)
+            with self.subTest(seen=seen), patch.object(self.confirm, "git_head", side_effect=lambda: next(heads)):
+                code, output, calls = self.run_trace(["0001"], [self.view, self.view])
+                self.assertEqual(code, 1, output)
+                self.assertIn("this checkout moved off the traced commit during review", output)
+                self.assertFalse(self.ledger.exists())
 
     def test_trace_refuses_other_modes_beside_it(self):
         for extra in (["--native-request", "r.json"], ["--as-of", "1"], ["--policy-ref", "main"],
@@ -20122,8 +20513,41 @@ class MatchActTests(unittest.TestCase):
                          "2": {"gate": "soft", "words": "two", "checked_by": [self.THREE[1]]}}
         self.policy = {"min_hard_gates": 1, "required": ["0001"], "trusted_writers": [], "attestors": {}, "makes": [],
                        "floors": {"confirm-baseline": "helper", "match-check": "self"}}
+        self.history = [commit_of("3", "session-a", "tests/a"), commit_of("2", "session-b", "tests/b.defects.json"), *self.history]
+        self.put_files()
         self.publish()
         self.file = self.root / "pairings.json"
+        self.heads = None  # what each look at the checked out commit gives; None: always the traced one
+
+    def put_files(self):
+        """The files the checks name: tests/a is the commit's own, tests/b.defects.json is staged with other content, and a log is a run's."""
+        import tarfile
+
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w") as tar:
+            for name, data in (("dodona.toml", b'[project]\nname = "dodona"\n'), ("intents/1.md", b"one\n"), ("tests/a", b"a\n"),
+                               ("tests/b.defects.json", b"b\n")):
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        self.archive = archive.getvalue()
+        named = {"a": b"a\n", "b": b"b, staged\n", "log": b"what a run printed\n"}
+        named = {name: "sha256:" + hashlib.sha256(data).hexdigest() for name, data in named.items()}
+        for path, data in (("out/x/tests/b.defects.json", b"b, staged\n"), ("out/x/evidence/run.log", b"what a run printed\n")):
+            (self.trace / "staged" / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.trace / "staged" / path).write_bytes(data)
+            self.inputs["files"][path] = "sha256:" + hashlib.sha256(data).hexdigest()
+        self.write_inputs()
+
+        def names(specified_by, *targets):
+            digest = self.confirm.canonical.identity
+            inputs = {"specified_by": [named[specified_by]], "targets": [named[target] for target in targets], "expect": "holds",
+                      "closure": sorted({named[name] for name in (specified_by, *targets)}), "config": digest({}),
+                      "tools": [{"name": "checker", "digest": digest("checker")}]}
+            return {"preimage": {"obligation": digest([specified_by, *targets]), "kind": "check", "inputs": inputs,
+                                 "provider": {"name": "example.checker", "version": "1.0.0", "protocol": "0.2"}}}
+
+        self.obligations = {self.ONE[1]: names("a", "a"), self.TWO[1]: names("a", "log"), self.THREE[1]: names("b", "log")}
 
     def publish(self):
         view = self.judge(self.root / "no-ledger")
@@ -20133,7 +20557,7 @@ class MatchActTests(unittest.TestCase):
         entries = self.real_kernel(self.command, "ledger-read", {"ledger": str(ledger)})["entries"] if ledger.exists() else []
         steps = [{"do": {"append": {"kind": entry["kind"], "body": entry["body"]}}} for entry in entries]
         judged = {"kind": "status", "name": "project", "self": {"writer": "ci", "platform": "p1"}, "policy": self.policy,
-                  "obligations": {}, "steps": steps or [{"do": {"set_gate": {"intent": "", "criterion": "", "to": "hard"}}}],
+                  "obligations": self.obligations, "steps": steps or [{"do": {"set_gate": {"intent": "", "criterion": "", "to": "hard"}}}],
                   "intents": {"0001": {"owner": "owner", "worker": "worker", "children": [], "criteria": self.criteria}}}
         report = self.real_kernel(self.command, "scenario", judged)["results"][-1]
         return dict(self.view, judged=judged, report=report)
@@ -20158,7 +20582,7 @@ class MatchActTests(unittest.TestCase):
                 patch.object(sys.stdin, "isatty", return_value=False), \
                 patch.object(self.confirm.status, "policy_selection", return_value=selection), \
                 patch.object(self.confirm.status, "written_criteria", return_value=self.written), \
-                patch.object(self.confirm, "git_head", return_value=self.commit), \
+                patch.object(self.confirm, "git_head", return_value=self.commit, side_effect=self.heads), \
                 patch.object(self.confirm, "on_protected_main", return_value=True), \
                 patch.object(self.confirm, "git_archive", return_value=self.archive), \
                 patch.object(self.confirm.host, "kernel", side_effect=kernel), \
@@ -20217,7 +20641,7 @@ class MatchActTests(unittest.TestCase):
         for act in acts:
             self.assertEqual((act["kind"], act["result"]), ("match-check", "agreed"))
             self.assertEqual(act["actor"], {"id": "owner", "session": "local-ChecksReviewer", "started_by": "worker"})
-            self.assertEqual(act["worker"], {"id": "worker", "session": "not-recorded"})
+            self.assertEqual(act["worker"]["id"], "worker")
         # The kernel, not this tool, says what the acts are worth: every act the intent needs is at `helper`.
         separation = self.judge(self.ledger)["report"]["intents"]["0001"]["separation"]
         self.assertEqual((separation["weakest"], separation["of"], separation["apart_or_better"]), ("helper", 4, 0))
@@ -20354,7 +20778,7 @@ class MatchActTests(unittest.TestCase):
 
     # Planted defects: the first copy writes an act the file does not list and is stopped by the kernel's own
     # reading of the copy; the second also drops that reading, and the act is written, so the reading is what stops it.
-    EVERY_PAIRING = ("for pairing in listed]", "for pairing in intent_pairings(intent)]")
+    EVERY_PAIRING = ("works[pairing].field()), works[pairing]) for pairing in listed]", "done_by.field()), done_by) for pairing in intent_pairings(intent)]")
 
     def test_planted_defect_an_act_for_a_pairing_the_file_does_not_list_is_refused(self):
         self.plant(self.EVERY_PAIRING)
@@ -20375,14 +20799,163 @@ class MatchActTests(unittest.TestCase):
         self.recorded(*self.both("local-Later"), pairings=[self.ONE])
 
 
+class KnownWorkersTests(unittest.TestCase):
+    """Decision 0079: an entry names every session known to have done the work it judges. A session that did some of it cannot judge
+    it, and a commit whose maker nobody knows is counted beside the entry. A real kernel grades and writes here."""
+
+    REVIEWERS, REPORTS = MatchActTests.REVIEWERS, MatchActTests.REPORTS
+    ONE, TWO, THREE = MatchActTests.ONE, MatchActTests.TWO, MatchActTests.THREE
+    write_inputs, setUp, publish, judge, put_files = (MatchActTests.write_inputs, MatchActTests.setUp, MatchActTests.publish,
+                                                      MatchActTests.judge, MatchActTests.put_files)
+    run_tool, both, alone, acts = MatchActTests.run_tool, MatchActTests.both, MatchActTests.alone, MatchActTests.acts
+    refused, recorded, plant = MatchActTests.refused, MatchActTests.recorded, MatchActTests.plant
+
+    def makers(self, **said):
+        path = self.root / "makers.json"
+        path.write_text(json.dumps({(ident * 40 if len(ident) == 1 else ident): maker for ident, maker in said.items()}), encoding="utf-8")
+        return ("--makers", str(path))
+
+    def worked(self):
+        return [act["worker"]["session"] for act in self.acts()]
+
+    def test_each_entry_names_the_sessions_that_did_the_work_it_judges(self):
+        output = self.recorded(*self.both(), pairings=[self.THREE, self.ONE, self.TWO])
+        of_b, of_a = "workers:session-intent+session-b", "workers:session-intent+session-a"
+        self.assertEqual(self.worked(), ["workers:session-intent", of_b, of_a, of_a])
+        separation = self.judge(self.ledger)["report"]["intents"]["0001"]["separation"]
+        self.assertEqual((separation["weakest"], separation["of"]), ("helper", 4))
+        self.assertIn("a run, and no commit, made 1 of the files that these checks name", output)
+
+    def test_the_rows_for_the_records_page_join_acts_with_one_list_and_say_how_many_makers_are_unknown(self):
+        self.history.insert(1, commit_of("4", None, "tests/a", "elsewhere"))
+        output = self.recorded(*self.both(), *self.makers(**{"4": "unknown"}), pairings=[self.ONE, self.THREE, self.TWO])
+        confirmation, first, second, third = [act["ticket"] for act in self.acts()]
+        self.assertEqual([act["target"] for act in self.acts()[1:3]], [MatchActTests.target(self, self.ONE), MatchActTests.target(self, self.TWO)])
+        for row in (f"| `{confirmation}` | 0001 | 0 |", f"| `{first}` to `{second}` (2) | 0001 | 1 |", f"| `{third}` | 0001 | 0 |"):
+            self.assertIn(row, output.split("Recorded")[1])
+
+    def test_a_session_that_commits_the_ledger_judges_nothing_afterwards_so_the_tool_says_who_commits(self):
+        for given, pairings in ((self.both(), None), (self.alone("local-ChecksReviewer"), [self.ONE])):
+            self.assertIn(self.confirm.COMMITTED_BY_ANOTHER, self.recorded(*given, pairings=pairings).split("Recorded")[1])
+        self.history.insert(0, commit_of("5", "local-ChecksReviewer", "records/owner.ledger"))
+        self.refused("local-ChecksReviewer changed this repository", *self.both(), pairings=[self.ONE])
+
+    def test_a_confirmation_and_acts_on_the_same_work_have_a_row_each(self):
+        self.history[:] = [commit_of("2", "session-intent", "tests/a"), commit_of("1", "session-intent", "intents/1.md")]
+        output = self.recorded(*self.both(), pairings=[self.ONE, self.TWO])
+        confirmation, first, second = [act["ticket"] for act in self.acts()]
+        self.assertEqual([line for line in output.split("Recorded")[1].split("\n") if line.startswith("| `")],
+                         [f"| `{confirmation}` | 0001 | 0 |", f"| `{first}` to `{second}` (2) | 0001 | 0 |"])
+
+    def test_what_is_shown_before_an_entry_is_made_says_whose_work_it_judges(self):
+        self.history.insert(0, commit_of("4", None, "intents/1.md"))
+        on_intent = {"sessions": ["session-intent"], "commits": 2, "of_unknown_makers": 1}
+        on_check = {"sessions": ["session-intent", "session-a"], "commits": 3, "of_unknown_makers": 1}
+        for pairings, judged in ((None, [on_intent]), ([self.ONE, self.TWO], [on_intent, on_check])):  # work that several entries judge is shown once
+            with self.subTest(pairings=pairings):
+                output = self.recorded(*self.both(), *self.makers(**{"4": "unknown"}), "--check-only", pairings=pairings)
+                self.assertEqual(json.JSONDecoder().raw_decode(output[output.index("{"):])[0]["work_judged"], judged)
+
+    def test_a_pairing_whose_check_the_trace_does_not_hold_is_refused_before_a_kernel_is_asked(self):
+        self.refused("a pairing does not resolve in the project", *self.both(), pairings=[self.ONE, ("1", "tests/a::another")])
+        self.assertEqual(self.verbs, [])
+
+    def test_every_commit_without_a_name_is_asked_about_at_once_and_before_a_kernel_is_asked(self):
+        self.history[:0] = [commit_of("5", None, "intents/1.md"), commit_of("4", None, "tests/a"), commit_of("6", None, "elsewhere")]
+        output = self.refused("2 of the 4 commits", *self.both(), pairings=[self.ONE])
+        self.assertEqual(self.verbs, [])
+        for ident, asked in (("5", True), ("4", True), ("6", False)):
+            self.assertEqual(ident * 40 in output, asked, ident)
+        self.assertIn("1 of the 4 commits", self.refused("name no session", *self.both(), *self.makers(**{"5": "session-e"}), pairings=[self.ONE]))
+        self.recorded(*self.both(), *self.makers(**{"5": "session-e", "4": "unknown"}), pairings=[self.ONE])
+        self.assertEqual(self.worked(), ["workers:session-intent+session-e", "workers:session-intent+session-a+session-e"])
+
+    def test_a_session_that_changed_the_repository_cannot_judge_the_work_in_it(self):
+        for worked in ("session-intent", "session-a"):  # one wrote the intent, the other only a test
+            with self.subTest(worked=worked):
+                self.refused(f"{worked} changed this repository", "--reviewers", worked, "local-Other", "--reports", *self.REPORTS)
+                self.assertEqual(self.verbs, [])
+                self.refused(f"{worked} changed this repository", *self.both(worked), pairings=[self.THREE])
+        self.history.insert(0, commit_of("4", None, "intents/1.md"))
+        self.refused("local-ChecksReviewer changed this repository", *self.both(), *self.makers(**{"4": "local-ChecksReviewer"}))
+        self.recorded(*self.both(), *self.makers(**{"4": "unknown"}))
+        self.refused("session-a changed this repository", *self.alone("session-a"), *self.makers(**{"4": "unknown"}), pairings=[self.THREE])
+
+    def test_a_session_that_worked_on_another_branch_judges_nothing_here(self):
+        known = self.confirm.known
+        with patch.object(known, "read", lambda root, commit, answers=None: known.History(self.history, answers, {"local-ChecksReviewer"})):
+            self.refused("local-ChecksReviewer changed this repository", *self.both(), pairings=[self.ONE])
+            self.assertEqual(self.verbs, [])
+            self.recorded(*self.both("local-Other"), pairings=[self.ONE])
+        self.assertEqual(self.worked(), ["workers:session-intent", "workers:session-intent+session-a"])  # it did none of this work
+
+    def test_acts_are_not_written_if_the_checkout_moved_after_or_before_the_work_was_looked_up(self):
+        for seen in ([self.commit, self.commit, "e" * 40], ["e" * 40, self.commit, self.commit]):
+            with self.subTest(seen=seen):
+                self.heads = iter(seen)
+                self.refused("this checkout moved off the traced commit during review", *self.both(), pairings=[self.ONE])
+
+    def test_a_trace_that_does_not_hold_what_its_checks_name_is_refused_in_words(self):
+        status = self.trace / "status.json"
+        whole = json.loads(status.read_text(encoding="utf-8"))
+        for change in (lambda view: view.clear(), lambda view: view.update(judged=[]), lambda view: view["judged"].pop("obligations"),
+                       lambda view: view["judged"]["obligations"][self.ONE[1]].pop("preimage"),
+                       lambda view: view["judged"]["obligations"][self.ONE[1]]["preimage"]["inputs"].pop("targets")):
+            view = copy.deepcopy(whole)
+            change(view)
+            status.write_text(json.dumps(view), encoding="utf-8")
+            with self.subTest(view=str(view)[:60]):
+                self.refused("refused: the published trace does not say which files its checks name", *self.both(), pairings=[self.ONE])
+                self.assertEqual(self.verbs, [])
+
+    def test_planted_defect_without_the_comparison_a_worker_judges_its_own_work(self):
+        self.plant(("    if own := [", "    if own := [] and ["))
+        self.recorded("--reviewers", "session-intent", "local-Other", "--reports", *self.REPORTS)
+
+    def test_work_that_no_known_session_did_is_not_judged(self):
+        self.history[:] = [commit_of("1", None, "intents/1.md")]
+        self.refused("no session is known", *self.both(), *self.makers(others="unknown"))
+        self.assertEqual(self.verbs, [])
+
+    def test_planted_defect_without_that_refusal_an_entry_names_nobody(self):
+        self.history[:] = [commit_of("1", None, "intents/1.md")]
+        self.plant(("    if not work.sessions:", "    if False:"))
+        self.recorded(*self.both(), *self.makers(others="unknown"))
+        self.assertEqual(self.worked(), [""])
+
+    def test_a_file_of_makers_is_one_object_and_goes_with_an_entry_that_judges_work(self):
+        path = self.root / "makers.json"
+        for text in ("[]", "{", '{"others": "unknown", "others": "unknown"}'):
+            path.write_text(text, encoding="utf-8")
+            with self.subTest(text=text):
+                self.refused("refused: ", *self.both(), "--makers", str(path))
+        self.refused("--makers", *self.both(), "--deliver", *self.makers(others="unknown"))
+
+    def test_what_an_observation_judges_is_there_for_every_criterion_that_rests_on_a_report(self):
+        observed = self.confirm.OBSERVED_WORK
+        self.assertEqual(set(observed), {*self.confirm.OBSERVATION_REPORTS, *self.confirm.OUTSIDE_REPORTS})
+        for key, paths in observed.items():
+            for path in paths:  # a folder ends in `/`, and the reader of the history takes it for everything below it
+                with self.subTest(key=key, path=path):
+                    self.assertTrue((ROOT / path).is_dir() if path.endswith("/") else (ROOT / path).is_file())
+
+    def test_a_person_at_a_terminal_is_shown_the_same_and_only_for_an_intent_that_is_committed(self):
+        given = types.SimpleNamespace(makers=None, intent="0001")
+        work = self.confirm.intent_work(given, "HEAD", [])
+        self.assertEqual(work.field(), "workers:session-intent")
+        self.edited = True
+        with self.assertRaisesRegex(self.confirm.DeliveryRefused, "intents/1.md differs"):
+            self.confirm.intent_work(given, "HEAD", [])
+
+
 class AttemptListTests(unittest.TestCase):
     """Decision 0069: the first valid review for a role stands, for each criterion as written. The list of attempts
     goes through the whole command here, with a real kernel writing the confirmation."""
 
     REVIEWERS, REPORTS = MatchActTests.REVIEWERS, MatchActTests.REPORTS
     ONE, TWO, THREE = MatchActTests.ONE, MatchActTests.TWO, MatchActTests.THREE
-    write_inputs, setUp, publish, judge = (MatchActTests.write_inputs, MatchActTests.setUp, MatchActTests.publish,
-                                           MatchActTests.judge)
+    write_inputs, setUp, publish, judge, put_files = (MatchActTests.write_inputs, MatchActTests.setUp, MatchActTests.publish,
+                                                      MatchActTests.judge, MatchActTests.put_files)
     run_tool, both, alone, acts = MatchActTests.run_tool, MatchActTests.both, MatchActTests.alone, MatchActTests.acts
     refused, recorded, plant = MatchActTests.refused, MatchActTests.recorded, MatchActTests.plant
 
@@ -20492,12 +21065,36 @@ class AttemptListTests(unittest.TestCase):
         self.assertEqual(len(self.acts()), 1)
 
 
+def commit_of(ident: str, session: str | None, *paths: str):
+    """One commit of a history that a test makes up, by the session it names (decision 0079)."""
+    import sessions
+
+    return sessions.Commit(ident * 40, f"2026-12-01 change {ident}", [session] if session else [], [["M", path] for path in paths])
+
+
+def observed_history(root, commit, answers=None):
+    """A history in which one session made all that an observation judges."""
+    import confirm
+    import sessions
+
+    judged = {path + "x" * path.endswith("/") for paths in confirm.OBSERVED_WORK.values() for path in paths}
+    return sessions.History([commit_of("1", "session-builder", *sorted(judged))], answers)
+
+
 class NativeConfirmationTests(unittest.TestCase):
     def setUp(self):
         import confirm
         import policy_input
+        import sessions
 
         self.confirm = confirm
+        self.history, self.edited = [commit_of("1", "session-intent", "intents/1.md")], False
+        for module, name, stand_in in ((sessions, "read", lambda root, commit, answers=None: sessions.History(self.history, answers)),
+                                       (sessions, "changed_since", lambda root, commit, path: self.edited),
+                                       (confirm.status, "intent_file", lambda intent_id: "intents/1.md")):
+            standing = patch.object(module, name, stand_in)
+            standing.start()
+            self.addCleanup(standing.stop)
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         self.root = pathlib.Path(work.name).resolve()
@@ -20548,6 +21145,18 @@ class NativeConfirmationTests(unittest.TestCase):
         self.assertIsNone(appended["if_previous"])
         self.assertEqual(appended["body"]["target"], self.baseline)
         self.assertEqual(appended["body"]["kind"], "confirm-baseline")
+
+    def test_native_confirmation_says_whose_work_it_judges(self):
+        code, output, calls = self.terminal([self.view, self.view, {"appended": self.baseline}], ["0001"])
+        self.assertEqual(code, 0, output)
+        body = calls[-1].args[2]["body"]
+        self.assertEqual(body["worker"], {"id": "worker", "session": "workers:session-intent"})
+        self.assertEqual(json.JSONDecoder().raw_decode(output[output.index("{"):])[0]["scope"]["work_judged"],
+                         [{"sessions": ["session-intent"], "commits": 1, "of_unknown_makers": 0}])
+        self.assertIn(f"| `{body['ticket']}` | 0001 | 0 |", output)
+        code, output, calls = self.terminal([self.view], ["no"])
+        self.assertEqual(code, 1, output)
+        self.assertNotIn("| `", output)  # no entry, no row
 
     def test_native_confirmation_refuses_a_baseline_changed_during_review(self):
         changed = copy.deepcopy(self.view)
@@ -20734,6 +21343,26 @@ class NativeConfirmationTests(unittest.TestCase):
         self.assertIn("needs --native-request to resolve non-model checks", error.getvalue())
         self.assertFalse(self.ledger.exists())
 
+    def test_model_only_confirmation_says_whose_work_it_judges_or_is_refused(self):
+        intent = {"owner": "owner", "worker": "worker", "children": [], "criteria": {"2": {"gate": "hard", "checked_by": [self.check]}}}
+        gates = {"own_hard": 1, "subtree_hard": 1, "tree_hard": 1, "root": "0001", "floor": 1, "floor_met_only_over_tree": False}
+        reported = {"results": [{"intents": {"0001": {"baseline": self.baseline, "status": "draft"}}}]}
+        status = self.confirm.status
+        with patch.object(status, "read_ledgers", return_value=[]), patch.object(status, "read_intents", return_value={}), \
+                patch.object(status, "scenario", side_effect=lambda *_: {"intents": {"0001": intent}, "steps": []}), \
+                patch.object(status, "coverage", return_value={"intents": {"0001": gates}, "thinnest": {"0001": "0001"}}):
+            asked = ("--ledger", str(self.root / "records/another.ledger"))
+            code, output, calls = self.terminal([reported, {"appended": self.baseline}], ["0001"], *asked)
+            self.assertEqual(code, 0, output)
+            body = calls[-1].args[2]["body"]
+            self.assertEqual(body["worker"], {"id": "worker", "session": "workers:session-intent"})
+            self.assertIn("done by session-intent. Commits: 1, by unknown makers: 0.", output)
+            self.assertIn(f"| `{body['ticket']}` | 0001 | 0 |", output)
+            self.history.insert(0, commit_of("5", None, "intents/1.md"))
+            code, output, calls = self.terminal([], [], *asked)
+        self.assertEqual((code, calls), (1, []), output)
+        self.assertIn("refused: 1 of the 2 commits", output)
+
     def test_native_confirmation_refuses_an_intervening_first_ledger_entry(self):
         def concurrent_entry(prompt):
             self.ledger.touch()
@@ -20780,6 +21409,8 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PinnedExecutorTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ObservationReportTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TrialObservationTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KnownSessionsTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KnownWorkersTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceDeliveryTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RunJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeExecutorFixtureTests))

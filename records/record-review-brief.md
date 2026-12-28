@@ -34,7 +34,7 @@ Say for each blocker where it is, quoting the sentence, and what it contradicts,
 
 Post it in full where the accepting session tells you. Write it in plain sentences:
 
-- the model you ran on, and the session that started you;
+- the model you ran on, the name of your own session as your harness knows it, and the session that started you;
 - the commit you reviewed, and the commit of this brief;
 - for copy A and for copy B: every blocker as above, or "no blocker";
 - what you did not read, and anything you opened by mistake that argued either way.

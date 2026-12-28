@@ -113,6 +113,13 @@
    "says": "a file with two tests is named after the first"
   },
   {
+   "check": "gap_a_tool_that_a_workflow_takes_alone_runs_alone",
+   "file": "tools/check_docs.py",
+   "find": "\nimport argparse\n",
+   "replace": "\nimport argparse\nimport sessions\n",
+   "says": "No module named 'sessions'"
+  },
+  {
    "check": "gap_a_trial_brief_quotes_its_condition",
    "file": "records/outside-trial-brief.md",
    "find": "- **Criterion 4:** \"someone other than dodona's authors runs dodona on a project of theirs with tools they chose, and its report agrees with what their own checks show\". Its reports go to [issue 360](https://github.com/sloik/dodona/issues/360).\n",
@@ -453,6 +460,13 @@
    "find": "| `gap_node_provider_controls_run` |",
    "replace": "| `gap_node_provider_controls` |",
    "says": "docs/gap-checks.md does not list"
+  },
+  {
+   "check": "gap_every_entry_says_whose_work_it_judges",
+   "file": "records/README.md",
+   "find": "| `owner-e0bc133f5f393be6` | 0003 | not recorded |",
+   "replace": "| `owner-e0bc133f5f393be6` | 0003 | 0 |",
+   "says": "owner-e0bc133f5f393be6 needs one row that says `not recorded`"
   },
   {
    "check": "gap_every_gap_check_has_a_control",
@@ -1627,6 +1641,13 @@
    "find": "\"0003\": {\"1\": \"sampled\", \"2\": \"sampled\", \"3\": DEFERRED}",
    "replace": "\"0003\": {\"1\": \"sampled\", \"2\": \"sampled\", \"3\": \"none\"}",
    "says": "and the trace would refuse them, so no commit could get a trace"
+  },
+  {
+   "check": "gap_the_update_bot_names_itself_in_its_commits",
+   "file": "renovate.json",
+   "find": "  \"commitBody\": \"Session: renovate\",\n",
+   "replace": "",
+   "says": "renovate.json says nothing that goes into every commit"
   },
   {
    "check": "gap_thin_coverage_is_shown",

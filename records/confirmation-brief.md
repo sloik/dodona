@@ -49,6 +49,7 @@ Do not read the coordination threads where the owning agents discuss whether to 
 Post it in full, before any entry is written, where the starting agent tells you. Write it in plain sentences:
 
 - your role, the model you ran on, and the session that started you;
+- the name of your own session, and that it has changed nothing in this repository. Give the name your harness knows it by, or the one its commits would carry, not one made up for this review: the tool looks for it among the names that the commits here give ([decision 0079](../decisions/0079-an-act-names-the-sessions-known-to-have-done-the-work-or-none.md));
 - the commit you reviewed, and the commits of this brief and of `intents/goals.md` you used;
 - for each criterion: confirm or refuse, and why;
 - if you are the checks reviewer: for each pairing or family, whether it tests its criterion, and why;
@@ -76,4 +77,4 @@ Add `--matches FILE` to the command above, before `--kernel`, and the confirmati
 
     python3 tools/confirm.py --intent ID --trace DIR --matches FILE --checks-reviewer CHECKS_SESSION --checks-report CHECKS_REPORT --kernel CMD...
 
-`DIR` is the protected combined trace for the reviewed commit. The entry names both reviewers' sessions and links both reports. An owning agent commits the ledger in a change that links both reports. You change nothing else.
+`DIR` is the protected combined trace for the reviewed commit. The entry names both reviewers' sessions, and as its worker every session known to have done the work it judges. If the command stops because some commits name no session, the agent that started you says in a file who made them, and you add `--makers FILE` before `--kernel`. You don't answer that yourself. If the command says that one of you two changed this repository, nothing is recorded, and you say so. An owning agent commits the ledger in a change that links both reports. You don't commit it: that would make you one of those who changed this repository, and you could judge nothing here again. You change nothing else.

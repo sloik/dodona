@@ -43,7 +43,7 @@ Never make the kit pass by writing down an expected verdict that you know is wro
 Post it in full where you were told, whether or not the provider passed:
 
 - the condition above, word for word, and whether you think it was met;
-- the model you ran on, your own session's name, and the session that started you;
+- the model you ran on, the name of your own session as your harness knows it, and the session that started you;
 - the commit of the documents, and the commit of this brief;
 - the tool: its name, version, where it came from, and why it is a fair choice;
 - the commit or the digests of your finished provider and fixture;
@@ -55,4 +55,4 @@ Post it in full where you were told, whether or not the provider passed:
 - everything you opened, and anything you opened by mistake;
 - what you did not verify.
 
-You record nothing in dodona's ledger during the trial. The condition is not met until a second session has judged your fixture and tried your provider. If its report supports yours, this session may be asked later to record what the trial showed, with one command it is then given. That entry rests on your report and the second session's, so leave nothing for later that belongs in yours. Your report stays on the issue whatever either of you found.
+You record nothing in dodona's ledger during the trial. The condition is not met until a second session has judged your fixture and tried your provider. If its report supports yours, this session may be asked later to record what the trial showed, with one command it is then given. An agent of the project then commits the ledger, not you. That entry rests on your report and the second session's, so leave nothing for later that belongs in yours. Your report stays on the issue whatever either of you found.
