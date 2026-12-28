@@ -1,0 +1,548 @@
+{
+  "kind": "status",
+  "name": "with_an_isolation_minimum_only_a_result_that_reaches_it_shows_its_strength",
+  "claim": "C24",
+  "covers": [],
+  "why": "Decision 0097 rule 5: the level of a pass comes from the results that reach the policy's isolation minimum, once there are any, and its strength from the same ones. A proof that ran without isolation stands there only as long as it is alone. After that it would explain a level that the check doesn't have.",
+  "self": {
+    "writer": "kernel-a",
+    "platform": "p1"
+  },
+  "policy": {
+    "min_hard_gates": 1,
+    "required": [
+      "i1"
+    ],
+    "trusted_writers": [],
+    "floors": {
+      "confirm-baseline": "helper",
+      "match-check": "self"
+    },
+    "attestors": {
+      "harness-1": "6b65792d666f722d7468652d6b69742d6f6e6c792d6e6f742d612d736563726574"
+    },
+    "makes": [
+      [
+        "vendor-a/family-x",
+        "vendor-a/family-x-small"
+      ],
+      [
+        "vendor-b/family-y"
+      ]
+    ],
+    "min_isolation": "enforced"
+  },
+  "obligations": {
+    "unit": {
+      "preimage": {
+        "obligation": "sha256:d7c95de092606f4633d030a1f24c6642a5c45ffa959197c1721974baa251f669",
+        "kind": "check",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5"
+          ],
+          "closure": [
+            "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5",
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      }
+    },
+    "lint": {
+      "preimage": {
+        "obligation": "sha256:3ce65ca43565c6b75fca74383ae46beca6e26692bbb992b9ad1ee5e95f92f1be",
+        "kind": "check",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54"
+          ],
+          "closure": [
+            "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54",
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      }
+    }
+  },
+  "intents": {
+    "i1": {
+      "owner": "owner-1",
+      "worker": "worker-1",
+      "children": [],
+      "criteria": {
+        "c1": {
+          "gate": "hard",
+          "checked_by": [
+            "unit"
+          ]
+        },
+        "c2": {
+          "gate": "soft",
+          "checked_by": [
+            "lint"
+          ]
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "unit",
+            "preimage": {
+              "obligation": "sha256:d7c95de092606f4633d030a1f24c6642a5c45ffa959197c1721974baa251f669",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5"
+                ],
+                "closure": [
+                  "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:e050d811b40bc4ec687ece8357f1e22d01877e20529384546a1c7f348e77cf0f",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "proven",
+            "strength": {
+              "class": "proof",
+              "rank": "exhaustive"
+            }
+          }
+        }
+      },
+      "expect": {
+        "obligations": {
+          "unit": {
+            "status": "passed",
+            "reach": "not-stated",
+            "trusted_base": {
+              "items": [],
+              "stated": false
+            },
+            "isolation": "none",
+            "non_vacuous": "none-planted",
+            "strength": [
+              {
+                "class": "proof",
+                "rank": "exhaustive"
+              }
+            ]
+          },
+          "lint": {
+            "status": "unknown",
+            "reason": "never-run",
+            "non_vacuous": "none-planted"
+          }
+        }
+      },
+      "whole": [
+        [
+          "obligations",
+          "unit"
+        ],
+        [
+          "obligations",
+          "lint"
+        ]
+      ]
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "unit",
+            "preimage": {
+              "obligation": "sha256:d7c95de092606f4633d030a1f24c6642a5c45ffa959197c1721974baa251f669",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5"
+                ],
+                "closure": [
+                  "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:e050d811b40bc4ec687ece8357f1e22d01877e20529384546a1c7f348e77cf0f",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "bounded",
+            "strength": {
+              "class": "test",
+              "rank": "bounded"
+            },
+            "isolation": "best-effort"
+          }
+        }
+      },
+      "expect": {
+        "obligations": {
+          "unit": {
+            "status": "passed",
+            "reach": "not-stated",
+            "trusted_base": {
+              "items": [],
+              "stated": false
+            },
+            "isolation": "best-effort",
+            "non_vacuous": "none-planted",
+            "strength": [
+              {
+                "class": "proof",
+                "rank": "exhaustive"
+              },
+              {
+                "class": "test",
+                "rank": "bounded"
+              }
+            ]
+          },
+          "lint": {
+            "status": "unknown",
+            "reason": "never-run",
+            "non_vacuous": "none-planted"
+          }
+        }
+      },
+      "whole": [
+        [
+          "obligations",
+          "unit"
+        ],
+        [
+          "obligations",
+          "lint"
+        ]
+      ]
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "unit",
+            "preimage": {
+              "obligation": "sha256:d7c95de092606f4633d030a1f24c6642a5c45ffa959197c1721974baa251f669",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5"
+                ],
+                "closure": [
+                  "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:e050d811b40bc4ec687ece8357f1e22d01877e20529384546a1c7f348e77cf0f",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "sampled",
+            "strength": {
+              "class": "test",
+              "rank": "sampled"
+            },
+            "isolation": "enforced"
+          }
+        }
+      },
+      "expect": {
+        "obligations": {
+          "unit": {
+            "status": "passed",
+            "reach": "not-stated",
+            "trusted_base": {
+              "items": [],
+              "stated": false
+            },
+            "isolation": "enforced",
+            "non_vacuous": "none-planted",
+            "strength": [
+              {
+                "class": "test",
+                "rank": "sampled"
+              }
+            ]
+          },
+          "lint": {
+            "status": "unknown",
+            "reason": "never-run",
+            "non_vacuous": "none-planted"
+          }
+        }
+      },
+      "whole": [
+        [
+          "obligations",
+          "unit"
+        ],
+        [
+          "obligations",
+          "lint"
+        ]
+      ]
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "unit",
+            "preimage": {
+              "obligation": "sha256:d7c95de092606f4633d030a1f24c6642a5c45ffa959197c1721974baa251f669",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5"
+                ],
+                "closure": [
+                  "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:e050d811b40bc4ec687ece8357f1e22d01877e20529384546a1c7f348e77cf0f",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "proven",
+            "strength": {
+              "class": "proof",
+              "rank": "exhaustive"
+            }
+          }
+        }
+      },
+      "expect": {
+        "obligations": {
+          "unit": {
+            "status": "passed",
+            "reach": "not-stated",
+            "trusted_base": {
+              "items": [],
+              "stated": false
+            },
+            "isolation": "enforced",
+            "non_vacuous": "none-planted",
+            "strength": [
+              {
+                "class": "test",
+                "rank": "sampled"
+              }
+            ]
+          },
+          "lint": {
+            "status": "unknown",
+            "reason": "never-run",
+            "non_vacuous": "none-planted"
+          }
+        }
+      },
+      "whole": [
+        [
+          "obligations",
+          "unit"
+        ],
+        [
+          "obligations",
+          "lint"
+        ]
+      ]
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "unit",
+            "preimage": {
+              "obligation": "sha256:d7c95de092606f4633d030a1f24c6642a5c45ffa959197c1721974baa251f669",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5"
+                ],
+                "closure": [
+                  "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:e050d811b40bc4ec687ece8357f1e22d01877e20529384546a1c7f348e77cf0f",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "bounded",
+            "strength": {
+              "class": "test",
+              "rank": "bounded"
+            },
+            "isolation": "enforced"
+          }
+        }
+      },
+      "expect": {
+        "obligations": {
+          "unit": {
+            "status": "passed",
+            "reach": "not-stated",
+            "trusted_base": {
+              "items": [],
+              "stated": false
+            },
+            "isolation": "enforced",
+            "non_vacuous": "none-planted",
+            "strength": [
+              {
+                "class": "test",
+                "rank": "bounded"
+              },
+              {
+                "class": "test",
+                "rank": "sampled"
+              }
+            ]
+          },
+          "lint": {
+            "status": "unknown",
+            "reason": "never-run",
+            "non_vacuous": "none-planted"
+          }
+        }
+      },
+      "whole": [
+        [
+          "obligations",
+          "unit"
+        ],
+        [
+          "obligations",
+          "lint"
+        ]
+      ]
+    }
+  ]
+}

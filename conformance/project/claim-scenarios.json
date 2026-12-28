@@ -103,6 +103,16 @@
         "path": "conformance/kernel/acts/a_bad_signature_is_no_signature.json",
         "scenario": "a_bad_signature_is_no_signature"
       }
+    ],
+    "C38": [
+      {
+        "path": "conformance/kernel/status/a_hard_criterion_counts_only_at_the_level_that_policy_asks_for.json",
+        "scenario": "a_hard_criterion_counts_only_at_the_level_that_policy_asks_for"
+      },
+      {
+        "path": "conformance/kernel/status/each_rule_that_allows_less_than_proven_is_named.json",
+        "scenario": "each_rule_that_allows_less_than_proven_is_named"
+      }
     ]
   }
 }
