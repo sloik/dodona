@@ -75,6 +75,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import host  # noqa: E402
+import project_status  # noqa: E402
 import provider_host  # noqa: E402
 import provider_answers  # noqa: E402
 import provider_fixture  # noqa: E402
@@ -195,6 +196,38 @@ def manifest_fault(message: dict) -> Broken | None:
     if twice := next((name for name in names if names.count(name) > 1), None):  # no schema can say it
         return Broken("manifest", "capability-twice", f"{twice} is listed twice")
     return None
+
+
+def index_fault(capability: str, body: dict) -> tuple[str, str] | None:
+    """What a host refuses in an index that fits its schema, as a reason and in words. It takes comparing two parts of the index,
+    or looking at a name that is data, and no schema here does either. The reference's own functions decide."""
+    if capability == "definition.index":
+        names = [one["name"] for one in body["definitions"]]
+        if len(set(names)) != len(names):
+            return "definition-twice", f"{next(name for number, name in enumerate(names) if name in names[:number])!r} is listed twice"
+    for intent in body["intents"] if capability == "intent.index" else ():
+        for criterion in intent["criteria"]:
+            place, links = f"intent {intent['name']!r}, criterion {criterion['id']!r}", criterion["links"]
+            if project_status.varying_links(links) is None:
+                link = next(link for number, link in enumerate(links, 1) if project_status.varying_links(links[:number]) is None)
+                runs, agree = link["varying"]["runs"], link["varying"]["agree"]
+                if agree > runs:
+                    return "impossible-plan", f"{place}: {link['obligation']!r} needs {agree} agreeing runs of {runs}"
+                return "two-plans", f"{place}: {link['obligation']!r} has two plans"
+            if not project_status.scoped_links_shaped(criterion):
+                if "" in criterion["scopes"]:
+                    return "nameless-scope", f"{place}: a scope has an empty name"
+                foreign = next(link for link in links if not project_status.scoped_links_shaped({**criterion, "links": [link]}))
+                return "foreign-pattern", f"{place}: {foreign['obligation']!r} names a pattern that none of the criterion's scopes has: {foreign['patterns']}"
+    return None
+
+
+def answer_fault(asked: str, message: dict) -> Broken | None:
+    """What a host would refuse in the answer to a request for `asked`, whatever it was asked about."""
+    if wrong := misfits(message):
+        return Broken("answer", "not-schema-valid", f"{asked}: {wrong[0]}")
+    fault = index_fault(message["capability"], message["body"]) if message["type"] == "result" else None
+    return fault and Broken("answer", fault[0], f"{asked}: {fault[1]}")
 
 
 def compact(message: dict) -> bytes:
@@ -331,9 +364,8 @@ class Conversation(host.Session):
         self.say({"type": "request", "id": ident, "deadline_ms": deadline_ms, "capability": capability, "body": body}, deadline_ms)
         message = self.hear("in-time")
         self.unasked(message)
-        wrong = misfits(message)
-        if wrong:
-            raise Broken("answer", "not-schema-valid", f"{capability}: {wrong[0]}")
+        if fault := answer_fault(capability, message):
+            raise fault
         if message["id"] != ident:
             raise Broken("same-id", "wrong-id", f"asked {capability} as {ident!r}, answered {message['id']!r}")
         self.answered.add(ident)
@@ -391,8 +423,10 @@ def ask_body(capability: str, files: list[dict], tools: list[str]) -> dict:
              "tools": [{"name": name, "version": "0", "digest": digest} for name in tools],
              "obligation": {"binding": "kit", "name": paths[0], "kind": "check", "specified_by": paths[:1], "targets": paths[1:2],
                             "expect": "holds", "config": {}}}
-    if capability in ("intent.index", "decision.index", "definition.index"):
+    if capability in ("decision.index", "definition.index"):
         return {"binding": "kit", "files": files}
+    if capability == "intent.index":  # a host says which checks there are, and a link names one of them
+        return {"binding": "kit", "files": files, "obligations": [{"binding": "kit", "name": name} for name in ("kit/often", "kit/once")]}
     if capability == "obligation.enumerate":
         return {"binding": "kit", "files": files, "definitions": [
             {"name": file["path"], "identity": file["identity"], "depends_on": [], "granularity": "file", "files": [file["path"]]}
@@ -701,6 +735,8 @@ def planted_case(case: dict, hello_ms: int, request_ms: int, tmp: pathlib.Path) 
         found, wanted = sorted(map(list, report.broken)), sorted(case["breaks"])
         if found != wanted:
             wrong.append(f"reported broken: {found}, expected {wanted} {list(report.broken.values())}")
+        if case.get("names", "") not in " ".join(report.broken.values()):
+            wrong.append(f"no word of {case['names']!r} in what it says: {list(report.broken.values())}")
         unrun = [rule for rule in report.rules() if report.state(rule) == "NOT RUN"]
         if unrun != case.get("not_run", []):
             wrong.append(f"reported not run: {unrun}, expected {case.get('not_run', [])}")
@@ -816,6 +852,8 @@ def answer_case(spec: dict, fixtures: dict, case: dict) -> tuple[str, str]:
         return f"the result of a provider that passes says {said['judged']!r} and does not name {lacking}", ""
     if found != wanted or case.get("because", "") not in report.missed.get(next(iter(wanted["not_run"]), ""), ""):
         return f"found {found}, expected {wanted} {report.broken} {report.missed}", ""
+    if case.get("names", "") not in " ".join(report.broken.values()):
+        return f"no word of {case['names']!r} in what it says: {report.broken}", ""
     return "", ""
 
 

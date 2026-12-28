@@ -14370,23 +14370,48 @@ def field_case_problems(messages: list[tuple], known: dict) -> list[str]:
     return found
 
 
+LATER = "a manifest that is asked for again"
+# What a program could pass over although it looks at the first manifest, or at the list that a status asks for.
+HEARD_ELSEWHERE = {"conformance/project/cases.json": [LATER], "conformance/project/run-cases.json": [LATER, "obligation.enumerate"]}
+
+
+def _said_in_a_project(case: dict) -> list[tuple[str, str, object]]:
+    """What the providers of a status or run case say: where it is heard, what it is, and the message."""
+    heard = []
+    for answers in (provider.get("answers", {}) for provider in case["providers"].values()):
+        heard += [(said, said, message) for said, message in answers.items() if said in message_schemas.SAID]
+        if "manifest_later" in answers:
+            heard.append((LATER, "manifest", {**answers["manifest"], **answers["manifest_later"]}))
+    return heard
+
+
+def heard_elsewhere_problems(cases: dict[str, list[dict]]) -> list[str]:
+    """The places of HEARD_ELSEWHERE in which no case has its only field that nobody knows, and is refused for it."""
+    shown = {file: set() for file in cases}
+    for file, listed in cases.items():
+        for case in listed:
+            strange = [(where, said) for where, said, message in _said_in_a_project(case) if message_schemas.unknown_field(said, message)]
+            if len(strange) == 1 and case["expect"].get("refused") == SHAPE_REFUSALS[strange[0][1]]:
+                shown[file].add(strange[0][0])
+    return [f"{file}: no case is refused for a field that nobody knows in `{where}` alone" for file, places in HEARD_ELSEWHERE.items() for where in places if where not in shown[file]]
+
+
 def gap_the_fields_of_a_message_are_the_same_everywhere() -> None:
     """A kernel passed over a field that it didn't know, so a misspelt one could make a project look better than it is (issue 540).
     Since decision 0103 each kernel holds the names itself, beside the schemas. A field added to a schema alone would be refused
     in a real project, and one added to a kernel alone would say something that no schema knows."""
     known = message_schemas.known_fields()
     messages, beside = [], set()
-    for case in json.loads((ROOT / "conformance/project/cases.json").read_text(encoding="utf-8"))["cases"]:
-        name, expect = f"conformance/project/cases.json: {case['name']}", case["expect"]
-        for provider in case["providers"].values():
-            for said, message in provider.get("answers", {}).items():
-                if said not in message_schemas.SAID:
-                    continue
-                strange, used = _held_by_a_message(said, message, known)
-                messages.append((name, expect.get("refused"), said, strange, used))
-                words = message_schemas.unknown_field(said, message) if strange and expect.get("refused") == SHAPE_REFUSALS[said] else None
-                if words is not None and not words.startswith(expect.get("names", "?") + ", "):
-                    problems.append(f"{name}: the case has to expect that the refusal says where the field stands: {words}")
+    status, run = ("conformance/project/cases.json", "conformance/project/run-cases.json")
+    cases = {status: json.loads((ROOT / status).read_text(encoding="utf-8"))["cases"],
+             run: run_run_cases.project_cases(json.loads((ROOT / run).read_text(encoding="utf-8")))}
+    for name, case in ((f"{file}: {case['name']}", case) for file, listed in cases.items() for case in listed):
+        for _, said, message in _said_in_a_project(case):
+            strange, used = _held_by_a_message(said, message, known)
+            messages.append((name, case["expect"].get("refused"), said, strange, used))
+            words = message_schemas.unknown_field(said, message) if strange and case["expect"].get("refused") == SHAPE_REFUSALS[said] else None
+            if words is not None and not words.startswith(case["expect"].get("names", "?") + ", "):
+                problems.append(f"{name}: the case has to expect that the refusal says where the field stands: {words}")
     rows = [row for row in json.loads((ROOT / "conformance/provider/check-cases.json").read_text(encoding="utf-8"))["cases"]
             if row.get("reason") in {*SHAPE_REFUSALS.values(), "neither-or-both", "env-not-allowed"} or row["mode"].startswith("every-field-of-")]
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
@@ -14397,6 +14422,7 @@ def gap_the_fields_of_a_message_are_the_same_everywhere() -> None:
                 if row.get("reason") == "neither-or-both" and len(answer := part.keys() & {"next", "final"}) == 1 and len(part) > 1:
                     beside |= answer
     problems.extend(field_case_problems(messages, known))
+    problems.extend(heard_elsewhere_problems(cases))
     problems.extend(f"conformance/provider/check-cases.json: no case has a field beside `{said}` in an answer" for said in ("next", "final") if said not in beside)
     # Controls: a list, the schemas or the cases that lose or gain something are noticed.
     more = {"a field": {**known, "final": (known["final"][0] | {"cost"}, False)}, "an object": {**known, "final.cost": (frozenset({"unit"}), False)},
@@ -14419,24 +14445,29 @@ def gap_the_fields_of_a_message_are_the_same_everywhere() -> None:
             problems.append(f"the kit's cases: nobody notices that no case has a field nobody knows in `{place}`")
     if not field_case_problems([(case, None, *rest) for case, _, *rest in messages], known):
         problems.append("the kit's cases: nobody notices a case that takes a field nobody knows")
+    for file, where in ((file, where) for file, places in HEARD_ELSEWHERE.items() for where in places):
+        shows = [case for case in cases[file] if any(at == where and message_schemas.unknown_field(said, message) for at, said, message in _said_in_a_project(case))]
+        others = [case for case in cases[file] if not any(case is one for one in shows)]
+        for what, instead in (("isn't there", []), ("is refused for something else", [{**case, "expect": {"refused": "bad-project"}} for case in shows])):
+            if not shows or not any(line.startswith(file) and f"`{where}`" in line for line in heard_elsewhere_problems({**cases, file: others + instead})):
+                problems.append(f"{file}: nobody notices when the case with a field that nobody knows in `{where}` alone {what}")
 
 
-# Where a host compares two parts of one message, which no schema can: two definitions of one name, and the patterns of a scoped
-# criterion's links with those of its scopes.
-COMPARED_WITHIN = {"definition.index": r"definitions\[\] twice",
-                   "intent.index": r'intents\[\]\.criteria\[\]\.(scopes\.\w+|links\[\]\.patterns)(\[\])? (left out|\["a"\]|"(a b|a/b|\.\./a)")'}
-
-
-def _variations(value, where: tuple = ()):
-    """Each way to change one thing in a message, with the steps that lead there: a field left out, something else in its place, an item given twice."""
+def _variations(value, where: tuple = (), second: bool = True):
+    """Each way to change one thing in a message, with the steps that lead there: a field left out, one more, one with an empty
+    name, something else in its place, an item given twice, and, unless `second` is false, twice with one thing changed."""
     if isinstance(value, dict):
+        yield (*where, "with a field that nobody knows"), {**value, "nobody": 1}
+        yield from (((*where, "with an empty name"), {**value, "": inside}) for inside in list(value.values())[:1])
         for name, inside in value.items():
             yield (*where, name, "left out"), {key: kept for key, kept in value.items() if key != name}
-            yield from ((at, {**value, name: changed}) for at, changed in _variations(inside, (*where, name)))
+            yield from ((at, {**value, name: changed}) for at, changed in _variations(inside, (*where, name), second))
     for number, item in enumerate(value) if isinstance(value, list) else ():
         yield (*where, number, "twice"), [*value, item]
-        yield from ((at, [*value[:number], changed, *value[number + 1:]]) for at, changed in _variations(item, (*where, number)))
-    for other in (None, True, 0, -1, "", "a b", "a/b", "../a", [], {}, ["a"], {"a": 1}) if where else ():
+        if second:
+            yield from (((*at[:-1], f"{at[-1]} in a second one"), [*value, changed]) for at, changed in _variations(item, (*where, number), False))
+        yield from ((at, [*value[:number], changed, *value[number + 1:]]) for at, changed in _variations(item, (*where, number), second))
+    for other in (None, True, 0, -1, 2**53 - 1, "", "a b", "a/b", "../a", [], {}, ["a"], {"a": 1}) if where else ():
         if json.dumps(other) != json.dumps(value):
             yield (*where, json.dumps(other)), other
 
@@ -14488,7 +14519,27 @@ def _seen_by_the_provider_kit(said: str, message) -> bool:
     if said == "manifest":
         return run_provider_kit.manifest_fault({"type": "manifest", "echo": "e", "manifest": message}) is not None
     capability, body = ("obligation.check", {said: message}) if said in ("next", "final") else (said, message)
-    return bool(run_provider_kit.misfits({"type": "result", "id": "1", "capability": capability, "body": body}))
+    return run_provider_kit.answer_fault(capability, {"type": "result", "id": "1", "capability": capability, "body": body}) is not None
+
+
+def _past_the_provider_kit(said: str, message, judge) -> tuple[int, list[str]]:
+    """How many changes in this message both the reference and the provider kit refuse, and those that only the reference does."""
+    both, unseen = 0, {}
+    for where, changed in _variations(message):
+        if judge(changed) not in (SHAPE_REFUSALS[said], "bad-verdict"):
+            continue
+        place = "".join("[]" if isinstance(step, int) else f".{step}" for step in where[:-1]).lstrip(".")
+        if _seen_by_the_provider_kit(said, changed):
+            both += 1
+        else:
+            unseen[f"`{place}` {where[-1]}"] = None
+    return both, list(unseen)
+
+
+# What a host finds although the schema fits, each shown by one change. The comparison has to try them all.
+BEYOND_A_SCHEMA = {"definition.index": ["`definitions[]` twice"],
+                   "intent.index": [f"`intents[].criteria[].links[].varying.agree` {2**53 - 1}", f"`intents[].criteria[].links[].varying.runs` {2**53 - 1} in a second one",
+                                    '`intents[].criteria[].links[].patterns[]` "a b"', "`intents[].criteria[].scopes` with an empty name"]}
 
 
 def gap_the_provider_kit_sees_what_a_host_refuses() -> None:
@@ -14505,6 +14556,10 @@ def gap_the_provider_kit_sees_what_a_host_refuses() -> None:
     if whole.keys() != message_schemas.SAID.keys():
         problems.append(f"the kit has no message with every field for {sorted(message_schemas.SAID.keys() - whole.keys())}")
         return
+    changes = {(where[-1], json.dumps(changed)) for where, changed in _variations({"a": ["b"]})}  # control: a kind of change that is gone is noticed
+    if missing := {("with a field that nobody knows", '{"a": ["b"], "nobody": 1}'), ("with an empty name", '{"a": ["b"], "": ["b"]}'), ("left out", "{}"), ("twice", '{"a": ["b", "b"]}'),
+                   ("null in a second one", '{"a": ["b", null]}'), ("null", '{"a": [null]}'), ("null", '{"a": null}')} - changes:
+        problems.append(f"the comparison doesn't try these changes: {sorted(missing)}")
     with tempfile.TemporaryDirectory() as folder:
         (pathlib.Path(folder) / "evidence.txt").write_text("kept\n", encoding="utf-8")
         judges = _shape_judges(whole, pathlib.Path(folder))
@@ -14512,18 +14567,14 @@ def gap_the_provider_kit_sees_what_a_host_refuses() -> None:
             if judges[said](message) is not None or _seen_by_the_provider_kit(said, message):
                 problems.append(f"`{said}`: the message with every field is refused, so nothing can be compared")
                 continue
-            both, unseen = 0, {}
-            for where, changed in _variations(message):
-                if judges[said](changed) not in (SHAPE_REFUSALS[said], "bad-verdict"):
-                    continue
-                place = "".join("[]" if isinstance(step, int) else f".{step}" for step in where[:-1]).lstrip(".")
-                if _seen_by_the_provider_kit(said, changed):
-                    both += 1
-                elif not re.fullmatch(COMPARED_WITHIN.get(said, "(?!)"), f"{place} {where[-1]}"):
-                    unseen[f"every kernel refuses a `{said}` with `{place}` {where[-1]}, and the provider kit doesn't see it"] = None
-            problems.extend(unseen)
+            both, unseen = _past_the_provider_kit(said, message, judges[said])
+            problems.extend(f"every kernel refuses a `{said}` with {what}, and the provider kit doesn't see it" for what in unseen)
             if both < 50:
                 problems.append(f"`{said}`: only {both} changes were refused by both, so the comparison shows nothing")
+            if beyond := BEYOND_A_SCHEMA.get(said):  # control: a kit that asks the schema alone is told about each of them
+                with patch.object(run_provider_kit, "index_fault", return_value=None):
+                    noticed = _past_the_provider_kit(said, message, judges[said])[1]
+                problems.extend(f"`{said}`: the comparison doesn't notice a kit that lets {what} pass" for what in beyond if what not in noticed)
 
 
 EXECUTOR_KIT_PLANTS = {  # a mistake in the kit's judge, and the planted executor whose verdict has to show it
@@ -17378,7 +17429,7 @@ class ProviderJudgeTests(unittest.TestCase):
     def test_each_curated_mode_is_its_own_control(self):
         # The curated modes are unchanged, each judged once; a wrong outcome for one mode alone is named as that mode only.
         modes = [case["mode"] for case in self.spec["cases"]]
-        self.assertEqual((len(modes), len(set(modes))), (23, 23))
+        self.assertEqual((len(modes), len(set(modes))), (24, 24))
         for case in self.spec["cases"]:
             with self.subTest(mode=case["mode"]):
                 flipped = {"outcome": "error", "reason": "closed"} if case["outcome"] == "ok" else {"outcome": "ok"}
@@ -17752,7 +17803,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 213)
+        self.assertEqual(len(cases), 214)
         by_mode = {case["mode"]: case.get("reason") for case in cases}
         for mode, reason in (
                 ("broken-off-after-a-repeated-key", "malformed"), ("half-a-pair-in-a-broken-line", "malformed"),
@@ -20123,6 +20174,17 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         with self.assertRaisesRegex(self.use.Refused, "providers/twice/provider.py does not answer as a provider does"):
             self.use.providers_here(self.project)
 
+    def test_a_field_that_nobody_knows_is_named_when_a_provider_is_refused(self):
+        said = {"protocol": "0.2", "name": "odd", "version": "1", "capabilities": [], "tools": [], "trusted_base": [], "assumptions\n": []}
+        (self.project / "providers/odd").mkdir(parents=True)
+        (self.project / "providers/odd/provider.py").write_text(
+            "import json, sys\nhello = json.loads(sys.stdin.buffer.readline())\n"
+            f"sys.stdout.buffer.write(json.dumps({{'type': 'manifest', 'echo': hello['echo'], 'manifest': {said!r}}}).encode() + b'\\n')\n", encoding="utf-8")
+        with self.assertRaises(self.use.Refused) as refusal:
+            self.use.providers_here(self.project)
+        self.assertEqual(str(refusal.exception), "providers/odd/provider.py does not answer as a provider does: bad-manifest. "
+                                                 "manifest holds `assumptions\\n`, a field that the protocol does not name")
+
     def test_a_tool_is_measured_whole_or_not_taken(self):
         self.enterContext(contextlib.redirect_stderr(io.StringIO()))
         small = self.top / "tool" / "bin" / "ruler"
@@ -20505,6 +20567,13 @@ class Stage0EvidenceTests(unittest.TestCase):
         self.assertEqual({name: {field: body[field] for field in ("reach", "trusted_base") if field in body} for name, body in written.items()}, said)
         self.assertEqual({body["platform"] for body in written.values()}, {"linux/x86_64"})  # where the job ran, by its own word (issue 544)
 
+    def test_a_list_of_checks_with_a_field_that_nobody_knows_is_refused(self):
+        import host
+        answer = {"obligations": [], "rejectd": [{"name": "kernel/design", "code": "unread"}]}
+        with patch.multiple(host, DECLARED_INPUTS={}, REFUSED_BY_PROVIDER=[]), self.assertRaisesRegex(host.Refused, "bad-answer") as refusal:
+            host.list_project(types.SimpleNamespace(ask=lambda capability, body: copy.deepcopy(answer)), ROOT)
+        self.assertEqual(refusal.exception.detail, "obligation.enumerate holds `rejectd`, a field that the protocol does not name")
+
     def test_a_report_names_the_platform_that_the_job_measured(self):
         from contextlib import redirect_stdout
         import canonical
@@ -20563,6 +20632,54 @@ class Stage0EvidenceTests(unittest.TestCase):
                 host.collect(argparse.Namespace(site=root / "site.json", out=root / "runs", plan=None, dumps=False))
             self.assertFalse(started.called)
             self.assertEqual([path.name for path in (root / "runs").rglob("*") if path.is_file()], ["c.txt"])
+
+
+class WordsOfARefusalTests(unittest.TestCase):
+    """A kernel refuses a message for its shape with one word. For the author of a provider the reference host says more in `detail`,
+    and part 3 of the provider kit puts that behind the kernels' word (decision 0103)."""
+
+    def test_the_reference_host_says_what_is_wrong_for_each_word_about_a_shape(self):
+        shown = {"unknown-field-in-a-capability": "manifest.capabilities[0] holds `", "unknown-field-in-a-tool-of-a-run": "next.tools[0] holds `",
+                 "unknown-field-in-an-attachment": "final.attachments[0] holds `", "unknown-field-beside-a-run": "is not allowed", "undeclared-tool": None}
+        rows = {row["mode"]: row for row in json.loads((ROOT / "conformance/provider/check-cases.json").read_text(encoding="utf-8"))["cases"]}
+        said = {}
+        for mode, words in shown.items():
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
+                _, unfinished, seen = run_check_cases.observe(rows[mode], [sys.executable, "-P", "-B", str(ROOT / "tools/host.py"), "check"], pathlib.Path(folder))
+                self.assertEqual(unfinished, [])
+                answer = seen["answer"]
+                said[answer["reason"]] = answer.get("detail")
+                self.assertIn(words, answer.get("detail", "")) if words else self.assertNotIn("detail", answer)
+        self.assertEqual({reason for reason, words in said.items() if words}, set(run_provider_kit.provider_answers.host.OF_A_SHAPE))
+
+    def test_its_words_stand_only_behind_the_same_refusal(self):
+        part = run_provider_kit.provider_answers
+        final = "refused: bad-final"
+        for refused, reply, words in ((final, part.Reply(final, (), None, "final holds `raech`"), ": final holds `raech`"), (final, part.Reply(final, (), None), ""),
+                                      (final, part.Reply("refused: bad-description", (), None, "next holds `limit`"), ""), (final, part.Reply("passed", ("a run",), None), ""),
+                                      (final, part.Unseen("the reference couldn't be started"), ""), ("refused: undeclared-tool", None, "")):
+            asked, answers = [], AskedWithoutAToolTests.answers(self, {})
+
+            def through(kernel: str, obligation: dict, reply=reply, asked=asked):
+                asked.append((kernel, obligation["name"]))
+                if isinstance(reply, Exception):
+                    raise reply
+                return reply
+
+            answers.through = through
+            with self.subTest(refused=refused, reply=reply):
+                self.assertEqual(answers.in_words({"name": "o"}, refused), words)
+                self.assertEqual(asked, [] if reply is None else [(part.REFERENCE, "o")])
+
+    def test_a_case_of_the_kit_that_expects_other_words_does_not_match(self):
+        folder, other = ROOT / "conformance/provider", {"names": "words that nobody says"}
+        spec, answers, fixtures = (json.loads((folder / name).read_text(encoding="utf-8")) for name in ("kit-cases.json", "answer-cases.json", "fixture-cases.json"))
+        case, answer = (next(one for one in listed["cases"] if "names" in one) for listed in (spec, answers))
+        with tempfile.TemporaryDirectory() as tmp:
+            wrong, unseen = run_provider_kit.planted_case({**case, **other}, spec["hello_ms"], spec["request_ms"], pathlib.Path(tmp).resolve())
+        self.assertEqual(([line.partition(" in what it says")[0] for line in wrong], unseen), (["no word of 'words that nobody says'"], []))
+        wrong, unseen = run_provider_kit.answer_case(answers, fixtures, {**answer, **other})
+        self.assertEqual((wrong.partition(" in what it says")[0], unseen), ("no word of 'words that nobody says'", ""))
 
 
 class AskedWithoutAToolTests(unittest.TestCase):
@@ -23236,6 +23353,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(SiteFileTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(Stage0EvidenceTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(AskedWithoutAToolTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(WordsOfARefusalTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PinnedExecutorTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ObservationReportTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TrialObservationTests))

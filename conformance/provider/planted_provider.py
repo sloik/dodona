@@ -45,8 +45,11 @@ def read():
 
 def manifest() -> dict:
     offered = ["obligation.enumerate", "obligation.check"]
-    if MODE in ("well-behaved-indexer", "ignores-the-line-limit", "definition-of-no-file"):  # an index says more of a file than the request does
+    if MODE in ("well-behaved-indexer", "ignores-the-line-limit", "definition-of-no-file", "definition-listed-twice"):  # an index says more of a file than the request does
         offered = ["decision.index", "definition.index"]
+    if MODE in ("well-behaved-index-of-intents", "asks-for-more-agreement-than-runs", "one-check-with-two-plans", "patterns-of-no-scope",
+                "scope-without-a-name"):
+        offered = ["intent.index"]
     if MODE == "check-without-enumerate":
         offered = ["obligation.check"]
     if MODE == "build-without-enumerate":
@@ -66,6 +69,8 @@ def manifest() -> dict:
         del body["tools"]
     if MODE == "tool-name-that-is-a-path":
         body["tools"][0]["name"] = f"bin/{TOOL}"
+    if MODE == "manifest-with-an-unknown-field":
+        body["assumptions"] = ["the clock is right"]
     if MODE == "capability-listed-twice":
         body["capabilities"].append(body["capabilities"][0])
     return body
@@ -85,21 +90,35 @@ def answer(request: dict, offered: list, started: dict) -> dict:
     if capability == "decision.index":
         return result({"decisions": [], "rejected": []})
     if capability == "definition.index":
-        return result({"definitions": [{"name": f["path"], "identity": f["identity"], "depends_on": [], "granularity": "file",
-                                        "files": [] if MODE == "definition-of-no-file" else [f["path"]]} for f in body["files"]], "rejected": []})
+        found = [{"name": f["path"], "identity": f["identity"], "depends_on": [], "granularity": "file",
+                  "files": [] if MODE == "definition-of-no-file" else [f["path"]]} for f in body["files"]]
+        return result({"definitions": found + found[:1] if MODE == "definition-listed-twice" else found, "rejected": []})
+    if capability == "intent.index":
+        often, once = ({"binding": one["binding"], "obligation": one["name"]} for one in body["obligations"])
+        links = [{**often, "varying": {"runs": 3, "agree": 4 if MODE == "asks-for-more-agreement-than-runs" else 2}}, once]
+        if MODE == "one-check-with-two-plans":
+            links[1] = {**often, "varying": {"runs": 5, "agree": 5}}
+        here = [{**once, "patterns": ["other/*" if MODE == "patterns-of-no-scope" else "kit/*"]}]
+        scopes = {"planted": ["kit/*"], **({"": ["kit/*"]} if MODE == "scope-without-a-name" else {})}
+        return result({"intents": [{"name": "0001", "file": body["files"][0]["path"], "statement": "It holds.", "text": "It holds.", "owner": {"id": "owner"},
+                                    "criteria": [{"id": "1", "statement": "Each time.", "gate": "hard", "links": links},
+                                                 {"id": "2", "statement": "In this project.", "gate": "hard", "links": here, "scopes": scopes}],
+                                    "children": [], "touches": []}], "amendments": [], "rejected": []})
     if capability == "obligation.enumerate":
         paths = sorted(f["path"] for f in body["files"])
         return result({"obligations": [{"name": path, "kind": "check", "specified_by": [paths[0]], "targets": [path],
                                         "expect": "holds", "config": {}, "inputs": sorted({paths[0], path})} for path in paths]})
     if body["op"] == "start":
         started[ident] = body["obligation"]
-        return result({"next": {"program": {"tool": TOOL, "path": "bin/planted"}, "args": [], "inputs": body["inputs"],
+        more = {"stdin": "", "user": "nobody", "priority": 1} if MODE == "run-with-three-unknown-fields" else {}
+        return result({"next": {**more, "program": {"tool": TOOL, "path": "bin/planted"}, "args": [], "inputs": body["inputs"],
                                 "outputs": [], "limits": {"wall_ms": 1000, "output_bytes": 1000}, "platform": body["platform"],
                                 "tools": [{"name": t["name"], "digest": t["digest"]} for t in body["tools"]]}})
     if MODE == "exits-on-a-run-result":
         sys.exit("this provider kept nothing about the check")
     known = body["check"] in started
-    return result({"final": {"verdict": "error", "reason": "output-not-read" if known else "check-not-known"}})
+    said = "verdikt" if MODE == "final-with-a-misspelt-verdict" else "verdict"
+    return result({"final": {said: "error", "reason": "output-not-read" if known else "check-not-known"}})
 
 
 def misbehave_in_answering(request: dict, reply: dict) -> bool:

@@ -76,7 +76,8 @@ function inputProblem(request) {
     || !Array.isArray(obligation.targets) || !obligation.targets.every(isString)) return 'bad-input';
   if (!isListOf(request.inputs, ['path', 'identity'])) return 'bad-input';
   if (!isListOf(request.tools, ['name', 'digest'])) return 'bad-input';
-  if (!isObject(request.platform)) return 'bad-input';
+  // Rule 3 has every run name this platform, and rule 2 refuses a field that nobody knows.
+  if (!isObject(request.platform) || unknownField('next.platform', request.platform) !== null) return 'bad-input';
   if (!Number.isSafeInteger(request.deadline_ms) || request.deadline_ms <= 0) return 'bad-input';
   return null;
 }

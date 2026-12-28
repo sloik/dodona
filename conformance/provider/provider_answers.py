@@ -132,10 +132,14 @@ def measured(path: pathlib.Path, identity: Callable[[bytes], str]) -> str:
         raise Unseen(f"{path.name} could not be measured: {err.told if isinstance(err, tooltree.Unusable) else type(err).__name__}") from err
 
 
+REFERENCE = "reference"  # the host beside the kernels. It is asked for words only, and never for a verdict
+
+
 class Reply(NamedTuple):
     verdict: str
     runs: tuple[str, ...]  # ordered identities of the run descriptions
     reach: object
+    words: str | None = None  # what the reference host says of a refusal, beyond its one word
 
 
 class Answers:
@@ -305,8 +309,9 @@ class Answers:
         asked = {"root": str(self.project), "provider": self.provider, "inputs": obligation["inputs"], "tools": self.tools, "platform": self.platform,
                  "obligation": {"binding": self.fixture["binding"], **{key: value for key, value in obligation.items() if key != "inputs"}},
                  "executor": [sys.executable, str(RELAY), str(record), "--", *self.site["executor"]], "deadline_ms": self.deadline_ms}
+        command = [sys.executable, host.__file__] if kernel == REFERENCE else self.site["kernels"][kernel]
         try:
-            tree = provider_host.Tree([*self.site["kernels"][kernel], "check"], cwd=self.project)
+            tree = provider_host.Tree([*command, "check"], cwd=self.project)
         except OSError as err:
             raise Unseen(f"the {kernel} kernel could not be started: {type(err).__name__}") from err
         try:
@@ -329,7 +334,7 @@ class Answers:
         if answer["outcome"] == "refused":
             if str(reason).startswith(NOT_THE_PROVIDERS):
                 raise Unseen(f"the {kernel} kernel refused the kit's own request or had trouble of its own: {reason}")
-            return Reply(f"refused: {reason}", descriptions, None)
+            return Reply(f"refused: {reason}", descriptions, None, answer.get("detail"))
         if said not in ("passed", "failed", "error", "unsupported") or (said, reason) == ("error", "teardown"):
             raise Unseen(f"the {kernel} kernel reached no verdict of the provider's: {said}, {reason}")
         return Reply(said, descriptions, answer.get("reach"))
@@ -351,7 +356,8 @@ class Answers:
             self.report.missed.setdefault(rule, f"the kernels disagree on {told}")
             return
         if first.verdict.startswith("refused"):
-            self.broke(rule, "refused", f"{name!r}{when}: both kernels refuse what it sent ({first.verdict})")
+            if (rule, "refused") not in self.report.broken:  # the first one is what the report shows
+                self.broke(rule, "refused", f"{name!r}{when}: both kernels refuse what it sent ({first.verdict}){self.in_words(obligation, first.verdict)}")
             return
         if first.verdict in ("passed", "failed"):
             self.looked(f"{name!r}{when}", first.reach, second.reach)
@@ -360,6 +366,17 @@ class Answers:
         elif expected == "error" and not first.runs:
             self.broke(rule, "no-run", f"{name!r}{when}: it ended in error without running the tool")
         return first, second
+
+    def in_words(self, obligation: dict, refused: str) -> str:
+        """Which field or place it is, for the author: a kernel's refusal is one word. The reference host is asked the same once
+        more. If it has no answer, or another one, the kernels' word stands alone."""
+        if refused.removeprefix("refused: ") not in host.OF_A_SHAPE:
+            return ""
+        try:
+            reply = self.through(REFERENCE, obligation)
+        except Unseen:
+            return ""
+        return f": {reply.words}" if reply.verdict == refused and isinstance(reply.words, str) else ""
 
     def looked(self, what: str, first, second) -> None:
         """How far one result looked, as each kernel shows it (decision 0080). It is the provider's own word, so the kit

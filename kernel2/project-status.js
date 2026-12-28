@@ -240,6 +240,9 @@ function checkInput(asked) {
     && isStrings(ledgers) && isRelative(asked.project) && isRelative(asked.owner_ledger) && ledgers.every(isRelative)
     && siteHasShape(own(asked, 'site'));
   if (!shaped) throw new Stop('bad-input', 'the input does not have the shape the contract gives');
+  // Every run has to name this platform and may hold no such field, so no check could be answered (decision 0103).
+  const unread = unknownField('next.platform', asked.site.platform, 'site.platform');
+  if (unread !== null) throw new Stop('bad-input', unread);
   if (Object.hasOwn(asked, 'as_of') && (!Number.isSafeInteger(asked.as_of) || asked.as_of < 0)) {
     throw new Stop('bad-input', 'as_of is not a whole UTC second');
   }
@@ -487,8 +490,6 @@ async function converse(wire, binding, deadline, capability, body) {
   if (answer.reason !== undefined) throw new Stop(answer.reason, capability);
   const problem = answerProblem(answer.message, '1', capability);
   if (problem !== null) throw new Stop(problem, capability);
-  const unknown = unknownField(capability, answer.message.body); // decision 0103
-  if (unknown !== null) throw new Stop('bad-answer', `binding ${binding.name}: ${unknown}`);
   return { manifest, body: answer.message.body };
 }
 
@@ -549,7 +550,10 @@ async function ask(root, site, binding, capability, body, granted, keep = null, 
   let answer = null;
   let ended = { confirmed: true };
   try {
-    answer = await converse(wire, binding, site.deadline_ms, capability, body);
+    const read = await converse(wire, binding, site.deadline_ms, capability, body);
+    const unknown = unknownField(capability, read.body); // decision 0103
+    if (unknown !== null) throw new Stop('bad-answer', `binding ${binding.name}: ${unknown}`);
+    answer = read;
   } finally {
     if (keep === null || answer === null) ended = await endSession(wire, child);
     else keep({ binding, wire, child, manifest: answer.manifest, next_id: 2 });

@@ -991,7 +991,12 @@ fn read_input(v: &Value) -> Option<(Asked, Given)> {
         obligation: obligation.clone(),
         inputs: pairs("inputs", "path", "identity")?,
         tools: pairs("tools", "name", "digest")?,
-        platform: v.opt("platform").filter(|p| is_object(Some(p)))?.clone(),
+        // Rule 3 has every run name this platform, and rule 2 refuses a field that
+        // nobody knows.
+        platform: v
+            .opt("platform")
+            .filter(|p| is_object(Some(p)) && fields::unknown("next.platform", p).is_none())?
+            .clone(),
         declared: vec![],
         ceiling: None,
     };

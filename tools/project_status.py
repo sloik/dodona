@@ -201,6 +201,9 @@ def check_input(asked) -> dict | None:
             and type(deadline) is int and 0 < deadline <= 86_400_000
     if not ok:
         raise Stop("bad-input", "the input does not have the shape the contract gives")
+    # Every run has to name this platform and may hold no such field, so no check could be answered (decision 0103).
+    if unknown := message_schemas.unknown_field("site.platform", site["platform"], message_schemas.PLATFORM):
+        raise Stop("bad-input", unknown)
     if "as_of" in asked and (type(asked["as_of"]) is not int or not 0 <= asked["as_of"] <= 9_007_199_254_740_991):
         raise Stop("bad-input", "as_of is not a whole UTC second")
     problem = policy_problem(asked.get("policy"))

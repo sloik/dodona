@@ -39,7 +39,9 @@ With each of them a project can be `passed` that isn't with the right spelling. 
 
 **1. A message from a provider holds the fields that its schema names, and no others.** That goes for each object in it, however deep: in the manifest, in the answers to `definition.index`, `obligation.enumerate` and `intent.index`, and in what a check answers (`next` or `final`). A field whose name starts with `x-` may stand where the schema allows one, and is passed over.
 
-**2. The refusal is the one that a wrong shape gives today:** `bad-manifest`, `bad-answer`, `bad-description` or `bad-final`. A field beside `next` or `final` is `neither-or-both`, as `declared` has been until now. For a manifest and an index the message also names the field and where it stands, so an author finds a misspelt word without running the kit. The refusal of a single check stays one word.
+The platform that a site states is held to its schema's fields too (`bad-input`). A run has to name that platform word for word. So a further field there would have every run refused, and the provider would get the blame.
+
+**2. The refusal is the one that a wrong shape gives today:** `bad-manifest`, `bad-answer`, `bad-description` or `bad-final`. A field beside `next` or `final` is `neither-or-both`, as `declared` has been until now. For a manifest and an index the message also names the field and where it stands, so an author finds a misspelt word without running the kit. If the message has several faults, it names one of them. The refusal of a single check stays one word. The provider kit says which field that is, because the reference host adds it in a `detail` that no judge reads.
 
 **3. Where names are data, nothing is refused.** That is `config`, which belongs to the provider, `scopes`, whose fields are names of projects, `stated` in a `reach`, and the fields of a `summary`. An `env` in a run is refused as a whole, as before.
 
@@ -57,7 +59,9 @@ With each of them a project can be `passed` that isn't with the right spelling. 
 ## What this does not settle
 
 - **`dodona.toml`.** A field that no rule reads is passed over there too. I misspelt one name at a time in the file of 366 project cases. A table is refused, and so is every field that a binding or a tool needs. Only `match`, `requires`, and the `config` and `name` of the project are read past, and in no case did that make a result better. So this record leaves that file alone.
-- **The frame around a message:** `type`, `id`, `capability` and `body`. Each of them must be there and right, so a misspelt one is refused already. A further field beside them is still passed over.
+- **The frame around a message:** `type`, `id`, `capability` and `body`. Each of them must be there and right, so a misspelt one is refused already. A further field beside them is still passed over, and nothing it says is acted on.
+- **A kernel's `session`** ([decision 0033](0033-a-kernel-hosts-providers.md)). It judges the exchange and not what is said in it, so it goes on taking a manifest and an answer with a further field.
+- **The answer to `decision.index`.** No kernel asks for it in a project yet. Only the provider kit judges it.
 - **What an executor says about a run.** Its reports have rules of their own ([decision 0043](0043-recover-submissions-by-key-and-handle.md)).
 - **A field that is spelt right and says something wrong.** That stays the provider's word.
 
@@ -85,3 +89,5 @@ Each case comes first and is seen to fail.
 3. **The contract** loses its sentence that a field it doesn't name is ignored, for messages from a provider.
 4. **[The guide](../docs/writing-a-provider.md)** says it where it describes the messages, and [the configuration page](../docs/configuration.md) names it among the rules that can make a newer dodona judge the same project differently.
 5. **0003 gets a note** that points here.
+6. **dodona's older commands** (`tools/host.py`, `tools/status.py`) take their list of checks by rule 1 as well.
+7. **The provider kit** sees every refusal for a message's shape before a project does, also where a host compares two parts of an index ([issue 545](https://github.com/sloik/dodona/issues/545)).

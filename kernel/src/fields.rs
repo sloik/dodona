@@ -52,7 +52,7 @@ pub fn unknown(place: &str, value: &Value) -> Option<String> {
 }
 
 /// `place` names the object in the list, `stands` the one in this message.
-fn first_unknown(place: &str, stands: &str, value: &Value) -> Option<String> {
+pub fn first_unknown(place: &str, stands: &str, value: &Value) -> Option<String> {
     let fields = match value {
         Value::Array(items) => {
             return items.iter().enumerate().find_map(|(at, item)| {
