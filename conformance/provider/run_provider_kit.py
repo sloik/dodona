@@ -58,7 +58,6 @@ import argparse
 import ast
 import concurrent.futures
 import contextlib
-from functools import cache
 import hashlib
 import json
 import os
@@ -79,6 +78,7 @@ import host  # noqa: E402
 import provider_host  # noqa: E402
 import provider_answers  # noqa: E402
 import provider_fixture  # noqa: E402
+from message_schemas import MESSAGES, UNREAD, schema_errors, schemas  # noqa: E402  the one reader of the schemas
 import run_provider_cases as observing  # noqa: E402  the session's one request, a host's answer, and the fixture's stop
 
 PLANTS = ROOT / "conformance" / "provider"
@@ -90,7 +90,6 @@ LEAST_LINE = 1024  # the smallest limit the schema lets a hello announce
 GRACE_SECONDS = 1.0  # the one second the guide gives (docs/writing-a-provider.md, "The session")
 PLATFORM = {"os": "linux", "arch": "x86_64"}  # named in requests only: nothing is run
 NEEDS_ENUMERATE = ("obligation.check", "artifact.build", "conformance.check")
-UNREAD = "is not read by this check"
 SESSION, WIRE, FIXTURE = "session", "wire", "fixture"
 PARTS = {SESSION: "session", WIRE: "wire", FIXTURE: "answers"}  # each part, and what a result says it judged
 UNDECLARED = "undeclared"  # not a part: one more rule, judged only when such a change is handed in
@@ -178,89 +177,10 @@ class CouldNotRun(Exception):
     """A case could not be run or observed. It is not a pass, and not the provider's failure either."""
 
 
-def schema_errors(value, shape: dict, schemas: dict, here: str) -> list[str]:
-    """Where `value` breaks `shape`, for the keywords the message schemas use (the jsonschema package is not needed
-    here). A keyword this reader does not know is itself an error, so a schema that grows one is not passed unread.
-    `$` ends a pattern at the end of the text, not before a last line feed as Python reads it, and true is not 1."""
-    known = {"$ref", "type", "const", "enum", "required", "properties", "patternProperties", "additionalProperties",
-             "items", "minItems", "uniqueItems", "minProperties", "minLength", "maxLength", "minimum", "pattern",
-             "allOf", "oneOf", "anyOf", "not", "if", "then", "else", "description", "title", "default", "$schema",
-             "$id", "$defs", "$comment", "examples"}
-    errors = [f"the schema keyword {key} {UNREAD}" for key in shape if key not in known]
-    if "$ref" in shape:
-        file, _, pointer = shape["$ref"].partition("#")
-        file = file or here
-        target = schemas[file]
-        for part in [part for part in pointer.split("/") if part]:
-            target = target[part]
-        errors += schema_errors(value, target, schemas, file)
-    number = isinstance(value, (int, float)) and not isinstance(value, bool)
-    kinds = {"object": isinstance(value, dict), "array": isinstance(value, list), "string": isinstance(value, str),
-             "boolean": isinstance(value, bool), "null": value is None, "number": number,
-             "integer": number and float(value).is_integer()}
-    if "type" in shape:
-        wanted = shape["type"] if isinstance(shape["type"], list) else [shape["type"]]
-        if not any(kinds[kind] for kind in wanted):
-            return errors + [f"{value!r} is not of type {shape['type']}"]
-    if "const" in shape and not observing.same(value, shape["const"]):
-        errors.append(f"{value!r} is not {shape['const']!r}")
-    if "enum" in shape and not any(observing.same(value, one) for one in shape["enum"]):
-        errors.append(f"{value!r} is not one of the listed values")
-    if isinstance(value, str):
-        if len(value) < shape.get("minLength", 0) or len(value) > shape.get("maxLength", len(value)):
-            errors.append(f"{value!r} has a length outside the schema's bounds")
-        if "pattern" in shape and not re.search(re.sub(r"(?<!\\)\$$", r"\\Z", shape["pattern"]), value):
-            errors.append(f"{value!r} does not match the schema's pattern")
-    if number and "minimum" in shape and value < shape["minimum"]:
-        errors.append(f"{value!r} is below the minimum")
-    if isinstance(value, dict):
-        errors += [f"'{key}' is a required property" for key in shape.get("required", []) if key not in value]
-        if len(value) < shape.get("minProperties", 0):
-            errors.append("the object has too few properties")
-        properties, patterned = shape.get("properties", {}), shape.get("patternProperties", {})
-        for key, item in value.items():
-            matched = [pattern for pattern in patterned if re.search(pattern, key)]
-            for pattern in matched:
-                errors += [f"{key}: {e}" for e in schema_errors(item, patterned[pattern], schemas, here)]
-            if key in properties:
-                errors += [f"{key}: {e}" for e in schema_errors(item, properties[key], schemas, here)]
-            elif not matched and shape.get("additionalProperties") is False:
-                errors.append(f"'{key}' is not allowed")
-            elif not matched and isinstance(shape.get("additionalProperties"), dict):
-                errors += [f"{key}: {e}" for e in schema_errors(item, shape["additionalProperties"], schemas, here)]
-    if isinstance(value, list):
-        if len(value) < shape.get("minItems", 0):
-            errors.append("the list has too few items")
-        if shape.get("uniqueItems") and len({json.dumps(item, sort_keys=True) for item in value}) != len(value):
-            errors.append("the list repeats an item")
-        if "items" in shape:
-            for place, item in enumerate(value):
-                errors += [f"{place}: {e}" for e in schema_errors(item, shape["items"], schemas, here)]
-    if "if" in shape:
-        chosen = "then" if not schema_errors(value, shape["if"], schemas, here) else "else"
-        errors += schema_errors(value, shape.get(chosen, {}), schemas, here)
-    if "not" in shape and not schema_errors(value, shape["not"], schemas, here):
-        errors.append("it matches a shape the schema forbids")
-    for branch in shape.get("allOf", []):
-        errors += schema_errors(value, branch, schemas, here)
-    if "oneOf" in shape:
-        found = [schema_errors(value, branch, schemas, here) for branch in shape["oneOf"]]
-        if sum(not e for e in found) != 1:
-            errors.append("it matches no single branch: " + "; ".join(min(found, key=len)))
-    if "anyOf" in shape and all(schema_errors(value, branch, schemas, here) for branch in shape["anyOf"]):
-        errors.append("it matches no branch")
-    return errors
-
-
-@cache
-def schemas() -> dict:
-    return {path.name: json.loads(path.read_text(encoding="utf-8")) for path in sorted((ROOT / "protocol").glob("*.schema.json"))}
-
-
 def misfits(message: dict) -> list[str]:
     """Where a message breaks the shape protocol/messages.schema.json gives its type."""
     shape = {"$ref": f"#/$defs/{'manifest_message' if message['type'] == 'manifest' else message['type']}"}
-    found = schema_errors(message, shape, schemas(), "messages.schema.json")
+    found = schema_errors(message, shape, schemas(), MESSAGES)
     unread = [error for error in found if error.endswith(UNREAD)]
     if unread:
         raise KitDefect(f"the kit cannot read the protocol's schemas: {unread[0]}")

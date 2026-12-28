@@ -43,6 +43,7 @@ import check_gap_controls  # noqa: E402
 import check_models  # noqa: E402
 import check_states  # noqa: E402
 import kit_adequacy  # noqa: E402
+import message_schemas  # noqa: E402
 import pathcheck  # noqa: E402
 import run_attest_check  # noqa: E402
 import run_check_cases  # noqa: E402
@@ -58,7 +59,7 @@ import run_provider_kit  # noqa: E402
 import run_run_cases  # noqa: E402
 import run_status_cases  # noqa: E402
 import run_vectors  # noqa: E402
-schema_errors = run_provider_kit.schema_errors  # the one reader of the message schemas without the jsonschema package
+schema_errors = message_schemas.schema_errors  # the one reader of the message schemas without the jsonschema package
 
 problems: list[str] = []
 

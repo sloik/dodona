@@ -5,7 +5,8 @@
 ANSWERS.json holds `manifest` (the manifest to send; its echo is copied from hello unless
 `wrong_echo` is true), `manifest_later` (fields that the manifest has instead when the provider was started before), `checks` (for obligation.check, per obligation: `verdict`, `runs`, `by_exit` (passed when
 the report's exit status is 0, failed otherwise), `strength_rank`, `no_tools_in_run`, `late_ms`, `edit_input` (a file changed while the check runs), `final_at_start`, `ends_at_start` (this verdict, with the plan's `reason`, and its `reach` and `trusted_base` where it has them, as the first answer),
-`strength_class`, `tool_digest`, `missing_input`, `outputs`, `neither_or_both`, `declares_inputs` (the first answer carries `declared`), `break_at_result` (a reason: the answer to a run's
+`strength_class`, `tool_digest`, `missing_input`, `outputs`, `neither_or_both`, `declares_inputs` (the first answer carries `declared`),
+`more_in_run`, `more_in_final`, `more_beside_final` (fields put into each run's description, into the final, and beside it), `break_at_result` (a reason: the answer to a run's
 report breaks the session that way after any configured `late_ms`), `bad_input_identity`, `extra_input`, `run_platform`, `wall_ms`, `wrong_id_at_result`,
 `reach` and `trusted_base` (what the final gives as each)),
 and, as before, 
@@ -70,8 +71,8 @@ def check_answer(script: dict, body: dict) -> dict:
         final["strength"] = {"class": plan.get("strength_class", "c"), "rank": plan.get("strength_rank", "bounded")}
     else:
         final["reason"] = plan.get("reason", "as the case scripts it")
-    final |= {field: plan[field] for field in ("reach", "trusted_base") if field in plan}
-    return {"final": final}
+    final |= {field: plan[field] for field in ("reach", "trusted_base") if field in plan} | plan.get("more_in_final", {})
+    return {"final": final} | plan.get("more_beside_final", {})
 
 
 DESCRIBED = []  # every run described, written beside the record so a judge can compare what the executor was sent
@@ -102,7 +103,7 @@ def describe_run(script: dict, start: dict) -> dict:
     platform = dict(start["platform"], os="other") if plan.get("run_platform") else start["platform"]
     return {"program": {"tool": "checker", "path": "bin/check"}, "args": [], "inputs": inputs,
             "outputs": plan.get("outputs", []),
-            "tools": tools, "platform": platform, "limits": {"wall_ms": plan.get("wall_ms", 10000)}}
+            "tools": tools, "platform": platform, "limits": {"wall_ms": plan.get("wall_ms", 10000)}} | plan.get("more_in_run", {})
 
 
 def wait(ms: int, record: str) -> None:

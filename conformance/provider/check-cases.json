@@ -1579,6 +1579,205 @@
       "reason": "bad-final",
       "runs": 1,
       "why": "The rules for a final in order: its shape is looked at before any attachment's path."
+    },
+    {
+      "mode": "unknown-field-in-a-manifest",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "runs": 0,
+      "why": "Decision 0103: a manifest holds the fields that its schema names. This one says what it takes for granted under a name that nobody reads, so the report would say that it takes nothing for granted."
+    },
+    {
+      "mode": "unknown-field-in-a-capability",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "runs": 0,
+      "why": "Decision 0103: a capability holds the fields that the schema names. A misspelt one says nothing to a host."
+    },
+    {
+      "mode": "unknown-field-in-a-declared-strength",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "runs": 0,
+      "why": "Decision 0103: the strength that a manifest declares is a class and a rank. A limit written beside them would be read by nobody."
+    },
+    {
+      "mode": "unknown-field-in-a-named-tool",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "runs": 0,
+      "why": "Decision 0103: a misspelt `constraint` would set no limit, and the check would run with a version that the provider rules out."
+    },
+    {
+      "mode": "unknown-field-in-a-run",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-description",
+      "runs": 0,
+      "why": "Decision 0103: a run description holds the fields that its schema names. This one asks for something that no executor would do."
+    },
+    {
+      "mode": "unknown-field-in-a-program",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-description",
+      "runs": 0,
+      "why": "Decision 0103: a run's program is a tool and a path."
+    },
+    {
+      "mode": "unknown-field-in-an-input",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-description",
+      "runs": 0,
+      "why": "Decision 0103: an input of a run is a path, an identity and, where given, a name."
+    },
+    {
+      "mode": "unknown-field-in-an-output",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-description",
+      "runs": 0,
+      "why": "Decision 0103: an output of a run is a path and, where given, `optional` and `directory`."
+    },
+    {
+      "mode": "unknown-field-in-limits",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-description",
+      "runs": 0,
+      "why": "Decision 0103: a limit that nobody knows would not be kept, and nothing would say so."
+    },
+    {
+      "mode": "unknown-field-in-a-platform",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-description",
+      "runs": 0,
+      "why": "Decision 0103: a platform holds the fields that its schema names. The shape is looked at before the platform is compared, so this isn't `platform-mismatch`."
+    },
+    {
+      "mode": "unknown-field-in-a-tool-of-a-run",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-description",
+      "runs": 0,
+      "why": "Decision 0103: a tool in a run's own list is a name and a digest."
+    },
+    {
+      "mode": "unknown-field-in-a-final",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Decision 0103: a misspelt `reach` would hide that the search hadn't finished, and the pass would count."
+    },
+    {
+      "mode": "unknown-field-in-an-attachment",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Decision 0103: an attachment is a path, an identity and, where given, a name."
+    },
+    {
+      "mode": "unknown-field-in-a-strength",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Decision 0103: the strength of a result is a class and a rank."
+    },
+    {
+      "mode": "unknown-field-beside-a-run",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "neither-or-both",
+      "runs": 0,
+      "why": "Decision 0103: an answer holds `next` or `final` and nothing else. This one names further inputs beside its run, and no host would build them into the key."
+    },
+    {
+      "mode": "unknown-field-beside-a-final",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "neither-or-both",
+      "runs": 1,
+      "why": "Decision 0103: an answer holds `next` or `final` and nothing else. This one says beside its final, not in it, that the search hadn't finished."
+    },
+    {
+      "mode": "extension-in-a-run",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-description",
+      "runs": 0,
+      "why": "Decision 0103: a field `x-` may stand in a manifest, a capability and a named tool, and nowhere else."
+    },
+    {
+      "mode": "extension-in-a-final",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Decision 0103: a field `x-` may stand in a manifest, a capability and a named tool, and nowhere else."
+    },
+    {
+      "mode": "two-faults-unknown-field-and-platform",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-description",
+      "runs": 0,
+      "why": "Decision 0103: the rules for a run in order: its fields belong to its shape, which is looked at before the platform."
+    },
+    {
+      "mode": "two-faults-unknown-field-and-attachment",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Decision 0103: the rules for a final in order: its fields belong to its shape, which is looked at before any attachment's path."
+    },
+    {
+      "mode": "every-field-of-a-manifest",
+      "run": "exited",
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "Decision 0103: a control: every field that the schema names is taken, and so is a field `x-` in each of the three places that may have one."
+    },
+    {
+      "mode": "every-field-of-a-run",
+      "run": "exited",
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "Decision 0103: a control: every field that the schema names is taken, but for `env`, which rule 7 refuses.",
+      "change_input": {
+        "asked.platform": {
+          "os": "linux",
+          "arch": "aarch64",
+          "libc": "musl",
+          "emulated_on": "x86_64"
+        }
+      }
+    },
+    {
+      "mode": "every-field-of-a-final",
+      "run": "exited",
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "Decision 0103: a control: every field that the schema names is taken, and the names in a `summary` are the provider's own.",
+      "reach": {
+        "finished": true,
+        "stated": {
+          "cases": 100,
+          "seed": "a1"
+        }
+      }
     }
   ]
 }

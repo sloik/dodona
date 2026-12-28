@@ -31486,6 +31486,212 @@
      "project_status": "passed"
     }
    }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "checks": {
+    "o1": {
+     "more_in_run": {
+      "stdin": "m/b.txt"
+     }
+    }
+   },
+   "case": {
+    "name": "a run with a field that nobody knows is refused",
+    "why": "Decision 0103. The provider asks for something that no executor would do, so the run isn't sent, and o2 is checked as usual.",
+    "expect": {
+     "not_answered": [
+      {
+       "binding": "checks",
+       "ended": "refused",
+       "name": "o1",
+       "reason": "bad-description"
+      }
+     ],
+     "recorded": {
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "checked": 2,
+      "passed": 1,
+      "refused": 1
+     },
+     "batches": 1,
+     "undecided": [
+      [
+       "o1",
+       "error",
+       "bad-description",
+       "host"
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "checks": {
+    "o1": {
+     "more_in_final": {
+      "raech": {
+       "finished": false,
+       "stated": {
+        "cases": 12
+       }
+      }
+     }
+    }
+   },
+   "case": {
+    "name": "a final with a field that nobody knows is refused",
+    "why": "Decision 0103. The provider misspells `reach`. Read past, a pass whose search never finished would be recorded and would count.",
+    "expect": {
+     "not_answered": [
+      {
+       "binding": "checks",
+       "ended": "refused",
+       "name": "o1",
+       "reason": "bad-final"
+      }
+     ],
+     "recorded": {
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "checked": 2,
+      "passed": 1,
+      "refused": 1
+     },
+     "batches": 1,
+     "undecided": [
+      [
+       "o1",
+       "error",
+       "bad-final",
+       "host"
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "checks": {
+    "o1": {
+     "more_beside_final": {
+      "reach": {
+       "finished": false,
+       "stated": {
+        "cases": 12
+       }
+      }
+     }
+    }
+   },
+   "case": {
+    "name": "a field beside a final is refused",
+    "why": "Decision 0103. The provider says beside its final, not in it, that the search hadn't finished.",
+    "expect": {
+     "not_answered": [
+      {
+       "binding": "checks",
+       "ended": "refused",
+       "name": "o1",
+       "reason": "neither-or-both"
+      }
+     ],
+     "recorded": {
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "checked": 2,
+      "passed": 1,
+      "refused": 1
+     },
+     "batches": 1,
+     "undecided": [
+      [
+       "o1",
+       "error",
+       "neither-or-both",
+       "host"
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "checks": {
+    "o1": {
+     "more_in_run": {
+      "outputs": [
+       {
+        "path": "report.txt",
+        "optional": true,
+        "directory": false
+       }
+      ],
+      "limits": {
+       "wall_ms": 10000,
+       "memory_bytes": 1073741824,
+       "output_bytes": 1048576
+      }
+     },
+     "more_in_final": {
+      "reason": "looked-at-all-of-it",
+      "summary": {
+       "cases": 100,
+       "of-which": {
+        "rejectd": 1
+       }
+      },
+      "attachments": [
+       {
+        "path": "m/a.txt",
+        "identity": "sha256:87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7",
+        "name": "what was checked"
+       }
+      ]
+     },
+     "reach": {
+      "finished": true,
+      "stated": {
+       "cases": 100
+      }
+     },
+     "trusted_base": [
+      "the clock is right"
+     ]
+    }
+   },
+   "case": {
+    "name": "a run and a final with every field that the protocol names are taken",
+    "why": "Decision 0103. A control beside the refused ones. The names in `summary` and in `stated` are the provider's own.",
+    "expect": {
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "checked": 2,
+      "passed": 2
+     },
+     "batches": 1
+    }
+   }
   }
  ]
 }

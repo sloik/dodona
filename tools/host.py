@@ -56,6 +56,7 @@ if hasattr(sys, "set_int_max_str_digits"):
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import canonical  # noqa: E402
+import message_schemas  # noqa: E402
 import pathcheck  # noqa: E402
 import provider_host  # noqa: E402
 
@@ -154,7 +155,11 @@ def exchange_capped(proc, payload: bytes, timeout: float) -> bytes:
 
 
 class Refused(Exception):
-    """The provider broke a rule. The reason is a stable code."""
+    """The provider broke a rule. The reason is a stable code; `detail` says more, for a reader, where there is more to say."""
+
+    def __init__(self, reason: str, detail: str = ""):
+        super().__init__(reason)
+        self.detail = detail
 
 
 def file_ref(path: pathlib.Path, root: pathlib.Path) -> dict:
@@ -190,7 +195,7 @@ class Session:
                 raise Refused("bad-manifest")
             self.manifest = answer.get("manifest")
             if not manifest_has_its_shape(self.manifest):
-                raise Refused("bad-manifest")
+                raise Refused("bad-manifest", message_schemas.unknown_field("manifest", self.manifest) or "")
         except Refused:
             self.close()  # shutdown is sent at the end of every session, and no provider is left behind
             raise
@@ -379,6 +384,8 @@ def manifest_has_its_shape(manifest) -> bool:
     # The manifest must name the protocol version hello offered, 0.2 (issue 335).
     if not isinstance(manifest, dict) or manifest.get("protocol") != "0.2" or not isinstance(manifest.get("capabilities"), list):
         return False
+    if message_schemas.unknown_field("manifest", manifest):
+        return False  # what it says would go unread (decision 0103)
     names = []
     for item in manifest["capabilities"]:
         if not isinstance(item, dict) or not isinstance(item.get("capability"), str):
@@ -399,8 +406,8 @@ def manifest_has_its_shape(manifest) -> bool:
 def description_has_its_shape(run) -> bool:
     def objects(value, *fields):
         return isinstance(value, list) and all(isinstance(v, dict) and all(isinstance(v.get(f), str) for f in fields) for v in value)
-    if not isinstance(run, dict):
-        return False
+    if not isinstance(run, dict) or message_schemas.unknown_field("next", {name: value for name, value in run.items() if name != "env"}):
+        return False  # a field that nobody knows would go unread (decision 0103); an `env` has a rule of its own
     program = run.get("program")
     return (isinstance(program, dict) and isinstance(program.get("tool"), str) and isinstance(program.get("path"), str)
             and isinstance(run.get("args"), list) and objects(run.get("inputs"), "path", "identity") and objects(run.get("outputs"), "path")
@@ -683,7 +690,7 @@ def reach_has_its_shape(reach) -> bool:
 
 def check_final(final: dict, manifest: dict, capability: str, runs_done: int, root: pathlib.Path = ROOT) -> None:
     """The rules a final answer must keep."""
-    if not isinstance(final, dict):
+    if not isinstance(final, dict) or message_schemas.unknown_field("final", final):
         raise Refused("bad-final")
     attachments = final.get("attachments", [])
     if not isinstance(attachments, list) or not all(isinstance(a, dict) and isinstance(a.get("path"), str) and isinstance(a.get("identity"), str) for a in attachments):
@@ -737,9 +744,9 @@ def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: l
     body = session.ask("obligation.check", {"op": "start", "obligation": obligation, "inputs": inputs, "tools": tools, "platform": platform})
     check_id, runs = session.last_request, 0
     while True:
-        # `declared` (a provider's further inputs) is not built: an answer that carries it is not one of the two
-        # shapes the contract gives, rather than an input dropped without a word (issue 225).
-        if ("next" in body) == ("final" in body) or "declared" in body:
+        # Nothing stands beside a run or a final, so what a provider says there is refused and not dropped without a word: its
+        # further inputs, for example (issue 225, decision 0103).
+        if set(body) not in ({"next"}, {"final"}):
             raise Refused("neither-or-both")
         if "final" in body:
             check_final(body["final"], session.manifest, "obligation.check", runs, root)

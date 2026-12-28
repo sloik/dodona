@@ -5,8 +5,9 @@
 The mode is taken from DODONA_CHECKER_MODE, or else from the argument.
 
 It offers `obligation.check` and is otherwise well-behaved. `check-cases.json`
-lists the modes with what a host must do about each. These are the rules a
-schema cannot express (protocol/README.md): every message here is well-formed.
+lists the modes with what a host must do about each. Most are rules that a
+schema cannot express (protocol/README.md). The modes of UNKNOWN break one that
+the schemas do express: a field that nobody knows (decision 0103).
 """
 import json
 import os
@@ -169,7 +170,15 @@ def run(body: dict) -> dict:
     if MODE == "two-faults-platform-and-tool":
         described["platform"] = {"os": "windows", "arch": "x86_64"}
         described["program"]["tool"] = "shell"
-    return described
+    if MODE == "two-faults-unknown-field-and-platform":
+        described["platform"] = {"os": "windows", "arch": "x86_64"}
+    if MODE == "unknown-field-in-an-output":
+        described["outputs"] = [{"path": "report.txt", "optional": True}]
+    if MODE == "every-field-of-a-run":
+        described["inputs"] = [dict(body["inputs"][0], name="the file that is checked")]
+        described["outputs"] = [{"path": "report.txt", "optional": True, "directory": False}]
+        described["limits"]["memory_bytes"] = 1 << 30
+    return with_unknown("next", described)
 
 
 # What a final says about how far it looked (decision 0080) and what it takes for granted (decision 0093), by mode: the fields
@@ -211,6 +220,60 @@ MANIFEST_BASE = {"trusted-base-not-a-list": "the clock is right", "trusted-base-
                  "trusted-base-with-an-empty-text": ["the clock is right", ""]}
 
 
+# A field that no schema names, in one object of what this provider says (decision 0103), by mode: the message, the steps from
+# it to the object, and the field. Everything else in the message is as it should be.
+STAMP = {"signed_by": "somebody"}
+UNKNOWN = {
+    "unknown-field-in-a-manifest": ("manifest", [], {"assumptions": ["the clock is right"]}),
+    "unknown-field-in-a-capability": ("manifest", ["capabilities", 0], {"max_reproducability": "structural"}),
+    "unknown-field-in-a-declared-strength": ("manifest", ["capabilities", 0, "strength"], {"up_to": "four nodes"}),
+    "unknown-field-in-a-named-tool": ("manifest", ["tools", 0], {"constrain": "<1"}),
+    "unknown-field-in-a-run": ("next", [], {"stdin": "a.txt"}),
+    "unknown-field-in-a-program": ("next", ["program"], {"version": "2"}),
+    "unknown-field-in-an-input": ("next", ["inputs", 0], {"writable": True}),
+    "unknown-field-in-an-output": ("next", ["outputs", 0], {"append": True}),
+    "unknown-field-in-limits": ("next", ["limits"], {"cpu_ms": 1000}),
+    "unknown-field-in-a-platform": ("next", ["platform"], {"release": "24.04"}),
+    "unknown-field-in-a-tool-of-a-run": ("next", ["tools", 0], {"version": "1"}),
+    "unknown-field-in-a-final": ("final", [], {"raech": {"finished": False, "stated": {"cases": 12}}}),
+    "unknown-field-in-an-attachment": ("final", ["attachments", 0], {"partial": True}),
+    "unknown-field-in-a-strength": ("final", ["strength"], {"up_to": "four nodes"}),
+    "extension-in-a-run": ("next", [], {"x-stamp": STAMP}),
+    "extension-in-a-final": ("final", [], {"x-stamp": STAMP}),
+    "two-faults-unknown-field-and-platform": ("next", [], {"stdin": "a.txt"}),
+    "two-faults-unknown-field-and-attachment": ("final", [], {"raech": SHORT}),
+}
+BESIDE = {"unknown-field-beside-a-run": "next", "unknown-field-beside-a-final": "final"}
+
+
+def with_unknown(said: str, value: dict) -> dict:
+    """`value`, with the field that this mode puts where nobody knows it, if this is the message it goes into."""
+    message, steps, more = UNKNOWN.get(MODE, ("", [], {}))
+    if message != said:
+        return value
+    value = json.loads(json.dumps(value))  # a copy: parts of it came with the request
+    at = value
+    for step in steps:
+        at = at[step]
+    at.update(more)
+    return value
+
+
+def every_field(manifest: dict) -> dict:
+    """The manifest with every field that its schema names, and with a field `x-…` in each of the three places that may have one."""
+    manifest["capabilities"][0].update({"granularity": "file", "text_files": True, "platform_independent": True, "max_reproducibility": "structural",
+                                        "comparable_summary": ["cases"], "x-stamp": STAMP})
+    manifest["tools"].append({"name": "packages", "constraint": "=1", "in_project": "installed", "x-stamp": STAMP})
+    return dict(manifest, **{"x-stamp": STAMP, "x-run-submit-store": "sha256:" + "0" * 64})
+
+
+def kept() -> dict:
+    """An attachment that is what it says."""
+    import hashlib
+    with open("evidence.txt", "rb") as data:
+        return {"path": "evidence.txt", "identity": "sha256:" + hashlib.sha256(data.read()).hexdigest()}
+
+
 def main() -> None:
     pidfile = os.environ.get("DODONA_TEST_PIDFILE")
     if pidfile:
@@ -250,6 +313,9 @@ def main() -> None:
         del manifest["tools"]
     if MODE == "manifest-without-a-trusted-base":
         del manifest["trusted_base"]
+    if MODE == "every-field-of-a-manifest":
+        manifest = every_field(manifest)
+    manifest = with_unknown("manifest", manifest)
     send({"type": "manifest", "echo": hello["echo"] + (" changed" if MODE == "wrong-echo" else ""), "manifest": manifest})
     if MODE == "stops-reading":
         wait(600)  # up to 60 s, as before
@@ -278,12 +344,22 @@ def main() -> None:
             if MODE == "declares-inputs":
                 # A further input named in the first answer, as an old guide said: no host reads it, so it is refused.
                 answer = {"next": run(body), "declared": body["inputs"][:1]}
+            if BESIDE.get(MODE) == "next":
+                answer = {"next": run(body), "inputs": body["inputs"]}
             if MODE == "failed-without-run":
                 answer = {"final": {"verdict": "failed", "strength": {"class": "test", "rank": RANK}}}
         else:
             answer = passed
             if MODE in SAID:
                 answer = {"final": dict(passed["final"], **SAID[MODE])}
+            if UNKNOWN.get(MODE, [""])[0] == "final":
+                attached = {"path": "../outside.txt", "identity": "sha256:" + "f" * 64} if MODE == "two-faults-unknown-field-and-attachment" else kept()
+                answer = {"final": with_unknown("final", dict(passed["final"], attachments=[attached]))}
+            if BESIDE.get(MODE) == "final":
+                answer = dict(passed, reach=SHORT)
+            if MODE == "every-field-of-a-final":
+                answer = {"final": dict(passed["final"], reason="looked-at-all-of-it", trusted_base=["the clock is right"], summary={"cases": 100, "of-which": {"new": 1}},
+                                        attachments=[dict(kept(), name="what was kept")], reach=FAR)}
             if MODE == "stronger-than-declared":
                 answer = {"final": {"verdict": "passed", "strength": {"class": "test", "rank": "exhaustive"}}}
             if MODE == "failed-stronger-than-declared":
