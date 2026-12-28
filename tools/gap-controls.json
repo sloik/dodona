@@ -739,6 +739,13 @@
    "says": "checks.yml: Linux must count and upload the intent schema evidence after verifying Node"
   },
   {
+   "check": "gap_intent_status_examples",
+   "file": "intents/README.md",
+   "find": "`fulfilled` with 1 of 2 criteria met",
+   "replace": "`fulfilled` with 2 of 2 criteria met",
+   "says": "intents/README.md: show the counterexample from conformance/kernel/status/a_failing_soft_gate_leaves_the_project_passed.json"
+  },
+  {
    "check": "gap_intent_trace_sample_sources_do_not_overlap",
    "file": ".github/site/self_grant_status.py",
    "find": "SOURCE = \"evidence/self-grant-source.json\"",
@@ -1645,8 +1652,8 @@
   {
    "check": "gap_status_report_names_policy_on_pass",
    "file": "protocol/status.schema.json",
-   "find": "\"const\": \"passed\"",
-   "replace": "\"const\": \"failed\"",
+   "find": "\"project\": {\n            \"properties\": {\n              \"status\": {\n                \"const\": \"passed\"",
+   "replace": "\"project\": {\n            \"properties\": {\n              \"status\": {\n                \"const\": \"failed\"",
    "says": "a passed project must require policy.identity"
   },
   {
