@@ -41,15 +41,26 @@ jobs:
             python: python3
           - os: ubuntu-26.04
             python: python3
+          # Windows starts programs and copies folders so much slower that the
+          # whole self-test took 48 to 89 minutes there, and then ran into the
+          # limit below. So it runs there in parts, side by side.
           - os: windows-2025
             python: python
+            part: 1/4
+          - os: windows-2025
+            python: python
+            part: 2/4
+          - os: windows-2025
+            python: python
+            part: 3/4
+          - os: windows-2025
+            python: python
+            part: 4/4
     runs-on: ${{ matrix.os }}
-    # The Windows job took 36 to 59 minutes on six runs and was cancelled at
-    # a 60-minute limit on two others, on changes that touched no code.
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Plant changes and require each to be judged right
-        run: ${{ matrix.python }} -I tools/metrics.py self-test
+        run: ${{ matrix.python }} -I tools/metrics.py self-test ${{ matrix.part && format('--part {0}', matrix.part) }}

@@ -1706,6 +1706,13 @@
    "says": "only the many-star case must require an answer in 30 seconds"
   },
   {
+   "check": "gap_the_metrics_self_test_runs_in_full",
+   "file": ".github/workflows/metrics-self-test.yml",
+   "find": "            part: 3/4\n",
+   "replace": "            part: 2/4\n",
+   "says": "and they aren't the whole self-test"
+  },
+  {
    "check": "gap_the_model_claims_no_kit_for_undeclared_inputs",
    "file": "docs/writing-a-provider.md",
    "find": "It does not vary environment variables or network access.",
