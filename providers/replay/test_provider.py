@@ -119,7 +119,7 @@ Model checking completed. No error has been found.
 COUNT = {"Count.tla": r"""---- MODULE Count ----
 EXTENDS Naturals, Limits
 VARIABLE n
-Init == n = 0 \/ n = 0 \/ n = 1
+Init == n = 0 \/ n = 0 \/ n = 1 \/ n = 3
 Up == n < 3 /\ n' = n + 1
 Jump == \E k \in {1, 2} : n < 2 /\ n' = 3
 Rest == n = 3 /\ UNCHANGED n
@@ -139,78 +139,77 @@ LIVE_DUMP = """strict digraph DiskGraph {
 nodesep=0.35;
 subgraph cluster_graph {
 color="white";
-1717235378279371284 [label="n = 0",style = filled]
-8146391702109864937 [label="n = 1",style = filled]
-1717235378279371284 -> 8146391702109864937 [label="Up",color="black",fontcolor="black"];
-1717235378279371284 -> -4845903103772205037 [label="Jump",color="black",fontcolor="black"];
--4845903103772205037 [label="n = 3"];
-1717235378279371284 -> -4845903103772205037 [label="Jump",color="black",fontcolor="black"];
-1717235378279371284 -> 1717235378279371284 [style="dashed"];
-8146391702109864937 -> -2709213554341285394 [label="Up",color="black",fontcolor="black"];
--2709213554341285394 [label="n = 2"];
-8146391702109864937 -> -4845903103772205037 [label="Jump",color="black",fontcolor="black"];
-8146391702109864937 -> -4845903103772205037 [label="Jump",color="black",fontcolor="black"];
-8146391702109864937 -> 8146391702109864937 [style="dashed"];
--4845903103772205037 -> -4845903103772205037 [label="Rest",color="black",fontcolor="black"];
--4845903103772205037 -> -4845903103772205037 [style="dashed"];
--2709213554341285394 -> -4845903103772205037 [label="Up",color="black",fontcolor="black"];
--2709213554341285394 -> -2709213554341285394 [style="dashed"];
-{rank = same; 8146391702109864937;1717235378279371284;}
-{rank = same; -4845903103772205037;-2709213554341285394;}
+-7289598846775460615 [label="n = 0",style = filled]
+-5002151522364771816 [label="n = 1",style = filled]
+-427540549684285478 [label="n = 3",style = filled]
+-7289598846775460615 -> -5002151522364771816 [label="Up",color="black",fontcolor="black"];
+-7289598846775460615 -> -427540549684285478 [label="Jump",color="black",fontcolor="black"];
+-7289598846775460615 -> -427540549684285478 [label="Jump",color="black",fontcolor="black"];
+-7289598846775460615 -> -7289598846775460615 [style="dashed"];
+-5002151522364771816 -> -2714544764469681861 [label="Up",color="black",fontcolor="black"];
+-2714544764469681861 [label="n = 2"];
+-5002151522364771816 -> -427540549684285478 [label="Jump",color="black",fontcolor="black"];
+-5002151522364771816 -> -427540549684285478 [label="Jump",color="black",fontcolor="black"];
+-5002151522364771816 -> -5002151522364771816 [style="dashed"];
+-427540549684285478 -> -427540549684285478 [label="Rest",color="black",fontcolor="black"];
+-427540549684285478 -> -427540549684285478 [style="dashed"];
+-2714544764469681861 -> -427540549684285478 [label="Up",color="black",fontcolor="black"];
+-2714544764469681861 -> -2714544764469681861 [style="dashed"];
+{rank = same; -427540549684285478;-5002151522364771816;-7289598846775460615;}
+{rank = same; -2714544764469681861;}
 }
 }
 """
 LIVE_LOG = """Parsing file /work/count/Count.tla
 Parsing file /tmp/Naturals.tla
 Parsing file /work/count/Limits.tla
-Finished computing initial states: 3 states generated, with 2 of them distinct at 2026-12-29 02:02:24.
-Progress(2) at 2026-12-29 02:02:24: 11 states generated, 4 distinct states found, 0 states left on queue.
+Finished computing initial states: 4 states generated, with 3 of them distinct at 2026-12-29 02:20:32.
+Progress(2) at 2026-12-29 02:20:32: 12 states generated, 4 distinct states found, 0 states left on queue.
 Model checking completed. No error has been found.
-11 states generated, 4 distinct states found, 0 states left on queue.
+12 states generated, 4 distinct states found, 0 states left on queue.
 """
-# With a constraint on states, and with one on steps, it counts steps that it doesn't write.
+# With a constraint it counts what it doesn't write: here steps and a first state, and with one on steps only steps.
 STATES_DUMP = """strict digraph DiskGraph {
 nodesep=0.35;
 subgraph cluster_graph {
 color="white";
--4935821237514128734 [label="n = 0",style = filled]
-3411342835582018220 [label="n = 1",style = filled]
--4935821237514128734 -> 3411342835582018220 [label="Up",color="black",fontcolor="black"];
-{rank = same; 3411342835582018220;-4935821237514128734;}
+4254430829716693410 [label="n = 0",style = filled]
+8342607151178238418 [label="n = 1",style = filled]
+4254430829716693410 -> 8342607151178238418 [label="Up",color="black",fontcolor="black"];
+{rank = same; 8342607151178238418;4254430829716693410;}
 }
 }
 """
 STATES_LOG = """Parsing file /work/count/Count.tla
 Parsing file /tmp/Naturals.tla
 Parsing file /work/count/Limits.tla
-Finished computing initial states: 3 states generated, with 2 of them distinct at 2026-12-29 02:02:25.
+Finished computing initial states: 4 states generated, with 2 of them distinct at 2026-12-29 02:20:34.
 Model checking completed. No error has been found.
-9 states generated, 2 distinct states found, 0 states left on queue.
+10 states generated, 2 distinct states found, 0 states left on queue.
 """
 STEPS_DUMP = """strict digraph DiskGraph {
 nodesep=0.35;
 subgraph cluster_graph {
 color="white";
--2919760332739952331 [label="n = 0",style = filled]
--7891303547828010230 [label="n = 1",style = filled]
--2919760332739952331 -> -7891303547828010230 [label="Up",color="black",fontcolor="black"];
--2919760332739952331 -> 1761265517180946292 [label="Jump",color="black",fontcolor="black"];
-1761265517180946292 [label="n = 3"];
--2919760332739952331 -> 1761265517180946292 [label="Jump",color="black",fontcolor="black"];
--7891303547828010230 -> 1761265517180946292 [label="Jump",color="black",fontcolor="black"];
--7891303547828010230 -> 1761265517180946292 [label="Jump",color="black",fontcolor="black"];
-1761265517180946292 -> 1761265517180946292 [label="Rest",color="black",fontcolor="black"];
-{rank = same; -7891303547828010230;-2919760332739952331;}
-{rank = same; 1761265517180946292;}
+-5377777782213008482 [label="n = 0",style = filled]
+-909635806314625330 [label="n = 1",style = filled]
+9159303656951336046 [label="n = 3",style = filled]
+-5377777782213008482 -> -909635806314625330 [label="Up",color="black",fontcolor="black"];
+-5377777782213008482 -> 9159303656951336046 [label="Jump",color="black",fontcolor="black"];
+-5377777782213008482 -> 9159303656951336046 [label="Jump",color="black",fontcolor="black"];
+-909635806314625330 -> 9159303656951336046 [label="Jump",color="black",fontcolor="black"];
+-909635806314625330 -> 9159303656951336046 [label="Jump",color="black",fontcolor="black"];
+9159303656951336046 -> 9159303656951336046 [label="Rest",color="black",fontcolor="black"];
+{rank = same; 9159303656951336046;-909635806314625330;-5377777782213008482;}
 }
 }
 """
 STEPS_LOG = """Parsing file /work/count/Count.tla
 Parsing file /tmp/Naturals.tla
 Parsing file /work/count/Limits.tla
-Finished computing initial states: 3 states generated, with 2 of them distinct at 2026-12-29 02:02:27.
+Finished computing initial states: 4 states generated, with 3 of them distinct at 2026-12-29 02:20:35.
 Model checking completed. No error has been found.
-10 states generated, 3 distinct states found, 0 states left on queue.
+11 states generated, 3 distinct states found, 0 states left on queue.
 """
 
 
@@ -329,24 +328,33 @@ class Steps(unittest.TestCase):
                     with self.subTest(what=what, line=line), self.assertRaisesRegex(steps_from_tlc.NotReadable, "steps, and the dump holds"):
                         steps_from_tlc.steps_of(dump.replace(line, put, 1), log)
 
+    def test_a_first_state_without_its_mark_is_missed(self):
+        self.refused("counts 4 states and 3 first ones, and the dump holds 4 and 2", dump=once(LIVE_DUMP, 'n = 1",style = filled]', 'n = 1"];'), log=LIVE_LOG,
+                     config="SPECIFICATION Spec\nPROPERTY Ends\n", model=COUNT)
+
     def test_a_line_that_is_no_state_and_no_step_is_refused(self):
         for line in ('-6477706613455851722 [label="/\\\\ open = TR', "-6477706613455851722", '-4160076303718660980 -> -6477706613455851722 [style="dashed"];'):
             with self.subTest(line=line):
                 self.refused("no state and no step", dump=once(DOOR_DUMP, "{rank = same; -4160076303718660980;}", line))
 
     def test_a_temporal_property_adds_no_step(self):
-        self.assertEqual(steps_from_tlc.steps_of(LIVE_DUMP, LIVE_LOG), {"variables": ["n"], "first": [0, 1], "left_out": 0, "states": [[0], [1], [3], [2]],
-                                                                       "next": [[0, "Jump", 2], [0, "Up", 1], [1, "Jump", 2], [1, "Up", 3], [2, "Rest", 2], [3, "Up", 2]]})
+        status, told, why = self.written(LIVE_DUMP, LIVE_LOG, "SPECIFICATION Spec\nPROPERTY Ends\n", COUNT)
+        self.assertEqual((status, why), (0, ""))
+        self.assertEqual({name: value for name, value in json.loads(told).items() if name != "made_from"},
+                         {"variables": ["n"], "first": [0, 1, 2], "left_out": 0, "states": [[0], [1], [3], [2]],
+                          "next": [[0, "Jump", 2], [0, "Up", 1], [1, "Jump", 2], [1, "Up", 3], [2, "Rest", 2], [3, "Up", 2]]})
 
-    def test_the_list_says_how_many_steps_a_constraint_left_out(self):
-        for words, dump, log, left_out, steps in ((("CONSTRAINT Small", "CONSTRAINTS Small"), STATES_DUMP, STATES_LOG, 5, [[0, "Up", 1]]),
-                                                  (("ACTION_CONSTRAINT NotTwo", "ACTION_CONSTRAINTS NotTwo"), STEPS_DUMP, STEPS_LOG, 1, [[0, "Jump", 2], [0, "Up", 1], [1, "Jump", 2], [2, "Rest", 2]])):
+    def test_the_list_says_how_much_a_constraint_left_out(self):
+        # Of the two first states that STATES_LOG counts and STATES_DUMP lacks, one is a repeated one. Nothing tells which.
+        for words, dump, log, left_out, counted, steps in (
+                (("CONSTRAINT Small", "CONSTRAINTS Small"), STATES_DUMP, STATES_LOG, 5 + 2, "6 steps, and the dump holds 1", [[0, "Up", 1]]),
+                (("ACTION_CONSTRAINT NotTwo", "ACTION_CONSTRAINTS NotTwo"), STEPS_DUMP, STEPS_LOG, 1 + 1, "7 steps, and the dump holds 6", [[0, "Jump", 2], [0, "Up", 1], [1, "Jump", 2], [2, "Rest", 2]])):
             for word in words:
                 with self.subTest(word=word):
                     status, told, why = self.written(dump, log, f"SPECIFICATION Spec\n{word}\n", COUNT)
                     self.assertEqual((status, why), (0, ""))
                     self.assertEqual((json.loads(told)["left_out"], json.loads(told)["next"]), (left_out, steps))
-            self.refused(f"steps, and the dump holds {log.count('x') + len(re.findall('label=.*color', dump))}", dump=dump, log=log, config="SPECIFICATION Spec\n", model=COUNT)
+            self.refused(counted, dump=dump, log=log, config="SPECIFICATION Spec\n", model=COUNT)
 
     def test_a_dump_that_stops_before_its_end_is_refused(self):
         def taken(dump: str) -> bool:
@@ -363,9 +371,11 @@ class Steps(unittest.TestCase):
         run = {"dump": LIVE_DUMP, "log": LIVE_LOG, "config": "SPECIFICATION Spec\nPROPERTY Ends\n", "model": COUNT}
         status, told, _ = self.written(**run)
         self.assertEqual((status, [file["path"] for file in json.loads(told)["made_from"]]), (0, ["Count.tla", "Limits.tla", "formal/Door.cfg"]))
-        self.refused("TLC read Limits.tla too", **run, named=("Count.tla",))
-        self.refused("doesn't say that TLC read Limits.tla", **run | {"log": once(LIVE_LOG, "Parsing file /work/count/Limits.tla\n", "")})
-        self.refused("TLC read Naturals.tla too", **run | {"log": once(LIVE_LOG, "/tmp/Naturals.tla", "/work/count/Naturals.tla")})
+        self.refused("TLC read Count.tla, Limits.tla\n", **run, named=("Count.tla",))
+        self.refused("TLC read Count.tla\n", **run | {"log": once(LIVE_LOG, "Parsing file /work/count/Limits.tla\n", "")})
+        self.refused("TLC read Count.tla, Limits.tla\n", **run | {"model": COUNT | {"old/Limits.tla": COUNT["Limits.tla"]}})
+        self.refused("TLC read Count.tla, Limits.tla, Naturals.tla\n", **run | {"log": once(LIVE_LOG, "/tmp/Naturals.tla", "/work/count/Naturals.tla")})
+        self.refused("TLC read none\n", **run | {"log": re.sub("(?m)^Parsing file .*\n", "", LIVE_LOG)})
         self.assertEqual(self.written(**run | {"log": LIVE_LOG.replace("/work/count/", "C:\\count\\").replace("/tmp/", "C:\\Temp\\")})[0], 0)
 
     def test_a_model_check_that_leaves_states_out_is_refused(self):
@@ -560,7 +570,7 @@ class Asked(Project):
 class Verdicts(unittest.TestCase):
     """The verdict on what a run said, without a run."""
 
-    COUNTS = {"ways": 4, "steps": 16, "model_steps": 4, "model_steps_replayed": 4, "model_steps_left_out": 0, "ways_cut_off": 4}
+    COUNTS = {"ways": 4, "steps": 16, "model_steps": 4, "model_steps_replayed": 4, "left_out": 0, "ways_cut_off": 4}
 
     def verdict(self, *said: str, planted: bool = False, status: object = 0) -> dict:
         with tempfile.TemporaryDirectory() as tmp:
@@ -655,7 +665,7 @@ class Replays(Running):
                                  "reach": {"finished": True, "stated": Verdicts.COUNTS}})
         self.assertEqual(self.printed, ["the clean copy: no difference (ways: 4, steps: 16)"])
         self.edit(LIST, left_out=5)
-        self.assertEqual(self.came()["reach"]["stated"], Verdicts.COUNTS | {"model_steps_left_out": 5})
+        self.assertEqual(self.came()["reach"]["stated"], Verdicts.COUNTS | {"left_out": 5})
 
     def test_code_that_does_not_fails_and_the_run_says_where(self):
         self.files[CODE] = FIXTURE["jammed.js"]
@@ -686,7 +696,7 @@ class Replays(Running):
         self.edit(CHECK, drop="length", schedules=[["Open", "Close"], ["Lock"]])
         final = self.came()
         self.assertEqual((final["verdict"], final["strength"]["rank"], final["reach"]["stated"]),
-                         ("passed", "sampled", {"ways": 2, "steps": 3, "model_steps": 4, "model_steps_replayed": 3, "model_steps_left_out": 0, "ways_cut_off": 0}))
+                         ("passed", "sampled", {"ways": 2, "steps": 3, "model_steps": 4, "model_steps_replayed": 3, "left_out": 0, "ways_cut_off": 0}))
 
     def test_a_planted_defect_is_noticed_or_survives(self):
         self.assertEqual(self.outcome(self.defect("this.locked = !this.locked", "this.locked = true")), ("passed", "different"))
@@ -817,7 +827,7 @@ class Values(Running):
 };""")
         final = self.came()
         self.assertEqual(self.outcome(final), ("passed", "same"), self.printed)
-        self.assertEqual(final["reach"]["stated"], {"ways": 2, "steps": 4, "model_steps": 4, "model_steps_replayed": 4, "model_steps_left_out": 0, "ways_cut_off": 0})
+        self.assertEqual(final["reach"]["stated"], {"ways": 2, "steps": 4, "model_steps": 4, "model_steps_replayed": 4, "left_out": 0, "ways_cut_off": 0})
 
     def test_another_value_of_any_kind_is_a_difference(self):
         for name, value in {"number": "now.number + 1", "members": "new Set([...now.members, 7])", "list": "now.list.slice().reverse()", "record": "({ ...now.record, on: !now.record.on })",

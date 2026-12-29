@@ -53,9 +53,9 @@ FIELDS, EITHER, DEFECT = {"steps", "mapping", "compared", "not_compared"}, {"len
 SPEAKS = "dodona-replay: "
 # What the runner says came of a replay. Only the two judge the code, and only with the numbers that say how far the replay went.
 JUDGES = ("same", "different")
-OUTCOMES = (*JUDGES, "action-not-in-the-model", "action-not-mapped", "another-step-of-the-model", "mapping-does-not-load", "mapping-shows-other-variables", "replay-cut-short",
-                     "replay-stopped", "stale-defect")
-STATED = ("ways", "steps", "model_steps", "model_steps_replayed", "model_steps_left_out", "ways_cut_off")
+OUTCOMES = (*JUDGES, "action-not-in-the-model", "action-not-mapped", "another-step-of-the-model", "mapping-does-not-load", "mapping-shows-other-variables",
+            "replay-cut-short", "replay-stopped", "stale-defect")
+STATED = ("ways", "steps", "model_steps", "model_steps_replayed", "left_out", "ways_cut_off")
 MAX_LINE_BYTES: int | None = None
 
 # Runs the mapping and the code, in a process of its own: what it reports is only what the code showed, one line for each way, and
@@ -181,7 +181,7 @@ const replay = (name, defect) => {
 };
 const judge = (lines) => {
   const names = new Set(model.next.map((step) => step[1])), counts = {ways: ways.length, steps: ways.reduce((sum, way) => sum + way.steps.length, 0),
-    model_steps: model.next.length, model_steps_replayed: new Set(ways.flatMap((way) => way.steps)).size, model_steps_left_out: model.left_out, ways_cut_off: cut};
+    model_steps: model.next.length, model_steps_replayed: new Set(ways.flatMap((way) => way.steps)).size, left_out: model.left_out, ways_cut_off: cut};
   const threw = lines.find((line) => line.threw !== undefined);
   if (lines.length === 0 || (threw && threw.way === undefined)) return {outcome: 'mapping-does-not-load', threw: threw && threw.threw};
   const {actions} = lines[0], unknown = actions.find((name) => !names.has(name)), missing = Array.from(names).find((name) => !actions.includes(name));

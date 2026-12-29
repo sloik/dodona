@@ -8,8 +8,9 @@ a complete run without an error, and only if the dump holds as many states and s
 that is the word of whoever runs this program.
 
 SYMMETRY and VIEW are refused: with them TLC leaves states out, and a way through the dump needn't be one that the model can go. With a
-constraint the ways end where TLC stopped looking. It counts the steps that lead out of the constraint and doesn't write them. `left_out`
-says how many of these the list lacks, and among them nobody can tell a step that the dump has lost.
+constraint the ways end where TLC stopped looking: it counts the steps and the first states outside of it, and doesn't write them.
+`left_out` says how many the list lacks. The log doesn't tell them from a first state that the model gives twice, nor from a step that the
+dump has lost, so these are among them.
 
 The states are numbered in the order in which they are met from the first ones, step by step in the order of the texts. So the same
 model gives the same list on every machine.
@@ -145,12 +146,9 @@ def words_of(config: str) -> set[str]:
 def check_files(log: str, named: list[str]) -> None:
     """The model's files are those that TLC read, without its own modules. One that lies beside the model is the model's, whatever its name."""
     read = PARSED.findall(log)
-    own = {module for folder, module in read if module not in STANDARD or folder == read[0][0]}
-    given = {path.rpartition("/")[2].removesuffix(".tla") for path in named}
-    if others := sorted(own - given):
-        raise NotReadable(f"TLC read {others[0]}.tla too: name each file of the model with --model")
-    if others := sorted(given - own):
-        raise NotReadable(f"the log doesn't say that TLC read {others[0]}.tla")
+    own = sorted({module for folder, module in read if module not in STANDARD or folder == read[0][0]})
+    if sorted(path.rpartition("/")[2].removesuffix(".tla") for path in named) != own:
+        raise NotReadable(f"--model names each file of the model once and no other, and TLC read {', '.join(f'{module}.tla' for module in own) or 'none'}")
 
 
 def steps_of(dump: str, log: str, narrowed: bool = False) -> dict:
@@ -176,8 +174,7 @@ def steps_of(dump: str, log: str, narrowed: bool = False) -> dict:
     (tried, different), (generated, distinct) = begun[0], map(int, counted[0])
     if (len(states), len(first)) != (distinct, int(different or tried)):
         raise NotReadable(f"the log counts {distinct} states and {different or tried} first ones, and the dump holds {len(states)} and {len(first)}")
-    left_out = generated - int(tried) - lines
-    if left_out < 0 or left_out and not narrowed:
+    if (lacking := generated - int(tried) - lines) < 0 or lacking and not narrowed:
         raise NotReadable(f"the log counts {generated - int(tried)} steps, and the dump holds {lines}")
     if not steps:
         raise NotReadable("the model takes no step, so there is nothing to replay")
@@ -195,7 +192,7 @@ def steps_of(dump: str, log: str, narrowed: bool = False) -> dict:
             order.extend(end for _, _, end in sorted(on[ident]))
     if len(number) != len(states):
         raise NotReadable("the dump holds states that no first state leads to")
-    return {"variables": names, "first": sorted(number[ident] for ident in first), "left_out": left_out, "states": [said[ident] for ident in number],
+    return {"variables": names, "first": sorted(number[ident] for ident in first), "left_out": generated - len(first) - lines if narrowed else 0, "states": [said[ident] for ident in number],
             "next": [[number[ident], action, number[end]] for ident in number for action, _, end in sorted(on[ident])]}
 
 
