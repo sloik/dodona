@@ -61,7 +61,8 @@ CLAIM_CHECK = CLAIM_CHECKS["1"]
 CLAIM_DEFECTS = CLAIM_CHECKS["2"]
 CLAIM_RUNS = CLAIM_CHECKS["3"]
 PLANTED_CASES = ("*/mutant_*", "*/unreach_*", "planner/file_costs_reruns", "executor-boundary/assumption_*")
-RUN_CASES = ("*/design*", "*/reach_*", "kernel/assumption_*", "executor-boundary/restart_design", "intent/floor_blocks_weak_grantor")
+RUN_CASES = ("*/design*", "*/reach_*", "kernel/assumption_*", "ledger/assumption_*", "executor-boundary/restart_design",
+             "intent/floor_blocks_weak_grantor")
 GUIDE_PROJECT = "trace-provider-guide.toml"
 GUIDE_ROOT = "out/provider-guide"
 GUIDE_LEDGER = "out/provider-guide.ledger"

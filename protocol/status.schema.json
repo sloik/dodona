@@ -241,7 +241,7 @@
         },
         "strength": {
           "$ref": "project-status.schema.json#/$defs/obligation/properties/strength",
-          "description": "The provider's class and rank of each record that a pass can take its level from, the strongest first (decision 0097). Required once a check or a conformance obligation has passed, and for no other status. A build has none: building shows nothing about correctness (decision 0050, row 3)."
+          "description": "The provider's class and rank of each record that a pass can take its level from, the strongest first (decision 0097). Required once an obligation of the kind check, specification or conformance has passed, and for no other status. A build has none: building shows nothing about correctness (decision 0050, row 3)."
         },
         "non_vacuous": {
           "enum": [
