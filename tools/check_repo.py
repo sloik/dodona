@@ -10633,6 +10633,19 @@ def gap_model_definition_binding_can_be_indexed() -> None:
     problems.extend(definition_index_problems())
 
 
+MODEL_ORDER_PLANTS = {
+    f"{name} is sorted by code point": (f"{place} = in_order(", f"{place} = sorted(", "test_files_are_listed_in_the_order_of_the_protocol", f"{name} is in another order")
+    for name, place in (("specified_by", "modules"), ("inputs", 'item["inputs"]'))}
+
+
+def gap_the_model_provider_lists_files_in_the_protocols_order() -> None:
+    """The model provider sorted a model's files by code point, and a kernel refuses every order but the protocol's (issue 561)."""
+    from unittest.mock import patch
+
+    unnoticed_plants("providers/tlc/provider.py", MODEL_ORDER_PLANTS, [TlcProviderTests],
+                     lambda planted: patch.object(TlcProviderTests, "loaded", staticmethod(lambda: planted)))
+
+
 def gap_shipped_providers_keep_the_session_rules() -> None:
     """The four shipped providers answered a hello offering no version they speak, and
     two printed answers longer than max_line_bytes (issue 418). Each must exit without
@@ -15441,6 +15454,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_site_directory_outputs_are_exercised,
                gap_site_executor_ends_a_run_with_all_it_started,
                gap_model_definition_binding_can_be_indexed,
+              gap_the_model_provider_lists_files_in_the_protocols_order,
                gap_shipped_providers_keep_the_session_rules,
                gap_file_level_definitions_are_stated,
                gap_native_touch_report_preserves_definition_scope,
@@ -19376,7 +19390,8 @@ class TlcProviderTests(unittest.TestCase):
                 self.assertEqual((final["verdict"], final.get("reach")), (verdict, reach))
 
     @staticmethod
-    def enumerate(cases: dict[str, str], expected: list[dict], others: dict[str, tuple[dict, list]] | None = None) -> dict:
+    def enumerate(cases: dict[str, str], expected: list[dict], others: dict[str, tuple[dict, list]] | None = None, beside: tuple[str, ...] = ()) -> dict:
+        """What the provider lists for these models. The files of `beside` stand in the request only, because a disk may give a rare name back in another form."""
         provider = TlcProviderTests.loaded()
         with tempfile.TemporaryDirectory() as work, contextlib.chdir(work):
             files = []
@@ -19389,7 +19404,7 @@ class TlcProviderTests(unittest.TestCase):
                 (folder / "expected.json").write_text(json.dumps(
                     {"model": "M.tla", "arguments": ["-config", "<config>", "M.tla"], "cases": listed}), encoding="utf-8")
                 files += [{"path": str(path.as_posix())} for path in sorted(folder.iterdir())]
-            return provider.enumerate_obligations({"files": files})
+            return provider.enumerate_obligations({"files": files + [{"path": path} for path in beside]})
 
     cfgs = {"design.cfg": "INVARIANT Safe\n", "mutant_unsafe.cfg": "INVARIANT Safe\n",
             "reach_x.cfg": "INVARIANT NeverX\n", "unreach_x.cfg": "INVARIANT NeverX\n"}
@@ -19397,6 +19412,19 @@ class TlcProviderTests(unittest.TestCase):
              {"config": "mutant_unsafe.cfg", "expect": "violation", "expect_exit": 12, "of": "Safe"},
              {"config": "reach_x.cfg", "expect": "violation", "expect_exit": 12, "of": "NeverX"},
              {"config": "unreach_x.cfg", "expect": "no-violation", "expect_exit": 0, "of": "NeverX"}]
+
+    def test_files_are_listed_in_the_order_of_the_protocol(self):
+        """The protocol sorts names by UTF-16 code units, and a kernel refuses a list in any other order (issue 561). There a name beyond U+FFFF
+        stands before one from U+E000 on. By code point it stands behind it."""
+        beyond, within = "spec/m/\U00010000", "spec/m/\ue000"
+        own = ["spec/m/M.tla", "spec/m/design.cfg", "spec/m/mutant_unsafe.cfg", "spec/m/reach_x.cfg", "spec/m/unreach_x.cfg"]
+        for what, kind, modules in (("modules", ".tla", ["spec/m/M.tla", f"{beyond}.tla", f"{within}.tla"]), ("files of another kind", ".txt", ["spec/m/M.tla"])):
+            with self.subTest(what):
+                listed = self.enumerate(self.cfgs, self.cases, beside=(within + kind, beyond + kind))["obligations"]
+                self.assertEqual(len(listed), 4)
+                for item in listed:
+                    self.assertEqual(item["specified_by"], modules, "specified_by is in another order")
+                    self.assertEqual(item["inputs"], [*own, beyond + kind, within + kind], "inputs is in another order")
 
     def test_a_reachability_defect_breaks_its_reach_case(self):
         result = self.enumerate(self.cfgs, self.cases)
