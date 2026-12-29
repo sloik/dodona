@@ -42,7 +42,7 @@ That leaves the likeliest mistake open. A provider can look at the code alone an
 
 A provider that offers `conformance.check` needs this field, and another one may not have it. Each of the files has to stand in the list that the fixture names for it.
 
-**5. A new rule, `each-list`.** The kit makes each of the three changes alone, asks the provider again from the start, and takes the check through both kernels. It must be `failed` each time.
+**5. A new rule, `each-list`.** The kit makes each of the three changes alone, asks the provider again from the start, and takes the check through both kernels. It must be `failed` each time. And it must still be the same check: of the kind `conformance`, no planted defect, and with the same three lists. Another check under the old name shows nothing about them.
 
 **6. A tool is left out for each kind of check.** The rule `without-a-tool` asks one check that passes and one that fails again without a tool. If the provider offers both capabilities, it does so for each of them.
 
@@ -50,7 +50,8 @@ A provider that offers `conformance.check` needs this field, and another one may
 
 ## What this does not show
 
-- **That the provider compares the right things.** Each verdict depends on something in each list, on this fixture and for these changes. Whoever makes an undeclared change can pick any of the three lists for it.
+- **That the provider compares the right things.** Each verdict depends on something in each list, on this fixture and for these changes.
+- **That it understands what it reads.** A provider that only compares a file's digest with one that it knows gives `failed` after each change too. Whoever makes an undeclared change can show that: they pick a file of any of the three lists, and a change after which a check that fails has to pass.
 - **That the check deserves its class and its rank.** They are the provider's own word, and the manifest limits them.
 - **That the fixture is right about the specification.** As before, it is the author's claim.
 - Providers that build, index, store or run get the session and the wire judged only, as before.
@@ -64,6 +65,7 @@ A provider that offers `conformance.check` needs this field, and another one may
 ## Alternatives considered
 
 - **Give a list bytes that mean nothing, and refuse a check that still passes.** The author would have to declare nothing. But it refuses honest checks about something absent: "the code has no import that the architecture forbids" still holds when a line of the list of forbidden imports turns into nonsense. And it lets a provider through that reads its specification, stops with an error when it can't, and otherwise never uses it.
+- **Ask for changes after which a check that fails has to pass.** It would also catch a provider that calls everything unknown wrong. But such a provider fails a good project, and its user sees that. The dangerous mistake is a pass that nobody earned.
 - **Accept any ending but `passed` after a change.** A provider that ends in `error` for every other specification would keep the rule. The author picks the change, so they can pick one that has to fail.
 - **Ask for the three changes for every conformance check.** One check shows whether the provider looks at its lists. More would mostly show how much patience the author has.
 - **Take the planted defects for it.** They change the code, and never the specification or the mapping.
@@ -72,12 +74,13 @@ A provider that offers `conformance.check` needs this field, and another one may
 ## Cases and planted defects
 
 - **Providers that must pass:** one with both kinds of check, and one with conformance checks alone.
-- **Providers that must be refused:** one that holds the code against a limit of its own; one that ignores the mapping; one that knows its passing check by name; one that ends in `error` for any other specification; one whose run leaves the mapping out; one that answers under the other capability; one that names no strength for its conformance checks; one that enumerates such checks without offering them; one that asks for a missing tool in its conformance checks only.
+- **Providers that must be refused:** one that holds the code against a limit of its own; one that ignores the mapping; one that knows by heart how long its code is; one that knows its passing check by name; one that ends in `error` for any other specification; three that list something else under the old name after a change, namely an ordinary check, a planted defect or a check with other lists; one whose run leaves the mapping out; one that answers under the other capability; one that names no strength for its conformance checks; one that enumerates such checks without offering them; one that asks for a missing tool in its conformance checks only.
 - **A provider that must stay unjudged:** one that enumerates a `build`.
-- **Fixtures that must be refused:** without the field for a provider that needs it, and with it for one that doesn't offer such checks; one whose failing check is of the other kind only; one that names a file under another list than the provider does; one whose field names an ordinary check, a planted defect, a check that fails or one that ends in `error` before the change.
-- **Mistakes planted in the kit:** each of the three changes is left out, `error` is taken for `failed`, the lists aren't compared, one kind of check stands for both.
+- **Fixtures that must be refused:** without the field for a provider that needs it, and with it for one that doesn't offer such checks; one whose failing check is of the other kind only; one that names a file under another list than the provider does; one whose field names an ordinary check, a planted defect, a check that fails or one that ends in `error` before the change; one whose change gives a file the bytes that it already has.
+- **An undeclared change:** one to the specification is judged like any other, and one that the field `conformance` already declares is refused.
+- **Mistakes planted in the kit:** each of the three changes is left out, `error` is taken for `failed`, the lists aren't compared, another check may stand under the old name, one kind of check stands for both, a check that no project could run is asked for all the same, a fixture without the field is good enough.
 
 ## What would show this wrong
 
 - A provider that never looks at its specification, or at its mapping, passes the kit.
-- An honest provider can't pass, because one of its lists has no change after which its check fails.
+- An honest provider can't pass, because one of its lists has no change after which its check fails and keeps its three lists.

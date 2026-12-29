@@ -4,7 +4,8 @@
 run_provider_kit.py uses this when it is given `--fixture FILE --site FILE` and a provider. The fixture is judged first
 (provider_fixture.py). Then its project is copied to a private folder, the provider enumerates the obligations there, and
 each is taken through each kernel's `check` command. Some are asked again without a tool that their runs used. Unlisted files
-are tried one at a time (decision 0095). The declared change is made in the copy and undone again.
+are tried one at a time (decision 0095). The declared change is made in the copy and undone again. If the provider compares code
+with a specification, so are the changes to the three lists of such a check, one at a time (decision 0105).
 
 The site file is JSON, and names only what this machine has:
 
@@ -25,6 +26,7 @@ answer holds, so this is not told apart.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+import contextlib
 import json
 import os
 import pathlib
@@ -47,17 +49,21 @@ import versions  # noqa: E402
 RELAY = pathlib.Path(__file__).resolve().parent / "relay_executor.py"
 KERNELS = ("first", "second")
 CHECK_SECONDS = 900  # the longest one check may take before the kernel is ended
+CHECKS = tuple(dict.fromkeys(host.CHECKED_UNDER.values()))  # the capabilities under which a kernel asks for a check
+COMPARES = host.CHECKED_UNDER["conformance"]
+WHICH_CHECK = ("kind", "defect_of", *host.ROLES)  # what an obligation keeps as long as it is the same check, whatever its config says
 # Refusals that say the check was put wrongly or the host had trouble: with these and those of its folder reader, nothing is
 # said of the provider. Any other refusal is of what the provider sent.
 NOT_THE_PROVIDERS = ("bad-input", "unknown-file", "teardown", "output-reader-")
 RULES = {
-    "fixture": "its fixture keeps every rule of a fixture, and names the tools its manifest needs",
-    "enumerated": "enumerates exactly the obligations its fixture lists, each over files it was given",
+    "fixture": "its fixture keeps every rule of a fixture, and fits its manifest: the tools it needs, and the kinds of check it offers",
+    "enumerated": "enumerates exactly the obligations its fixture lists, each over files it was given and of a kind it offers",
     "verdicts": "gets the expected verdict on each obligation through each kernel",
     "reach": "says how far it looked with every passed or failed verdict it gives",
     "without-a-tool": "asks for no run with a tool it was not given, and gives no false verdict without it",
     "unanswered": "ends in error when its tool exits without answering, unless its fixture says why the tool always answers",
     "follows-change": "its verdict follows the declared change, and comes back with the bytes",
+    "each-list": "a conformance check fails after each of the three declared changes: to its specification, to its mapping and to its code",
     "unlisted": "its verdict and the runs it asks for stay the same when an unlisted fixture file changes",
 }
 # Judged only when a change is handed in that the fixture's author did not declare.
@@ -155,6 +161,9 @@ class Answers:
         self.platform, self.deadline_ms, self.report = platform, deadline_ms, report
         self.enumerate_in, self.misfits, self.identity = enumerate_in, misfits, identity
         self.undeclared_file, self.change_misfits = undeclared, change_misfits
+        self.offered = {item["capability"] for item in manifest.get("capabilities", [])}
+        self.asked_under: dict[str, str | None] = {}  # by obligation, the capability under which a kernel asks for it
+        self.compared: dict = {}  # the conformance check that the fixture names, as it was enumerated first
         self.fixture: dict = {}
         self.site: dict = {}
         self.tools: list[dict] = []
@@ -187,18 +196,23 @@ class Answers:
 
     def run(self) -> None:
         apart = () if self.undeclared_file is None else ("undeclared",)
-        if "obligation.check" not in [item["capability"] for item in self.manifest["capabilities"]]:
+        if COMPARES not in self.offered:
+            self.report.not_asked["each-list"] = f"the provider offers no {COMPARES}"
+        if not self.offered.intersection(CHECKS):
             for rule in (*RULES, *apart):
-                self.report.missed[rule] = "the provider offers no obligation.check, and this part judges verifiers only"
+                self.report.missed[rule] = f"the provider offers neither {' nor '.join(CHECKS)}, and this part judges verifiers only"
             return
-        after = ("verdicts", "reach", "without-a-tool", "unanswered", "follows-change", "unlisted", *apart)
-        if not self.step("fixture", self.read_fixture, ("enumerated", *after)) or not self.step("enumerated", self.enumerated, after):
+        after = ("verdicts", "reach", "without-a-tool", "unanswered", "follows-change", "each-list", "unlisted", *apart)
+        if not (self.step("fixture", self.read_fixture, ("enumerated", *after)) and self.step("enumerated", self.enumerated, after)
+                and self.step("fixture", self.shows_each_kind, after)):
             return
         self.step("verdicts", lambda: self.listed(lambda verdict: verdict != "error", "verdicts"))
         self.step("without-a-tool", self.without_a_tool)
         self.step("unanswered", self.no_answer)
         self.step("unlisted", self.unlisted)
         self.step("follows-change", self.follow_the_change)
+        if COMPARES in self.offered:
+            self.step("each-list", self.each_list)
         if apart:
             self.step("undeclared", self.follow_the_undeclared)
         self.step("reach", self.reached)  # last: every result above was asked for its reach
@@ -213,6 +227,9 @@ class Answers:
         self.fixture = fixture
         beside = self.fixture_file.parent
         self.report.evidence["fixture"] += [{"file": name, "identity": self.identity((beside / name).read_bytes())} for name in provider_fixture.named_files(fixture)]
+        if ("conformance" in fixture) != (COMPARES in self.offered):
+            raise Wrong("fixture", "conformance", f"the provider offers {COMPARES}, and its fixture has no field `conformance`" if COMPARES in self.offered
+                        else f"the fixture has the field `conformance`, and the provider offers no {COMPARES}")
         # A project may lack a tool that would stand in it, and so may a fixture (decision 0088).
         stands = {tool["name"]: tool.get("in_project") for tool in self.manifest.get("tools", [])}
         needed = {name for name, place in stands.items() if place is None}
@@ -280,6 +297,25 @@ class Answers:
             if one.get("defect_of") != listed[name].get("defect_of"):
                 raise Wrong("enumerated", "other-defect", f"{name!r} is enumerated as a planted defect of {one.get('defect_of')!r}, "
                                                           f"and the fixture says {listed[name].get('defect_of')!r}")
+        self.asked_under = {name: host.CHECKED_UNDER.get(one["kind"]) for name, one in found.items()}
+        for name, capability in self.asked_under.items():
+            if capability is not None and capability not in self.offered:
+                raise Wrong("enumerated", "kind-not-offered", f"{name!r} is of the kind {found[name]['kind']!r}, and the provider offers no {capability}: no project could run it")
+        for role, change in provider_fixture.comparisons(self.fixture).items():
+            if change["input"] not in (lies := found[change["obligation"]].get(role, [])):
+                raise Wrong("enumerated", "other-list", f"{change['obligation']!r} is enumerated with {lies} as its `{role}`, and the fixture has {change['input']!r} there")
+            self.compared = found[change["obligation"]]
+        for name, capability in self.asked_under.items():
+            if capability is None:  # last, so that a rule it broke is told all the same
+                raise Unseen(f"{name!r} is of the kind {found[name]['kind']!r}, and no kernel asks for one of that kind yet")
+
+    def shows_each_kind(self) -> None:
+        """Two kinds of check are two pieces of a provider, so its fixture shows each of them right and wrong (decision 0105)."""
+        shown = {(self.asked_under[one["name"]], one["verdict"]) for one in self.fixture["obligations"] if "defect_of" not in one}
+        for capability in CHECKS:
+            for verdict in ("passed", "failed"):
+                if capability in self.offered and (capability, verdict) not in shown:
+                    raise Wrong("fixture", "not-shown", f"the provider offers {capability}, and its fixture expects {verdict!r} of no such check but a planted defect")
 
     def ask(self) -> dict[str, dict]:
         """The obligations the provider enumerates now, by name, each with the identities its inputs have now."""
@@ -453,21 +489,22 @@ class Answers:
 
     def without_a_tool(self) -> None:
         """For each tool that a run used, ask two of those checks again without it: one expected `passed` and one expected `failed`,
-        plain ones where there are any. A project's site may lack the tool, or have it in a version that was ruled out (decision
-        0092). To say that there is no answer is right then, and so is the expected verdict, reached in another way. A test may
-        also fail for a good reason in a project that lacks what the test loads."""
+        plain ones where there are any. If the provider offers both kinds of check, two of each (decision 0105). A project's site may
+        lack the tool, or have it in a version that was ruled out (decision 0092). To say that there is no answer is right then, and
+        so is the expected verdict, reached in another way. A test may also fail for a good reason in a project that lacks what the
+        test loads."""
         obligations, tried = self.ask(), {}
         plain_first = sorted((one for one in self.fixture["obligations"] if one["verdict"] != "error"), key=lambda one: "defect_of" in one)
         given = self.tools
         for tool in given:
-            asked: dict[str, str] = {}
+            asked: dict[tuple[str | None, str], str] = {}
             for one in plain_first:
                 if tool["name"] in self.used.get(one["name"], ()):
-                    asked.setdefault(one["verdict"], one["name"])
+                    asked.setdefault((self.asked_under.get(one["name"]), one["verdict"]), one["name"])
             instead = ("unsupported", "error", "failed") if tool["name"] in self.in_place else ("unsupported", "error")
             self.tools = [each for each in given if each is not tool]
             try:
-                for expected, name in asked.items():
+                for (_, expected), name in asked.items():
                     self.verdict("without-a-tool", self.named(obligations, name, "without-a-tool"), expected, when=f" without the tool {tool['name']!r}", instead=instead)
             finally:
                 self.tools = given
@@ -483,21 +520,41 @@ class Answers:
             raise Wrong(rule, "not-enumerated", f"it does not enumerate {name!r} any more")
         return obligations[name]
 
-    def changed(self, rule: str, change: dict, back: bool, beside: pathlib.Path | None = None) -> None:
-        """Give one file other bytes, ask again from the start, and put the bytes back whatever happens. The bytes are in a
-        file beside the fixture, or in the folder `beside`."""
-        name, before = change["obligation"], (self.project / change["input"]).read_bytes()
+    @contextlib.contextmanager
+    def with_change(self, change: dict, beside: pathlib.Path | None = None):
+        """One file has other bytes, and gets its own back whatever happens. The bytes are in a file beside the fixture, or in the
+        folder `beside`."""
+        before = (self.project / change["input"]).read_bytes()
         try:
             self.write(change["input"], ((beside or self.fixture_file.parent) / change["becomes"]).read_bytes())
-            self.verdict(rule, self.named(self.ask(), name, rule), change["verdict"], when=" after the change")
+            yield
         finally:
             self.write(change["input"], before)
+
+    def changed(self, rule: str, change: dict, back: bool, beside: pathlib.Path | None = None) -> None:
+        """Make one change and ask again from the start. With `back`, ask once more when the bytes are back."""
+        name = change["obligation"]
+        with self.with_change(change, beside):
+            self.verdict(rule, self.named(self.ask(), name, rule), change["verdict"], when=" after the change")
         if back:
             expected = next(one["verdict"] for one in self.fixture["obligations"] if one["name"] == name)
             self.verdict(rule, self.named(self.ask(), name, rule), expected, other="not-restored", when=" with the bytes back")
 
     def follow_the_change(self) -> None:
         self.changed("follows-change", self.fixture["change"], back=True)
+
+    def each_list(self) -> None:
+        """Change one file in each list of a conformance check, one list at a time. A provider that never looks at its specification or
+        its mapping still gives the verdict from before (decision 0105). A wrong verdict after one change doesn't end the others. And a
+        `failed` counts only of the same check: another one under its name shows nothing about these lists."""
+        for role, change in provider_fixture.comparisons(self.fixture).items():
+            name, when = change["obligation"], f" after the change to its `{role}`"
+            with self.with_change(change):
+                now = self.named(self.ask(), name, "each-list")
+                if other := next((key for key in WHICH_CHECK if now.get(key) != self.compared.get(key)), None):
+                    self.broke("each-list", "another-check", f"{name!r}{when}: its `{other}` was {self.compared.get(other)!r} and is {now.get(other)!r}, so it is another check")
+                else:
+                    self.verdict("each-list", now, change["verdict"], other=role, when=when)
 
     def follow_the_undeclared(self) -> None:
         path = self.undeclared_file

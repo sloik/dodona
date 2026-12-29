@@ -34,7 +34,7 @@ RULES = {
     "one-failed": "expects `failed` of an obligation that is not a planted defect",
     "one-unanswered": "shows a tool that gives no answer, as an obligation or a second change expected `error`, or says why none can",
     "shown-to-fail": "has, for each obligation expected `passed` that is not a planted defect, a planted defect of it expected caught",
-    "changes": "each change gives a listed file other bytes, and a listed obligation another verdict; the first to `passed` or `failed`",
+    "changes": "each change gives a listed file other bytes, and a listed obligation another verdict: the first `passed` or `failed`, those of `conformance` `failed`",
 }
 
 
@@ -46,7 +46,8 @@ class Report:
         self.held: set[str] = set()
 
     def break_rule(self, rule: str, detail: str) -> None:
-        self.broken.setdefault(rule, []).append(detail)
+        if detail not in self.broken.setdefault(rule, []):
+            self.broken[rule].append(detail)
 
     def judged(self, *rules: str) -> None:
         """These rules were judged to the end: each is held unless it was broken."""
@@ -60,10 +61,17 @@ class Report:
         return 1 if "BROKEN" in states else 2 if "NOT RUN" in states else 0
 
 
+def comparisons(fixture: dict) -> dict[str, dict]:
+    """For each list of the conformance check that a fixture names, the change after which that check has to fail (decision 0105)."""
+    field = fixture.get("conformance")
+    return {role: {**field[role], "obligation": field["obligation"], "verdict": "failed"} for role in host.ROLES} if field else {}
+
+
 def changes(fixture: dict) -> list[tuple[str, dict]]:
     """The fixture's changes, each with the field it stands in."""
     second = fixture.get("unanswered", {})
-    return [("change", fixture["change"])] + ([("unanswered", second)] if "input" in second else [])
+    return [("change", fixture["change"]), *([("unanswered", second)] if "input" in second else []),
+            *((f"conformance.{role}", change) for role, change in comparisons(fixture).items())]
 
 
 def judge(path: pathlib.Path, misfits: Callable[[object], list[str]]) -> tuple[dict | None, Report]:
@@ -151,11 +159,11 @@ def judge_files(folder: pathlib.Path, fixture: dict, report: Report) -> None:
 
     listed = {one["name"]: one["verdict"] for one in fixture["obligations"]}
     for field, change in changes(fixture):
-        before = listed.get(change["obligation"])
+        before, whole = listed.get(change["obligation"]), field.partition(".")[0]
         if before is None:
-            report.break_rule("changes", f"{field}: {change['obligation']!r} is not an obligation of the fixture")
+            report.break_rule("changes", f"{whole}: {change['obligation']!r} is not an obligation of the fixture")
         elif before == change["verdict"]:
-            report.break_rule("changes", f"{field}: the verdict on {change['obligation']!r} is {before!r} before and after")
+            report.break_rule("changes", f"{whole}: the verdict on {change['obligation']!r} is {before!r} before and after")
         if change["input"] not in fixture["files"]:
             report.break_rule("changes", f"{field}: {change['input']!r} is not one of the files the provider is given")
             continue
@@ -164,6 +172,9 @@ def judge_files(folder: pathlib.Path, fixture: dict, report: Report) -> None:
             report.break_rule("changes", f"{field}: {new} holds the bytes {change['input']!r} already has")
     if fixture["change"]["verdict"] == "error":
         report.break_rule("changes", "change: it must lead to `passed` or `failed`")
+    compared = fixture.get("conformance", {}).get("obligation")
+    if compared in listed and {"name": compared, "verdict": "passed"} not in fixture["obligations"]:
+        report.break_rule("changes", f"conformance: {compared!r} must be expected `passed`, and be no planted defect")
     report.judged("changes")
 
 
@@ -207,9 +218,10 @@ def judge_verdicts(fixture: dict, report: Report) -> None:
 
 
 def lay_out(spec: dict, case: dict, folder: pathlib.Path) -> pathlib.Path:
-    """Write one case of fixture-cases.json into `folder`: its fixture file, whose path is returned, and its project."""
-    fixture = copy.deepcopy(spec["fixture"])
-    for pointer, value in case.get("set", {}).items():
+    """Write one case of fixture-cases.json into `folder`: its fixture file, whose path is returned, and its project. With
+    `comparing` the case starts from the fixture of a provider that compares code with a specification too."""
+    fixture, first = copy.deepcopy(spec["fixture"]), spec["comparing"] if case.get("comparing") else {"set": {}, "files": {}}
+    for pointer, value in {**first["set"], **case.get("set", {})}.items():
         *way, last = pointer.split("/")
         here = fixture
         for part in way:
@@ -222,7 +234,7 @@ def lay_out(spec: dict, case: dict, folder: pathlib.Path) -> pathlib.Path:
             here[int(last)] = copy.deepcopy(value)
     for name in case.get("drop", []):
         del fixture[name]
-    for name, text in {**spec["files"], **case.get("files", {})}.items():
+    for name, text in {**spec["files"], **first["files"], **case.get("files", {})}.items():
         if name not in case.get("remove", []):
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
             (folder / name).write_bytes(text.encode("utf-8"))

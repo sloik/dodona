@@ -78,6 +78,10 @@
         }
       ],
       "description": "The case in which the tool exits without answering the question, when no obligation above shows it: a second change after which one verdict is `error`, or why the tool has no such ending."
+    },
+    "conformance": {
+      "$ref": "#/$defs/conformance",
+      "description": "How each of the three lists of a conformance check can make it fail (decision 0105). There exactly when the provider's manifest offers conformance.check."
     }
   },
   "$defs": {
@@ -137,6 +141,52 @@
             "error"
           ],
           "description": "Its verdict after the change."
+        }
+      }
+    },
+    "conformance": {
+      "type": "object",
+      "required": [
+        "obligation",
+        "specified_by",
+        "mapping",
+        "targets"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "obligation": {
+          "$ref": "common.schema.json#/$defs/name",
+          "description": "A conformance check that is expected `passed` and is no planted defect."
+        },
+        "specified_by": {
+          "$ref": "#/$defs/replacement",
+          "description": "One file of its specification, and bytes with which the check is `failed`."
+        },
+        "mapping": {
+          "$ref": "#/$defs/replacement",
+          "description": "One file of its mapping, and bytes with which the check is `failed`."
+        },
+        "targets": {
+          "$ref": "#/$defs/replacement",
+          "description": "One file of its code, and bytes with which the check is `failed`."
+        }
+      }
+    },
+    "replacement": {
+      "type": "object",
+      "required": [
+        "input",
+        "becomes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "$ref": "common.schema.json#/$defs/relpath",
+          "description": "The file of the project that changes: one of `files`."
+        },
+        "becomes": {
+          "$ref": "common.schema.json#/$defs/relpath",
+          "description": "The file that holds the bytes it is given instead, relative to the fixture file."
         }
       }
     }

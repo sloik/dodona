@@ -27,6 +27,7 @@ import subprocess
 import re
 import shutil
 import sys
+import threading
 import time
 import tomllib
 import types
@@ -13284,8 +13285,11 @@ def provider_fixture_controls(spec: dict, cases: list[dict]) -> list[str]:
 def provider_fixture_problems(cases: list[dict], rules: dict, guide: str, readme: str, complete: dict) -> list[str]:
     """What would let a rule about a provider's fixture go unshown or untold (decision 0072, part 3)."""
     found = []
-    if len([case for case in cases if not case["breaks"]]) < 4 or cases[0]["breaks"]:
-        found.append("the first case must be a complete fixture, and at least four fixtures must be accepted")
+    accepted = [case for case in cases if not case["breaks"]]
+    if len(accepted) < 5 or accepted[0] is not cases[0]:
+        found.append("the first case must be a complete fixture, and at least five fixtures must be accepted")
+    if not any(case.get("comparing") for case in accepted):
+        found.append("no accepted fixture has a change to each list of a conformance check")
     shown = {rule for case in cases for rule in case["breaks"]}
     found += [f"no planted fixture breaks the rule {rule} alone, so nothing shows that it can refuse"
               for rule in rules if [rule] not in [case["breaks"] for case in cases]]
@@ -13321,6 +13325,7 @@ def gap_provider_fixture_shows_every_rule() -> None:
             "a rule with no planted fixture": ([c for c in cases if c["breaks"] != ["changes"]], rules, guide, readme),
             "a case for a rule the kit lacks": ([*cases, {"name": "x", "breaks": ["no-such"]}], rules, guide, readme),
             "a missing control": (cases[1:], rules, guide, readme),
+            "no accepted fixture for a comparison": ([*(c for c in cases if c["breaks"] or not c.get("comparing")), {"name": "x", "breaks": []}], rules, guide, readme),
             "a case listed twice": ([*cases, cases[-1]], rules, guide, readme),
             "a guide without a rule": (cases, rules, guide.replace("| `shown-to-fail` |", "| |"), readme),
             "a guide whose example is no site file": (cases, rules, guide.replace('"supplied_by"', '"by"'), readme),
@@ -13391,6 +13396,50 @@ KIT_PLACE_PLANTS = {
     "a name that begins alike is in the way": ('all(mine == yours for mine, yours in zip(pathcheck.fold(one).split("/"), pathcheck.fold(other).split("/")))',
                                                "pathcheck.fold(one).startswith(pathcheck.fold(other)) or pathcheck.fold(other).startswith(pathcheck.fold(one))",
                                                "a fixture with a file whose name begins like the tool's place"),
+}
+
+
+# What part 3 does about the three lists of a conformance check, and about a provider that offers two kinds of check (decision 0105): written
+# like KIT_PLACE_PLANTS.
+KIT_LIST_PLANTS = {
+    "the specification is never changed": ("            with self.with_change(change):\n", '            if role == "specified_by":\n                continue\n            with self.with_change(change):\n',
+                                           "compares-code-with-a-limit-of-its-own"),
+    "the mapping is never changed": ("            with self.with_change(change):\n", '            if role == "mapping":\n                continue\n            with self.with_change(change):\n',
+                                     "takes-every-character-for-one-cell"),
+    "the code is never changed": ("            with self.with_change(change):\n", '            if role == "targets":\n                continue\n            with self.with_change(change):\n',
+                                  "knows-how-long-its-code-is"),
+    "no answer after a change is good enough": ('change["verdict"], other=role, when=when)', 'change["verdict"], other=role, when=when, instead=("error",))', "gives-up-at-another-limit"),
+    "another kind of check may stand under the old name": ('WHICH_CHECK = ("kind", "defect_of", *host.ROLES)', "WHICH_CHECK = ()", "becomes-an-ordinary-check-at-another-limit"),
+    "a planted defect may stand under the old name": ('WHICH_CHECK = ("kind", "defect_of", *host.ROLES)', 'WHICH_CHECK = ("kind", *host.ROLES)', "becomes-a-planted-defect-at-another-limit"),
+    "the check may have other lists after a change": ('WHICH_CHECK = ("kind", "defect_of", *host.ROLES)', 'WHICH_CHECK = ("kind", "defect_of")', "takes-another-limit-for-code"),
+    "a changed file may stand in any of the three lists": ('found[change["obligation"]].get(role, [])', 'sum((found[change["obligation"]].get(each, []) for each in host.ROLES), [])',
+                                                           "a fixture that takes a file of the code for one of the mapping"),
+    "one kind of check stands for both in a fixture": ('{(self.asked_under[one["name"]], one["verdict"]) for one in self.fixture["obligations"] if "defect_of" not in one}',
+                                                       '{(each, one["verdict"]) for one in self.fixture["obligations"] if "defect_of" not in one for each in CHECKS}',
+                                                       "compares-its-good-file-alone"),
+    "a planted defect stands for a check in a fixture": ('one["verdict"]) for one in self.fixture["obligations"] if "defect_of" not in one}', 'one["verdict"]) for one in self.fixture["obligations"]}',
+                                                         "compares-its-good-file-alone"),
+    "one kind of check stands for both without a tool": ('asked.setdefault((self.asked_under.get(one["name"]), one["verdict"])', 'asked.setdefault((None, one["verdict"])',
+                                                         "asks-for-a-missing-tool-to-compare"),
+    "a check that no project could run is asked for all the same": ("if capability is not None and capability not in self.offered:", "if False:", "compares-code-and-offers-no-such-check"),
+    "a kind that no kernel asks for is told as the provider's mistake": ("if capability is not None and capability not in self.offered:", "if capability not in self.offered:", "builds-too"),
+    "the three changes are left out for every provider": ("if COMPARES not in self.offered:", "if True:", "compares-code-with-a-limit-of-its-own"),
+    "a fixture without the three changes is good enough": ('if ("conformance" in fixture) != (COMPARES in self.offered):', 'if ("conformance" in fixture) > (COMPARES in self.offered):',
+                                                           "a fixture that says nothing of the lists of a conformance check"),
+    "a fixture may have changes that nobody makes": ('if ("conformance" in fixture) != (COMPARES in self.offered):', 'if ("conformance" in fixture) < (COMPARES in self.offered):',
+                                                     "a fixture with changes to the lists of a check its provider does not offer"),
+    "a provider of conformance checks alone isn't judged": ("if not self.offered.intersection(CHECKS):", 'if "obligation.check" not in self.offered:', "only-compares-code-with-a-specification"),
+}
+# The same in the rules of a fixture, with a case of fixture-cases.json.
+FIXTURE_LIST_PLANTS = {
+    "the lists of a planted defect are changed": ('{"name": compared, "verdict": "passed"} not in fixture["obligations"]', 'listed[compared] != "passed"',
+                                                  "changes to the lists of a planted defect"),
+    "the lists of a check without an answer are changed": ('{"name": compared, "verdict": "passed"} not in fixture["obligations"]',
+                                                           '{"name": compared, "verdict": "passed"} not in fixture["obligations"] and listed[compared] != "error"',
+                                                           "changes to the lists of a check that ends in error"),
+    "nobody looks at the three changes": ("in comparisons(fixture).items())]", "in ())]", "a change to a mapping that changes nothing"),
+    "only the first of the three changes is looked at": ("in comparisons(fixture).items())]", "in list(comparisons(fixture).items())[:1])]",
+                                                         "a change to a mapping in a file the provider is not given"),
 }
 
 
@@ -13498,6 +13547,129 @@ def gap_provider_kit_notices_unlisted_files() -> None:
             problems.append(f"provider answers: missing the case of {mode} with just {expected}")
 
 
+# The steps of part 3 of the provider kit that start a kernel, each with the rule that it judges.
+KERNEL_STEPS = {"verdicts": "listed", "without-a-tool": "without_a_tool", "unanswered": "no_answer", "unlisted": "unlisted",
+                "follows-change": "follow_the_change", "each-list": "each_list"}
+
+
+def answer_runs(runs: list[tuple[str, str | None, dict]]) -> list[tuple[str, str]]:
+    """Judge a case of part 3 of the provider kit for each of `runs`: the text of part 3, a rule that this copy never tells (or None), and
+    the case. Several run at the same time, so each thread has a part 3 of its own. A step that starts a kernel is left out if the case isn't
+    about its rule: the kit's --self-test judges every case with all of them. So whoever plants a mistake asks for the same case without it
+    too. If only the one with the mistake comes out wrong, that is because of the mistake, and not because of a step left out."""
+    kit, path, mine = run_provider_kit, ROOT / "conformance" / "provider" / "provider_answers.py", threading.local()
+    spec, fixtures = (json.loads((path.parent / name).read_text(encoding="utf-8")) for name in ("answer-cases.json", "fixture-cases.json"))
+
+    class EachThreadsOwn:
+        def __getattr__(self, name: str):
+            return getattr(mine.part, name)
+
+    def judged(run: tuple[str, str | None, dict]) -> tuple[str, str]:
+        text, silenced, case = run
+        mine.part = types.ModuleType("provider_answers")
+        mine.part.__file__ = str(path)
+        exec(compile(text, "planted_provider_answers", "exec"), mine.part.__dict__)
+        answers = mine.part.Answers
+        told = answers.broke
+        if silenced:
+            answers.broke = lambda self, name, reason, detail: None if name == silenced else told(self, name, reason, detail)
+        named = set(KERNEL_STEPS) if "says" in case else {rule for rule, _ in case["breaks"]} or set(case.get("not_run", []))
+        # Two of the steps start from the first verdicts. And without any verdict nothing says how far it looked.
+        if not named or named & {"reach", "without-a-tool", "unanswered", "unlisted"}:
+            named.add("verdicts")
+        for rule in KERNEL_STEPS.keys() - named:
+            setattr(answers, KERNEL_STEPS[rule], lambda self, *_: None)
+        return kit.answer_case(spec, fixtures, case)
+
+    with patch.object(kit, "provider_answers", EachThreadsOwn()), concurrent.futures.ThreadPoolExecutor(kit.AT_ONCE) as pool:
+        return list(pool.map(judged, runs))
+
+
+def answer_plant_problems(plants: dict[str, tuple[str, str, str]]) -> list[str]:
+    """Plant each mistake in part 3 of the provider kit, and say which of them its case doesn't notice. Without a mistake each case has to
+    come out as expected."""
+    folder, found, planted = ROOT / "conformance" / "provider", [], {}
+    source = (folder / "provider_answers.py").read_text(encoding="utf-8")
+    by_name = {c.get("name", c["mode"]): c for c in json.loads((folder / "answer-cases.json").read_text(encoding="utf-8"))["cases"]}
+    for plant, (find, replace, name) in plants.items():
+        if name not in by_name or source.count(find) != 1:
+            found.append(f"{f'there is no case of {name}' if name not in by_name else 'the planted mistake no longer applies'}: {plant}")
+        else:
+            planted[plant] = source.replace(find, replace), None, by_name[name]
+    names = list(dict.fromkeys(plants[plant][2] for plant in planted))
+    results = answer_runs([(source, None, by_name[name]) for name in names] + list(planted.values()))
+    found += [f"{name}: {wrong or unfinished}" for name, (wrong, unfinished) in zip(names, results) if wrong or unfinished]
+    found += [f"the case of {plants[plant][2]} does not notice that {plant}" for plant, (wrong, _) in zip(planted, results[len(names):]) if not wrong]
+    return found
+
+
+def fixture_plant_problems(plants: dict[str, tuple[str, str, str]]) -> list[str]:
+    """The same for a mistake in the rules of a fixture."""
+    kit, folder, found = run_provider_kit, ROOT / "conformance" / "provider", []
+    spec, source = json.loads((folder / "fixture-cases.json").read_text(encoding="utf-8")), (folder / "provider_fixture.py").read_text(encoding="utf-8")
+    for plant, (find, replace, name) in plants.items():
+        alone = {**spec, "cases": [case for case in spec["cases"] if case["name"] == name]}
+        if not alone["cases"] or source.count(find) != 1:
+            found.append(f"{'the planted mistake no longer applies' if alone['cases'] else f'there is no fixture case of {name}'}: {plant}")
+            continue
+        wrong, unfinished = kit.fixture_cases(alone)
+        found += [f"{each}: {why}" for each, why in (wrong | unfinished).items()]
+        planted = types.ModuleType("provider_fixture")
+        planted.__file__ = str(folder / "provider_fixture.py")
+        exec(compile(source.replace(find, replace), "planted_provider_fixture", "exec"), planted.__dict__)
+        with patch.object(kit, "provider_fixture", planted):
+            if not kit.fixture_cases(alone)[0]:
+                found.append(f"the fixture case of {name} does not notice that {plant}")
+    return found
+
+
+def compared_lists_problems(cases: list[dict], fixtures: dict, guide: str) -> list[str]:
+    """What would let a provider pass that never looks at one of the lists of a conformance check (decision 0105)."""
+    import host
+
+    found = [f"no planted verifier is refused for never looking at its `{role}` alone" for role in host.ROLES
+             if not any(case["breaks"] == [["each-list", role]] and not case.get("not_run") for case in cases)]
+    accepted = {case["mode"] for case in cases if case.get("whole") and not case["breaks"]}
+    found += [f"there is no accepted verifier that offers {what}" for mode, what in (
+        ("compares-code-with-a-specification", "both kinds of check"), ("only-compares-code-with-a-specification", "conformance checks alone")) if mode not in accepted]
+    shown = re.findall(r'^```text\n("conformance": \{.*?\})\n```$', guide, re.M | re.S)
+    if [json.loads("{" + text + "}")["conformance"] for text in shown] != [fixtures["comparing"]["set"]["conformance"]]:
+        found.append("docs/writing-a-provider.md doesn't show the field `conformance` of the fixture in the kit's own cases")
+    return found
+
+
+def gap_a_conformance_check_looks_at_each_of_its_lists() -> None:
+    """A provider could look at the code alone, hold it against a rule of its own, and pass the provider kit as one that compares code with a
+    specification, because that rule and the specification say the same on its fixture. A provider of such checks alone wasn't judged at all
+    (decision 0105). Now a fixture says for each of the three lists which change makes the check fail, and the kit makes each. Each list needs
+    a planted verifier that never looks at just that one."""
+    kit, folder = run_provider_kit, ROOT / "conformance" / "provider"
+    spec, fixtures = (json.loads((folder / name).read_text(encoding="utf-8")) for name in ("answer-cases.json", "fixture-cases.json"))
+    cases, guide = spec["cases"], (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    problems.extend(f"conformance lists: {found}" for found in compared_lists_problems(cases, fixtures, guide))
+    for what, changed in {
+            "a list that no verifier leaves aside": ([case for case in cases if case["breaks"] != [["each-list", "mapping"]]], fixtures, guide),
+            "no accepted verifier with conformance checks alone": ([case for case in cases if case["mode"] != "only-compares-code-with-a-specification"], fixtures, guide),
+            "a guide with another example": (cases, fixtures, guide.replace('"mapping": {"input": "cell.txt"', '"mapping": {"input": "limit.txt"')),
+            "a guide without the example": (cases, fixtures, guide.replace('\n"conformance": {', "\n{")),
+    }.items():
+        if not compared_lists_problems(*changed):
+            problems.append(f"conformance lists check: {what} was not noticed")
+    problems.extend(f"conformance lists: {found}" for found in answer_plant_problems(KIT_LIST_PLANTS) + fixture_plant_problems(FIXTURE_LIST_PLANTS))
+
+    # A rule about something that a provider doesn't offer is neither held nor missing, and the result says why.
+    made, why = kit.Report(tuple(kit.PARTS)), "the provider offers no such check"
+    made.held.update(rule for rule in kit.RULES if rule != "each-list")
+    made.not_asked["each-list"] = why
+    said = kit.result({}, made)
+    if made.exit_status() != 0 or said["passes_the_kit"] is not True or said["not_asked"] != {"each-list": why} or "each-list" in said["not_run"] or said["rules"] != said["held"]:
+        problems.append(f"conformance lists: a rule about something that a provider doesn't offer must not stand in its way, and the result must name it: {said}")
+    with contextlib.redirect_stdout(io.StringIO()) as told:
+        kit.tell({}, made)
+    if not re.search(rf"^n/a +each-list: .+\n +{re.escape(why)}$", told.getvalue(), re.M):
+        problems.append("conformance lists: the report doesn't tell the author which rule wasn't asked, and why")
+
+
 def gap_provider_answers_show_every_rule() -> None:
     """Part 3 of the provider kit compares a provider's verdicts with its fixture through both kernels (decision 0072). Before
     it, a provider that was polite and always wrong kept every rule. Each of its rules needs a planted verifier that breaks
@@ -13505,9 +13677,8 @@ def gap_provider_answers_show_every_rule() -> None:
     kernels that disagree must each leave the provider unjudged: never a pass, and never told as the provider's fault."""
     kit = run_provider_kit
     folder = ROOT / "conformance" / "provider"
-    spec, fixtures = (json.loads((folder / name).read_text(encoding="utf-8")) for name in ("answer-cases.json", "fixture-cases.json"))
+    cases = json.loads((folder / "answer-cases.json").read_text(encoding="utf-8"))["cases"]
     verifier, site = ((folder / name).read_text(encoding="utf-8") for name in ("planted_verifier.py", "planted_site.py"))
-    cases = spec["cases"]
     problems.extend(f"provider answers: {found}" for found in provider_answer_problems(cases, verifier, site))
     for what, changed in {
             "a missing control": (cases[1:], verifier, site),
@@ -13552,34 +13723,15 @@ def gap_provider_answers_show_every_rule() -> None:
 
     # With a rule silenced, a verifier that breaks only it must no longer be refused: so it is that rule that refuses it. All
     # the cases run in CI, by the kit's --self-test.
-    told = kit.provider_answers.Answers.broke
-    for rule in PROVIDER_ANSWER_RULES:
-        case = next((c for c in cases if len(c["breaks"]) == 1 and c["breaks"][0][0] == rule), None)
-        if case is None:
-            continue
-        alone = {**spec, "cases": [case]}
-        wrong, unfinished = kit.answer_cases(alone, fixtures)
-        problems.extend(f"provider answers: {name}: {why}" for name, why in (wrong | unfinished).items())
-        def silent(self, name, reason, detail, off=rule):
-            return None if name == off else told(self, name, reason, detail)
-        with patch.object(kit.provider_answers.Answers, "broke", silent):
-            if not kit.answer_cases(alone, fixtures)[0]:
-                problems.append(f"provider answers: without the rule {rule}, its case still comes out as expected")
+    source = (folder / "provider_answers.py").read_text(encoding="utf-8")
+    alone = {case["breaks"][0][0]: case for case in reversed(cases) if len(case["breaks"]) == 1 and case["breaks"][0][0] in PROVIDER_ANSWER_RULES}
+    results = answer_runs([(source, None, case) for case in alone.values()] + [(source, rule, case) for rule, case in alone.items()])
+    problems.extend(f"provider answers: {case.get('name', case['mode'])}: {wrong or unfinished}"
+                    for case, (wrong, unfinished) in zip(alone.values(), results) if wrong or unfinished)
+    problems.extend(f"provider answers: without the rule {rule}, its case still comes out as expected"
+                    for rule, (wrong, _) in zip(alone, results[len(alone):]) if not wrong)
 
-    source, by_name = (folder / "provider_answers.py").read_text(encoding="utf-8"), {c.get("name", c["mode"]): c for c in cases}
-    for plant, (find, replace, name) in KIT_PLACE_PLANTS.items():
-        if name not in by_name or source.count(find) != 1:
-            problems.append(f"provider answers: {f'there is no case of {name}' if name not in by_name else 'the planted mistake no longer applies'}: {plant}")
-            continue
-        planted = types.ModuleType("provider_answers")
-        planted.__file__ = str(folder / "provider_answers.py")
-        exec(compile(source.replace(find, replace), "planted_provider_answers", "exec"), planted.__dict__)
-        alone = {**spec, "cases": [by_name[name]]}
-        wrong, unfinished = kit.answer_cases(alone, fixtures)
-        problems.extend(f"provider answers: {each}: {why}" for each, why in (wrong | unfinished).items())
-        with patch.object(kit, "provider_answers", planted):
-            if not kit.answer_cases(alone, fixtures)[0]:
-                problems.append(f"provider answers: the case of {name} does not notice that {plant}")
+    problems.extend(f"provider answers: {found}" for found in answer_plant_problems(KIT_PLACE_PLANTS))
 
 
 def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide: str, readme: str) -> list[str]:
@@ -15641,7 +15793,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_status_strength_follows_kind,
               gap_the_contract_names_every_request_field,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
-              gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_provider_fixture_shows_every_rule, gap_provider_answers_show_every_rule, gap_a_provider_is_judged_without_its_tools,
+              gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_provider_fixture_shows_every_rule, gap_provider_answers_show_every_rule, gap_a_conformance_check_looks_at_each_of_its_lists, gap_a_provider_is_judged_without_its_tools,
               gap_provider_kit_notices_unlisted_files, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
               gap_native_executor_rejects_mismatched_finished_reports,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,

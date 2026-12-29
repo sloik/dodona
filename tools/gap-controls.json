@@ -29,6 +29,13 @@
    "says": "no longer matches its files"
   },
   {
+   "check": "gap_a_conformance_check_looks_at_each_of_its_lists",
+   "file": "conformance/provider/provider_answers.py",
+   "find": "in provider_fixture.comparisons(self.fixture).items():\n            name, when",
+   "replace": "in [each for each in provider_fixture.comparisons(self.fixture).items() if each[0] != \"mapping\"]:\n            name, when",
+   "says": "conformance lists: takes-every-character-for-one-cell: found"
+  },
+  {
    "check": "gap_a_defect_guards_something_whatever_its_name",
    "file": "spec/assurance/design.cfg",
    "find": "WeakestLink",
