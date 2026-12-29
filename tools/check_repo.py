@@ -9784,6 +9784,8 @@ PINNED_EXECUTOR_PLANTS = {
     "it forgets a folder it cannot keep": ('if any(output.get("directory") for output in run["outputs"]):', "if False:", "test_what_it_cannot_do_is_unavailable"),
     "it forgets a memory limit": ('if "memory_bytes" in run["limits"]:', "if False:", "test_what_it_cannot_do_is_unavailable"),
     "it takes a tool from wherever it was started": ('if not pathlib.Path(tool["path"]).is_absolute():', "if False:", "test_a_site_file_it_cannot_trust_is_refused"),
+    "it leaves out why the system starts no run": ("could not be started: {type(err).__name__}: {err.strerror}", "could not be started: {type(err).__name__}",
+                                                   "test_a_run_that_the_system_does_not_start_says_why"),
 }
 if sys.platform != "win32":  # where a script does not start by itself and a link may need a privilege
     PINNED_EXECUTOR_PLANTS["it does not say what about a tool it cannot measure"] = (
@@ -22576,6 +22578,15 @@ class PinnedExecutorTests(unittest.TestCase):
         self.assertIn("checker", self.said(report))
         with contextlib.chdir(self.root):  # and the kit passes the reason on
             self.assertIn("the site file names no tool checker", run_provider_kit.provider_answers.relay_executor.trouble(run, report))
+
+    def test_a_run_that_the_system_does_not_start_says_why(self):
+        # No system takes a command line this long. Windows calls that a file that isn't there, and only its own words say what is wrong.
+        long = "x" * 4_000_000
+        with self.assertRaises(OSError) as refused:
+            subprocess.Popen([str(self.PYTHON), "-c", "", long])
+        report, = self.reports(self.described("print('it ran')", args=["-B", "${tool:checker}/check.py", long]))
+        self.assertEqual((report["end"], self.said(report)), ("unavailable", f"pinned_executor: {self.PYTHON.name} could not be started: "
+                                                              f"{type(refused.exception).__name__}: {refused.exception.strerror}\n"))
 
     @unittest.skipIf(sys.platform == "win32", "the text of a link is no bytes there, and a link may need a privilege")
     def test_a_tool_that_cannot_be_measured_is_unavailable(self):

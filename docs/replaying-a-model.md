@@ -306,6 +306,7 @@ Now both mistakes are noticed.
 - **A model with a constraint** (`CONSTRAINT` or `ACTION_CONSTRAINT`). TLC counts what lies outside and doesn't write it down. The list says in `left_out` how much that is. A step that is missing for another reason counts there too, and nobody can tell the two apart. A program that goes there is told as different, although the model may allow it.
 - **A model with `SYMMETRY` or `VIEW`.** The program that makes the list refuses it, because TLC then leaves states out that a way needs. Take a configuration without them.
 - **Time.** A check has two minutes for all its ways. If that isn't enough, lower `length`.
+- **Hundreds of files on Windows.** The names of all files of the binding stand on one command line, and there a line holds at most 32,767 characters. If they don't fit, the run doesn't start, and its `captured.txt` says that something is too long. Then let `match` take fewer files.
 - **No verdict.** The report gives the reason, and [the table of reasons](writing-a-provider.md#reason-and-rejected-codes) says what each one means.
 
 ## What this does not show
