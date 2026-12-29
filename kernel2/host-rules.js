@@ -87,7 +87,11 @@ function mappingFitsTheKind(obligation) {
 function faultOfLists(obligation) {
   const roles = ROLES.filter((role) => Object.hasOwn(obligation, role));
   const unsorted = roles.find((role) => !isSortedSet(obligation[role]));
-  if (unsorted !== undefined) return `\`${unsorted}\` is not sorted, or holds a file twice`;
+  if (unsorted !== undefined) {
+    const files = obligation[unsorted];
+    const first = files.find((file, at) => at > 0 && !isSortedSet([files[at - 1], file]));
+    return `\`${unsorted}\` is not sorted, or holds a file twice: ${first} is the first out of place`;
+  }
   if (obligation.kind !== 'conformance') return null;
   const empty = roles.find((role) => obligation[role].length === 0);
   if (empty !== undefined) return `\`${empty}\` holds no file`;

@@ -8982,6 +8982,22 @@
       "replace": "roles.find((role) => !obligation[role].every((file, at, files) => at === 0 || Buffer.compare(Buffer.from(files[at - 1]), Buffer.from(file)) < 0))"
     },
     {
+      "name": "two sides: the refusal names the last file out of place",
+      "model_case": null,
+      "witness": "run_status_cases: `targets` with two files out of place",
+      "file": "host-rules.js",
+      "find": "files.find((file, at) => at > 0 && !isSortedSet([files[at - 1], file]))",
+      "replace": "files.findLast((file, at) => at > 0 && !isSortedSet([files[at - 1], file]))"
+    },
+    {
+      "name": "two sides: the refusal names the file before the one out of place",
+      "model_case": null,
+      "witness": "run_status_cases: `targets` with two files out of place",
+      "file": "host-rules.js",
+      "find": "files.find((file, at) => at > 0 && !isSortedSet([files[at - 1], file]))",
+      "replace": "files.find((file, at) => at + 1 < files.length && !isSortedSet([file, files[at + 1]]))"
+    },
+    {
       "name": "two sides: one without a file is taken",
       "model_case": null,
       "witness": "run_status_cases: a conformance check without a specification",

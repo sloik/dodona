@@ -84,8 +84,9 @@ pub fn mapping_fits_the_kind(obligation: &Value) -> bool {
 /// What is wrong with the lists of files that an obligation names, if something is (decision 0100, rules 3 and 4).
 /// `lists` holds all of them, also one that the obligation leaves out.
 pub fn fault_of_lists(obligation: &Value, lists: &Lists) -> Option<String> {
-    if let Some((role, _)) = lists.iter().find(|(_, files)| !json::sorted_once(files)) {
-        return Some(format!("`{role}` is not sorted, or holds a file twice"));
+    if let Some((role, files)) = lists.iter().find(|(_, files)| !json::sorted_once(files)) {
+        let first = files.windows(2).find(|pair| !json::sorted_once(pair)).map_or("", |pair| &pair[1]);
+        return Some(format!("`{role}` is not sorted, or holds a file twice: {first} is the first out of place"));
     }
     if !compares(obligation) {
         return None;
@@ -1732,11 +1733,11 @@ mod tests {
         ] {
             assert!(!mapping_fits_the_kind(&v(unfit)) && !asked(&v(unfit)), "{unfit}");
         }
-        let twice = "is not sorted, or holds a file twice";
+        let twice = |role, first| format!("`{role}` is not sorted, or holds a file twice: {first} is the first out of place");
         let mut faults = vec![
-            (changed(compared, "mapping", r#"["y","x"]"#), format!("`mapping` {twice}")),
+            (changed(compared, "mapping", r#"["y","x"]"#), twice("mapping", "x")),
             // Sorted by code point, and not by UTF-16.
-            (changed(compared, "specified_by", "[\"\u{e000}\",\"\u{10000}\"]"), format!("`specified_by` {twice}")),
+            (changed(compared, "specified_by", "[\"\u{e000}\",\"\u{10000}\"]"), twice("specified_by", "\u{10000}")),
             (changed(compared, "specified_by", "[]"), "`specified_by` holds no file".into()),
             (changed(compared, "targets", "[]"), "`targets` holds no file".into()),
             (changed(compared, "mapping", r#"["a","b"]"#), "`specified_by` and `mapping` both hold a".into()),
@@ -1744,8 +1745,8 @@ mod tests {
             (changed(compared, "targets", r#"["b","c"]"#), "`mapping` and `targets` both hold b".into()),
         ];
         for (good, role) in [(check, "specified_by"), (check, "targets"), (compared, "specified_by"), (compared, "targets")] {
-            for files in [r#"["y","x"]"#, r#"["x","x"]"#] {
-                faults.push((changed(good, role, files), format!("`{role}` {twice}")));
+            for files in [r#"["y","x"]"#, r#"["x","x"]"#, r#"["w","z","x","a"]"#] {
+                faults.push((changed(good, role, files), twice(role, "x")));
             }
         }
         for (obligation, fault) in faults {

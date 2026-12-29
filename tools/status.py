@@ -313,14 +313,75 @@ CAPS = {"exception": ("asserted", "an accepted exception allows asserted at most
         "no-code-checked": ("none", "none of its checks looked at code")}
 
 
-NAMED = 5  # so many checks a line names. A goal can rest on a hundred, and the report holds the name of each.
+NAMED = 5  # so many checks or files a line names. A goal can rest on a hundred, and the report holds the name of each.
 
 
-def too_low(told: dict, policy: str) -> str:
+def some_of(names: list[str]) -> str:
+    """The first of these names, as many as a line holds, and how many more there are."""
+    return ", ".join(names[:NAMED]) + (f" and {len(names) - NAMED} more" if len(names) > NAMED else "")
+
+
+def conformance_checks(report: dict, criterion: dict) -> dict[str, dict]:
+    """Those checks of a criterion that compare code with a specification, each with the files of that specification, the methods and ranks
+    of its pass, and the check that it is planted in, if it is (decision 0100, rule 9). A deferred criterion gets its level from an
+    observation, so none of its checks stands behind that."""
+    judged, found = report["judged"].get("obligations", {}), report["report"].get("obligations", {})
+    compared = {}
+    for link in [] if gate_in_force(criterion) == "deferred" else criterion["checked_by"]:
+        if "mapping" in judged.get(link, {}):
+            compared[link] = {"specified_by": judged[link]["specified_by"], **{field: found[link][field] for field in ("strength",) if field in found.get(link, {})},
+                              **{field: judged[link][field] for field in ("defect_of",) if field in judged[link]}}
+    return compared
+
+
+def by_conformance(checks: list[dict]) -> str:
+    """What such checks say together: by which method, and against which specification. A planted mistake that was noticed is no code that
+    conforms. Of a check that passed by several methods the strongest ones count, because its level comes from them."""
+    methods: dict[str, set[str]] = {}
+    for told in checks:
+        ways = told.get("strength", [])
+        method = " and ".join(way["class"] for way in ways if way["rank"] == ways[0]["rank"]) or "a method that the report does not name"
+        methods.setdefault(method, set()).update(told["specified_by"])
+    says = "a planted mistake noticed by" if all("defect_of" in told for told in checks) else "conformance:"
+    return f"{says} " + "; ".join(f"{method} against {some_of(sorted(files))}" for method, files in sorted(methods.items()))
+
+
+def as_it_got_there(told: dict, level: str, sampled: bool) -> dict:
+    """A conformance check without its methods, if they don't explain this level of it. A result can state a level and no method, and the method
+    of a weaker one beside it isn't how the check got there. A check over several runs has its level from a rule, whatever its methods reach."""
+    explained = sampled or [host.LEVEL_OF_RANK[way["rank"]] for way in told.get("strength", [])[:1]] == [level]
+    return told if explained else {field: value for field, value in told.items() if field != "strength"}
+
+
+def given_by(report: dict, intent: str) -> str:
+    """What follows the level in the headline of an intent, if a conformance check gave it that level: the criterion, the method and the
+    specification. Nothing, if no such check reaches just that level. Then something else gave it: a weaker test, or a rule that allows no more."""
+    result = report["report"]["intents"][intent]
+    level, ident = result["shown"]["level"], result["shown"]["weakest_criterion"]
+    if level == "none" or ident is None:
+        return ""
+    criterion = result.get("amended_criteria", {}).get(ident) or report["judged"]["intents"][intent]["criteria"][ident]
+    compared, sampled = conformance_checks(report, criterion), criterion.get("varying", {})
+
+    def reaches(link: str) -> str:
+        """The level of a check. None reaches less than its criterion shows, so one whose methods explain less has a result that names none."""
+        by_methods = [host.LEVEL_OF_RANK[way["rank"]] for way in compared[link].get("strength", [])]
+        return "sampled" if link in sampled else max([level, *by_methods], key=project_status.SCALE.index)
+    checks = [as_it_got_there(told, level, link in sampled) for link, told in compared.items() if reaches(link) == level]
+    return f" (criterion {ident}, {by_conformance(checks)})" if checks else ""
+
+
+def too_low(told: dict, policy: str, compared: dict[str, dict] | None = None, sampled: dict | None = None) -> str:
     """The level a criterion shows, the one that the policy, by the name given here, asks for, and what lies behind the difference: the weakest
-    checks by name, how many more there are, and each rule."""
-    checks = sorted(told["checks"].items(), key=lambda item: (project_status.SCALE.index(item[1]), item[0]))
-    behind, more = [f"check {name} reaches {level}" for name, level in checks[:NAMED]], len(checks) - NAMED
+    checks by name, how many more there are, and each rule. A conformance check, of which `compared` tells, says how it reached its level, unless
+    it is a planted mistake beside its own check, which has said so. Among equals it stands first, so that no number of other checks hides it.
+    `sampled` names the checks that are judged over several runs."""
+    compared = compared or {}
+    checks = sorted(told["checks"].items(), key=lambda item: (project_status.SCALE.index(item[1]), item[0] not in compared, item[0]))
+    named, more = dict(checks[:NAMED]), len(checks) - NAMED
+    says = {name: by_conformance([as_it_got_there(compared[name], level, name in (sampled or {}))])
+            for name, level in named.items() if name in compared and compared[name].get("defect_of") not in named}
+    behind = [f"check {name} reaches {level}" + (f" ({says[name]})" if name in says else "") for name, level in named.items()]
     if more > 0:
         behind.append(f"{more} more {'check reaches' if more == 1 else 'checks reach'} less than {told['asked']}")
     behind += [CAPS[word][1] for word in told["capped_by"]]
@@ -354,7 +415,7 @@ def not_passed_because(report: dict, criteria: dict[str, dict]) -> list[str]:
         for ident, criterion in sorted(criteria[name].items()):
             told = intents[name].get("below_minimum", {}).get(ident)
             if told and criterion["gate"] not in ("soft", "deferred"):  # those two hold no intent back
-                why.append(f"criterion {ident} of intent {name} {too_low(told, 'the policy')}")
+                why.append(f"criterion {ident} of intent {name} {too_low(told, 'the policy', conformance_checks(report, criterion), criterion.get('varying', {}))}")
             samples = intents[name].get("varying_samples", {}).get(ident, {})
             for link in [] if criterion["gate"] == "soft" else criterion["checked_by"]:
                 found = obligations.get(link, {})
@@ -480,7 +541,7 @@ def native_criteria(report: dict) -> dict:
             raise ValueError(f"{ident} says that a criterion is below the level the policy asks for, and has no such criterion")
         samples = result.get("varying_samples", {})
         observations = result.get("deferred_schedule", {})
-        words, checks, varying, deferred, unshown = {}, {}, {}, {}, []
+        words, checks, conformance, varying, deferred, unshown = {}, {}, {}, {}, {}, []
         for name, criterion in sorted(criteria.items()):
             if "words" in criterion:
                 words[name] = criterion["words"]
@@ -509,13 +570,15 @@ def native_criteria(report: dict) -> dict:
                     raise ValueError(f"{ident} criterion {name} has an invalid verdict")
             if not level_follows(report, ident, name, criterion, loose):
                 raise ValueError(f"{ident} criterion {name}: what the report says about its level doesn't follow from the rest of it")
+            if compared := conformance_checks(report, criterion):
+                conformance[name] = compared
             if not lacks_only_a_level(report, ident, name, criterion, loose) or levels.get(name) == "none" or name in below:
                 unshown.append(name)
         if not counts_what_is_met(report, ident, criteria, loose):
             raise ValueError(f"{ident} has a score or a status that counts a criterion which is not met")
 
         row = {"intent": ident, "status": result["status"], "criteria_not_shown": unshown, "checks_by_criterion": checks}
-        for field, values in (("criterion_words", words), ("criterion_levels", levels), ("no_code_checked", no_code), ("below_minimum", below),
+        for field, values in (("criterion_words", words), ("criterion_levels", levels), ("conformance", conformance), ("no_code_checked", no_code), ("below_minimum", below),
                               ("varying_samples", varying), ("deferred_schedule", deferred)):
             if values:
                 row[field] = values

@@ -29,6 +29,13 @@
    "says": "no longer matches its files"
   },
   {
+   "check": "gap_a_conformance_level_is_never_shown_bare",
+   "file": "tools/check_repo.py",
+   "find": "(\"beside a weaker test\", \"sampled\", {\"r\": bounded, \"unit\": sampled}, \"sampled\"), ",
+   "replace": "",
+   "says": "does not notice that a stronger conformance check gets the credit"
+  },
+  {
    "check": "gap_a_defect_guards_something_whatever_its_name",
    "file": "spec/assurance/design.cfg",
    "find": "WeakestLink",

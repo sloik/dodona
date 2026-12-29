@@ -11,10 +11,13 @@ governs:
   - conformance/provider/
   - docs/configuration.md
   - docs/writing-a-provider.md
+  - intents/README.md
   - protocol/evidence-record.schema.json
   - protocol/messages.schema.json
   - protocol/project-evidence.schema.json
   - records/confirmation-brief.md
+  - tools/status.py
+  - tools/use.py
 supersedes: []
 amends:
   - "0012"
@@ -42,7 +45,7 @@ So a project with a model and code can show that the model is right and that the
 
 **3. It has two sides.** At least one file stands in `specified_by` and at least one in `targets`, and no file stands in two of the three lists. An obligation that leaves out `targets` targets each of its inputs that neither `specified_by` nor `mapping` names. An empty list isn't one that was left out.
 
-**4. `specified_by` and `targets` are sorted, with each file once, for every kind.** The protocol says already that they are sorted, and no kernel looks. The key doesn't hold their order, but the provider gets it. So a provider that takes the first file, or pairs the files by their place, can be asked something else under the same key.
+**4. All three lists are sorted, with each file once:** `specified_by`, `targets` and, in a conformance check, `mapping`. A check of any kind has the first two. The protocol says already that they are sorted, and no kernel looks. The key doesn't hold the order of a list, but the provider gets it. So a provider that takes the first file, or pairs the files by their place, can be asked something else under the same key. The refusal names the list and the first file out of place: the first one that doesn't come after the file before it.
 
 **5. The key names each file in its role.** Its `kind` is `conformance`, and its `inputs` hold `mapping` beside what the key of a check holds. In this key the lists `specified_by`, `mapping` and `targets` are made from the path and the content of each file, as `closure` is, and each of the four is one digest. So a result ends when its mapping changes, and also when two files with the same text change places.
 
@@ -51,6 +54,8 @@ So a project with a model and code can show that the model is right and that the
 **7. The strength is that of `conformance.check`.** The class and the highest rank are those that the manifest gives for this capability, and not those for `obligation.check`. The class names the method, such as trace replay. The rank says how much was compared: `exhaustive` for everything, `bounded` for everything within stated limits, `sampled` for some of it. A run that only looks whether the mapping is complete has compared no behavior. Its rank is `documented` and its level `asserted`: somebody says that the two belong together.
 
 **8. In a report it is a check of code.** Its kind stands in the key of what was judged, so "the model was checked" and "the code conforms to it" stay two results. A criterion with both shows the weaker level. Beside that key, in `judged`, stand `specified_by`, `mapping` and `targets` with the names of the files: which code was compared with which specification, and through what. The key gives only their digests. No rule reads these names. Whoever confirms that such a check fits its criterion has to.
+
+**9. Whoever shows a level that such a check gave names its method and its specification beside it.** The headline of a goal then says `bounded (criterion 1, conformance: trace-replay against m.cfg, m.tla)`. The sentence on a level below the policy's does the same, and the summary of `tools/status.py --from-native-report` names the conformance checks of each criterion. Decision 0012 says that "specification verified" and "implementation conforms" are never merged into one green result. A bare `bounded` does that: it doesn't say that the code was compared with one specification only, nor how. The credit goes only to a check that reaches just that level. If a weaker test decides, or a rule that allows no more, such as an exception, the headline names no conformance check. A result can state its level and no method. Then the words say that the report doesn't name the method, and never give the one of a weaker result beside it. A planted mistake that was noticed is no code that conforms: where only its check stands behind a level, the words say so. A kernel's own report needs nothing new. It gives the method and the rank of each passed check, and the names of rule 8.
 
 ### The start of such a check
 
@@ -82,7 +87,7 @@ The rules on planted defects ([decision 0102](0102-a-planted-defect-is-of-a-chec
 
 ## What can change for a project
 
-- **A provider that sends an unsorted list, or a file twice, gets no report** until it sorts the list. The refusal names the obligation and the list.
+- **A provider that sends an unsorted list, or a file twice, gets no report** until it sorts the list. The refusal names the obligation, the list and the first file out of place.
 - **An obligation of the kind `conformance` without a `mapping` is refused,** and so is a mapping on any other kind. I know of no provider that gives either.
 
 No result goes stale: the keys of all other kinds stay as they are.
@@ -91,7 +96,7 @@ No result goes stale: the keys of all other kinds stay as they are.
 
 - **A mapping that pairs the wrong things.** The provider's trusted base says so, the report names the files, and a planted defect shows only that the check notices that one mistake.
 - **A specification that asks for too little.** The check says that the code does what its specification says, right or wrong. Whether that is what the criterion asks is the word of whoever links the two, as with a test. So a criterion with nothing but such a check can show `bounded` although no check has looked at the specification itself. If the check of the specification stands in the same criterion, with planted defects of its own, less rests on that word, and the criterion shows the weaker level of the two.
-- **A specification or a mapping that changed after somebody confirmed the goal.** The result ends and the check runs again, but the confirmation stays, as it does when a test changes. Say the model and the code both lose what the criterion asks for. A planted defect that took just that out of the code has nothing left to take out, so its check doesn't pass and the criterion doesn't count. Without that defect the goal has to be confirmed again, because its checks have other names. But if somebody plants another mistake under the old name, the goal still counts as met.
+- **A specification or a mapping that changed after somebody confirmed the goal.** The result ends and the check runs again, but the confirmation stays, as it does when a test changes. Say the model and the code both lose what the criterion asks for. A planted defect that took just that out of the code has nothing left to take out, so its check doesn't pass and the criterion doesn't count. Without that defect the goal has to be confirmed again, because its checks have other names. But if somebody plants another mistake under the old name, the goal still counts as met. [Issue 559](https://github.com/sloik/dodona/issues/559) asks for a line in the report that says when a specification has changed since its goal was agreed to.
 - **A model check and a conformance check of two different specifications.** The report names the checks, and no kernel compares what they are about.
 - **Code that the project doesn't deliver.** The check judges the files that its targets name.
 
@@ -118,7 +123,8 @@ No result goes stale: the keys of all other kinds stay as they are.
 - **A mapping is an input like any other.** Then an obligation that leaves out `targets` targets its mapping, a run may leave it out without a word, and nobody can see from the report which files tie the two sides.
 - **A side may be empty.** Then a check of the mapping alone would count as a check of code.
 - **Such a check gives a criterion no level until a check of its specification stands beside it,** as a check of a model gives none without one of code. But a specification can be the very thing that the criterion asks for, such as the contract of a function, and then there is nothing more to check about it. A kernel can't tell the two cases apart, nor whether the other check is about the same specification.
-- **A confirmation covers the mapping.** If the baseline held the names of its files, a confirmation would end when a file is renamed, and stay when its text changes, which is what matters. If it held their content, it would end with every function that gets another name. The files of a test aren't covered either, for the same reason: they change with the code. So a changed mapping ends results and no confirmation. To add it later would end the confirmation of each goal that has such a check, and today there is none.
+- **A confirmation covers the mapping.** If the baseline held the names of its files, a confirmation would end when a file is renamed, and stay when its text changes, which is what matters. If it held their content, it would end with every function that gets another name. The files of a test aren't covered either, for the same reason: they change with the code. So a changed mapping ends results and no confirmation. If a baseline ever holds the files that say what a check asks, the mapping belongs among them by its content, so that a new name keeps the confirmation and a new text ends it. To add it later would end the confirmation of each goal that has such a check, and today there is none.
+- **The headline shows the level alone, and the specification stands at the check.** That was the first version of this record. Then the first lines of a report call the code `proven`, and what it was held against stands far below, the method nowhere.
 
 ## Cases and planted defects
 
@@ -128,7 +134,8 @@ No result goes stale: the keys of all other kinds stay as they are.
 - **The report:** a criterion with a model check and a conformance check; one with a conformance check alone; one that rests on `documented`; two criteria, one with the model check alone and one with the conformance check: the first still shows nothing; the names of the files in all three lists beside the key, also when the targets were left out.
 - **`dodona check`:** the same exchange for one obligation, with a mapping that is missing, empty, given for another kind, not among the inputs, or left out of a run; each list unsorted and with a file twice; a side without a file; a file on two sides.
 - **The provider kit:** a provider for each rule on the lists that a host would refuse, and a verifier that also compares code with a specification, once right and once calling all code conforming.
-- **Planted defects in both kernels:** `obligation.check` is asked instead; the key leaves the mapping out, says `check`, or holds only the content; the limit of the other capability counts; a mapping file becomes a target; a side without a file is taken, and so is a file on two sides; a list that isn't sorted is taken; a mapping that isn't an input is taken; a run without the mapping is taken; the report leaves one of the three lists out; a conformance check in one criterion counts for the model check in another.
+- **The readers of a report:** a level that a conformance check gave, alone, beside a test that reaches as much, by two methods, by a result that names none, by a planted mistake alone, and over several runs; and a level that something else gave: a weaker test, an exception, a match below the floor, also where a weaker method of the same check would reach just as much, and an observation. Twenty mistakes are planted in the reader.
+- **Planted defects in both kernels:** `obligation.check` is asked instead; the key leaves the mapping out, says `check`, or holds only the content; the limit of the other capability counts; a mapping file becomes a target; a side without a file is taken, and so is a file on two sides; a list that isn't sorted is taken; a mapping that isn't an input is taken; a run without the mapping is taken; the report leaves one of the three lists out; a conformance check in one criterion counts for the model check in another; the refusal of a list names its last file out of place, or the file before the first one.
 
 ## What would show this wrong
 

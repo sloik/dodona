@@ -873,7 +873,7 @@
         "in-time"
       ],
       "exit": 1,
-      "names": "kit/file-00.txt: `targets` is not sorted, or holds a file twice",
+      "names": "kit/file-00.txt: `targets` is not sorted, or holds a file twice: kit/file-00.txt is the first out of place",
       "why": "Each list of files is sorted, for a check of any kind, so that one obligation is written in one way."
     },
     {

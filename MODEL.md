@@ -172,7 +172,7 @@ dodona cannot judge either of these, and says so. What it can do is make sure th
 
 | Link | Source of the level |
 |---|---|
-| Specification → code | The rank of the checking or conformance evidence. If only a specification was checked, nothing is reported for this link |
+| Specification → code | The rank of the checking or conformance evidence. If only a specification was checked, nothing is reported for this link. A level that conformance evidence gave is never shown alone: its method and its specification stand beside it ([decision 0100](decisions/0100-a-conformance-check-ties-code-to-its-specification-and-names-its-mapping.md)) |
 | Code → what runs | Whether the delivered artifact is, by identity, the one that was checked |
 | What runs → the world | Deferred gates: `observed`, with how many observations and by whom |
 
