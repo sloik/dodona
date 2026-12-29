@@ -251,7 +251,7 @@ What a caller was told, which lines a kernel wrote to their end and what went wr
 
 **A limit that the model shows:** a reader doesn't take the lock. So it can count an entry that is written and not flushed yet, and a power loss can take that entry away again (`reach_seen_and_lost`). Its writer had not confirmed it.
 
-Not modelled: how long an append waits for the lock, the recoverable writer of [decision 0047](../decisions/0047-serialise-recoverable-ledger-writes.md), and bytes that somebody changes in the middle of the file. The kit judges the last of these.
+The model leaves out how long an append waits for the lock, the recoverable writer of [decision 0047](../decisions/0047-serialise-recoverable-ledger-writes.md), an append of several entries at once, a stranger leaving a partial line, and bytes that somebody changes in the middle of the file. The kit judges the last of these.
 
 **The kit samples the same claim on both kernels.** `tools/run_ledger_cases.py` damages a ledger in each listed way, cuts it at every byte of its last entry, lets two kernels write at once and lets an append wait while another entry is written. Status scenarios bring records from another writer, from another platform and with a key that does not match. A crash in the middle of a write is imitated by cutting the file, not caused. A unit test in each kernel gives an append a disk whose flush fails. [The coverage index](../conformance/kernel/index.json) names what stands for each planted defect of the model.
 

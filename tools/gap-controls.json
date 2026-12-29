@@ -1762,6 +1762,13 @@
    "says": "docs/writing-a-provider.md must say what the kit tries and what it leaves alone"
   },
   {
+   "check": "gap_the_model_provider_lists_files_in_the_protocols_order",
+   "file": "providers/tlc/provider.py",
+   "find": "modules = in_order(",
+   "replace": "modules = sorted(",
+   "says": "the planted mistake no longer applies: specified_by is sorted by code point"
+  },
+  {
    "check": "gap_the_policys_reader_loses_no_minimum",
    "file": "tools/check_repo.py",
    "find": "        self.assertIn(\"`minimum.shown`\", str(refused.exception))\n",

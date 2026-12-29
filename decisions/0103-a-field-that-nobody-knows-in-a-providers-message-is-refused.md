@@ -1,7 +1,7 @@
 ---
 id: "0103"
 title: A field that nobody knows in a provider's message is refused
-status: proposed
+status: accepted
 date: 2026-12-28
 governs:
   - conformance/README.md
@@ -91,3 +91,7 @@ Each case comes first and is seen to fail.
 5. **0003 gets a note** that points here.
 6. **dodona's older commands** (`tools/host.py`, `tools/status.py`) take their list of checks by rule 1 as well.
 7. **The provider kit** sees every refusal for a message's shape before a project does, also where a host compares two parts of an index ([issue 545](https://github.com/sloik/dodona/issues/545)).
+
+## Acceptance
+
+Accepted as written at `d39b9acbe25d8eae6a8a2fe1582fab970df8932c` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/540-whole-answers` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "1. A message from a provider holds the fields that its schema names, and a field that its schema doesn't name is passed over." The key was sealed on #165 before the reviewer started (comment 8180857014, SHA-256 `3f00c1a8f64d8a7efed544f52244924d22f43477c7013b53e5414bb502ca88c1`) and revealed with the full review after it.

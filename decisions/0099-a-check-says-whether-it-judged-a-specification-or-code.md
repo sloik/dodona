@@ -1,7 +1,7 @@
 ---
 id: "0099"
 title: A check says whether it judged a specification or code, and a model alone gives the code no level
-status: proposed
+status: accepted
 date: 2026-12-28
 governs:
   - MODEL.md
@@ -119,3 +119,7 @@ A criterion's checks decide whether it is met, as before. Nothing changes for a 
 ## What would show this wrong
 
 A report gives a criterion a level although only a model was checked and no owner declared anything. Or owners have to declare it for nearly every criterion: then the default is the wrong way round.
+
+## Acceptance
+
+Accepted as written at `d24266a986ecddb8785f02d1e7de77fb8d8f371c` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/0099-kinds` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "If a criterion has a check of any other kind and none that looked at code, its shown level is worked out as before." The key was sealed on #165 before the reviewer started (comment 8180857014, SHA-256 `d8e9b3fbff5463396a33dbe03032027c0315d765794a2ec80e570367586fd0fe`) and revealed with the full review after it.

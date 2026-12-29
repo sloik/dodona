@@ -1,7 +1,7 @@
 ---
 id: "0045"
 title: Split Windows qualification without dropping checks
-status: proposed
+status: accepted
 direction: owner
 date: 2026-12-02
 governs:
@@ -31,3 +31,7 @@ The stable required `checks (windows)` name belongs to an aggregate. It reads bo
 - The aggregate passes after a component fails, is skipped, or never completes.
 - A failure on another platform changes the Windows judgment.
 - The split still cannot finish the two Windows jobs under their limits on the exact candidate.
+
+## Acceptance
+
+Accepted as written at `be7655b5f8e21a6eb4ea59c7bb11e261cc6ae72e` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `main` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "The aggregate runs after both jobs only if both of them succeed." The key was sealed on #165 before the reviewer started (comment 8166493573, SHA-256 `25f160a879dd51af88367b0bac967651f06f85ef23fbaa9ace647310c3bd58f5`) and revealed with the full review after it (comment 8166835444).
