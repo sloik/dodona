@@ -9299,6 +9299,22 @@ def gap_combined_trace_requires_claim_coverage() -> None:
                         "for every claim criterion")
 
 
+def gap_the_trace_takes_the_model_cases_that_its_goal_binds() -> None:
+    """The combined trace's script keeps lists of its own of the model cases that criteria 2 and 3 of intent 0002 may credit. The trace is made
+    only on main, so a list that lacks one of the goal's patterns would refuse the goal's own cases there, after the merge."""
+    import intents
+
+    _, criteria, _ = intents.read(ROOT / "intents/0002-kernel-design-is-checked.md")
+    script = ast.parse((ROOT / ".github/site/intent_trace_status.py").read_text(encoding="utf-8"))
+    lists = {target.id: ast.literal_eval(node.value) for node in script.body if isinstance(node, ast.Assign) for target in node.targets
+             if isinstance(target, ast.Name) and target.id in ("PLANTED_CASES", "RUN_CASES")}
+    for criterion, name in (("2", "PLANTED_CASES"), ("3", "RUN_CASES")):
+        bound = {pattern for item in criteria if item["id"] == criterion for pattern in item["checks"] if ".test.js" not in pattern}
+        if not bound or (apart := sorted(bound ^ set(lists.get(name, ())))):
+            problems.append(f"combined intent trace: {name} in .github/site/intent_trace_status.py must name the model cases that intent 0002 "
+                            f"criterion {criterion} binds; only one of the two names {', '.join(apart) if bound else 'any'}")
+
+
 def output_trial_staleness(record: dict, output: str, question: str) -> list[str]:
     """What makes a trial record stale: it was made from another question or another output."""
     found = []
@@ -15612,7 +15628,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_combined_trace_publishes_staged_inputs,
                gap_renovate_shadow_requires_exact_receipts,
                gap_combined_trace_requires_current_self_status,
-               gap_combined_trace_requires_claim_coverage, gap_default_floors_are_the_same_everywhere,
+               gap_combined_trace_requires_claim_coverage, gap_the_trace_takes_the_model_cases_that_its_goal_binds, gap_default_floors_are_the_same_everywhere,
                gap_claim_defects_agree_with_the_model_provider,
                gap_output_trial_is_current_and_bound,
                gap_staged_output_trial_reads_beside_itself,
