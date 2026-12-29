@@ -1,11 +1,11 @@
-"""Do what docs/first-run.md says, in an empty folder, and compare what is printed with what the page shows. Stage-0 helper
-(decision 0023).
+"""Do what the pages say that lead a reader through a project of their own, and compare what is printed with what each page shows.
+Stage-0 helper (decision 0023).
 
-    python tools/check_first_run.py               # the page and dodona as they are committed
+    python tools/check_first_run.py               # the pages in PAGES and dodona as they are committed
     python tools/check_first_run.py --page FILE   # another page, with dodona as it is committed
 
-The folder starts as the reader's does: it holds a clone of dodona, in `dodona`, and nothing else. The page is read
-strictly, so that no command on it is left out without a word:
+Each page has a folder of its own, which starts as the reader's does: it holds a clone of dodona, in `dodona`, and nothing else. A page
+is read strictly, so that no command on it is left out without a word:
 
 - ```console: a line that starts with `$ ` is a command, and the lines under it are what it prints, all of it. Where none
   are shown, it must print nothing. It must exit with 0. A report is the exception: its first line is `project STATUS`,
@@ -25,7 +25,7 @@ started without a shell. So a command that needs one is refused, and the page me
 shell of the reader's makes of those three is not shown here. The clone
 and the commits need a git identity, which is set here; every other setting of git stays as this machine has it.
 
-It exits with 0 if all of it is as the page says, 1 if not, and 2 if it could not start.
+It exits with 0 if all of it is as the pages say, 1 if not, and 2 if it could not start.
 """
 from __future__ import annotations
 
@@ -40,6 +40,7 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+PAGES = ("docs/first-run.md", "docs/replaying-a-model.md")
 SHOWN_ONLY = {"text", "toml"}
 NEW_FILE = re.compile(r"(?:js|json|markdown) ((?:[\w-][\w.-]*/)*[\w-][\w.-]*)")  # no part starts with a dot, so none leads out
 NEEDS_A_SHELL = re.compile(r"[|&;<>$`*?~\\]")
@@ -174,28 +175,35 @@ def follow(text: str, folder: pathlib.Path, say=print) -> int:
     return count
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--page", type=pathlib.Path, help="follow this page instead of the committed one")
-    args = ap.parse_args()
+def followed(name: str, page: pathlib.Path | None = None) -> int:
+    """Follow one page, the committed one if no file is given: 0 if all of it is so, 1 if not, 2 if it could not start."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as made:
         folder = pathlib.Path(made).resolve()
         try:
             said, ended = started(["git", "clone", "-q", str(ROOT), "dodona"], folder)
             if ended != 0:
                 raise OSError(f"dodona could not be cloned: {said.strip()}")
-            count = follow((args.page or folder / "dodona" / "docs" / "first-run.md").read_text(encoding="utf-8"), folder)
+            count = follow((page or folder / "dodona" / name).read_text(encoding="utf-8"), folder)
             left, ended = started(["git", "status", "--porcelain", "--ignored"], folder / "dodona")
             if (left, ended) != ("", 0):
                 raise Differs(f"dodona's own folder is not as it was cloned any more:\n{left}")
         except Differs as err:
-            print(f"DIFFERS {err}")
+            print(f"DIFFERS {name}: {err}")
             return 1
         except (OSError, subprocess.TimeoutExpired) as err:
-            print(f"COULD NOT RUN {err}")
+            print(f"COULD NOT RUN {name}: {err}")
             return 2
-    print(f"first run: {count} commands did what the page says")
+    print(f"{name}: {count} commands did what the page says")
     return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=" ".join(__doc__.splitlines()[:2]))
+    ap.add_argument("--page", type=pathlib.Path, help="follow this page instead of the committed ones")
+    args = ap.parse_args()
+    if args.page:
+        return followed(str(args.page), args.page)
+    return max([followed(name) for name in PAGES])  # all of them, also after one that is wrong
 
 
 if __name__ == "__main__":

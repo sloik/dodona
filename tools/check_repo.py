@@ -14764,6 +14764,12 @@ def first_run_problems(workflow: dict, page: str) -> list[str]:
     return found
 
 
+def unfollowed_pages(pages: dict[str, str], followed: tuple[str, ...]) -> list[str]:
+    """Pages that start with a copy of an example, so that a reader does all they say, and that tools/check_first_run.py leaves out."""
+    return [f"{name}: its reader starts from an example, and tools/check_first_run.py does not follow it"
+            for name, page in sorted(pages.items()) if re.search(r"(?m)^\$ cp -r dodona/examples/", page) and name not in followed]
+
+
 def check_name_problems(pages: dict[str, str], reader) -> list[str]:
     """Where somebody who copies a check's name from a report into a goal is left without help, by the pages that describe a goal
     or by what the reader says when it refuses that name."""
@@ -14813,8 +14819,15 @@ def gap_a_refused_check_name_says_what_to_write() -> None:
 def gap_the_first_run_page_is_followed_on_every_system() -> None:
     """Nothing led anyone from a copy of dodona to an answer about their own project, though two criteria wait for somebody
     who does just that (issue 482). A page that does is wrong as soon as one command on it prints something else."""
+    import check_first_run
+
+    pages = {path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8") for path in (ROOT / "docs").glob("*.md")}
+    problems.extend(unfollowed_pages(pages, check_first_run.PAGES))
+    for left_out in check_first_run.PAGES:
+        if not any(problem.startswith(left_out) for problem in unfollowed_pages(pages, tuple(page for page in check_first_run.PAGES if page != left_out))):
+            problems.append(f"the check of the first-run page does not notice that {left_out} is not followed")
     workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/first-run.yml").read_text(encoding="utf-8"))
-    page = (ROOT / "docs/first-run.md").read_text(encoding="utf-8")
+    page = pages["docs/first-run.md"]
     if found := first_run_problems(workflow, page):
         problems.extend(f"docs/first-run.md: {problem}" for problem in found)
         return
@@ -20846,6 +20859,15 @@ project STATUS
                     patch.object(check_first_run, "follow", return_value=1):
                 self.assertEqual(check_first_run.main(), wanted)
                 self.assertIn(left.strip(), told.getvalue())
+
+    def test_every_page_is_followed_and_the_worst_one_counts(self):
+        import check_first_run
+
+        for ends, wanted in (({"a": 0, "b": 0}, 0), ({"a": 1, "b": 0}, 1), ({"a": 0, "b": 1}, 1), ({"a": 2, "b": 1}, 2)):
+            seen: list[str] = []
+            with self.subTest(ends=ends), patch.object(sys, "argv", ["check_first_run.py"]), patch.object(check_first_run, "PAGES", tuple(ends)), \
+                    patch.object(check_first_run, "followed", side_effect=lambda name: seen.append(name) or ends[name]):
+                self.assertEqual((check_first_run.main(), seen), (wanted, ["a", "b"]))
 
     def test_what_could_not_start_is_not_told_as_a_page_that_is_wrong(self):
         import check_first_run
