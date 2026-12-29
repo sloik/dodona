@@ -33,6 +33,12 @@ docs = ["providers/README.md", "decisions/0035-a-test-runner-provider.md"]
 why = "The test provider's input order, verdict and limits are described with the adapter and its proposed decision."
 
 [[rule]]
+id = "replay-provider"
+code = ["providers/replay/*.py", "examples/replay/**"]
+docs = ["docs/replaying-a-model.md", "decisions/0106-a-provider-replays-a-models-steps-on-the-code.md"]
+why = "The page leads through the example and says what the provider asks of a project, and the decision gives its rules."
+
+[[rule]]
 id = "site"
 code = [".github/site/*.py", ".github/site/*.json", ".github/workflows/renovate-shadow.yml", ".github/workflows/trace-reconciliation.yml",
         ".github/workflows/rerun-abandoned-jobs.yml"]

@@ -399,7 +399,7 @@ The kernel returns the executor's report under the original check ID. The builde
 
 ## Conformance check example
 
-This draft exchange replays one `activate` transition from an initial value of `false`. The files and tool are synthetic. The provider declares `trace-replay` at the `sampled` rank in its manifest.
+A provider that does this for a whole model is in [providers/replay](../providers/README.md), and [its page](replaying-a-model.md) shows a project that uses it. This draft exchange replays one `activate` transition from an initial value of `false`. The files and tool are synthetic. The provider declares `trace-replay` at the `sampled` rank in its manifest.
 
 ### Mapping files
 
@@ -489,12 +489,12 @@ gets the same name:
 | `no-test-ran` | node-test final `reason` | No test ran in the file, or all that did are marked |
 | `result-and-exit-disagree` | node-test final `reason` | The reported result and the exit status disagree |
 | `did-not-complete` | tlc final `reason` | The tool did not complete |
-| `defects-malformed` | node-test `rejected` | A sidecar that is not one JSON array, or repeats a name, rejected whole |
-| `defect-malformed` | node-test `rejected` | A sidecar entry that is not well-formed |
+| `defects-malformed` | node-test and replay `rejected` | A sidecar that is not one JSON array, or repeats a name, rejected whole |
+| `defect-malformed` | node-test and replay `rejected` | A sidecar entry that is not well-formed |
 | `defects-of-two-files` | node-test `rejected` | A sidecar beside two test files, such as `X.defects.json` beside `X.js` and `X.mjs` |
 | `defect-test-unknown` | node-test `rejected`, node-test final `reason` | A sidecar entry naming no top-level test of the file, or a name that not exactly one of them has |
 | `defect-file-outside` | node-test `rejected` | A sidecar entry naming a file outside the binding |
-| `stale-defect` | node-test final `reason` | A planted defect's `find` no longer occurs exactly once |
+| `stale-defect` | node-test and replay final `reason` | A planted defect's `find` no longer occurs exactly once |
 | `defect-broke-loading` | node-test final `reason` | With the defect planted, the test or a case could not load or parse something |
 | `not-the-tests-own-failure` | node-test final `reason` | Something failed that is not the test's own code or a case's: a hook, for example, or a time limit |
 | `failure-untraceable` | node-test final `reason` | The test failed, and nothing shows whose failure it was |
@@ -502,6 +502,24 @@ gets the same name:
 | `package-not-found` | node-test final `reason` | Node found no package of a name that the test or its code asks for. What Node printed names it |
 | `installed-files-claimed` | node-test final `reason` | The binding matches `node_modules` itself or files in it, in upper or lower case, where the link to the installed packages has to stand |
 | `no-nameable-package` | node-test final `reason` | The folder of installed packages holds neither a file at its top nor a package with a `package.json` that a run could name |
+| `replay-malformed` | replay `rejected` | A description that isn't JSON, lacks a field, has one that nobody knows, or holds a value that no replay can use |
+| `steps-malformed` | replay `rejected` | The list of steps isn't one that `steps_from_tlc.py` writes |
+| `replay-file-outside` | replay `rejected` | The list, the mapping or a file of the model isn't among the binding's files |
+| `variables-not-told` | replay `rejected` | `compared` and `not_compared` together don't name each variable of the model once |
+| `no-code` | replay `rejected` | Every file of the binding belongs to a model or a mapping, so none is left to be the code |
+| `defects-without-a-replay` | replay `rejected` | A list of planted mistakes whose description isn't there |
+| `defect-outside-the-code` | replay `rejected` | A mistake planted in a file that isn't the code: the model, the list or the mapping, for example |
+| `steps-of-another-model` | replay final `reason` | A file of the model has changed since the list of steps was made from it. Make the list again |
+| `too-many-ways` | replay final `reason` | The replay would have to go more than 10,000 ways. Give a smaller `length`, or `schedules` |
+| `no-such-way` | replay final `reason` | `schedules` names a way that the model doesn't have |
+| `clean-copy-differs` | replay final `reason` | The code differs from the model before anything is planted, so nobody can tell whether the planted mistake was noticed |
+| `mapping-does-not-load` | replay final `reason` | The mapping or the code that it loads can't be loaded, or it exports no `actions` |
+| `action-not-mapped` | replay final `reason` | The mapping has no function for an action that the list of steps names |
+| `action-not-in-the-model` | replay final `reason` | The mapping has a function for an action that the list of steps doesn't name |
+| `mapping-shows-other-variables` | replay final `reason` | `seen` gives back other variables than `compared` names |
+| `replay-stopped` | replay final `reason` | The code or the mapping threw an error, or `seen` gave back a value that no model has. What the run printed says which |
+| `replay-cut-short` | replay final `reason` | The replay ended before it had gone every way. The code ended the process, for example, or the time was up |
+| `another-step-of-the-model` | replay final `reason` | The code shows what the model says after another step of the same name than this way asks for. The code may be right. Let the mapping steer it by `after` |
 
 ## Where to look for the exact shape
 
@@ -554,7 +572,7 @@ Only a provider that passes all three parts passes the kit. One that offers neit
 | `enumerated` | answers | You enumerate exactly the obligations your fixture lists, once each, with `defect_of` where it says so. You reject nothing, and each list of files is as the rule `answer` asks. You offer the capability that each check's kind needs, or no project could run it. The files that the fixture's field `conformance` names stand in the lists it says |
 | `verdicts` | answers | Each obligation gets the expected verdict through each kernel. A run a kernel refuses is no verdict. If a kernel refuses your answer for its shape, the kit names the field or the place |
 | `reach` | answers | Every `passed` and `failed` says how far the check looked, in the final's `reach` ([the rules for checks](#rules-for-checks-that-need-tools) say what to put there). The kit judges that it is there, not whether it is true |
-| `without-a-tool` | answers | Asked again without one of the tools that its runs used, your provider asks for no run with that tool and gives no false verdict. The kit asks one check that should pass and one that should fail, of each kind you offer. The answer to give is `unsupported` ([rules for checks](#rules-for-checks-that-need-tools)). `error` is taken too, and so is the expected verdict if you reach it in another way. If the tool stands in the project, `failed` is taken as well: a test may rightly fail in a project that lacks what it loads |
+| `without-a-tool` | answers | Asked again without one of the tools that its runs used, your provider asks for no run with that tool and gives no false verdict. Among the checks whose runs used the tool, the kit asks one that should pass and one that should fail, of each kind you offer. The answer to give is `unsupported` ([rules for checks](#rules-for-checks-that-need-tools)). `error` is taken too, and so is the expected verdict if you reach it in another way. If the tool stands in the project, `failed` is taken as well: a test may rightly fail in a project that lacks what it loads |
 | `unanswered` | answers | When the tool exits without answering, you answer `error`, after a run. A fixture that says why its tool always answers leaves this out, and the result quotes the reason |
 | `follows-change` | answers | After the declared change the verdict is the one stated, and with the bytes back it is the first one again |
 | `each-list` | answers, if you offer `conformance.check` | The conformance check that your fixture names is `failed` after a change to its specification, to its mapping or to its code, each made alone. If it still passes, it never looked at that list. `error` is no answer here either. It has to be the same check after the change: of the kind `conformance`, no planted defect, and with the same three lists |

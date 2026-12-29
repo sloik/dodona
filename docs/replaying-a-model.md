@@ -42,9 +42,30 @@ java -cp tla2tools.jar tlc2.TLC -workers 1 -metadir ../out -dump dot,actionlabel
 
 ```console
 $ python3 providers/replay/steps_from_tlc.py --dump tlc/Door.dot --log tlc/Door.txt --model formal/Door.tla --config formal/Door.cfg --out formal/Door.steps.json
+formal/Door.steps.json: 3 states, 4 steps
 ```
 
 ```text formal/Door.steps.json
+{
+ "made_from": [
+  {"path": "formal/Door.cfg", "identity": "sha256:14fbccfb7d515958752b05110acac2e0ebd088eab639c58fc2ec90588aea4e20"},
+  {"path": "formal/Door.tla", "identity": "sha256:afce32fca9b36165627bca8b6a0bdeb6b96d412d164c10babcae6cef7baf2cee"}
+ ],
+ "variables": ["locked", "open"],
+ "first": [0],
+ "left_out": 0,
+ "states": [
+  [false, false],
+  [true, false],
+  [false, true]
+ ],
+ "next": [
+  [0, "Lock", 1],
+  [0, "Open", 2],
+  [1, "Unlock", 0],
+  [2, "Close", 0]
+ ]
+}
 ```
 
 The model has three states, numbered from 0. The door is closed and unlocked in the first one, and `[0, "Lock", 1]` leads from there to the locked door.
@@ -117,10 +138,23 @@ This is a mistake that the check has to notice, planted in a copy of the program
 ```console
 $ python3 -m pip install -q --target out/python --require-hashes -r ../dodona/.github/schema-validator.txt
 $ python3 ../dodona/tools/use.py site
+out/site.json names the providers dodona.intent.markdown, dodona.replay, the tools node … and the reference line main
 $ git init -q -b main
 $ git add -A
 $ git commit -q -m "A door, its model, and what ties them"
 $ python3 ../dodona/tools/use.py run
+project unknown
+intent 0001 draft
+  evidence: bounded, separation: self (confirm-baseline), 0 of 3 acts apart or better
+  no confirmation counts for this intent and its checks as they are now: sha256:73670101f29bb9b27faf6bb086f5cba3dd22638e3ee20528569599997a08be8f
+check door.replay.json passed
+  compares door.js with its specification in formal/Door.cfg, formal/Door.steps.json, formal/Door.tla, through door.mapping.js, door.replay.json
+check door.replay.json::defect:the key never turns back passed
+isolation of the runs, by their executors' own word: best-effort for 2 checks
+binding intents takes for granted, its provider says: "the intent files are read as the repository holds them"
+binding replays takes for granted, its provider says: "the Node runtime runs the code and the comparison correctly", "the list of a model's steps is what the model checker gave for the files that the list names", "the mapping calls the code as each action of the model says, and shows what the code holds", "the model asks for what the project's goals ask for"
+ran 2 of 2 checks: 2 passed
+policy the same as on refs/heads/main
 ```
 
 Both checks passed, and the evidence is `bounded`. The line that begins with `compares` names the files on both sides and the ones between them. Whoever agrees to the goal should read those, and the mapping above all: that it calls the right things is only its author's word. The goal is still a `draft`, because nobody has agreed to it yet. That goes as in [step 5 of a first run](first-run.md#5-agree-to-the-goal).
@@ -140,11 +174,28 @@ Take a line out of `door.js`, so that the door doesn't close any more:
 
 ```console
 $ python3 ../dodona/tools/use.py run
+project failed
+intent 0001 draft, not shown: criterion 1
+  evidence: none, separation: self (confirm-baseline), 0 of 3 acts apart or better
+  no confirmation counts for this intent and its checks as they are now: sha256:73670101f29bb9b27faf6bb086f5cba3dd22638e3ee20528569599997a08be8f
+check door.replay.json failed
+  compares door.js with its specification in formal/Door.cfg, formal/Door.steps.json, formal/Door.tla, through door.mapping.js, door.replay.json
+  what it printed is in out/pinned-runs/r1-…/captured.txt
+check door.replay.json::defect:the key never turns back unknown (error). Its provider says: clean-copy-differs
+isolation of the runs, by their executors' own word: best-effort for 1 check
+binding intents takes for granted, its provider says: "the intent files are read as the repository holds them"
+binding replays takes for granted, its provider says: "the Node runtime runs the code and the comparison correctly", "the list of a model's steps is what the model checker gave for the files that the list names", "the mapping calls the code as each action of the model says, and shows what the code holds", "the model asks for what the project's goals ask for"
+ran 2 of 2 checks: 1 failed, 1 error
+  door.replay.json::defect:the key never turns back ended as error. Its provider says: clean-copy-differs
+  what it printed is in out/pinned-runs/r1-…/captured.txt
+policy the same as on refs/heads/main
 ```
 
 The first of the two files that the report names holds this:
 
 ```text out/pinned-runs/r1-…/captured.txt
+dodona-replay: {"sampled":false,"clean":{"outcome":"different","after":2,"way":["Open","Close","Lock","Unlock"],"variables":[{"variable":"open","model":"FALSE","code":"TRUE"}],"differs_after":[2,3,4],"ways":4,"steps":16,"model_steps":4,"model_steps_replayed":4,"left_out":0,"ways_cut_off":4}}
+the clean copy: after step 2 of 4, Close, the model says open = FALSE and the code shows TRUE. The way: Open, Close, Lock, Unlock
 ```
 
 The first line is for the provider. The second one gives the first difference and the way it was found on. The planted mistake has no verdict this time: `clean-copy-differs` says that the program was wrong before anything was planted.
@@ -170,6 +221,21 @@ Plant another mistake, a door that opens although it's locked:
 
 ```console
 $ python3 ../dodona/tools/use.py run
+project failed
+intent 0001 draft, not shown: criterion 1
+  evidence: none, separation: self (confirm-baseline), 0 of 4 acts apart or better
+  no confirmation counts for this intent and its checks as they are now: sha256:73a914357aaa286257c7c9ba2c61de2e1e55c9acfabfd82d98573291cc68ad7d
+check door.replay.json passed
+  compares door.js with its specification in formal/Door.cfg, formal/Door.steps.json, formal/Door.tla, through door.mapping.js, door.replay.json
+  it does not count: a check with a mistake planted for it has not passed
+check door.replay.json::defect:a locked door opens failed
+  what it printed is in out/pinned-runs/r1-…/captured.txt
+check door.replay.json::defect:the key never turns back passed
+isolation of the runs, by their executors' own word: best-effort for 3 checks
+binding intents takes for granted, its provider says: "the intent files are read as the repository holds them"
+binding replays takes for granted, its provider says: "the Node runtime runs the code and the comparison correctly", "the list of a model's steps is what the model checker gave for the files that the list names", "the mapping calls the code as each action of the model says, and shows what the code holds", "the model asks for what the project's goals ask for"
+ran 3 of 3 checks: 2 passed, 1 failed
+policy the same as on refs/heads/main
 ```
 
 The check didn't notice it. The model says that a locked door can't be opened, but it has no step for somebody who tries. So no way pushes a locked door. **A replay sees only what the model has a step for.** Give the model that step. It changes nothing:
@@ -193,6 +259,7 @@ The list was made from the old model, so a check would now have no verdict and s
 
 ```console
 $ python3 providers/replay/steps_from_tlc.py --dump tlc/DoorWithPush.dot --log tlc/DoorWithPush.txt --model formal/Door.tla --config formal/Door.cfg --out formal/Door.steps.json
+formal/Door.steps.json: 3 states, 5 steps
 ```
 
 The mapping needs the new action. Somebody pushes, as before:
@@ -210,6 +277,19 @@ The mapping needs the new action. Somebody pushes, as before:
 
 ```console
 $ python3 ../dodona/tools/use.py run
+project unknown
+intent 0001 draft
+  evidence: bounded, separation: self (confirm-baseline), 0 of 4 acts apart or better
+  no confirmation counts for this intent and its checks as they are now: sha256:73a914357aaa286257c7c9ba2c61de2e1e55c9acfabfd82d98573291cc68ad7d
+check door.replay.json passed
+  compares door.js with its specification in formal/Door.cfg, formal/Door.steps.json, formal/Door.tla, through door.mapping.js, door.replay.json
+check door.replay.json::defect:a locked door opens passed
+check door.replay.json::defect:the key never turns back passed
+isolation of the runs, by their executors' own word: best-effort for 3 checks
+binding intents takes for granted, its provider says: "the intent files are read as the repository holds them"
+binding replays takes for granted, its provider says: "the Node runtime runs the code and the comparison correctly", "the list of a model's steps is what the model checker gave for the files that the list names", "the mapping calls the code as each action of the model says, and shows what the code holds", "the model asks for what the project's goals ask for"
+ran 3 of 3 checks: 3 passed
+policy the same as on refs/heads/main
 ```
 
 Now both mistakes are noticed.

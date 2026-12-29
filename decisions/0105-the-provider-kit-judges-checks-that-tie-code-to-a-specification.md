@@ -44,7 +44,7 @@ A provider that offers `conformance.check` needs this field, and another one may
 
 **5. A new rule, `each-list`.** The kit makes each of the three changes alone, asks the provider again from the start, and takes the check through both kernels. It must be `failed` each time. And it must still be the same check: of the kind `conformance`, no planted defect, and with the same three lists. Another check under the old name shows nothing about them.
 
-**6. A tool is left out for each kind of check.** The rule `without-a-tool` asks one check that passes and one that fails again without a tool. If the provider offers both capabilities, it does so for each of them.
+**6. A tool is left out for each kind of check.** Among the checks whose runs used a tool, the rule `without-a-tool` asks one that passes and one that fails again without it. If the provider offers both capabilities, it does so for each of them.
 
 **7. A result says which rule wasn't asked, and why.** For a provider without `conformance.check` that is `each-list`. It is neither held nor missing.
 
@@ -52,6 +52,7 @@ A provider that offers `conformance.check` needs this field, and another one may
 
 - **That the provider compares the right things.** Each verdict depends on something in each list, on this fixture and for these changes.
 - **That it understands what it reads.** A provider that only compares a file's digest with one that it knows gives `failed` after each change too. Whoever makes an undeclared change can show that: they pick a file of any of the three lists, and a change after which a check that fails has to pass.
+- **That a check asks for every tool it needs.** Only a check whose run used a tool is asked again without it. One that should have used it and didn't isn't found here.
 - **That the check deserves its class and its rank.** They are the provider's own word, and the manifest limits them.
 - **That the fixture is right about the specification.** As before, it is the author's claim.
 - Providers that build, index, store or run get the session and the wire judged only, as before.

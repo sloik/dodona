@@ -141,3 +141,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0103](0103-a-field-that-nobody-knows-in-a-providers-message-is-refused.md) | A field that nobody knows in a provider's message is refused | proposed |
 | [0104](0104-a-confirmation-covers-what-each-check-is-and-not-only-its-name.md) | A confirmation covers what each check is, and not only its name | proposed |
 | [0105](0105-the-provider-kit-judges-checks-that-tie-code-to-a-specification.md) | The provider kit judges checks that tie code to a specification | proposed |
+| [0106](0106-a-provider-replays-a-models-steps-on-the-code.md) | A provider replays a model's steps on the code | proposed |

@@ -67,7 +67,7 @@ A provider implements one or more *capabilities*. Capabilities are the unit of m
 | Language | `artifact.build` | Build outputs as graph nodes, and whether the output is deterministic. Not built |
 | Verifier, language, conformance | `obligation.enumerate` | The obligations a binding gives rise to, each with a stable name. Required of any provider that checks, builds or tests conformance |
 | Verifier | `obligation.check` | A verdict and evidence for one obligation |
-| Conformance | `conformance.check` | Evidence that an implementation matches a specification, with method and trusted base. Both kernels ask for it, and no provider offers it yet |
+| Conformance | `conformance.check` | Evidence that an implementation matches a specification, with method and trusted base. Both kernels ask for it, and [providers/replay](providers/README.md) offers it for programs that Node can load |
 | Executor | `run.submit` | A place for a tool to run: submit, poll, cancel; reports what actually ran and where |
 | Toolchain | `tool.resolve` | An exact tool tree for a platform, with its digest and what it requires. Not built |
 | Store | `store.blob` | Storage for attachments and build outputs. Not built |

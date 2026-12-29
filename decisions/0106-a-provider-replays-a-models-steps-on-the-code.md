@@ -1,0 +1,81 @@
+---
+id: "0106"
+title: A provider replays a model's steps on the code
+status: proposed
+date: 2026-12-29
+governs:
+  - providers/replay/
+  - conformance/provider/replay-fixture.json
+  - docs/replaying-a-model.md
+  - examples/replay/
+supersedes: []
+amends: []
+---
+
+# 0106. A provider replays a model's steps on the code
+
+This adds the first provider of the checks that [decision 0100](0100-a-conformance-check-ties-code-to-its-specification-and-names-its-mapping.md) asks for.
+
+## Context
+
+A model check shows that a design holds. It says nothing about the program. Since decision 0100 both kernels ask for checks that tie the two, and since [decision 0105](0105-the-provider-kit-judges-checks-that-tie-code-to-a-specification.md) the provider kit judges whoever gives them. So far nobody does.
+
+[A trial by hand](../docs/reviews/2026-12-22-checkout-conformance-trial.md) showed what such a check can find. It did seven events of a checkout with a right and a wrong program and compared the two after each event. The wrong one charged once, as it should, and never settled the order. The test that only counts charges had passed it. But the model took no part: a right program stood in for it, and somebody had picked the one way that was tried.
+
+## Decision
+
+**1. One file describes one replay, and is one check.** `X.replay.json` names the list of the model's steps, the mapping, each variable that is compared, each one that isn't, with the reason, and how far to go. The check has the file's name. A description is refused if it has a field that nobody knows, leaves out a variable of the model, or names a file outside the binding.
+
+**2. A file that has no other part is code.** The specification is the list of steps and the files of the model that it was made from. The mapping is the description and the module that it names. Every other file of the binding is the code. So nobody can forget one: the report names it, and a change to it ends the result.
+
+**3. The steps come from the model checker, and no check runs it.** `steps_from_tlc.py`, beside the provider, makes the list from what one run of TLC 1.7.4 wrote: its dump of the states and steps, and its log. It refuses a run that didn't finish or found an error, a dump whose numbers aren't those of the log, a file of the model that nobody named, and a model with `SYMMETRY` or `VIEW`. The list holds the content identity of each file that it was made from. Once one of them has changed, the check has no verdict and says `steps-of-another-model`.
+
+**4. The mapping calls the code and shows values. The provider compares.** The mapping is a module of the project. It starts the code, has one function for each action in the list, and shows what the code holds, in a few strict forms. At anything else, such as a promise that nobody waited for, the replay stops. The comparison is made in a process of its own, where no code of the project runs.
+
+**5. Only a replay that went every planned way to its end judges the code.** The code is compared at the start of each way and after each step. Without a difference the check is `passed`, and with one it is `failed`. The run prints the first difference and its way. If the replay doesn't get that far, the check ends as `error` or `unsupported`, with a reason that says why.
+
+**6. The result says how far it went.** With `length`, every way of at most so many steps is replayed, and the rank is `bounded`. With `schedules` somebody has picked the ways, and the rank is `sampled`. Both times the result gives the number of ways and of steps, how many steps the model has, how many of those were replayed, how many a constraint left out of the list, and how many ways could have gone on.
+
+**7. A mistake is planted in the code alone, and an unchanged copy has to agree first.** The check has noticed it only if the copy that holds it shows something else than the model. If that copy stops the replay, nobody has noticed anything.
+
+**8. Another step of the same name is no failure.** A model may allow several next states for one action. If the code shows what the model says after another of them, the code may be right, and the mapping hasn't led it where this way goes. The check ends as `error` with the reason `another-step-of-the-model`.
+
+## What this does not show
+
+- **That the model asks for the right thing,** or has a step for everything that can happen to the code. What no step does, no replay sees. A mistake planted there survives, and so does a real one.
+- **That the model still asks for what it asked for when the goal was agreed to.** A change of the model ends the result, and the agreement stays, as decision 0100 says. If the model, the code and the planted mistake all lose the same requirement, nobody is told.
+- **What the code does on longer ways, or when nobody asks it to, and how long it takes.** A way is an order of steps and has no clock.
+- **That the list is the model checker's.** One that somebody wrote by hand passes if its form is right. Each report says, in the provider's words, that the list is taken for granted.
+- **That the model's files are those that the model checker read.** Its log gives their names and not their content. That, and which configuration it took, is the word of whoever makes the list.
+- **That the mapping looks at the code.** One that works out the model's answer by itself agrees with the model for ever. A planted mistake that is noticed shows that it looks, at that place.
+- **That a program written to deceive is caught.** It runs in the same process as the mapping.
+
+## Costs
+
+- The list is one more file to commit. It has to be made again after each change of the model, with Java and TLC.
+- `steps_from_tlc.py` reads the text of TLC 1.7.4. What another version writes differently is refused until somebody adds it.
+- The number of ways grows fast with the length. Above 10,000 the check has no verdict (`too-many-ways`).
+- It checks only code that Node can load without installed packages.
+- Every file of the code belongs to every replay of its binding, so a change to one runs them all again.
+
+## Alternatives considered
+
+- **Record what the running code does, and ask the model checker whether the model allows it.** This shows the code as it runs, at its own pace. [One study](https://arxiv.org/abs/2404.16075) reports that it found discrepancies in every program it was tried on. Engineers at MongoDB [found it impractical](https://arxiv.org/abs/2006.00915) for their server, and had more success with tests generated from a model's steps, which is close to what this provider does. It needs the model checker for every run and sees only the ways that the program happened to take. It can come later, beside this one.
+- **Let the provider run the model checker.** Then every check would need Java and the time for the whole model, also when only the code has changed.
+- **Let the mapping compare.** The project's own code would then hand in its own verdict.
+- **Let the description name the code.** A file that somebody forgets would be missing from the report, and nobody would be told.
+- **Take another step of the same name for agreement, or for a failure.** For agreement, the rest of the way would be compared with states that the code was never in. For a failure, right code would fail because its mapping is incomplete.
+
+## Cases and planted defects
+
+- **[The fixture](../conformance/provider/replay-fixture.json)** has a door with a lock and a second one whose key never turns back. The whole provider kit judges the provider with it, through both kernels and with two executors.
+- **Wrong copies of the provider** that the kit has to refuse: one that overlooks a variable; one that compares the code with itself; one that calls a planted mistake noticed although it survived; one that takes a replay that stopped early for a difference; one that doesn't say how far it looked; one that doesn't look whether it was given Node.
+- **The provider's own tests,** with more than a hundred mistakes planted one by one in the provider and in `steps_from_tlc.py`. Each has to fail the test named for it (`gap_a_replay_passes_only_on_what_it_saw`).
+- **[The page](../docs/replaying-a-model.md)** is followed on macOS, Linux and Windows, and all that it shows is compared with what is printed.
+- **The trial's cases** were [tried again](../docs/reviews/2026-12-29-checkout-replay.md) with this provider and the steps of the checkout's own model.
+
+## What would show this wrong
+
+- Code passes that does something else than its model on a way that was planned.
+- Right code fails, although the mapping shows what the model's variables mean.
+- `steps_from_tlc.py` gives a model other steps than TLC did.

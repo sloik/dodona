@@ -1,7 +1,8 @@
 """A provider that replays a model's steps on the code (decision 0100). It ties code to its specification.
 
 It speaks the provider protocol on standard input and output and offers two capabilities: listing a project's replays as
-obligations of the kind `conformance`, and checking one. It never runs the model checker and never runs the code itself.
+obligations of the kind `conformance`, and checking one. It never runs the model checker and never runs the code itself. The page
+docs/replaying-a-model.md in dodona's repository leads through an example, and decision 0106 gives the rules.
 
 What it reads: each file `X.replay.json` of its binding describes one replay and is one check, named after the file:
 
