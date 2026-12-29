@@ -14,7 +14,8 @@ is read strictly, so that no command on it is left out without a word:
   Node differs too, so the page shows `the tools node …` where `use.py site` prints it.
 - ```diff: the change is made as `git apply` makes it.
 - ```js NAME, ```json NAME and ```markdown NAME: the new file NAME is written.
-- ```text and ```toml are shown and not followed, so no line of theirs may start with `$ `.
+- ```text NAME: the file NAME holds these lines and no others. A run's folder in it is the first such one that the last command named.
+- ```text and ```toml are shown and not followed. No line of a ```text or ```toml block may start with `$ `.
 
 Any other block is refused, and so are HTML, a quote and a line indented like code, which could hide a command from a
 reader or from this check. Not seen here: a command inside a sentence, and one in a ```text or ```toml block that does
@@ -43,6 +44,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PAGES = ("docs/first-run.md", "docs/replaying-a-model.md")
 SHOWN_ONLY = {"text", "toml"}
 NEW_FILE = re.compile(r"(?:js|json|markdown) ((?:[\w-][\w.-]*/)*[\w-][\w.-]*)")  # no part starts with a dot, so none leads out
+SHOWN_FILE = re.compile(r"text ((?:[\w-][\w.…-]*/)*[\w-][\w.-]*)")
 NEEDS_A_SHELL = re.compile(r"[|&;<>$`*?~\\]")
 SECONDS = 600  # the longest one command may take
 RUN_FOLDER = re.compile(r"\b(r[1-9][0-9]*-)[0-9a-f]{16}(?=/)")
@@ -69,7 +71,7 @@ def blocks(text: str) -> list[tuple[int, str, list[str]]]:
             else:
                 inside[2].append(line)
         elif re.search("```|~~~", line):
-            if not re.fullmatch(r"```[a-z]+( [\w./-]+)?", line):
+            if not re.fullmatch(r"```[a-z]+( [\w./…-]+)?", line):
                 raise Differs(f"line {number}: a fence this check does not know: {line!r}")
             inside = (number, line[3:], [])
         elif re.search("<[/?!a-zA-Z]", line):
@@ -132,11 +134,21 @@ def settled(said: str) -> str:
 
 def follow(text: str, folder: pathlib.Path, say=print) -> int:
     """Do all a page says, starting in `folder`. Gives the number of commands done, or raises Differs at the first thing that is not so."""
-    count = 0
+    count, captured = 0, []  # and what the last command printed names, for a block that shows such a file
     for number, kind, lines in blocks(text):
+        holds = SHOWN_FILE.fullmatch(kind)
+        if (kind in SHOWN_ONLY or holds) and any(line.startswith("$ ") for line in lines):
+            raise Differs(f"line {number}: a command in a block that is only shown")
         if kind in SHOWN_ONLY:
-            if any(line.startswith("$ ") for line in lines):
-                raise Differs(f"line {number}: a command in a block that is only shown")
+            continue
+        if holds:
+            name = next((name for name in captured if settled(name) == holds[1]), holds[1])
+            try:
+                there = (folder / name).read_text(encoding="utf-8").splitlines()
+            except (OSError, ValueError) as err:
+                raise Differs(f"line {number}: {holds[1]} cannot be read: {err}") from err
+            if there != lines:
+                raise Differs(f"line {number}: {holds[1]} holds something else:\n" + "\n".join(f"  | {line}" for line in there))
         elif kind == "diff":
             said, ended = started(["git", "apply", "-"], folder, "\n".join(lines) + "\n")
             if ended != 0:
@@ -151,14 +163,15 @@ def follow(text: str, folder: pathlib.Path, say=print) -> int:
             for at, command, shown in commands(number, lines):
                 if NEEDS_A_SHELL.search(command):
                     raise Differs(f"line {at}: `{command}` needs a shell")
-                words, printed, ended = shlex.split(command), [], 0
+                words, printed, ended, captured = shlex.split(command), [], 0, []
                 try:
                     now = done_here(words, folder)
                 except (OSError, shutil.Error, Differs) as err:
                     raise Differs(f"line {at}: `{command}`: {err}") from err
                 if now is None:
                     said, ended = started(words, folder)
-                    if lost := [name for name in re.findall(r"out/pinned-runs/\S+", said) if not (folder / name).is_file()]:
+                    captured = re.findall(r"out/pinned-runs/\S+", said)
+                    if lost := [name for name in captured if not (folder / name).is_file()]:
                         raise Differs(f"line {at}: `{command}` names {lost[0]}, and there is no such file")
                     printed = settled(said).splitlines()
                 folder, count = now or folder, count + 1

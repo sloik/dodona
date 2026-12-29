@@ -1,21 +1,20 @@
 # Check code against its model
 
-You have a model in TLA+ that TLC has checked, and a program that should do what the model says. This page leads to a check that ties the two: it goes the ways that the model has, does each step with the program, and compares what the program holds with what the model says, at the start and after every step. The example is a door with a lock.
+You have a model in TLA+ that TLC has checked, and a program that should do what the model says. This page leads to a check that ties the two. It goes the ways that the model has, does each step with the program, and compares what the program holds with what the model says, at the start and after every step. The example is a door with a lock.
 
-It takes the page [a first run](first-run.md) for granted and doesn't explain the report again. Why the check works like this is in [decision 0106](../decisions/0106-a-provider-replays-a-models-steps-on-the-code.md).
+The page takes [a first run](first-run.md) for granted and doesn't explain the report again. Why the check works like this is in [decision 0106](../decisions/0106-a-provider-replays-a-models-steps-on-the-code.md).
 
 ## What you need
 
 - What [a first run](first-run.md#what-you-need) asks for, and an empty folder with a copy of dodona in it.
-- A program that Node can load without any package from npm.
-- Java and TLC 1.7.4, the `tla2tools.jar` of [its release](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4). You need them once for each change of the model, and not for the check itself.
+- For your own model, Java and TLC 1.7.4: the `tla2tools.jar` of [its release](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4). You need them once for each change of the model, and never for the check itself. The example brings what TLC wrote.
+- For your own program, Node must be able to load it without any package from npm.
 
 ## 1. Take the example
 
 ```console
 $ cp -r dodona/examples/replay door
 $ cd door
-$ mkdir out
 $ mkdir providers
 $ cp -r ../dodona/providers/replay providers
 $ cp -r ../dodona/providers/intents providers
@@ -26,47 +25,31 @@ There is a model and a program, and nothing ties them yet:
 | File | What it is |
 |---|---|
 | [formal/Door.tla](../examples/replay/formal/Door.tla), [formal/Door.cfg](../examples/replay/formal/Door.cfg) | The model. Its variables are `open` and `locked`, and its actions are `Open`, `Close`, `Lock` and `Unlock` |
+| [tlc/](../examples/replay/tlc) | What TLC wrote when it checked the model, and once more for a change that you make in step 7 |
 | [door.js](../examples/replay/door.js) | The program: a class with the calls `push`, `pull` and `turnKey` |
 | [dodona.toml](../examples/replay/dodona.toml) | Which provider reads which files. The binding `replays` holds the model, the program and all that you write below |
 | [intents/0001-door.md](../examples/replay/intents/0001-door.md) | The goal. It asks for the check `door.replay.json*` |
 
 ## 2. Write down the model's steps
 
-TLC can write every state and every step of a model into a file. The first command below does that and keeps what TLC prints, and the last one makes a list of both:
+TLC can write every state and every step of a model into a file. This is the command, in the folder `formal`:
 
 ```text
-cd formal
 java -cp tla2tools.jar tlc2.TLC -workers 1 -metadir ../out -dump dot,actionlabels ../out/Door.dot -config Door.cfg Door.tla > ../out/Door.txt
-cd ..
-python3 providers/replay/steps_from_tlc.py --dump out/Door.dot --log out/Door.txt --model formal/Door.tla --config formal/Door.cfg --out formal/Door.steps.json
 ```
 
-It says `formal/Door.steps.json: 3 states, 4 steps`, and this is the list. You can go on without TLC and copy it from here:
+`Door.dot` then holds the states and the steps, and `Door.txt` what TLC printed. For the example both are in `tlc`. The provider brings a program that makes a list of them:
 
-```json formal/Door.steps.json
-{
- "made_from": [
-  {"path": "formal/Door.cfg", "identity": "sha256:14fbccfb7d515958752b05110acac2e0ebd088eab639c58fc2ec90588aea4e20"},
-  {"path": "formal/Door.tla", "identity": "sha256:afce32fca9b36165627bca8b6a0bdeb6b96d412d164c10babcae6cef7baf2cee"}
- ],
- "variables": ["locked", "open"],
- "first": [0],
- "left_out": 0,
- "states": [
-  [false, false],
-  [true, false],
-  [false, true]
- ],
- "next": [
-  [0, "Lock", 1],
-  [0, "Open", 2],
-  [1, "Unlock", 0],
-  [2, "Close", 0]
- ]
-}
+```console
+$ python3 providers/replay/steps_from_tlc.py --dump tlc/Door.dot --log tlc/Door.txt --model formal/Door.tla --config formal/Door.cfg --out formal/Door.steps.json
 ```
 
-Name each file of the model with a `--model` of its own. The program compares them with the files that TLC says it read. It makes a list only from a complete run without an error, and only if the dump holds as many states and steps as TLC counted. Commit the list with the model. The same model gives the same list on every machine, so anybody can make it again and compare.
+```text formal/Door.steps.json
+```
+
+The model has three states, numbered from 0. The door is closed and unlocked in the first one, and `[0, "Lock", 1]` leads from there to the locked door.
+
+The program makes a list only from a complete run without an error, and only if the dump holds as many states and steps as TLC counted. Name each file of the model with a `--model` of its own. The program compares them with the files that TLC says it read. It can't see which configuration TLC took, or whether you have changed a file since. So run it right after TLC. Commit the list with the model: the same model gives the same list on every machine, so anybody can make it again and compare.
 
 ## 3. Tie the model's words to the program
 
@@ -85,14 +68,14 @@ exports.actions = {
 exports.seen = (door) => ({ open: door.open, locked: door.locked });
 ```
 
-This file is called the **mapping**. It exports:
+This file is the **mapping**. It exports:
 
-- `start(state)`: starts the program in the model's first state and gives back whatever stands for this run. All ways are gone in one process, so it also has to undo what a module keeps for itself.
-- `actions`: a function `(run, before, after)` for each action of the model, and for nothing else. `before` and `after` are the model's states around this step. Where the model leaves open what an action does, such as whether a message arrives, `after` says how it ends this time, and the function has to see to it that the program goes that way.
+- `start(state)`: starts the program in a first state of the model and gives back whatever stands for this run. All ways are gone in one process, so it also has to undo what a module keeps for itself.
+- `actions`: a function `(run, before, after)` for each action in the list, and for nothing else. `before` and `after` are the model's states around this step.
 - `seen(run)`: what the program holds now, for each variable that is compared.
 - `stop(run)`, if you need it: called at the end of each way.
 
-Each of them may be `async`. The mapping shows what the program holds and compares nothing. The comparison is made in another process, where no code of yours runs. Values are written like this, in both directions:
+Each of them may be `async`. The mapping only calls the program and shows what it holds. The comparison is made in another process, where no code of yours runs. Values look like this, in `state`, `before` and `after` as well as in what `seen` gives back:
 
 | In the model | In the mapping |
 |---|---|
@@ -103,7 +86,7 @@ Each of them may be `async`. The mapping shows what the program holds and compar
 | a function `(1 :> 5 @@ 3 :> 6)` | `new Map([[1, 5], [3, 6]])` |
 | a model value `red` | `Symbol.for('red')` |
 
-If `seen` gives back anything else, such as a promise, `undefined` or an object of a class, the check stops there and says so.
+If `seen` gives back anything else, such as `undefined`, a promise inside its object or an object of a class, the check stops there and says so.
 
 ## 4. Say what to replay
 
@@ -117,9 +100,9 @@ If `seen` gives back anything else, such as a promise, `undefined` or an object 
 }
 ```
 
-This file is the check, and the check has its name. `compared` and `not_compared` together name each variable of the model once. One that the program can't show stands in `not_compared` with a reason, such as `{"clock": "the program asks the operating system for the time"}`.
+This file is the check, and the check has its name. `compared` and `not_compared` together name each variable of the model once. One that the program can't show stands in `not_compared` with the reason, such as `{"clock": "the program asks the operating system for the time"}`.
 
-`length` asks for every way of up to four steps. What passes then is `bounded`. The number of ways grows fast with the length, and a check goes 10,000 at most. In its place you can name the ways yourself, with `"schedules": [["Open", "Close"], ["Lock", "Unlock"]]`. That is a sample, as a test is.
+`length` asks for every way of up to four steps, and a pass is then `bounded`. The number of ways grows fast with the length, and a check goes 10,000 at most. You can also name the ways yourself, with `"schedules": [["Open", "Close"], ["Lock", "Unlock"]]` in the place of `length`. Then a pass is a sample, as it is with a test.
 
 ```json door.replay.defects.json
 [
@@ -127,7 +110,7 @@ This file is the check, and the check has its name. `compared` and `not_compared
 ]
 ```
 
-That is a mistake which the check has to notice, planted in a copy. It has to be one in the program. A mistake in the model or in the mapping is refused.
+This is a mistake that the check has to notice, planted in a copy of the program. The example's `policy.toml` asks for at least one. A mistake planted in the model or in the mapping is refused.
 
 ## 5. Ask
 
@@ -140,7 +123,7 @@ $ git commit -q -m "A door, its model, and what ties them"
 $ python3 ../dodona/tools/use.py run
 ```
 
-Both checks passed, and the evidence is `bounded`. The line that begins with `compares` names the files on each side and the ones between them. Whoever agrees to the goal should read those, the mapping above all: that it calls the right things is its author's word. The goal is still a `draft`, because nobody has agreed to it. That goes as in [step 5 of a first run](first-run.md#5-agree-to-the-goal).
+Both checks passed, and the evidence is `bounded`. The line that begins with `compares` names the files on both sides and the ones between them. Whoever agrees to the goal should read those, and the mapping above all: that it calls the right things is only its author's word. The goal is still a `draft`, because nobody has agreed to it yet. That goes as in [step 5 of a first run](first-run.md#5-agree-to-the-goal).
 
 ## 6. Break the program
 
@@ -159,13 +142,12 @@ Take a line out of `door.js`, so that the door doesn't close any more:
 $ python3 ../dodona/tools/use.py run
 ```
 
-The file that the report names for `door.replay.json` holds this line, with the first difference and the way that leads to it:
+The first of the two files that the report names holds this:
 
-```text
-the clean copy: after step 2 of 4, Close
+```text out/pinned-runs/r1-…/captured.txt
 ```
 
-The planted mistake has no answer this time. `clean-copy-differs` says that the program was wrong before anything was planted, so nobody can tell what noticed what.
+The first line is for the provider. The second one gives the first difference and the way it was found on. The planted mistake has no verdict this time: `clean-copy-differs` says that the program was wrong before anything was planted.
 
 ```console
 $ git restore door.js
@@ -173,7 +155,7 @@ $ git restore door.js
 
 ## 7. Give the model the step that is missing
 
-Plant another mistake, a door that opens although it is locked:
+Plant another mistake, a door that opens although it's locked:
 
 ```diff
 --- a/door.replay.defects.json
@@ -190,7 +172,7 @@ Plant another mistake, a door that opens although it is locked:
 $ python3 ../dodona/tools/use.py run
 ```
 
-Nobody noticed it. The model says that a locked door can't be opened, and it has no step for somebody who tries. So no way through it ever pushes a locked door. **A replay sees only what the model has a step for.** Give the model that step, one that changes nothing:
+The check didn't notice it. The model says that a locked door can't be opened, but it has no step for somebody who tries. So no way pushes a locked door. **A replay sees only what the model has a step for.** Give the model that step. It changes nothing:
 
 ```diff
 --- a/formal/Door.tla
@@ -207,31 +189,13 @@ Nobody noticed it. The model says that a locked door can't be opened, and it has
  Spec == Init /\ [][Next]_<<open, locked>>
 ```
 
-Now the list belongs to another model. If you ask at once, the check has no verdict and says `steps-of-another-model`. So make the list again as in step 2. It has one step more:
+The list was made from the old model, so a check would now have no verdict and say `steps-of-another-model`. Run TLC again and make the list anew. For the example, what TLC wrote is in `tlc` too:
 
-```diff
---- a/formal/Door.steps.json
-+++ b/formal/Door.steps.json
-@@ -1,7 +1,7 @@
- {
-  "made_from": [
-   {"path": "formal/Door.cfg", "identity": "sha256:14fbccfb7d515958752b05110acac2e0ebd088eab639c58fc2ec90588aea4e20"},
--  {"path": "formal/Door.tla", "identity": "sha256:afce32fca9b36165627bca8b6a0bdeb6b96d412d164c10babcae6cef7baf2cee"}
-+  {"path": "formal/Door.tla", "identity": "sha256:4ca66fc47b40cc2bdd15b5a03ebf08a00ce7b044142def8454bc4bf3f19ab0ce"}
-  ],
-  "variables": ["locked", "open"],
-  "first": [0],
-@@ -14,6 +14,7 @@
-  "next": [
-   [0, "Lock", 1],
-   [0, "Open", 2],
-+  [1, "Push", 1],
-   [1, "Unlock", 0],
-   [2, "Close", 0]
-  ]
+```console
+$ python3 providers/replay/steps_from_tlc.py --dump tlc/DoorWithPush.dot --log tlc/DoorWithPush.txt --model formal/Door.tla --config formal/Door.cfg --out formal/Door.steps.json
 ```
 
-And the mapping needs the new action. Somebody pushes, as before:
+The mapping needs the new action. Somebody pushes, as before:
 
 ```diff
 --- a/door.mapping.js
@@ -248,19 +212,23 @@ And the mapping needs the new action. Somebody pushes, as before:
 $ python3 ../dodona/tools/use.py run
 ```
 
+Now both mistakes are noticed.
+
 ## Your own project
 
-- **The files.** `match` has to take the model, the list, the mapping, the description, the planted mistakes and every file that the program loads. A check gets only these files. Those that have no other part are the program, and every check of the binding runs again when one of them changes. So give two programs a binding each.
-- **More than one check.** Each file that ends in `.replay.json` is one. Two of them may share a list or a mapping.
-- **A model with `CONSTRAINT`.** TLC counts what lies outside, and doesn't write it down. The list says in `left_out` how much that is. A program that leaves the constraint is told as different, although the model may allow it.
-- **A model with `SYMMETRY` or `VIEW`.** It is refused, because TLC then leaves out states that a way needs. Use a configuration without them.
-- **Several next states for one action.** If the program does another step of the same name than the way asks for, the check says `another-step-of-the-model` and gives no verdict. The program may be right. The mapping has to steer it by `after`.
-- **No verdict.** Whatever else ends a check without a verdict has a name in the report. [The table of reasons](writing-a-provider.md#reason-and-rejected-codes) says what each means.
+- **The files.** In the binding, `match` has to take the model, the list, the mapping, the description, the planted mistakes and every file that the program loads. A check gets only these files. Whatever has no other part in a replay counts as the program, and all checks of the binding run again when one of those files changes. So give two programs a binding each.
+- **Several checks.** Each file that ends in `.replay.json` is one. They may share a list or a mapping.
+- **An action with a parameter.** `Pay(order)` stands in the list as `Pay`, once for each order. `before` and `after` show which one it is, and the mapping has to call the program for that one. It's the same with an action that can end in several ways. If the program does another step of that name than the way asks for, the check has no verdict and says `another-step-of-the-model`, because the program may be right.
+- **A model that comes to an end.** TLC calls a state without a next step a deadlock and stops with an error. If your model may end, put `CHECK_DEADLOCK FALSE` into its configuration.
+- **A model with `CONSTRAINT`.** TLC counts what lies outside and doesn't write it down. The list says in `left_out` how much that is. A program that goes there is told as different, although the model may allow it.
+- **A model with `SYMMETRY` or `VIEW`.** The program that makes the list refuses it, because TLC then leaves states out that a way needs. Take a configuration without them.
+- **Time.** A check has two minutes for all its ways. If that isn't enough, lower `length`.
+- **No verdict.** The report gives the reason, and [the table of reasons](writing-a-provider.md#reason-and-rejected-codes) says what each one means.
 
 ## What this does not show
 
-- **That the model asks for the right thing.** This page's own model didn't at first.
+- **That the model asks for the right thing.** The model on this page didn't at first.
 - **Ways that the model doesn't have, and longer ones.** Nor does it show what the program does when nobody asks it to.
 - **When something happens.** A way is an order of steps and has no clock. That an answer comes within a second needs a test of its own.
-- **That the list is TLC's.** The check knows the files it was made from and takes the rest on trust. Whoever can change the list can take a step out. Make it again and compare.
-- **That the mapping is honest.** One that works out the model's answer by itself, and never calls the program, passes. The planted mistakes show that it looks. And a program that is written to deceive can do so, since it runs in the same process as the mapping.
+- **That the list is TLC's.** The check compares the files that the list says it was made from, and takes the rest on trust. Whoever can change the list can take a step out. Make it again and compare.
+- **That the mapping is honest.** One that works out the model's answer by itself and never calls the program passes. A planted mistake shows that it looks. And a program that is written to deceive can do it, since it runs in the same process as the mapping.

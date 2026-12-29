@@ -8394,7 +8394,7 @@ def windows_qualification_problems(jobs: dict) -> list[str]:
         rows = matrix.get("include", [])
         if (set(matrix) != {"include"} or len(rows) != 1
                 or (rows[0].get("system"), rows[0].get("part")) != ("windows", part)
-                or job.get("steps") != full["steps"] or job.get("timeout-minutes") != full.get("timeout-minutes")
+                or job.get("steps") != full["steps"] or repr(job.get("timeout-minutes")) != repr(full.get("timeout-minutes"))
                 or job.get("runs-on") != "${{ matrix.os }}" or job.get("if") != FULL_ROUTE or job.get("needs") != "scope"
                 or "continue-on-error" in job
                 or job.get("outputs") != {"qualified": "${{ steps.qualification.outputs.qualified }}"}):
@@ -8437,7 +8437,9 @@ def gap_windows_qualification_requires_both_parts() -> None:
         aggregate_step["run"] = aggregate_step["run"].rstrip() + " || true\n"
         old_limit = copy.deepcopy(jobs)
         old_limit["windows_project"]["timeout-minutes"] = 30
-        controls = (missing_part, missing_completion, omitted_test, ignored_restart, ignored, old_limit)
+        other_number = copy.deepcopy(jobs)
+        other_number["windows_kernel"]["timeout-minutes"] = float(jobs["checks"]["timeout-minutes"])  # Python calls 90.0 and 90 equal
+        controls = (missing_part, missing_completion, omitted_test, ignored_restart, ignored, old_limit, other_number)
         if not all(windows_qualification_problems(plant) for plant in controls):
             problems.append("the Windows qualification guard accepted a missing part, marker, test, limit, or ignored failure")
 
@@ -20792,6 +20794,11 @@ project STATUS
             "a command in a file": ("```text\nproject STATUS", "```console words/b\n$ mkdir b", "does not know"),
             "a change that is not the page's": ('+{"word": "hi"}', '+{"word": "ha"}', "it printed"),
             "a change to what is not there": ('-{"word": "hello"}', '-{"word": "hullo"}', "cannot be made"),
+            "a file that holds something else": ("```text\nproject STATUS", '```text words/en.json\n{"word": "hello"}', "holds something else"),
+            "a file that holds more": ("```text\nproject STATUS", "```text words/en.json", "holds something else"),
+            "a shown file that is not there": ("```text\nproject STATUS", "```text words/de.json\n1", "cannot be read"),
+            "a shown file outside the folder": ("```text\nproject STATUS", "```text ../en.json\n1", "does not know"),
+            "a command in a shown file": ("```text\nproject STATUS", "```text words/en.json\n$ mkdir a", "only shown"),
             "a line nobody told of": ("print('hello')", "print('hello') or print('more', file=__import__('sys').stderr)", "it printed"),
             "a command nobody sees": ("Say hello", "<!-- Say hello", "HTML"),
             "a comment begun in a line": ("Say hello", "Say <!-- hello", "HTML"),
@@ -20838,6 +20845,25 @@ project STATUS
                     self.followed(page.replace(find, put))
         with self.assertRaisesRegex(check_first_run.Differs, "it printed"):  # the second run of a check, where the page shows the first
             self.followed(page.replace("r1-0", "r2-0"))
+
+    def test_a_page_shows_what_a_file_holds(self):
+        import check_first_run
+
+        self.assertEqual(self.followed(self.PAGE.replace("```text\nproject STATUS", '```text words/en.json\n{"word": "hi"}')), 6)
+        first, second = "out/pinned-runs/r1-0123456789abcdef", "out/pinned-runs/r1-fedcba9876543210"
+        page = ("```console\n$ mkdir out\n$ mkdir out/pinned-runs\n" + "".join(f"$ mkdir {name}\n" for name in (first, second)) + "```\n"
+                + "".join(f"```json {name}/captured.txt\n{at}\n```\n" for at, name in enumerate((second, first)))
+                + f"```console\n$ python3 -c \"print('{first}/captured.txt {second}/captured.txt')\"\nout/pinned-runs/r1-…/captured.txt out/pinned-runs/r1-…/captured.txt\n```\n"
+                + "```text out/pinned-runs/r1-…/captured.txt\n1\n```\n")
+        self.assertEqual(self.followed(page), 5)
+        for name, (find, put, why) in {
+            "the second one's words": ("…/captured.txt\n1\n", "…/captured.txt\n0\n", "holds something else"),
+            "what no command has just named": ("```text out", "```console\n$ mkdir a\n```\n```text out", "cannot be read"),
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(page.count(find), 1)
+                with self.assertRaisesRegex(check_first_run.Differs, re.escape(why)):
+                    self.followed(page.replace(find, put))
 
     def test_node_has_another_version_on_every_machine(self):
         import check_first_run
