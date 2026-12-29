@@ -8317,18 +8317,20 @@ def gap_no_generated_files_are_tracked() -> None:
             problems.append(f"{path}: a generated file is under version control")
 
 
+NODE_PROVIDER_TESTS = (
+    "providers/node-test/test_provider.py",
+    "providers/replay/test_provider.py",
+    ".github/site/test_local_executor.py",
+    ".github/site/test_node_project.py --kernel ${{ matrix.rust_kernel }}",
+    ".github/site/judge_provider_answers.py --kernel ${{ matrix.rust_kernel }}",
+)
+
+
 def gap_node_provider_controls_run() -> None:
     """Require both providers that use Node, and a native project's acceptance, on every hosted platform."""
     workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
     commands = run_blocks(workflow)
-    checks = (
-        "providers/node-test/test_provider.py",
-        "providers/replay/test_provider.py",
-        ".github/site/test_local_executor.py",
-        ".github/site/test_node_project.py --kernel ${{ matrix.rust_kernel }}",
-        ".github/site/judge_provider_answers.py --kernel ${{ matrix.rust_kernel }}",
-    )
-    for command in checks:
+    for command in NODE_PROVIDER_TESTS:
         line = "${{ matrix.python }} " + command
         if line not in commands.splitlines():
             problems.append(f"checks.yml: missing platform test for {command}")
@@ -8477,7 +8479,7 @@ def node_fixture_problems(workflow: dict) -> list[str]:
     partition = "${{ matrix.part != 'kernel' }}"
     python = "${{ matrix.python }}"
     routes = {
-        "checks": (partition, python, ("tools/run_kit.py -- node", "providers/node-test/test_provider.py", "providers/replay/test_provider.py")),
+        "checks": (partition, python, ("tools/run_kit.py -- node", *NODE_PROVIDER_TESTS)),
         "mutation-evidence": (None, "python3", (".github/site/mutation_status.py",)),
         "claim-evidence": (None, "python3", (".github/site/claim_coverage_status.py", ".github/site/output_trial_status.py")),
         "vector-evidence": (None, "python3", (".github/site/vector_status.py",)),
@@ -9636,6 +9638,13 @@ def gap_counted_evidence_shares_node_pin() -> None:
         steps.insert(0, kit)
         if not all(node_fixture_problems(control) for control in (wrong_pin, ignored_mismatch, early_kit)):
             problems.append("the Node fixture guard accepted a different version, an ignored mismatch, or an early kit run")
+        for script in ("test_local_executor.py", "test_node_project.py", "judge_provider_answers.py"):
+            without_windows = copy.deepcopy(workflow)
+            for step in without_windows["jobs"]["checks"]["steps"]:
+                if f".github/site/{script}" in step.get("run", ""):
+                    step["if"] = "${{ matrix.part == 'full' }}"
+            if not node_fixture_problems(without_windows):
+                problems.append(f"the Node fixture guard lets {script} skip Windows")
 
 
 def gap_renovate_shadow_requires_exact_receipts() -> None:
