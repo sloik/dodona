@@ -473,11 +473,12 @@ def output(folders: list[str]) -> str:
     return " and ".join(f"{RUNS}{folder}/{PRINTED}" for folder in folders)
 
 
-def looked_at_no_code(name: str, told: dict, criterion: dict) -> str:
-    """Why a criterion shows no level, or on whose word it shows one, where none of its checks looked at code (decision 0099)."""
+def looked_at_no_code(name: str, told: dict, criterion: dict, credit: str) -> str:
+    """Why a criterion shows no level, or on whose word it shows one, where none of its checks looked at code (decision 0099). `credit` names the
+    planted mistakes of conformance checks that reach what it would show otherwise (decision 0100)."""
     if told["declared"]:
         return f"  criterion {name} is not about code, as its owner has confirmed, and none of its checks looked at any"
-    reaches = "" if told["level"] == "none" else f" What they did look at reaches {told['level']}."
+    reaches = "" if told["level"] == "none" else f" What they did look at reaches {told['level']}{f' ({credit})' if credit else ''}."
     declared = criterion.get("not_applicable", [])
     return (f"  criterion {name} shows no level: none of its checks looked at code.{reaches} "
             + ("The criterion declares that it is not about code, and that counts once its owner has confirmed it" if "specification-code" in declared else
@@ -486,10 +487,8 @@ def looked_at_no_code(name: str, told: dict, criterion: dict) -> str:
 
 def compares(judged: dict) -> str:
     """Which code a conformance check compares with which specification, and through which files (decision 0100): it is worth no more than they are."""
-    def files(role: str) -> str:
-        names, more = list(map(status.printable_label, judged[role][:status.NAMED])), len(judged[role]) - status.NAMED
-        return ", ".join(names) + (f" and {more} more" if more > 0 else "")
-    return f"  compares {files('targets')} with its specification in {files('specified_by')}, through {files('mapping')}"
+    code, specification, mapping = (status.printable_label(status.some_of(judged[role])) for role in ("targets", "specified_by", "mapping"))
+    return f"  compares {code} with its specification in {specification}, through {mapping}"
 
 
 def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[str, int]) -> list[str]:
@@ -505,7 +504,9 @@ def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[st
         missing, apart, asked = unshown[name], intent["separation"], intent["exceptions"]
         lines.append(f"intent {clean(name)} {intent['status']}"
                      + (f", not shown: {'criterion' if len(missing) == 1 else 'criteria'} {', '.join(map(clean, missing))}" if missing else ""))
-        lines.append(f"  evidence: {intent['shown']['level']}, separation: {apart['weakest']} ({apart['act']}), {apart['apart_or_better']} of {apart['of']} acts apart or better"
+        level, weakest = intent["shown"]["level"], intent["shown"]["weakest_criterion"]
+        credit = status.given_by(answer, name, weakest, level)
+        lines.append(f"  evidence: {level}{clean(f' (criterion {weakest}, {credit})') if credit else ''}, separation: {apart['weakest']} ({apart['act']}), {apart['apart_or_better']} of {apart['of']} acts apart or better"
                      + (f", exceptions: {asked['counted']} that count and {asked['below_floor']} below the floor" if asked["counted"] or asked["below_floor"] else ""))
         if intent["status"] == "draft":
             lines.append(f"  no confirmation counts for this intent and its checks as they are now: {intent['baseline']}")
@@ -513,8 +514,10 @@ def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[st
                   for each, criterion in sorted(answer["judged"]["intents"][name]["criteria"].items())
                   if criterion["gate"] != "deferred" and not criterion["checked_by"]]
         lines += [f"  criterion {clean(row['criterion'])} asks for {clean(row['pattern'])}, and no check has such a name" for row in answer["not_matched"] if row["intent"] == name]
-        lines += [looked_at_no_code(clean(each), told, answer["judged"]["intents"][name]["criteria"][each]) for each, told in sorted(intent.get("no_code_checked", {}).items())]
-        lines += [clean(f"  criterion {each} {status.too_low(told, 'policy.toml')}") for each, told in sorted(intent.get("below_minimum", {}).items())]
+        lines += [looked_at_no_code(clean(each), told, answer["judged"]["intents"][name]["criteria"][each], clean(status.given_by(answer, name, each, told["level"])))
+                  for each, told in sorted(intent.get("no_code_checked", {}).items())]
+        lines += [clean(f"  criterion {each} {status.too_low(told, 'policy.toml', status.conformance_checks(answer, name, each))}")
+                  for each, told in sorted(intent.get("below_minimum", {}).items())]
     lines += map(ruled_out, answer["not_given"])
     asks = answer["judged"]["policy"].get("non_vacuity") is True
     links = [(intent, ident, criterion, check) for intent, item in answer["judged"]["intents"].items() for ident, criterion in item["criteria"].items() for check in criterion["checked_by"]]

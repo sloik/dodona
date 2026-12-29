@@ -1086,6 +1086,7 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
             )];
             let mut criteria = Vec::new();
             let mut shown = Vec::new();
+            let mut check_levels = Vec::new();
             let mut no_code_checked = Vec::new();
             let mut below_minimum = Vec::new();
             let mut varying_samples = Vec::new();
@@ -1240,10 +1241,16 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                     },
                     below: false,
                 };
-                // The level that each of its checks reaches for it.
-                let reaches: Vec<(&str, usize)> = checked_by.iter().map(|o| (o.str(), of(o).1)).collect();
+                // The level that each of its checks reaches for it, before anything below allows the criterion less (decision 0100,
+                // rule 9). An observation gives a deferred criterion its level, so the report says it of none of those.
+                let reaches: BTreeMap<&str, usize> = checked_by.iter().map(|o| (o.str(), of(o).1)).collect();
+                if !live_schedule {
+                    check_levels.push((cn.clone(), json::object(reaches.iter()
+                        .map(|(name, reached)| (*name, json::string(assurance::SCALE[*reached])))
+                        .collect())));
+                }
                 let level = if observed { assurance::rank("asserted").unwrap_or(0) }
-                    else { criterion_level(reaches.iter().map(|(_, level)| *level)) };
+                    else { criterion_level(reaches.values().copied()) };
                 let reached = if changed.is_some() || match_below {
                     level.min(1)
                 } else {
@@ -1269,9 +1276,7 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                 let asked = levels_asked.get(gate).copied().unwrap_or(0);
                 criterion.below = shows < asked;
                 if criterion.passing() && criterion.below {
-                    let weaker: BTreeMap<&str, usize> = reaches.iter().copied()
-                        .filter(|(_, reached)| !live_schedule && *reached < asked)
-                        .collect();
+                    let weaker = reaches.iter().filter(|(_, reached)| !live_schedule && **reached < asked);
                     let sampled = !live_schedule && checked_by.iter().any(|o| needs_sample(c, o.str()));
                     let rules = [
                         ("exception", "asserted", changed.is_some()),
@@ -1286,8 +1291,8 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                     below_minimum.push((cn.clone(), json::object(vec![
                         ("level", json::string(assurance::SCALE[shows])),
                         ("asked", json::string(assurance::SCALE[asked])),
-                        ("checks", json::object(weaker.into_iter()
-                            .map(|(name, reached)| (name, json::string(assurance::SCALE[reached])))
+                        ("checks", json::object(weaker
+                            .map(|(name, reached)| (*name, json::string(assurance::SCALE[*reached])))
                             .collect())),
                         ("capped_by", Value::Array(capped_by.collect())),
                     ])));
@@ -1341,6 +1346,7 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                     ("criterion_levels", json::object(shown.iter().map(|(id, _, level)| {
                         (*id, json::string(assurance::SCALE[*level]))
                     }).collect())),
+                    ("check_levels", Value::Object(check_levels)),
                     (
                         "shown",
                         json::object(vec![

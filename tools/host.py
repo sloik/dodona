@@ -1022,7 +1022,8 @@ def fault_of_lists(obligation: dict) -> str | None:
     lists = {role: obligation[role] for role in ROLES if role in obligation}
     for role, paths in lists.items():
         if paths != canonical.sort_set(paths):
-            return f"`{role}` is not sorted, or holds a file twice"
+            first = next(path for before, path in itertools.pairwise(paths) if [before, path] != canonical.sort_set([before, path]))
+            return f"`{role}` is not sorted, or holds a file twice: {first} is the first out of place"
     if obligation["kind"] == "conformance":
         for role, paths in lists.items():
             if not paths:

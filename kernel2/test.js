@@ -876,10 +876,11 @@ test('an obligation names its files in lists that fit its kind (decision 0100)',
     ...['build', 'unknown', 'constructor', undefined].map((kind) => [{ ...check, kind }, null]),
     [{ ...check, mapping: ['a'] }, null], [{ ...check, mapping: undefined }, null],
     [{ ...compares, mapping: [] }, null], [{ ...compares, mapping: 'b' }, null], [{ ...compares, mapping: ['b', 1] }, null], [{ kind: 'conformance', specified_by: ['a'], targets: ['c'] }, null],
-    ...[check, compares].flatMap((good) => ['specified_by', 'targets'].flatMap((role) => [['y', 'x'], ['x', 'x']]
-      .map((files) => [{ ...good, [role]: files }, `\`${role}\` is not sorted, or holds a file twice`]))),
-    [{ ...compares, mapping: ['y', 'x'] }, '`mapping` is not sorted, or holds a file twice'],
-    [{ ...compares, specified_by: ['\u{e000}', '\u{10000}'] }, '`specified_by` is not sorted, or holds a file twice'], // sorted by code point, not by UTF-16
+    ...[check, compares].flatMap((good) => ['specified_by', 'targets'].flatMap((role) => [['y', 'x'], ['x', 'x'], ['w', 'z', 'x', 'a']]
+      .map((files) => [{ ...good, [role]: files }, `\`${role}\` is not sorted, or holds a file twice: x is the first out of place`]))),
+    [{ ...compares, mapping: ['y', 'x'] }, '`mapping` is not sorted, or holds a file twice: x is the first out of place'],
+    // Sorted by code point, and not by UTF-16.
+    [{ ...compares, specified_by: ['\u{e000}', '\u{10000}'] }, '`specified_by` is not sorted, or holds a file twice: \u{10000} is the first out of place'],
     [{ ...compares, specified_by: [] }, '`specified_by` holds no file'], [{ ...compares, targets: [] }, '`targets` holds no file'],
     [{ ...compares, mapping: ['a', 'b'] }, '`specified_by` and `mapping` both hold a'], [{ ...compares, targets: ['a', 'c'] }, '`specified_by` and `targets` both hold a'],
     [{ ...compares, targets: ['b', 'c'] }, '`mapping` and `targets` both hold b'],

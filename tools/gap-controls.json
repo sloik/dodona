@@ -36,6 +36,13 @@
    "says": "conformance lists: takes-every-character-for-one-cell: found"
   },
   {
+   "check": "gap_a_conformance_level_is_never_shown_bare",
+   "file": "tools/check_repo.py",
+   "find": "        self.assertEqual(crowd, f\"bounded (criterion 1, {'; '.join([by(), *(by(f's{number}', files='n.tla') for number in range(4))])}; and 3 more)\")\n",
+   "replace": "",
+   "says": "does not notice that a headline is cut without a word"
+  },
+  {
    "check": "gap_a_defect_guards_something_whatever_its_name",
    "file": "spec/assurance/design.cfg",
    "find": "WeakestLink",
@@ -1767,6 +1774,13 @@
    "find": "It does not vary environment variables or network access.",
    "replace": "It varies environment variables and network access.",
    "says": "docs/writing-a-provider.md must say what the kit tries and what it leaves alone"
+  },
+  {
+   "check": "gap_the_model_provider_lists_files_in_the_protocols_order",
+   "file": "providers/tlc/provider.py",
+   "find": "modules = in_order(",
+   "replace": "modules = sorted(",
+   "says": "the planted mistake no longer applies: specified_by is sorted by code point"
   },
   {
    "check": "gap_the_policys_reader_loses_no_minimum",
