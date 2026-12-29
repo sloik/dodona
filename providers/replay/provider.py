@@ -18,7 +18,9 @@ The mapping is a module that exports `start(state)`, which starts the code and g
 `actions`, an object with one function `(run, before, after)` for each action of the model, and `seen(run)`, which gives back
 an object with the compared variables as the code shows them now. It may export `stop(run)`, which is called at the end of a way.
 The states are objects of the model's variables. A set of the model is a `Set`, a sequence an array, a record an object, a
-function a `Map` and a model value `Symbol.for(NAME)`.
+function a `Map` and a model value `Symbol.for(NAME)`. `seen` gives its values in these forms and in no other: at a promise, an object
+of a class, or a field that a list of the fields lacks, the replay stops, because what it passed over nobody would know. Two equal
+objects in a `Set` are two members, and no set of a model has the same member twice.
 
 A replay calls `start` for each way, does the way's actions one after the other, and compares what the code shows at the start
 and after each action with what the model says there. All ways run in one process, so `start` has to undo what a module keeps for
@@ -49,6 +51,11 @@ MOST_WAYS = 10_000
 DESCRIPTION = re.compile(r"(.+)\.replay\.json")
 FIELDS, EITHER, DEFECT = {"steps", "mapping", "compared", "not_compared"}, {"length", "schedules"}, {"name", "file", "find", "replace"}
 SPEAKS = "dodona-replay: "
+# What the runner says came of a replay. Only the two judge the code, and only with the numbers that say how far the replay went.
+JUDGES = ("same", "different")
+OUTCOMES = (*JUDGES, "action-not-in-the-model", "action-not-mapped", "another-step-of-the-model", "mapping-does-not-load", "mapping-shows-other-variables", "replay-cut-short",
+                     "replay-stopped", "stale-defect")
+STATED = ("ways", "steps", "model_steps", "model_steps_replayed", "model_steps_left_out", "ways_cut_off")
 MAX_LINE_BYTES: int | None = None
 
 # Runs the mapping and the code, in a process of its own: what it reports is only what the code showed, one line for each way, and
@@ -67,12 +74,13 @@ DRIVE = """async (argv) => {
   };
   const said = (v) => {
     if (typeof v === 'string' || typeof v === 'boolean' || Number.isSafeInteger(v)) return v;
-    if (typeof v === 'symbol') return {model_value: String(v.description)};
-    if (Array.isArray(v)) return {sequence: v.map(said)};
-    if (v instanceof Set) return {set: Array.from(v, said)};
-    if (v instanceof Map) return {function: Array.from(v, (pair) => pair.map(said))};
-    if (typeof v === 'object' && v !== null) return {record: each(v, said)};
-    throw new Error('the mapping shows a value that no model has: ' + String(v));
+    if (typeof v === 'symbol' && Symbol.keyFor(v) !== undefined) return {model_value: Symbol.keyFor(v)};
+    const made = typeof v === 'object' && v !== null ? Object.getPrototypeOf(v) : undefined, own = made === undefined ? 0 : Reflect.ownKeys(v).length;
+    if (made === Array.prototype && own === v.length + 1) return {sequence: Array.from(v, said)};
+    if (made === Set.prototype && own === 0) return {set: Array.from(v, said)};
+    if (made === Map.prototype && own === 0) return {function: Array.from(v, (pair) => pair.map(said))};
+    if ((made === Object.prototype || made === null) && own === Object.keys(v).length) return {record: each(v, said)};
+    throw new Error('the mapping shows a value that no model has: ' + (made ? made.constructor.name : String(v)));
   };
   const state = (n) => live({record: Object.fromEntries(plan.variables.map((name, at) => [name, plan.states[n][at]]))});
   let at = {};
@@ -125,7 +133,7 @@ model.first.forEach((first) => {
 });
 const canon = (v) => {
   if (v === null || typeof v !== 'object') return JSON.stringify(v);
-  if ('set' in v) return 'set ' + JSON.stringify(Array.from(new Set(v.set.map(canon))).sort());
+  if ('set' in v) return 'set ' + JSON.stringify(v.set.map(canon).sort());
   if ('model_value' in v) return 'model value ' + v.model_value;
   const pairs = 'sequence' in v ? v.sequence.map((one, n) => [n + 1, one]) : 'record' in v ? Object.entries(v.record) : v.function;
   return 'function ' + JSON.stringify(pairs.map((pair) => JSON.stringify(pair.map(canon))).sort());
@@ -173,7 +181,7 @@ const replay = (name, defect) => {
 };
 const judge = (lines) => {
   const names = new Set(model.next.map((step) => step[1])), counts = {ways: ways.length, steps: ways.reduce((sum, way) => sum + way.steps.length, 0),
-    model_steps: model.next.length, model_steps_replayed: new Set(ways.flatMap((way) => way.steps)).size, ways_cut_off: cut};
+    model_steps: model.next.length, model_steps_replayed: new Set(ways.flatMap((way) => way.steps)).size, model_steps_left_out: model.left_out, ways_cut_off: cut};
   const threw = lines.find((line) => line.threw !== undefined);
   if (lines.length === 0 || (threw && threw.way === undefined)) return {outcome: 'mapping-does-not-load', threw: threw && threw.threw};
   const {actions} = lines[0], unknown = actions.find((name) => !names.has(name)), missing = Array.from(names).find((name) => !actions.includes(name));
@@ -297,14 +305,14 @@ def description_in(path: str, files: list[str]) -> dict:
 
 
 def steps_in(path: str) -> dict:
-    """The list of a model's steps, if it has the shape that steps_from_tlc.py writes."""
-    model, whole = strict_json(path, "steps-malformed"), lambda n, end: type(n) is int and 0 <= n < end
-    if not isinstance(model, dict) or set(model) != {"made_from", "variables", "first", "states", "next"} or not all(isinstance(value, list) for value in model.values()):
+    """The list of a model's steps, if it has the shape that steps_from_tlc.py writes. One without a step isn't one: nothing could differ from it."""
+    model, whole, lists = strict_json(path, "steps-malformed"), lambda n, end: type(n) is int and 0 <= n < end, ("made_from", "variables", "first", "states", "next")
+    if not isinstance(model, dict) or set(model) != {*lists, "left_out"} or not all(isinstance(model[name], list) for name in lists) or not whole(model["left_out"], float("inf")):
         raise Unusable("steps-malformed", f"{path} is no list that steps_from_tlc.py writes")
     count, names = len(model["states"]), model["variables"]
     if (not model["made_from"] or not all(isinstance(file, dict) and set(file) == {"path", "identity"} and texts(list(file.values())) for file in model["made_from"])
             or not texts(names) or len(set(names)) != len(names) or not all(isinstance(state, list) and len(state) == len(names) for state in model["states"])
-            or not model["first"] or not all(whole(n, count) for n in model["first"])
+            or not model["first"] or not model["next"] or not all(whole(n, count) for n in model["first"])
             or not all(isinstance(step, list) and len(step) == 3 and whole(step[0], count) and isinstance(step[1], str) and whole(step[2], count) for step in model["next"])):
         raise Unusable("steps-malformed", f"{path} is no list that steps_from_tlc.py writes")
     return model
@@ -441,17 +449,28 @@ def came_of_it(report: dict) -> dict:
                 came = json.loads(line.removeprefix(SPEAKS))
             except ValueError:
                 return {}
-            return came if isinstance(came, dict) else {}
+            return came if isinstance(came, dict) and isinstance(came.get("sampled"), bool) else {}
     return {}
 
 
+def replayed(came: dict, copy: str) -> dict:
+    """What came of the replay on one copy. Agreement and difference without every number are those of a replay that was cut short."""
+    one = came.get(copy)
+    known = isinstance(one, dict) and one.get("outcome") in OUTCOMES
+    if known and one["outcome"] in JUDGES:
+        known = all(type(one.get(name)) is int and one[name] >= 0 for name in STATED) and one["ways"] > 0
+    return one if known else {"outcome": "replay-cut-short"}
+
+
 def interpret(obligation: dict, report: dict) -> dict:
-    """The verdict on a finished run. Only a replay that went every planned way to its end says that the code agrees or differs."""
+    """The verdict on a finished run. Only a replay that went every planned way to its end says that the code agrees or differs, and a defect
+    is noticed only in a copy of code that agrees without it."""
     came, planted = came_of_it(report), "defect" in obligation["config"]
-    clean = came.get("clean", {"outcome": "replay-cut-short"})
-    judged = came.get("planted", {"outcome": "clean-copy-differs" if clean["outcome"] == "different" else clean["outcome"]}) if planted else clean
+    judged = replayed(came, "clean")
+    if planted and judged["outcome"] in JUDGES:
+        judged = replayed(came, "planted") if judged["outcome"] == "same" else {"outcome": "clean-copy-differs"}
     verdict = {"same": "failed" if planted else "passed", "different": "passed" if planted else "failed"}.get(judged["outcome"], "error")
-    stated = {name: judged[name] for name in ("ways", "steps", "model_steps", "model_steps_replayed", "ways_cut_off") if name in judged}
+    stated = {name: judged[name] for name in STATED if name in judged}
     found = {name: judged[name] for name in ("after", "way", "variables", "differs_after", "threw", "step", "action") if name in judged}
     return {"final": {"verdict": verdict, "summary": {"outcome": judged["outcome"], **({"found": found} if found else {})},
                       **({"reason": judged["outcome"]} if verdict == "error" else

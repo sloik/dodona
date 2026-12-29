@@ -5,7 +5,7 @@
 The project is the one that the provider kit judges it with, conformance/provider/replay-fixture.json: a door with a lock, its model and
 a mapping. What the provider lists and what it refuses is tested on that project with one change at a time. Its verdicts are tested on
 what its runner says, and end to end, by running the runner it describes in a temporary folder. The dumps are what TLC 1.7.4 wrote for
-two small models.
+three small models, and the logs are the lines of its logs that say what it read and counted.
 """
 from __future__ import annotations
 
@@ -55,10 +55,10 @@ color="white";
 }
 }
 """
-DOOR_LOG = """Finished computing initial states: 1 distinct state generated at 2026-12-29 00:43:16.
+DOOR_LOG = """Parsing file /work/door/Door.tla
+Finished computing initial states: 1 distinct state generated at 2026-12-29 00:43:16.
 Model checking completed. No error has been found.
 5 states generated, 3 distinct states found, 0 states left on queue.
-The depth of the complete state graph search is 2.
 """
 # One variable for each kind of value, and one whose text goes over two lines.
 VALUES = r"""---------------------------- MODULE Values ----------------------------
@@ -89,6 +89,9 @@ Spec == Init /\ [][Turn]_vars
 =======================================================================
 """
 VALUES_DUMP = r"""strict digraph DiskGraph {
+nodesep=0.35;
+subgraph cluster_graph {
+color="white";
 5553317702737821718 [label="/\\ long = {}\n/\\ number = -1\n/\\ record = [name |-> \"say \\\"x\\\"\", on |-> FALSE]\n/\\ who = a\n/\\ table = (a :> 0 @@ b :> 0)\n/\\ list = <<>>\n/\\ members = {}",style = filled]
 -2153400003822952832 [label="/\\ long = {}\n/\\ number = -1\n/\\ record = [name |-> \"say \\\"x\\\"\", on |-> FALSE]\n/\\ who = b\n/\\ table = (a :> 0 @@ b :> 0)\n/\\ list = <<>>\n/\\ members = {}",style = filled]
 5553317702737821718 -> 1326842562919877467 [label="Turn",color="black",fontcolor="black"];
@@ -99,10 +102,115 @@ VALUES_DUMP = r"""strict digraph DiskGraph {
 -8301207108085421984 [label="/\\ long = { [number |-> -1, from |-> \"a text that takes some room\"],\n  [number |-> 0, from |-> \"a text that takes some room\"] }\n/\\ number = 1\n/\\ record = [name |-> \"say \\\"x\\\"\", on |-> FALSE]\n/\\ who = a\n/\\ table = (a :> 1 @@ b :> 1)\n/\\ list = <<<<a, -1>>, <<b, 0>>>>\n/\\ members = {-1, 0}"];
 -3638684919545802370 -> -3787805483709842183 [label="Turn",color="black",fontcolor="black"];
 -3787805483709842183 [label="/\\ long = { [number |-> -1, from |-> \"a text that takes some room\"],\n  [number |-> 0, from |-> \"a text that takes some room\"] }\n/\\ number = 1\n/\\ record = [name |-> \"say \\\"x\\\"\", on |-> FALSE]\n/\\ who = b\n/\\ table = (a :> 1 @@ b :> 1)\n/\\ list = <<<<b, -1>>, <<a, 0>>>>\n/\\ members = {-1, 0}"];
+{rank = same; 5553317702737821718;-2153400003822952832;}
+{rank = same; 1326842562919877467;-3638684919545802370;}
+}
 }
 """
-VALUES_LOG = """Model checking completed. No error has been found.
+VALUES_LOG = """Parsing file /work/values/Values.tla
+Parsing file /tmp/Integers.tla
+Parsing file /tmp/Sequences.tla
+Parsing file /tmp/Naturals.tla
+Finished computing initial states: 2 distinct states generated at 2026-12-29 00:43:18.
+Model checking completed. No error has been found.
 6 states generated, 6 distinct states found, 0 states left on queue.
+"""
+# TLC counts and writes these steps in ways of their own: two parameters give the same one, one changes nothing, and a first state comes twice.
+COUNT = {"Count.tla": r"""---- MODULE Count ----
+EXTENDS Naturals, Limits
+VARIABLE n
+Init == n = 0 \/ n = 0 \/ n = 1
+Up == n < 3 /\ n' = n + 1
+Jump == \E k \in {1, 2} : n < 2 /\ n' = 3
+Rest == n = 3 /\ UNCHANGED n
+Next == Up \/ Jump \/ Rest
+Spec == Init /\ [][Next]_n /\ WF_n(Next)
+Small == n < Most
+NotTwo == n' # 2
+Ends == <>(n = 3)
+====
+""", "Limits.tla": """---- MODULE Limits ----
+EXTENDS Naturals
+Most == 1 + 1
+====
+"""}
+# With a temporal property it writes a dashed line for each state too.
+LIVE_DUMP = """strict digraph DiskGraph {
+nodesep=0.35;
+subgraph cluster_graph {
+color="white";
+1717235378279371284 [label="n = 0",style = filled]
+8146391702109864937 [label="n = 1",style = filled]
+1717235378279371284 -> 8146391702109864937 [label="Up",color="black",fontcolor="black"];
+1717235378279371284 -> -4845903103772205037 [label="Jump",color="black",fontcolor="black"];
+-4845903103772205037 [label="n = 3"];
+1717235378279371284 -> -4845903103772205037 [label="Jump",color="black",fontcolor="black"];
+1717235378279371284 -> 1717235378279371284 [style="dashed"];
+8146391702109864937 -> -2709213554341285394 [label="Up",color="black",fontcolor="black"];
+-2709213554341285394 [label="n = 2"];
+8146391702109864937 -> -4845903103772205037 [label="Jump",color="black",fontcolor="black"];
+8146391702109864937 -> -4845903103772205037 [label="Jump",color="black",fontcolor="black"];
+8146391702109864937 -> 8146391702109864937 [style="dashed"];
+-4845903103772205037 -> -4845903103772205037 [label="Rest",color="black",fontcolor="black"];
+-4845903103772205037 -> -4845903103772205037 [style="dashed"];
+-2709213554341285394 -> -4845903103772205037 [label="Up",color="black",fontcolor="black"];
+-2709213554341285394 -> -2709213554341285394 [style="dashed"];
+{rank = same; 8146391702109864937;1717235378279371284;}
+{rank = same; -4845903103772205037;-2709213554341285394;}
+}
+}
+"""
+LIVE_LOG = """Parsing file /work/count/Count.tla
+Parsing file /tmp/Naturals.tla
+Parsing file /work/count/Limits.tla
+Finished computing initial states: 3 states generated, with 2 of them distinct at 2026-12-29 02:02:24.
+Progress(2) at 2026-12-29 02:02:24: 11 states generated, 4 distinct states found, 0 states left on queue.
+Model checking completed. No error has been found.
+11 states generated, 4 distinct states found, 0 states left on queue.
+"""
+# With a constraint on states, and with one on steps, it counts steps that it doesn't write.
+STATES_DUMP = """strict digraph DiskGraph {
+nodesep=0.35;
+subgraph cluster_graph {
+color="white";
+-4935821237514128734 [label="n = 0",style = filled]
+3411342835582018220 [label="n = 1",style = filled]
+-4935821237514128734 -> 3411342835582018220 [label="Up",color="black",fontcolor="black"];
+{rank = same; 3411342835582018220;-4935821237514128734;}
+}
+}
+"""
+STATES_LOG = """Parsing file /work/count/Count.tla
+Parsing file /tmp/Naturals.tla
+Parsing file /work/count/Limits.tla
+Finished computing initial states: 3 states generated, with 2 of them distinct at 2026-12-29 02:02:25.
+Model checking completed. No error has been found.
+9 states generated, 2 distinct states found, 0 states left on queue.
+"""
+STEPS_DUMP = """strict digraph DiskGraph {
+nodesep=0.35;
+subgraph cluster_graph {
+color="white";
+-2919760332739952331 [label="n = 0",style = filled]
+-7891303547828010230 [label="n = 1",style = filled]
+-2919760332739952331 -> -7891303547828010230 [label="Up",color="black",fontcolor="black"];
+-2919760332739952331 -> 1761265517180946292 [label="Jump",color="black",fontcolor="black"];
+1761265517180946292 [label="n = 3"];
+-2919760332739952331 -> 1761265517180946292 [label="Jump",color="black",fontcolor="black"];
+-7891303547828010230 -> 1761265517180946292 [label="Jump",color="black",fontcolor="black"];
+-7891303547828010230 -> 1761265517180946292 [label="Jump",color="black",fontcolor="black"];
+1761265517180946292 -> 1761265517180946292 [label="Rest",color="black",fontcolor="black"];
+{rank = same; -7891303547828010230;-2919760332739952331;}
+{rank = same; 1761265517180946292;}
+}
+}
+"""
+STEPS_LOG = """Parsing file /work/count/Count.tla
+Parsing file /tmp/Naturals.tla
+Parsing file /work/count/Limits.tla
+Finished computing initial states: 3 states generated, with 2 of them distinct at 2026-12-29 02:02:27.
+Model checking completed. No error has been found.
+10 states generated, 3 distinct states found, 0 states left on queue.
 """
 
 
@@ -119,18 +227,20 @@ def once(text: str, find: str, put: str) -> str:
 class Steps(unittest.TestCase):
     """steps_from_tlc.py: from what TLC wrote to the list that a replay reads."""
 
-    def written(self, *more: str, dump: str = DOOR_DUMP, log: str = DOOR_LOG, config: str = DOOR["formal/Door.cfg"]) -> tuple[int, str, str]:
-        """The command's exit status and what it printed, for the door's model in a folder of its own."""
+    def written(self, dump: str = DOOR_DUMP, log: str = DOOR_LOG, config: str = DOOR["formal/Door.cfg"], model: dict | None = None, named: tuple = ()) -> tuple[int, str, str]:
+        """The command's exit status and what it printed, for a model in a folder of its own: the door's, if no other one is given."""
+        model = model or {"formal/Door.tla": DOOR["formal/Door.tla"]}
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
-            for path, text in {"p/formal/Door.tla": DOOR["formal/Door.tla"], "p/formal/Door.cfg": config, "d.dot": dump, "d.txt": log}.items():
+            for path, text in {**{f"p/{path}": text for path, text in model.items()}, "p/formal/Door.cfg": config, "d.dot": dump, "d.txt": log}.items():
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).write_bytes(text.encode("utf-8"))
-            words = ["steps", "--root", str(root / "p"), "--dump", str(root / "d.dot"), "--log", str(root / "d.txt"), "--model", "formal/Door.tla", "--config", "formal/Door.cfg", *more]
+            words = ["steps", "--root", str(root / "p"), "--dump", str(root / "d.dot"), "--log", str(root / "d.txt"), "--config", "formal/Door.cfg"]
+            words += [word for path in named or model for word in ("--model", path)]
             with patch.object(sys, "argv", words), contextlib.redirect_stdout(io.StringIO()) as told, contextlib.redirect_stderr(io.StringIO()) as refused:
                 return steps_from_tlc.main(), told.getvalue(), refused.getvalue()
 
-    def refused(self, words: str, **change: str) -> None:
+    def refused(self, words: str, **change) -> None:
         status, told, why = self.written(**change)
         self.assertEqual((status, told), (2, ""))
         self.assertIn(words, why)
@@ -158,6 +268,12 @@ class Steps(unittest.TestCase):
         self.assertEqual({(states[start], name, states[end]) for start, name, end in found["next"]}, steps)
         self.assertEqual((sorted(states), [states[n] for n in found["first"]]), (sorted(json.dumps(state, sort_keys=True) for state in met), [json.dumps(begun, sort_keys=True)]))
 
+    def read(self, text: str) -> object:
+        try:
+            return steps_from_tlc.value_of(text)
+        except steps_from_tlc.NotReadable as err:
+            return f"refused: {err}"
+
     def test_every_kind_of_value_is_read(self):
         a, b = {"model_value": "a"}, {"model_value": "b"}
         for text, value in {
@@ -165,7 +281,7 @@ class Steps(unittest.TestCase):
                 "{2, 1}": {"set": [1, 2]}, "-1..2": {"set": [-1, 0, 1, 2]}, "2..1": {"set": []}, "<<2, <<a>>, {b}>>": {"sequence": [2, {"sequence": [a]}, {"set": [b]}]},
                 "[on |-> TRUE, at |-> 2]": {"record": {"at": 2, "on": True}}, "(b :> 1 @@ a :> <<>>)": {"function": [[a, {"sequence": []}], [b, 1]]}}.items():
             with self.subTest(text=text):
-                self.assertEqual(steps_from_tlc.value_of(text), value)
+                self.assertEqual(self.read(text), value)
         for text in ("", "1 2", "{1", "{1 2}", "[on -> TRUE]", "(a :> 1", "<<1, >>", "#", "1..a"):
             with self.subTest(text=text), self.assertRaises(steps_from_tlc.NotReadable):
                 steps_from_tlc.value_of(text)
@@ -181,31 +297,84 @@ class Steps(unittest.TestCase):
         one_action = re.sub(r'label="(Open|Close|Lock|Unlock)"', 'label="Move"', DOOR_DUMP)  # so that two steps from a state differ in their ends alone
         numbers = random.Random(7)
         for original, log in ((VALUES_DUMP, VALUES_LOG), (one_action, DOOR_LOG)):
-            lines = [*original.splitlines(), *(line for line in original.splitlines() if " -> " in line)]  # TLC may write a step once for each of its parameters
+            steps = [line for line in original.splitlines() if " -> " in line]
+            lines = [line for line in original.splitlines() if "label=" in line] + steps  # TLC writes and counts a step once for each parameter that gives it
+            counted = re.sub(r"(?m)^\d+(?= states generated)", lambda m: str(int(m.group()) + len(steps)), log)
             for _ in range(5):
                 numbers.shuffle(lines)
                 other = {ident: str(numbers.randrange(-2**63, 2**63)) for ident in sorted(set(re.findall(r"-?\d{15,}", original)))}
-                dump = re.sub(r"-?\d{15,}", lambda m: other[m.group()], "\n".join(lines))
-                self.assertEqual(steps_from_tlc.steps_of(dump, log), steps_from_tlc.steps_of(original, log))
+                dump = re.sub(r"-?\d{15,}", lambda m: other[m.group()], "\n".join([*lines, "}", "}"]))
+                self.assertEqual(steps_from_tlc.steps_of(dump, counted), steps_from_tlc.steps_of(original, log))
 
     def test_only_a_complete_run_gives_a_list(self):
         state = '-6477706613455851722 [label="/\\\\ open = TRUE\\n/\\\\ locked = FALSE"];\n'
-        self.refused("without an error", log=DOOR_LOG.replace("No error has been found", "Invariant is violated"))
-        self.refused("counts [4] distinct states, and the dump holds 3", log=DOOR_LOG.replace("3 distinct", "4 distinct"))
-        self.refused("the dump holds 2", dump=once(DOOR_DUMP, state, ""))
-        self.refused("counts no distinct states", log="Model checking completed. No error has been found.\n3 distinct states found, 2 states left on queue.\n")
-        self.refused("counts [3, 3] distinct states", log=DOOR_LOG + DOOR_LOG)
-        self.refused("no first state leads to", dump=once(DOOR_DUMP, '-4160076303718660980 -> -6477706613455851722 [label="Open",color="black",fontcolor="black"];\n', ""))
-        self.refused("the same variables", dump=once(DOOR_DUMP, "open = TRUE", "ajar = TRUE"))
+        self.refused("without an error", log=once(DOOR_LOG, "No error has been found", "Invariant is violated"))
+        self.refused("counts 4 states and 1 first ones, and the dump holds 3 and 1", log=once(DOOR_LOG, "3 distinct", "4 distinct"))
+        self.refused("counts 3 states and 2 first ones, and the dump holds 3 and 1", log=once(DOOR_LOG, "1 distinct state ", "2 distinct states "))
+        self.refused("counts 3 states and 1 first ones, and the dump holds 2 and 1", dump=once(DOOR_DUMP, state, ""))
+        for log in (once(DOOR_LOG, "0 states left", "2 states left"), re.sub("Finished computing.*\n", "", DOOR_LOG), DOOR_LOG + DOOR_LOG):
+            with self.subTest(log=log):
+                self.refused("the counts of one complete run", log=log)
+        self.refused("no first state leads to", dump=once(DOOR_DUMP, '-4160076303718660980 -> -6477706613455851722 [label="Open"', '-4160076303718660980 -> -4160076303718660980 [label="Open"'))
+        for other in ("open = TRUE\\n/\\\\ ajar = TRUE", "ajar = TRUE"):
+            self.refused("the same variables", dump=once(DOOR_DUMP, "open = TRUE", other))
 
     def test_a_dump_without_the_names_of_the_actions_is_told_so(self):
         self.refused("-dump dot,actionlabels", dump=re.sub(r" \[label=\"(Open|Close|Lock|Unlock)\".*\];", ";", DOOR_DUMP))
 
+    def test_the_dump_holds_each_step_that_the_log_counts(self):
+        for dump, log in ((DOOR_DUMP, DOOR_LOG), (LIVE_DUMP, LIVE_LOG)):
+            for line in re.findall(r"(?m)^.* -> .*label=.*\n", dump):
+                for what, put in (("lost", ""), ("written twice", line * 2)):
+                    with self.subTest(what=what, line=line), self.assertRaisesRegex(steps_from_tlc.NotReadable, "steps, and the dump holds"):
+                        steps_from_tlc.steps_of(dump.replace(line, put, 1), log)
+
+    def test_a_line_that_is_no_state_and_no_step_is_refused(self):
+        for line in ('-6477706613455851722 [label="/\\\\ open = TR', "-6477706613455851722", '-4160076303718660980 -> -6477706613455851722 [style="dashed"];'):
+            with self.subTest(line=line):
+                self.refused("no state and no step", dump=once(DOOR_DUMP, "{rank = same; -4160076303718660980;}", line))
+
+    def test_a_temporal_property_adds_no_step(self):
+        self.assertEqual(steps_from_tlc.steps_of(LIVE_DUMP, LIVE_LOG), {"variables": ["n"], "first": [0, 1], "left_out": 0, "states": [[0], [1], [3], [2]],
+                                                                       "next": [[0, "Jump", 2], [0, "Up", 1], [1, "Jump", 2], [1, "Up", 3], [2, "Rest", 2], [3, "Up", 2]]})
+
+    def test_the_list_says_how_many_steps_a_constraint_left_out(self):
+        for words, dump, log, left_out, steps in ((("CONSTRAINT Small", "CONSTRAINTS Small"), STATES_DUMP, STATES_LOG, 5, [[0, "Up", 1]]),
+                                                  (("ACTION_CONSTRAINT NotTwo", "ACTION_CONSTRAINTS NotTwo"), STEPS_DUMP, STEPS_LOG, 1, [[0, "Jump", 2], [0, "Up", 1], [1, "Jump", 2], [2, "Rest", 2]])):
+            for word in words:
+                with self.subTest(word=word):
+                    status, told, why = self.written(dump, log, f"SPECIFICATION Spec\n{word}\n", COUNT)
+                    self.assertEqual((status, why), (0, ""))
+                    self.assertEqual((json.loads(told)["left_out"], json.loads(told)["next"]), (left_out, steps))
+            self.refused(f"steps, and the dump holds {log.count('x') + len(re.findall('label=.*color', dump))}", dump=dump, log=log, config="SPECIFICATION Spec\n", model=COUNT)
+
+    def test_a_dump_that_stops_before_its_end_is_refused(self):
+        def taken(dump: str) -> bool:
+            with contextlib.suppress(steps_from_tlc.NotReadable):
+                return bool(steps_from_tlc.steps_of(dump, STEPS_LOG, narrowed=True))
+            return False
+        whole = STEPS_DUMP.rstrip()
+        self.assertEqual([end for end in range(len(whole) + 1) if taken(whole[:end])], [len(whole)])
+
+    def test_a_model_that_takes_no_step_is_refused(self):
+        self.refused("takes no step", dump='strict digraph DiskGraph {\n5 [label="n = 0",style = filled]\n}\n}\n', log=once(once(DOOR_LOG, "5 states", "1 states"), "3 distinct", "1 distinct"))
+
+    def test_every_file_that_tlc_read_is_named(self):
+        run = {"dump": LIVE_DUMP, "log": LIVE_LOG, "config": "SPECIFICATION Spec\nPROPERTY Ends\n", "model": COUNT}
+        status, told, _ = self.written(**run)
+        self.assertEqual((status, [file["path"] for file in json.loads(told)["made_from"]]), (0, ["Count.tla", "Limits.tla", "formal/Door.cfg"]))
+        self.refused("TLC read Limits.tla too", **run, named=("Count.tla",))
+        self.refused("doesn't say that TLC read Limits.tla", **run | {"log": once(LIVE_LOG, "Parsing file /work/count/Limits.tla\n", "")})
+        self.refused("TLC read Naturals.tla too", **run | {"log": once(LIVE_LOG, "/tmp/Naturals.tla", "/work/count/Naturals.tla")})
+        self.assertEqual(self.written(**run | {"log": LIVE_LOG.replace("/work/count/", "C:\\count\\").replace("/tmp/", "C:\\Temp\\")})[0], 0)
+
     def test_a_model_check_that_leaves_states_out_is_refused(self):
-        for word in ("SYMMETRY Perms", "  VIEW open"):
-            with self.subTest(word=word):
-                self.refused(word.split()[0], config=DOOR["formal/Door.cfg"] + word + "\n")
-        self.assertEqual(self.written(config=DOOR["formal/Door.cfg"] + "\\* no SYMMETRY here\n")[0], 0)
+        for text in ("SYMMETRY Perms", "INIT Init VIEW open", "(* a (* b *) c *) VIEW open", "(* \\* *) VIEW open", "\\* (*\nVIEW open", 'CONSTANT c = "(*" VIEW open'):
+            with self.subTest(text=text):
+                self.refused("and then TLC leaves states out", config=DOOR["formal/Door.cfg"] + text + "\n")
+        for text in ("\\* no SYMMETRY here", "(* no VIEW (* nor *) SYMMETRY *)", 'CONSTANT c = "VIEW"', "CONSTANT REVIEW = 1"):
+            with self.subTest(text=text):
+                self.assertEqual(self.written(config=DOOR["formal/Door.cfg"] + text + "\n")[::2], (0, ""))
 
 
 class Project(unittest.TestCase):
@@ -289,6 +458,11 @@ class Listed(Project):
             with self.subTest(what=what):
                 self.files[CHECK] = text
                 self.assertEqual(self.rejected(), [(CHECK, "replay-malformed")])
+        self.files[CHECK] = DOOR[CHECK]
+        for what, find, put in (("a key twice", '"first": [0]', '"first": [1], "first": [0]'), ("a number that JSON lacks", "[true, false]", "[NaN, false]")):
+            with self.subTest(what="in the list of steps, " + what):
+                self.files[LIST] = once(DOOR[LIST], find, put)
+                self.assertEqual(self.rejected(), [(CHECK, "steps-malformed")])
 
     def test_every_file_of_a_replay_is_in_the_binding(self):
         for path in (LIST, MAPPING, "formal/Door.tla", "formal/Door.cfg"):
@@ -311,7 +485,8 @@ class Listed(Project):
                 "a file without its identity": {"made_from": [{"path": "formal/Door.tla"}]}, "a variable twice": {"variables": ["open", "open"]},
                 "a state that lacks a value": {"states": [*model["states"][:2], [False]]}, "no first state": {"first": []}, "a first state that isn't there": {"first": [3]},
                 "a step to nowhere": {"next": [*model["next"], [0, "Open", 3]]}, "a step from before the first": {"next": [[-1, "Open", 0]]}, "true for a place": {"next": [[True, "Open", 0]]},
-                "a step without a name": {"next": [[0, None, 1]]}, "a step without its end": {"next": [[0, "Open"]]}}.items():
+                "a step without a name": {"next": [[0, None, 1]]}, "a step without its end": {"next": [[0, "Open"]]}, "no step": {"next": []},
+                "no word on what was left out": {"drop": "left_out"}, "less than nothing left out": {"left_out": -1}, "true for a number": {"left_out": True}}.items():
             with self.subTest(what=what):
                 self.files = dict(DOOR)
                 self.edit(LIST, **change)
@@ -385,7 +560,7 @@ class Asked(Project):
 class Verdicts(unittest.TestCase):
     """The verdict on what a run said, without a run."""
 
-    COUNTS = {"ways": 4, "steps": 16, "model_steps": 4, "model_steps_replayed": 4, "ways_cut_off": 4}
+    COUNTS = {"ways": 4, "steps": 16, "model_steps": 4, "model_steps_replayed": 4, "model_steps_left_out": 0, "ways_cut_off": 4}
 
     def verdict(self, *said: str, planted: bool = False, status: object = 0) -> dict:
         with tempfile.TemporaryDirectory() as tmp:
@@ -393,8 +568,10 @@ class Verdicts(unittest.TestCase):
             printed.write_bytes("".join(line + "\n" for line in said).encode("utf-8", errors="surrogateescape"))
             return provider.interpret({"config": {"replay": CHECK, **({"defect": {}} if planted else {})}}, {"exit_status": status, "captured_output": {"path": str(printed)}})["final"]
 
-    def line(self, clean: str, planted: str | None = None, sampled: bool = False) -> str:
-        return provider.SPEAKS + json.dumps({"sampled": sampled, "clean": {"outcome": clean, **self.COUNTS}, **({"planted": {"outcome": planted, **self.COUNTS}} if planted else {})})
+    def line(self, clean: str | dict, planted: str | dict | None = None, sampled: bool = False) -> str:
+        """What the runner says. A copy is given by its outcome, or by all that is said of it."""
+        copies = {name: one if isinstance(one, dict) else {"outcome": one, **self.COUNTS} for name, one in (("clean", clean), ("planted", planted)) if one is not None}
+        return provider.SPEAKS + json.dumps({"sampled": sampled, **copies})
 
     def test_agreement_passes_and_a_difference_fails(self):
         for sampled, rank in ((False, "bounded"), (True, "sampled")):
@@ -410,21 +587,34 @@ class Verdicts(unittest.TestCase):
         for outcome in ("replay-stopped", "replay-cut-short", "stale-defect", "another-step-of-the-model", "mapping-does-not-load"):
             with self.subTest(outcome=outcome):
                 final = self.verdict(self.line("same", outcome), planted=True)
-                self.assertEqual((final["verdict"], final["reason"]), ("error", outcome))
+                self.assertEqual((final["verdict"], final.get("reason")), ("error", outcome))
 
     def test_a_defect_in_code_that_differs_already_shows_nothing(self):
         for clean, reason in (("different", "clean-copy-differs"), ("replay-stopped", "replay-stopped"), ("mapping-does-not-load", "mapping-does-not-load")):
             with self.subTest(clean=clean):
-                final = self.verdict(self.line(clean), planted=True)
-                self.assertEqual((final["verdict"], final["reason"]), ("error", reason))
+                for planted in (None, "different"):
+                    final = self.verdict(self.line(clean, planted), planted=True)
+                    self.assertEqual((final["verdict"], final.get("reason")), ("error", reason))
+
+    def test_agreement_and_difference_count_only_with_all_their_numbers(self):
+        whole = {"outcome": "same", **self.COUNTS}
+        for what, change in {"no way": {"ways": 0}, "a number below 0": {"steps": -1}, "true for a number": {"ways": True}, **{f"no {name}": {name: None} for name in self.COUNTS}}.items():
+            for outcome in ("same", "different"):
+                one = whole | change | {"outcome": outcome}
+                for said, planted in (((one,), False), ((one, "different"), True), (("same", one), True)):
+                    with self.subTest(what=what, outcome=outcome, planted=planted):
+                        final = self.verdict(self.line(*said), planted=planted)
+                        self.assertEqual((final["verdict"], final.get("reason")), ("error", "replay-cut-short"))
 
     def test_a_run_that_did_not_get_to_its_end_says_nothing(self):
         same = self.line("same")
         for what, said, status in (("another exit status", [same], 2), ("no exit status", [same], None), ("no word of the runner", ["passed"], 0), ("half a line", [same[:-9]], 0), ("no object", [provider.SPEAKS + "[]"], 0),
-                                   ("the line of the code before the runner's own", [provider.SPEAKS + "{", same], 0)):
+                                   ("the line of the code before the runner's own", [provider.SPEAKS + "{", same], 0), ("no word on the unchanged copy", [self.line({})], 0),
+                                   ("a word that the runner doesn't have", [self.line("fine")], 0), ("a list for a word", [self.line({"outcome": ["same"], **self.COUNTS})], 0),
+                                   ("no word on the choice of the ways", [same.replace('"sampled": false', '"sampled": null')], 0)):
             with self.subTest(what=what):
                 final = self.verdict(*said, status=status)
-                self.assertEqual((final["verdict"], final["reason"], "reach" in final, "strength" in final), ("error", "replay-cut-short", False, False))
+                self.assertEqual((final["verdict"], final.get("reason"), "reach" in final, "strength" in final), ("error", "replay-cut-short", False, False))
 
     def test_bytes_that_are_no_text_behind_the_runners_line_do_not_matter(self):
         self.assertEqual(self.verdict(self.line("same"), "\udcff\udcfe")["verdict"], "passed")
@@ -462,8 +652,10 @@ class Replays(Running):
     def test_code_that_follows_its_model_passes(self):
         final = self.came()
         self.assertEqual(final, {"verdict": "passed", "strength": {"class": "trace-replay", "rank": "bounded"}, "summary": {"outcome": "same"},
-                                 "reach": {"finished": True, "stated": {"ways": 4, "steps": 16, "model_steps": 4, "model_steps_replayed": 4, "ways_cut_off": 4}}})
+                                 "reach": {"finished": True, "stated": Verdicts.COUNTS}})
         self.assertEqual(self.printed, ["the clean copy: no difference (ways: 4, steps: 16)"])
+        self.edit(LIST, left_out=5)
+        self.assertEqual(self.came()["reach"]["stated"], Verdicts.COUNTS | {"model_steps_left_out": 5})
 
     def test_code_that_does_not_fails_and_the_run_says_where(self):
         self.files[CODE] = FIXTURE["jammed.js"]
@@ -494,7 +686,7 @@ class Replays(Running):
         self.edit(CHECK, drop="length", schedules=[["Open", "Close"], ["Lock"]])
         final = self.came()
         self.assertEqual((final["verdict"], final["strength"]["rank"], final["reach"]["stated"]),
-                         ("passed", "sampled", {"ways": 2, "steps": 3, "model_steps": 4, "model_steps_replayed": 3, "ways_cut_off": 0}))
+                         ("passed", "sampled", {"ways": 2, "steps": 3, "model_steps": 4, "model_steps_replayed": 3, "model_steps_left_out": 0, "ways_cut_off": 0}))
 
     def test_a_planted_defect_is_noticed_or_survives(self):
         self.assertEqual(self.outcome(self.defect("this.locked = !this.locked", "this.locked = true")), ("passed", "different"))
@@ -515,12 +707,13 @@ class Replays(Running):
     def test_the_copy_with_the_defect_sees_nothing_that_the_clean_one_left(self):
         self.files[CODE] = "const fs = require('fs'), left = require('os').tmpdir() + '/left';\nif (fs.existsSync('left') || fs.existsSync(left)) throw new Error('not alone');\n" \
                            "fs.writeFileSync('left', ''); fs.writeFileSync(left, '');\n" + once(DOOR[CODE], "'use strict';", "")
-        self.assertEqual(self.outcome(self.defect("this.locked = !this.locked", "this.locked = true")), ("passed", "different"))
+        self.assertEqual(self.outcome(self.defect("this.locked = !this.locked", "this.locked = true")), ("passed", "different"), self.printed)
 
     def test_a_replay_that_stops_has_no_verdict(self):
         self.files[CODE] = once(DOOR[CODE], "this.open = false;\n  }\n\n  turnKey", "throw new Error('stuck');\n  }\n\n  turnKey")
         final = self.came()
-        self.assertEqual((self.outcome(final), final["reason"], final["summary"]["found"]["step"], final["summary"]["found"]["way"]), (("error", "replay-stopped"), "replay-stopped", 4, ["Lock", "Unlock", "Open", "Close"]))
+        self.assertEqual((self.outcome(final), final.get("reason")), (("error", "replay-stopped"), "replay-stopped"))
+        self.assertEqual((final["summary"]["found"]["step"], final["summary"]["found"]["way"]), (4, ["Lock", "Unlock", "Open", "Close"]))
         self.assertIn("the clean copy: replay-stopped, step 4, threw Error: stuck", self.printed[0])
         for what, put in {"it ends the program": "process.exit(0);", "it ends the program with an error": "process.exit(3);", "it never comes back": "return new Promise(() => {});"}.items():
             with self.subTest(what=what):
@@ -555,10 +748,11 @@ class Replays(Running):
         self.assertEqual(self.came()["verdict"], "failed")
 
     def test_what_the_code_prints_stands_behind_the_runners_words_and_is_no_verdict(self):
-        self.files[CODE] = "console.log(" + json.dumps(Verdicts().line("same")) + ");\nconsole.error('x'.repeat(2 * 1024 * 1024));\n" + FIXTURE["jammed.js"]
+        # writeSync, because on some systems the end of a process cuts off what console.error has still to write.
+        self.files[CODE] = "console.log(" + json.dumps(Verdicts().line("same")) + ");\nrequire('fs').writeSync(2, 'x'.repeat(2 * 1024 * 1024));\n" + FIXTURE["jammed.js"]
         self.assertEqual(self.outcome(self.came()), ("failed", "different"))
         self.assertTrue(self.printed[1].startswith(provider.SPEAKS))
-        self.assertLess(len(self.said), provider.TEXT_BYTES + 4096)
+        self.assertEqual(self.said.count(b"xxxxxxxx") * 8, provider.TEXT_BYTES)
 
     def test_a_run_that_prints_too_much_is_cut_short(self):
         self.files[CODE] = f"require('fs').writeSync(1, 'x'.repeat({provider.OUTPUT_BYTES + 1}));\n" + DOOR[CODE]
@@ -622,7 +816,8 @@ class Values(Running):
   return { now };
 };""")
         final = self.came()
-        self.assertEqual((final["verdict"], final["reach"]["stated"]), ("passed", {"ways": 2, "steps": 4, "model_steps": 4, "model_steps_replayed": 4, "ways_cut_off": 0}))
+        self.assertEqual(self.outcome(final), ("passed", "same"), self.printed)
+        self.assertEqual(final["reach"]["stated"], {"ways": 2, "steps": 4, "model_steps": 4, "model_steps_replayed": 4, "model_steps_left_out": 0, "ways_cut_off": 0})
 
     def test_another_value_of_any_kind_is_a_difference(self):
         for name, value in {"number": "now.number + 1", "members": "new Set([...now.members, 7])", "list": "now.list.slice().reverse()", "record": "({ ...now.record, on: !now.record.on })",
@@ -635,11 +830,25 @@ class Values(Running):
                 self.assertEqual(self.shown(name, value), ("failed", "different"))
 
     def test_the_same_value_in_another_form_is_none(self):
-        # In TLA+ a sequence is a function from 1 on, a record is a function on texts, and a set holds each member once, in no order.
+        # In TLA+ a sequence is a function from 1 on, a record is a function on texts, and the members of a set have no order.
         for name, value in {"list": "new Map(now.list.map((one, at) => [at + 1, one]))", "record": "new Map(Object.entries(now.record).reverse())", "members": "new Set([...now.members].reverse())",
-                            "table": "new Map([...now.table].reverse())", "long": "new Set([...now.long, ...[...now.long].map((one) => ({ ...one }))])"}.items():
+                            "table": "new Map([...now.table].reverse())", "long": "new Set([...now.long].map((one) => Object.assign(Object.create(null), one)).reverse())"}.items():
             with self.subTest(name=name):
                 self.assertEqual(self.shown(name, value), ("passed", "same"))
+
+    def test_an_equal_object_twice_in_a_set_is_a_difference(self):
+        self.assertEqual(self.shown("long", "new Set([...now.long, ...[...now.long].map((one) => ({ ...one }))])"), ("failed", "different"))  # as when the code does something twice
+        self.assertIn("the code shows {[from |-> \"a text that takes some room\", number |-> -1], [from |-> \"a text that takes some room\", number |-> -1]}", self.printed[0])
+
+    def test_what_is_in_no_form_of_a_model_stops_the_replay(self):
+        for name, value, kind in (
+                ("list", "Promise.resolve(now.list)", "Promise"), ("record", "new Date(0)", "Date"), ("record", "Object.assign(new (class Switch {})(), now.record)", "Switch"), ("number", "Object(now.number)", "Number"),
+                ("who", "Symbol(now.who.description)", "Symbol(a)"), ("who", "null", "null"), ("record", "({ ...now.record, [Symbol('more')]: 1 })", "Object"),
+                ("record", "Object.defineProperty({ ...now.record }, 'more', { value: 1 })", "Object"), ("list", "Object.assign([...now.list], { more: 1 })", "Array"), ("list", "new Array(1)", "Array"),
+                ("list", "(class Queue extends Array {}).from(now.list)", "Queue"), ("members", "Object.assign(new Set(now.members), { more: 1 })", "Set"), ("table", "Object.assign(new Map(now.table), { more: 1 })", "Map")):
+            with self.subTest(value=value):
+                self.assertEqual(self.shown(name, value), ("error", "replay-stopped"))
+                self.assertEqual(self.printed[0], "the clean copy: replay-stopped, step 0, threw Error: the mapping shows a value that no model has: " + kind)
 
     def test_the_run_writes_values_as_the_model_does(self):
         for name, value, words in (("table", "new Map([[Symbol.for('a'), 2]])", "table = (a :> 0, b :> 0) and the code shows (a :> 2)"), ("record", "({ on: true })", 'record = [name |-> "say \\"x\\"", on |-> FALSE] and the code shows [on |-> TRUE]'),

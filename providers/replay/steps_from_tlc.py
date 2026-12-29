@@ -1,10 +1,15 @@
 """Write a model's steps, as TLC dumped them, into the list that the replay provider reads.
 
-    python steps_from_tlc.py --root . --dump steps.dot --log tlc.txt --model Checkout.tla --config design.cfg > design.steps.json
+    python providers/replay/steps_from_tlc.py --root . --dump steps.dot --log tlc.txt --model Checkout.tla --config design.cfg > design.steps.json
 
 TLC writes the dump with `-dump dot,actionlabels steps.dot`, and its log is what it printed in the same run. The list is made only from
-a complete run without an error, whose count of distinct states is that of the dump. SYMMETRY and VIEW are refused: with them TLC leaves
-states out, and a way through the dump needn't be one that the model can go. With a CONSTRAINT the ways end where TLC stopped looking.
+a complete run without an error, and only if the dump holds as many states and steps as the log counts. Name each file of the model with
+--model: the log tells which files TLC read, and only TLC's own modules need no mention. No log tells which configuration TLC ran with, so
+that is the word of whoever runs this program.
+
+SYMMETRY and VIEW are refused: with them TLC leaves states out, and a way through the dump needn't be one that the model can go. With a
+constraint the ways end where TLC stopped looking. It counts the steps that lead out of the constraint and doesn't write them. `left_out`
+says how many of these the list lacks, and among them nobody can tell a step that the dump has lost.
 
 The states are numbered in the order in which they are met from the first ones, step by step in the order of the texts. So the same
 model gives the same list on every machine.
@@ -20,10 +25,15 @@ import sys
 
 STATE = re.compile(r'(-?[0-9]+) \[label="((?:[^"\\]|\\.)*)"(,style = filled)?\];?')
 STEP = re.compile(r'(-?[0-9]+) -> (-?[0-9]+) \[label="((?:[^"\\]|\\.)*)".*\];?')
+STAYS = re.compile(r'(-?[0-9]+) -> \1 \[style="dashed"\];')  # no step of the model: TLC writes one for each state when it checks a temporal property
 COMPLETE = "Model checking completed. No error has been found."
-DISTINCT = re.compile(r"([0-9]+) distinct states found, 0 states left on queue\.")
+BEGUN = re.compile(r"^Finished computing initial states: ([0-9]+) (?:distinct )?states? generated(?:, with ([0-9]+) of them distinct)? at ", re.M)
+COUNTED = re.compile(r"^([0-9]+) states generated, ([0-9]+) distinct states found, 0 states left on queue\.$", re.M)
+PARSED = re.compile(r"^Parsing file (?:(.*)[/\\])?([^/\\\n]+)\.tla$", re.M)
+STANDARD = {"Bags", "FiniteSets", "Integers", "Naturals", "Randomization", "RealTime", "Reals", "Sequences", "TLC", "Toolbox"}  # the modules that TLC 1.7.4 brings
 TOKEN = re.compile(r'\s*(<<|>>|\|->|:>|@@|\.\.|[{}\[\](),]|[0-9]*[A-Za-z_][A-Za-z_0-9]*|-?[0-9]+|"(?:[^"\\]|\\.)*")')
-LEFT_OUT = re.compile(r"^\s*(SYMMETRY|VIEW)\b", re.M)
+WORD, NESTED = re.compile(r'"(?:[^"\\\n]|\\.)*"|\\\*.*|\(\*|\w+'), re.compile(r"\(\*|\*\)")
+MERGES, NARROWS = {"SYMMETRY", "VIEW"}, {"CONSTRAINT", "CONSTRAINTS", "ACTION_CONSTRAINT", "ACTION_CONSTRAINTS"}
 
 
 class NotReadable(Exception):
@@ -122,22 +132,55 @@ def state_of(label: str) -> dict:
     return {name.strip(): value_of(value) for name, value in pairs}
 
 
-def steps_of(dump: str, log: str) -> dict:
+def words_of(config: str) -> set[str]:
+    """The words of a configuration, each text and each comment being one of its own. A comment in (* *) may hold another one."""
+    words, depth, at = set(), 0, 0
+    while found := (NESTED if depth else WORD).search(config, at):
+        at = found.end()
+        depth += {"(*": 1, "*)": -1}.get(found.group(), 0)
+        words.add(found.group())
+    return words
+
+
+def check_files(log: str, named: list[str]) -> None:
+    """The model's files are those that TLC read, without its own modules. One that lies beside the model is the model's, whatever its name."""
+    read = PARSED.findall(log)
+    own = {module for folder, module in read if module not in STANDARD or folder == read[0][0]}
+    given = {path.rpartition("/")[2].removesuffix(".tla") for path in named}
+    if others := sorted(own - given):
+        raise NotReadable(f"TLC read {others[0]}.tla too: name each file of the model with --model")
+    if others := sorted(given - own):
+        raise NotReadable(f"the log doesn't say that TLC read {others[0]}.tla")
+
+
+def steps_of(dump: str, log: str, narrowed: bool = False) -> dict:
+    """The list, without the files it was made from. `narrowed` says that TLC ran with a constraint, so that it may have counted more steps than it wrote."""
     if COMPLETE not in log:
         raise NotReadable("the log doesn't say that TLC finished without an error, so the dump may lack steps")
-    states, first, steps = {}, set(), set()
-    for line in dump.splitlines():
-        if m := STEP.fullmatch(line.strip()):
+    if not dump.rstrip().endswith("\n}\n}"):
+        raise NotReadable("the dump stops before its end")
+    states, first, steps, lines = {}, set(), set(), 0
+    for line in dump.split("\n"):
+        if m := STEP.fullmatch(line):
             steps.add((m.group(1), unescaped(m.group(3)), m.group(2)))
-        elif re.match(r"\s*-?[0-9]+ -> ", line):
-            raise NotReadable("a step of the dump doesn't name its action; TLC writes the names with -dump dot,actionlabels")
-        elif m := STATE.fullmatch(line.strip()):
+            lines += 1  # TLC writes and counts a step as often as there are parameters that give it
+        elif m := STATE.fullmatch(line):
             states[m.group(1)] = state_of(m.group(2))
             if m.group(3):
                 first.add(m.group(1))
-    counts = [int(m.group(1)) for m in DISTINCT.finditer(log)]
-    if not states or counts != [len(states)]:
-        raise NotReadable(f"the log counts {counts or 'no'} distinct states, and the dump holds {len(states)}")
+        elif re.match(r"-?[0-9]", line) and not STAYS.fullmatch(line):
+            raise NotReadable(f"no state and no step with the name of its action, as -dump dot,actionlabels writes them: {line[:80]!r}")
+    begun, counted = BEGUN.findall(log), COUNTED.findall(log)
+    if len(begun) != 1 or len(counted) != 1:
+        raise NotReadable("the log doesn't hold the counts of one complete run")
+    (tried, different), (generated, distinct) = begun[0], map(int, counted[0])
+    if (len(states), len(first)) != (distinct, int(different or tried)):
+        raise NotReadable(f"the log counts {distinct} states and {different or tried} first ones, and the dump holds {len(states)} and {len(first)}")
+    left_out = generated - int(tried) - lines
+    if left_out < 0 or left_out and not narrowed:
+        raise NotReadable(f"the log counts {generated - int(tried)} steps, and the dump holds {lines}")
+    if not steps:
+        raise NotReadable("the model takes no step, so there is nothing to replay")
     names = sorted(next(iter(states.values())))
     if any(sorted(state) != names for state in states.values()):
         raise NotReadable("the states of the dump don't all have the same variables")
@@ -152,7 +195,7 @@ def steps_of(dump: str, log: str) -> dict:
             order.extend(end for _, _, end in sorted(on[ident]))
     if len(number) != len(states):
         raise NotReadable("the dump holds states that no first state leads to")
-    return {"variables": names, "first": sorted(number[ident] for ident in first), "states": [said[ident] for ident in number],
+    return {"variables": names, "first": sorted(number[ident] for ident in first), "left_out": left_out, "states": [said[ident] for ident in number],
             "next": [[number[ident], action, number[end]] for ident in number for action, _, end in sorted(on[ident])]}
 
 
@@ -160,15 +203,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="A model's steps, as TLC dumped them, for the replay provider.")
     parser.add_argument("--dump", required=True, type=pathlib.Path)
     parser.add_argument("--log", required=True, type=pathlib.Path)
-    parser.add_argument("--model", required=True, action="append", help="a file of the model, by its path in the project; name each one")
+    parser.add_argument("--model", required=True, action="append", help="a file of the model, by its path in the project; name each one that TLC read, without its own modules")
     parser.add_argument("--config", required=True, help="the configuration that TLC ran with, by its path in the project")
     parser.add_argument("--root", type=pathlib.Path, default=pathlib.Path("."), help="the project's folder")
     args = parser.parse_args()
     try:
         made_from = {path: (args.root / path).read_bytes() for path in [*args.model, args.config]}
-        if found := LEFT_OUT.search(made_from[args.config].decode("utf-8")):
-            raise NotReadable(f"{args.config} has {found.group(1)}, and then TLC leaves states out")
-        found = steps_of(args.dump.read_text(encoding="utf-8"), args.log.read_text(encoding="utf-8"))
+        words, log = words_of(made_from[args.config].decode("utf-8")), args.log.read_text(encoding="utf-8")
+        if merging := sorted(words & MERGES):
+            raise NotReadable(f"{args.config} has {merging[0]}, and then TLC leaves states out")
+        check_files(log, args.model)
+        found = steps_of(args.dump.read_text(encoding="utf-8"), log, bool(words & NARROWS))
     except (NotReadable, OSError, UnicodeDecodeError) as err:
         print(f"refused: {err}", file=sys.stderr)
         return 2
@@ -180,6 +225,7 @@ def main() -> int:
  ],
  "variables": {json.dumps(found["variables"])},
  "first": {json.dumps(found["first"])},
+ "left_out": {found["left_out"]},
  "states": [
   {rows("states")}
  ],
