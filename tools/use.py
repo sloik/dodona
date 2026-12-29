@@ -435,21 +435,6 @@ def kept(project: pathlib.Path) -> dict[str, int]:
     return found
 
 
-def results_of(judged: dict) -> list[dict]:
-    """The results that the ledger holds for this platform, from a writer that counts, each under the key of what it says it judged.
-    The kernel passes over every other row, and its report doesn't say which those are. So the same is compared here."""
-    here, writers = judged["self"]["platform"], [judged["self"]["writer"], *judged["policy"].get("trusted_writers", [])]
-
-    def counts(row) -> bool:
-        if not isinstance(row, dict) or not isinstance(row.get("obligation"), str) or not isinstance(row.get("preimage"), dict):
-            return False
-        looked = row.get("reach", {"finished": True})  # a pass that says it stopped early is none
-        ended = row.get("verdict") == "failed" or row.get("verdict") == "passed" and isinstance(looked, dict) and looked.get("finished") is True
-        return ended and row.get("platform") == here and row.get("writer") in writers and row.get("core_key") == canonical.identity(row["preimage"])
-    rows = [step["do"]["append"]["body"] for step in judged.get("steps", []) if step["do"].get("append", {}).get("kind") == "evidence"]
-    return [row for row in rows if counts(row)]
-
-
 def runs_of(result: dict) -> dict[str, str | None]:
     """The folder of each run that a result rests on, by the name conformance/provider/pinned_executor.py gives it, and the
     digest of what that run printed."""
@@ -526,7 +511,7 @@ def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[st
     guards = {name: item.get("defect_of") for name, item in answer["judged"].get("obligations", {}).items()}
     loose = status.too_loose(answer)
     keys = {name: canonical.identity(item["preimage"]) for name, item in answer["judged"].get("obligations", {}).items()}
-    results = [each for each in results_of(answer["judged"]) if each["core_key"] == keys.get(each["obligation"])]  # of the files as they are now
+    results = [each for each in status.results_of(answer["judged"]) if each["core_key"] == keys.get(each["obligation"])]  # of the files as they are now
     for name, item in sorted(report["obligations"].items()):
         lines.append(f"check {clean(name)} {item['status']}" + (f" ({IN_WORDS.get(item['reason'], item['reason'])})" if "reason" in item else "") + why(item))
         if "mapping" in (one := answer["judged"].get("obligations", {}).get(name, {})) and "defect_of" not in one:  # a planted defect is told by its check
