@@ -171,9 +171,89 @@
       "name": "edit keeps confirmation",
       "model_case": "intent/mutant_edit_keeps_confirmation",
       "file": "intent.js",
-      "find": "step.edit.to;\n        confirmed = false;",
-      "replace": "step.edit.to;",
+      "find": "intentStatus(scenario.policy, exceptions !== undefined, inForce)",
+      "replace": "intentStatus(scenario.policy, agreed.size > 0, inForce)",
       "witness": "run_kit: intent/edit_returns_to_draft"
+    },
+    {
+      "name": "the first of two exceptions holds",
+      "model_case": null,
+      "witness": "run_kit: intent/the_later_of_two_exceptions_holds",
+      "file": "intent.js",
+      "find": "      if (takesEffect) under.set(",
+      "replace": "      if (takesEffect && !under.has(step.amend.criterion)) under.set("
+    },
+    {
+      "name": "another agreement ends the exceptions of an earlier one",
+      "model_case": "intent/mutant_other_agreement_ends_amendments",
+      "witness": "run_kit: intent/a_later_agreement_takes_no_exception_from_an_earlier_one",
+      "file": "intent.js",
+      "find": "      if (!agreed.has(wordingOf(criteria))) agreed.set(wordingOf(criteria), new Map());\n",
+      "replace": "      agreed.forEach((under, says) => { if (says !== wordingOf(criteria)) under.clear(); });\n      if (!agreed.has(wordingOf(criteria))) agreed.set(wordingOf(criteria), new Map());\n"
+    },
+    {
+      "name": "an edit ends every agreement",
+      "model_case": "intent/mutant_edit_ends_agreement",
+      "witness": "run_kit: intent/an_agreement_comes_back_with_its_wording",
+      "file": "intent.js",
+      "find": "      criteria[step.edit.criterion].gate = step.edit.to;\n",
+      "replace": "      if (criteria[step.edit.criterion].gate !== step.edit.to) agreed.clear();\n      criteria[step.edit.criterion].gate = step.edit.to;\n"
+    },
+    {
+      "name": "only the last agreement counts",
+      "model_case": "intent/mutant_last_agreement_only",
+      "witness": "run_kit: intent/a_later_agreement_takes_nothing_from_an_earlier_one",
+      "file": "intent.js",
+      "find": "      if (!agreed.has(wordingOf(criteria))) agreed.set(wordingOf(criteria), new Map());\n",
+      "replace": "      for (const says of agreed.keys()) if (says !== wordingOf(criteria)) agreed.delete(says);\n      if (!agreed.has(wordingOf(criteria))) agreed.set(wordingOf(criteria), new Map());\n"
+    },
+    {
+      "name": "an edit ends the exceptions",
+      "model_case": "intent/mutant_edit_ends_amendments",
+      "witness": "run_kit: intent/an_exception_comes_back_with_its_wording",
+      "file": "intent.js",
+      "find": "      criteria[step.edit.criterion].gate = step.edit.to;\n",
+      "replace": "      if (criteria[step.edit.criterion].gate !== step.edit.to) agreed.forEach((under) => under.clear());\n      criteria[step.edit.criterion].gate = step.edit.to;\n"
+    },
+    {
+      "name": "agreeing again ends the exceptions",
+      "model_case": "intent/mutant_agreeing_again_ends_amendments",
+      "witness": "run_kit: intent/agreeing_again_keeps_the_exceptions",
+      "file": "intent.js",
+      "find": "      if (!agreed.has(wordingOf(criteria))) agreed.set(wordingOf(criteria), new Map());\n",
+      "replace": "      agreed.set(wordingOf(criteria), new Map());\n"
+    },
+    {
+      "name": "an exception outlives its wording",
+      "model_case": "intent/mutant_amendment_outlives_its_wording",
+      "witness": "run_kit: intent/an_exception_ends_with_its_wording",
+      "file": "intent.js",
+      "find": "      if (!agreed.has(wordingOf(criteria))) agreed.set(wordingOf(criteria), new Map());\n",
+      "replace": "      if (!agreed.has(wordingOf(criteria))) agreed.set(wordingOf(criteria), new Map([...agreed.values()].flatMap((under) => [...under])));\n"
+    },
+    {
+      "name": "an exception takes effect in a draft",
+      "model_case": null,
+      "witness": "run_kit: intent/an_exception_needs_an_agreement",
+      "file": "intent.js",
+      "find": "      const takesEffect = judged.takes_effect && under !== undefined;\n      if (takesEffect) under.set(",
+      "replace": "      const takesEffect = judged.takes_effect;\n      if (takesEffect) under?.set("
+    },
+    {
+      "name": "an edit is held against the gate in force",
+      "model_case": null,
+      "witness": "run_kit: intent/an_edit_is_held_against_what_is_written",
+      "file": "intent.js",
+      "find": "      criteria[step.edit.criterion].gate = step.edit.to;\n",
+      "replace": "      if (agreed.get(wordingOf(criteria))?.get(step.edit.criterion) !== step.edit.to) criteria[step.edit.criterion].gate = step.edit.to;\n"
+    },
+    {
+      "name": "an edit to the gate that is written ends the exception",
+      "model_case": null,
+      "witness": "run_kit: intent/an_edit_is_held_against_what_is_written",
+      "file": "intent.js",
+      "find": "      criteria[step.edit.criterion].gate = step.edit.to;\n",
+      "replace": "      agreed.get(wordingOf(criteria))?.delete(step.edit.criterion);\n      criteria[step.edit.criterion].gate = step.edit.to;\n"
     },
     {
       "name": "worker's exception takes effect",
@@ -283,16 +363,16 @@
       "name": "removing a child keeps the tree confirmed",
       "model_case": "tree/mutant_remove_keeps_confirmation",
       "file": "tree.js",
-      "find": "if (removeBranch(children, step.remove.child)) confirmed = false;",
-      "replace": "removeBranch(children, step.remove.child);",
+      "find": "      removeBranch(children, step.remove.child);\n",
+      "replace": "      const was = confirmed();\n      removeBranch(children, step.remove.child);\n      if (was) agree();\n",
       "witness": "run_kit: tree/removing_a_child_returns_to_draft"
     },
     {
       "name": "adding a child keeps it confirmed",
       "model_case": "tree/mutant_add_keeps_confirmation",
       "file": "tree.js",
-      "find": "children.set(name, { parent, gate, check: 'unknown' });\n        confirmed = false;",
-      "replace": "children.set(name, { parent, gate, check: 'unknown' });",
+      "find": "        children.set(name, { parent, gate, check: 'unknown' });\n",
+      "replace": "        const was = confirmed();\n        children.set(name, { parent, gate, check: 'unknown' });\n        if (was) agree();\n",
       "witness": "run_kit: tree/adding_a_child_returns_to_draft"
     },
     {
@@ -3243,17 +3323,65 @@
       "name": "editing a grandchild keeps the tree confirmed",
       "model_case": "tree-depth/mutant_grandchild_edit_keeps_confirmation",
       "file": "tree.js",
-      "find": "node.gate = gate;\n        confirmed = false;",
-      "replace": "node.gate = gate;\n        if (step.edit.node === 'root' || node.parent === 'root') confirmed = false;",
+      "find": "      if (node && gate !== null) node.gate = gate;\n",
+      "replace": "      const was = confirmed();\n      if (node && gate !== null) node.gate = gate;\n      if (was && node?.parent && node.parent !== 'root') agree();\n",
       "witness": "run_kit: tree/a_hard_gate_held_by_a_grandchild"
     },
     {
       "name": "tree confirmation survives a gate edit",
       "model_case": "tree/mutant_edit_keeps_confirmation",
       "file": "tree.js",
-      "find": "node.gate = gate;\n        confirmed = false;",
-      "replace": "node.gate = gate;",
+      "find": "      if (node && gate !== null) node.gate = gate;\n",
+      "replace": "      const was = confirmed();\n      if (node && gate !== null) node.gate = gate;\n      if (was) agree();\n",
       "witness": "run_kit: tree/a_soft_child_is_never_delivered"
+    },
+    {
+      "name": "the children of a goal count in the order in which they came",
+      "model_case": null,
+      "witness": "run_kit: tree/the_order_of_the_children_says_nothing",
+      "file": "tree.js",
+      "find": "[name, node.gate, (links.get(name) || []).sort()]",
+      "replace": "[name, node.gate, links.get(name) || []]"
+    },
+    {
+      "name": "an edit ends the agreement to the tree",
+      "model_case": "tree/mutant_edit_ends_agreement",
+      "witness": "run_kit: tree/an_agreement_comes_back_with_the_gate",
+      "file": "tree.js",
+      "find": "      if (node && gate !== null) node.gate = gate;\n",
+      "replace": "      if (node && gate !== null && node.gate !== gate) agreed.clear();\n      if (node && gate !== null) node.gate = gate;\n"
+    },
+    {
+      "name": "a removal ends the agreement to the tree",
+      "model_case": "tree/mutant_removal_ends_agreement",
+      "witness": "run_kit: tree/an_agreement_comes_back_with_the_child",
+      "file": "tree.js",
+      "find": "      removeBranch(children, step.remove.child);\n",
+      "replace": "      if (children.has(step.remove.child)) agreed.clear();\n      removeBranch(children, step.remove.child);\n"
+    },
+    {
+      "name": "only the last agreement to a goal counts",
+      "model_case": "tree/mutant_last_agreement_only",
+      "witness": "run_kit: tree/a_later_agreement_takes_nothing_from_an_earlier_one",
+      "file": "tree.js",
+      "find": "  const agree = () => wordingsOf(root, children).forEach((goal) => agreed.add(goal));\n",
+      "replace": "  const agree = () => wordingsOf(root, children).forEach((goal) => {\n    agreed.forEach((old) => JSON.parse(old)[0] === JSON.parse(goal)[0] && agreed.delete(old));\n    agreed.add(goal);\n  });\n"
+    },
+    {
+      "name": "the agreement is to the tree as one piece",
+      "model_case": "tree/mutant_agreed_only_as_a_whole",
+      "witness": "run_kit: tree/goals_agreed_to_at_different_times_make_a_confirmed_tree",
+      "file": "tree.js",
+      "find": "[name, node.gate, (links.get(name) || []).sort()]",
+      "replace": "[name, node.gate, [root.gate, ...children].map((each) => (each === root.gate ? each : `${each[0]} ${each[1].parent} ${each[1].gate}`)).sort()]"
+    },
+    {
+      "name": "a goal says how many children it has and not which",
+      "model_case": null,
+      "witness": "run_kit: tree/children_that_change_places_need_a_new_agreement",
+      "file": "tree.js",
+      "find": "[name, node.gate, (links.get(name) || []).sort()]",
+      "replace": "[name, node.gate, (links.get(name) || []).length]"
     },
     {
       "name": "unconfirmed tree status ignores confirmation",
@@ -3267,16 +3395,16 @@
       "name": "a child's gate edit leaves the ancestor hard count stale",
       "model_case": "tree/mutant_count_misses_child_edit",
       "file": "tree.js",
-      "find": "  let confirmed = false;\n  const nodeNamed = (name) => (name === 'root' ? root : children.get(name));\n  const { isString } = vocabulary;\n  const results = [];\n\n  for (const { do: step } of scenario.steps) {\n    if (step.confirm) {\n      confirmed = true;\n    } else if (step.check) {\n      const node = nodeNamed(step.check.node);\n      if (node && vocabulary.CHECKS.includes(step.check.status)) node.check = step.check.status;\n    } else if (step.edit) {\n      const node = nodeNamed(step.edit.node);\n      const gate = gateCountsAs(step.edit.to);\n      if (node && gate !== null && node.gate !== gate) {\n        node.gate = gate;\n        confirmed = false;\n      }\n    } else if (step.remove && isString(step.remove.child)) {\n      if (removeBranch(children, step.remove.child)) confirmed = false;\n    } else if (step.add) {\n      const gate = gateCountsAs(step.add.gate);\n      const parent = parentName(step.add);\n      const name = step.add.child;\n      if (isString(name) && name !== 'root' && !children.has(name) && gate !== null\n          && (parent === 'root' || children.has(parent))) {\n        children.set(name, { parent, gate, check: 'unknown' });\n        confirmed = false;\n      }\n    }\n    results.push({ status: treeStatus(scenario.policy, confirmed, root, children) });",
-      "replace": "  let confirmed = false;\n  let floorDelta = 0;\n  const nodeNamed = (name) => (name === 'root' ? root : children.get(name));\n  const { isString } = vocabulary;\n  const results = [];\n\n  for (const { do: step } of scenario.steps) {\n    if (step.confirm) {\n      confirmed = true;\n    } else if (step.check) {\n      const node = nodeNamed(step.check.node);\n      if (node && vocabulary.CHECKS.includes(step.check.status)) node.check = step.check.status;\n    } else if (step.edit) {\n      const node = nodeNamed(step.edit.node);\n      const gate = gateCountsAs(step.edit.to);\n      if (node && gate !== null && node.gate !== gate) {\n        if (step.edit.node !== 'root') floorDelta += Number(gate === 'hard') - Number(node.gate === 'hard');\n        node.gate = gate;\n        confirmed = false;\n      }\n    } else if (step.remove && isString(step.remove.child)) {\n      if (removeBranch(children, step.remove.child)) confirmed = false;\n    } else if (step.add) {\n      const gate = gateCountsAs(step.add.gate);\n      const parent = parentName(step.add);\n      const name = step.add.child;\n      if (isString(name) && name !== 'root' && !children.has(name) && gate !== null\n          && (parent === 'root' || children.has(parent))) {\n        children.set(name, { parent, gate, check: 'unknown' });\n        confirmed = false;\n      }\n    }\n    results.push({ status: treeStatus({ min_hard_gates: Math.max(1, scenario.policy.min_hard_gates) + floorDelta }, confirmed, root, children) });",
+      "find": "  const nodeNamed = (name) => (name === 'root' ? root : children.get(name));\n  const { isString } = vocabulary;\n  const results = [];\n\n  for (const { do: step } of scenario.steps) {\n    if (step.confirm) {\n      agree();\n    } else if (step.check) {\n      const node = nodeNamed(step.check.node);\n      if (node && vocabulary.CHECKS.includes(step.check.status)) node.check = step.check.status;\n    } else if (step.edit) {\n      const node = nodeNamed(step.edit.node);\n      const gate = gateCountsAs(step.edit.to);\n      if (node && gate !== null) node.gate = gate;\n    } else if (step.remove && isString(step.remove.child)) {\n      removeBranch(children, step.remove.child);\n    } else if (step.add) {\n      const gate = gateCountsAs(step.add.gate);\n      const parent = parentName(step.add);\n      const name = step.add.child;\n      if (isString(name) && name !== 'root' && !children.has(name) && gate !== null\n          && (parent === 'root' || children.has(parent))) {\n        children.set(name, { parent, gate, check: 'unknown' });\n      }\n    }\n    results.push({ status: treeStatus(scenario.policy, confirmed(), root, children) });\n",
+      "replace": "  let floorDelta = 0;\n  const nodeNamed = (name) => (name === 'root' ? root : children.get(name));\n  const { isString } = vocabulary;\n  const results = [];\n\n  for (const { do: step } of scenario.steps) {\n    if (step.confirm) {\n      agree();\n    } else if (step.check) {\n      const node = nodeNamed(step.check.node);\n      if (node && vocabulary.CHECKS.includes(step.check.status)) node.check = step.check.status;\n    } else if (step.edit) {\n      const node = nodeNamed(step.edit.node);\n      const gate = gateCountsAs(step.edit.to);\n      if (node && gate !== null && node !== root) floorDelta += Number(gate === 'hard') - Number(node.gate === 'hard');\n      if (node && gate !== null) node.gate = gate;\n    } else if (step.remove && isString(step.remove.child)) {\n      removeBranch(children, step.remove.child);\n    } else if (step.add) {\n      const gate = gateCountsAs(step.add.gate);\n      const parent = parentName(step.add);\n      const name = step.add.child;\n      if (isString(name) && name !== 'root' && !children.has(name) && gate !== null\n          && (parent === 'root' || children.has(parent))) {\n        children.set(name, { parent, gate, check: 'unknown' });\n      }\n    }\n    results.push({ status: treeStatus({ min_hard_gates: Math.max(1, scenario.policy.min_hard_gates) + floorDelta }, confirmed(), root, children) });\n",
       "witness": "run_kit: tree/a_child_edit_changes_its_parents_count"
     },
     {
       "name": "a removed branch leaves the ancestor hard count stale",
       "model_case": "tree/mutant_count_kept_on_remove",
       "file": "tree.js",
-      "find": "  let confirmed = false;\n  const nodeNamed = (name) => (name === 'root' ? root : children.get(name));\n  const { isString } = vocabulary;\n  const results = [];\n\n  for (const { do: step } of scenario.steps) {\n    if (step.confirm) {\n      confirmed = true;\n    } else if (step.check) {\n      const node = nodeNamed(step.check.node);\n      if (node && vocabulary.CHECKS.includes(step.check.status)) node.check = step.check.status;\n    } else if (step.edit) {\n      const node = nodeNamed(step.edit.node);\n      const gate = gateCountsAs(step.edit.to);\n      if (node && gate !== null && node.gate !== gate) {\n        node.gate = gate;\n        confirmed = false;\n      }\n    } else if (step.remove && isString(step.remove.child)) {\n      if (removeBranch(children, step.remove.child)) confirmed = false;\n    } else if (step.add) {\n      const gate = gateCountsAs(step.add.gate);\n      const parent = parentName(step.add);\n      const name = step.add.child;\n      if (isString(name) && name !== 'root' && !children.has(name) && gate !== null\n          && (parent === 'root' || children.has(parent))) {\n        children.set(name, { parent, gate, check: 'unknown' });\n        confirmed = false;\n      }\n    }\n    results.push({ status: treeStatus(scenario.policy, confirmed, root, children) });",
-      "replace": "  let confirmed = false;\n  let floorDelta = 0;\n  const nodeNamed = (name) => (name === 'root' ? root : children.get(name));\n  const { isString } = vocabulary;\n  const results = [];\n\n  for (const { do: step } of scenario.steps) {\n    if (step.confirm) {\n      confirmed = true;\n    } else if (step.check) {\n      const node = nodeNamed(step.check.node);\n      if (node && vocabulary.CHECKS.includes(step.check.status)) node.check = step.check.status;\n    } else if (step.edit) {\n      const node = nodeNamed(step.edit.node);\n      const gate = gateCountsAs(step.edit.to);\n      if (node && gate !== null && node.gate !== gate) {\n        node.gate = gate;\n        confirmed = false;\n      }\n    } else if (step.remove && isString(step.remove.child)) {\n      if (children.has(step.remove.child)) {\n        floorDelta -= subtree(step.remove.child, childLinks(children))\n          .filter((name) => children.get(name).gate === 'hard').length;\n      }\n      if (removeBranch(children, step.remove.child)) confirmed = false;\n    } else if (step.add) {\n      const gate = gateCountsAs(step.add.gate);\n      const parent = parentName(step.add);\n      const name = step.add.child;\n      if (isString(name) && name !== 'root' && !children.has(name) && gate !== null\n          && (parent === 'root' || children.has(parent))) {\n        children.set(name, { parent, gate, check: 'unknown' });\n        confirmed = false;\n      }\n    }\n    results.push({ status: treeStatus({ min_hard_gates: Math.max(1, scenario.policy.min_hard_gates) + floorDelta }, confirmed, root, children) });",
+      "find": "  const nodeNamed = (name) => (name === 'root' ? root : children.get(name));\n  const { isString } = vocabulary;\n  const results = [];\n\n  for (const { do: step } of scenario.steps) {\n    if (step.confirm) {\n      agree();\n    } else if (step.check) {\n      const node = nodeNamed(step.check.node);\n      if (node && vocabulary.CHECKS.includes(step.check.status)) node.check = step.check.status;\n    } else if (step.edit) {\n      const node = nodeNamed(step.edit.node);\n      const gate = gateCountsAs(step.edit.to);\n      if (node && gate !== null) node.gate = gate;\n    } else if (step.remove && isString(step.remove.child)) {\n      removeBranch(children, step.remove.child);\n    } else if (step.add) {\n      const gate = gateCountsAs(step.add.gate);\n      const parent = parentName(step.add);\n      const name = step.add.child;\n      if (isString(name) && name !== 'root' && !children.has(name) && gate !== null\n          && (parent === 'root' || children.has(parent))) {\n        children.set(name, { parent, gate, check: 'unknown' });\n      }\n    }\n    results.push({ status: treeStatus(scenario.policy, confirmed(), root, children) });\n",
+      "replace": "  let floorDelta = 0;\n  const nodeNamed = (name) => (name === 'root' ? root : children.get(name));\n  const { isString } = vocabulary;\n  const results = [];\n\n  for (const { do: step } of scenario.steps) {\n    if (step.confirm) {\n      agree();\n    } else if (step.check) {\n      const node = nodeNamed(step.check.node);\n      if (node && vocabulary.CHECKS.includes(step.check.status)) node.check = step.check.status;\n    } else if (step.edit) {\n      const node = nodeNamed(step.edit.node);\n      const gate = gateCountsAs(step.edit.to);\n      if (node && gate !== null) node.gate = gate;\n    } else if (step.remove && isString(step.remove.child)) {\n      if (children.has(step.remove.child)) {\n        floorDelta -= subtree(step.remove.child, childLinks(children))\n          .filter((name) => children.get(name).gate === 'hard').length;\n      }\n      removeBranch(children, step.remove.child);\n    } else if (step.add) {\n      const gate = gateCountsAs(step.add.gate);\n      const parent = parentName(step.add);\n      const name = step.add.child;\n      if (isString(name) && name !== 'root' && !children.has(name) && gate !== null\n          && (parent === 'root' || children.has(parent))) {\n        children.set(name, { parent, gate, check: 'unknown' });\n      }\n    }\n    results.push({ status: treeStatus({ min_hard_gates: Math.max(1, scenario.policy.min_hard_gates) + floorDelta }, confirmed(), root, children) });\n",
       "witness": "run_kit: tree/the_count_follows_every_change"
     },
     {
@@ -9388,6 +9516,22 @@
       "file": "status.js",
       "find": "if (deferred(criterion) || !noLookAtCode(criterion, state.obligations))",
       "replace": "if (deferred(criterion) || !Object.values(intent.criteria).every((each) => noLookAtCode(each, state.obligations)))"
+    },
+    {
+      "name": "status: an exception ends for good once another wording was agreed to",
+      "model_case": null,
+      "witness": "run_kit: status/an_exception_comes_back_with_its_wording",
+      "file": "status.js",
+      "find": "    if (!hadConfirmation) continue;\n",
+      "replace": "    if (!hadConfirmation || ledger.slice(index + 1).some(({ kind, body }) => kind === 'act' && body?.kind === CONFIRM\n      && body.result === 'agreed' && body.lineage?.intent === id && body.target !== baseline)) continue;\n"
+    },
+    {
+      "name": "status: an agreement from before an older exception settles it",
+      "model_case": null,
+      "witness": "run_kit: status/an_exception_for_an_earlier_wording_waits_for_one_more_agreement",
+      "file": "status.js",
+      "find": "const later = ledger.slice(index + 1).some(",
+      "replace": "const later = ledger.some("
     }
   ],
   "unit_defects": [

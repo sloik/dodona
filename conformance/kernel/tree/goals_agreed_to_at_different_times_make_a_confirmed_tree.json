@@ -1,0 +1,93 @@
+{
+  "kind": "tree",
+  "name": "goals_agreed_to_at_different_times_make_a_confirmed_tree",
+  "claim": "C34",
+  "covers": [
+    "tree/mutant_agreed_only_as_a_whole"
+  ],
+  "why": "The owner's agreement is to each goal of the tree, not to the tree as one piece. Here the root is soft as in the second agreement and the child is hard as in the first. The two were never agreed to together, and the tree is confirmed.",
+  "policy": {
+    "min_hard_gates": 1
+  },
+  "root": {
+    "gate": "hard"
+  },
+  "children": {
+    "k1": {
+      "gate": "hard"
+    }
+  },
+  "steps": [
+    {
+      "do": {
+        "check": {
+          "node": "root",
+          "status": "passed"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "check": {
+          "node": "k1",
+          "status": "passed"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "delivered"
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "node": "root",
+          "to": "soft"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "node": "k1",
+          "to": "soft"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "unguarded"
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "node": "k1",
+          "to": "hard"
+        }
+      },
+      "expect": {
+        "status": "delivered"
+      }
+    }
+  ]
+}

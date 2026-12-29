@@ -1,0 +1,88 @@
+{
+  "kind": "intent",
+  "name": "an_edit_is_held_against_what_is_written",
+  "claim": "C25",
+  "covers": [],
+  "why": "An exception changes the gate in force and not what the intent says. Setting the gate to what is written there changes nothing, and the exception goes on. Writing down what the exception allows is a change, and needs the owner's agreement.",
+  "policy": {
+    "exception_separation": "apart",
+    "min_hard_gates": 1
+  },
+  "criteria": {
+    "c1": {
+      "gate": "hard"
+    },
+    "c2": {
+      "gate": "hard"
+    }
+  },
+  "steps": [
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "open"
+      }
+    },
+    {
+      "do": {
+        "check": {
+          "criterion": "c2",
+          "status": "passed"
+        }
+      },
+      "expect": {
+        "status": "open"
+      }
+    },
+    {
+      "do": {
+        "amend": {
+          "criterion": "c1",
+          "to": "soft",
+          "by": "owner",
+          "claims": "apart",
+          "source": "attested"
+        }
+      },
+      "expect": {
+        "status": "fulfilled",
+        "amendment": {
+          "takes_effect": true,
+          "level": "apart"
+        }
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "criterion": "c1",
+          "to": "hard"
+        }
+      },
+      "expect": {
+        "status": "fulfilled"
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "criterion": "c1",
+          "to": "soft"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "fulfilled"
+      }
+    }
+  ]
+}

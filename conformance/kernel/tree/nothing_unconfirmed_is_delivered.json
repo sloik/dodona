@@ -5,7 +5,7 @@
   "covers": [
     "tree/mutant_unconfirmed_delivered"
   ],
-  "why": "A tree whose every hard gate passes is still a draft until the owner confirms it.",
+  "why": "A tree whose every hard gate passes is still a draft until the owner confirms it. An edit makes it a draft again, and undoing the edit brings back the tree that the owner agreed to.",
   "policy": {
     "min_hard_gates": 1
   },
@@ -67,7 +67,7 @@
         }
       },
       "expect": {
-        "status": "draft"
+        "status": "delivered"
       }
     },
     {

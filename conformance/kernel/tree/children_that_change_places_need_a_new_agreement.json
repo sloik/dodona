@@ -1,0 +1,135 @@
+{
+  "kind": "tree",
+  "name": "children_that_change_places_need_a_new_agreement",
+  "claim": "C34",
+  "covers": [],
+  "why": "What a goal says holds the names of its children, not only how many there are. Two grandchildren that change places leave every gate and every count as it was, and the tree is a draft until the owner agrees. Back in their old places they need no new agreement.",
+  "policy": {
+    "min_hard_gates": 1
+  },
+  "root": {
+    "gate": "hard"
+  },
+  "children": {
+    "a": {
+      "gate": "hard"
+    },
+    "b": {
+      "gate": "hard"
+    },
+    "g": {
+      "gate": "hard",
+      "parent": "a"
+    },
+    "h": {
+      "gate": "hard",
+      "parent": "b"
+    }
+  },
+  "steps": [
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "open"
+      }
+    },
+    {
+      "do": {
+        "remove": {
+          "child": "g"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "remove": {
+          "child": "h"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "add": {
+          "child": "g",
+          "gate": "hard",
+          "parent": "b"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "add": {
+          "child": "h",
+          "gate": "hard",
+          "parent": "a"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "open"
+      }
+    },
+    {
+      "do": {
+        "remove": {
+          "child": "g"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "remove": {
+          "child": "h"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "add": {
+          "child": "g",
+          "gate": "hard",
+          "parent": "a"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "add": {
+          "child": "h",
+          "gate": "hard",
+          "parent": "b"
+        }
+      },
+      "expect": {
+        "status": "open"
+      }
+    }
+  ]
+}

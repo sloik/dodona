@@ -53,7 +53,7 @@ function validate(scenario) {
   hardGateFloor(scenario.policy);
 }
 
-// Intent status. `criteria` maps a criterion to { gate, check }.
+// Intent status. `criteria` holds a { gate, check } for each criterion, with the gate that is in force.
 function intentStatus(policy, confirmed, criteria) {
   const minimum = hardGateFloor(policy);
   const all = Object.values(criteria);
@@ -73,36 +73,45 @@ function validAmend(step, known) {
   return known(step.criterion) && vocabulary.GATES.includes(step.to) && ['owner', 'worker'].includes(step.by) && claimsOk && sourceOk;
 }
 
+// What an intent says in these scenarios: the gate of each criterion as it is written.
+function wordingOf(criteria) {
+  return JSON.stringify(Object.values(criteria).map((criterion) => criterion.gate));
+}
+
 // Runs an intent scenario. Returns the list of results, one per step.
 function runScenario(scenario) {
   const criteria = {};
   // Criteria are named by the input: a criterion named `__proto__` is kept as one.
   for (const [name, details] of Object.entries(scenario.criteria)) put(criteria, name, { gate: details.gate, check: 'unknown' });
-  let confirmed = false;
+  // Each wording that the owner has agreed to, with the gates that exceptions have changed under it (decision 0107).
+  const agreed = new Map();
+  const known = (name) => vocabulary.isString(name) && Object.hasOwn(criteria, name);
   const results = [];
 
   for (const { do: step } of scenario.steps) {
     let amendment = null;
-    const known = (name) => vocabulary.isString(name) && Object.hasOwn(criteria, name);
     if (step.confirm) {
-      confirmed = true;
+      // Agreeing to the same wording again keeps the exceptions under it.
+      if (!agreed.has(wordingOf(criteria))) agreed.set(wordingOf(criteria), new Map());
     } else if (step.check && known(step.check.criterion) && vocabulary.CHECKS.includes(step.check.status)) {
       criteria[step.check.criterion].check = step.check.status;
     } else if (step.edit && known(step.edit.criterion) && vocabulary.GATES.includes(step.edit.to)) {
-      if (criteria[step.edit.criterion].gate !== step.edit.to) {
-        criteria[step.edit.criterion].gate = step.edit.to;
-        confirmed = false;
-      }
+      criteria[step.edit.criterion].gate = step.edit.to;
     } else if (step.amend && !validAmend(step.amend, known)) {
       // An exception on a criterion that does not exist, or with a value outside the table,
       // changes nothing and earns nothing.
       amendment = { takes_effect: false, level: 'self' };
     } else if (step.amend) {
+      // An exception is to a wording that the owner has agreed to. In a draft there is none.
       const judged = judgeAmendment(scenario.policy, step.amend);
-      if (judged.takes_effect) criteria[step.amend.criterion].gate = step.amend.to;
-      amendment = { takes_effect: judged.takes_effect, level: judged.level };
+      const under = agreed.get(wordingOf(criteria));
+      const takesEffect = judged.takes_effect && under !== undefined;
+      if (takesEffect) under.set(step.amend.criterion, step.amend.to);
+      amendment = { takes_effect: takesEffect, level: judged.level };
     }
-    const result = { status: intentStatus(scenario.policy, confirmed, criteria) };
+    const exceptions = agreed.get(wordingOf(criteria));
+    const inForce = Object.entries(criteria).map(([name, { gate, check }]) => ({ gate: exceptions?.get(name) ?? gate, check }));
+    const result = { status: intentStatus(scenario.policy, exceptions !== undefined, inForce) };
     if (amendment !== null) result.amendment = amendment;
     results.push(result);
   }

@@ -1,0 +1,100 @@
+{
+  "kind": "intent",
+  "name": "an_exception_ends_with_its_wording",
+  "claim": "C25",
+  "covers": [
+    "intent/mutant_amendment_outlives_its_wording"
+  ],
+  "why": "An exception counts under no other wording than the one it was granted for. Once the owner agrees to another one, the gate is again the one that is written, and it needs an exception of its own.",
+  "policy": {
+    "exception_separation": "apart",
+    "min_hard_gates": 1
+  },
+  "criteria": {
+    "c1": {
+      "gate": "hard"
+    },
+    "c2": {
+      "gate": "hard"
+    },
+    "c3": {
+      "gate": "soft"
+    }
+  },
+  "steps": [
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "open"
+      }
+    },
+    {
+      "do": {
+        "check": {
+          "criterion": "c2",
+          "status": "passed"
+        }
+      },
+      "expect": {
+        "status": "open"
+      }
+    },
+    {
+      "do": {
+        "amend": {
+          "criterion": "c1",
+          "to": "soft",
+          "by": "owner",
+          "claims": "apart",
+          "source": "attested"
+        }
+      },
+      "expect": {
+        "status": "fulfilled",
+        "amendment": {
+          "takes_effect": true,
+          "level": "apart"
+        }
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "criterion": "c3",
+          "to": "deferred"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "open"
+      }
+    },
+    {
+      "do": {
+        "amend": {
+          "criterion": "c1",
+          "to": "soft",
+          "by": "owner",
+          "claims": "apart",
+          "source": "attested"
+        }
+      },
+      "expect": {
+        "status": "delivered",
+        "amendment": {
+          "takes_effect": true,
+          "level": "apart"
+        }
+      }
+    }
+  ]
+}

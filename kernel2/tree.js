@@ -87,34 +87,39 @@ function treeStatus(policy, confirmed, root, children) {
 }
 
 function removeBranch(children, name) {
-  if (!children.has(name)) return false;
+  if (!children.has(name)) return;
   for (const node of subtree(name, childLinks(children))) children.delete(node);
-  return true;
+}
+
+// What each goal of the tree says: its name, its gate as it counts and the names of its children (decision 0107).
+function wordingsOf(root, children) {
+  const links = childLinks(children);
+  return [['root', root], ...children].map(([name, node]) => JSON.stringify([name, node.gate, (links.get(name) || []).sort()]));
 }
 
 function runScenario(scenario) {
   const root = { gate: gateCountsAs(scenario.root.gate), check: 'unknown' };
   const children = readChildren(scenario);
-  let confirmed = false;
+  // What the owner has agreed to: each goal by itself, for as long as it says the same.
+  const agreed = new Set();
+  const agree = () => wordingsOf(root, children).forEach((goal) => agreed.add(goal));
+  const confirmed = () => wordingsOf(root, children).every((goal) => agreed.has(goal));
   const nodeNamed = (name) => (name === 'root' ? root : children.get(name));
   const { isString } = vocabulary;
   const results = [];
 
   for (const { do: step } of scenario.steps) {
     if (step.confirm) {
-      confirmed = true;
+      agree();
     } else if (step.check) {
       const node = nodeNamed(step.check.node);
       if (node && vocabulary.CHECKS.includes(step.check.status)) node.check = step.check.status;
     } else if (step.edit) {
       const node = nodeNamed(step.edit.node);
       const gate = gateCountsAs(step.edit.to);
-      if (node && gate !== null && node.gate !== gate) {
-        node.gate = gate;
-        confirmed = false;
-      }
+      if (node && gate !== null) node.gate = gate;
     } else if (step.remove && isString(step.remove.child)) {
-      if (removeBranch(children, step.remove.child)) confirmed = false;
+      removeBranch(children, step.remove.child);
     } else if (step.add) {
       const gate = gateCountsAs(step.add.gate);
       const parent = parentName(step.add);
@@ -122,10 +127,9 @@ function runScenario(scenario) {
       if (isString(name) && name !== 'root' && !children.has(name) && gate !== null
           && (parent === 'root' || children.has(parent))) {
         children.set(name, { parent, gate, check: 'unknown' });
-        confirmed = false;
       }
     }
-    results.push({ status: treeStatus(scenario.policy, confirmed, root, children) });
+    results.push({ status: treeStatus(scenario.policy, confirmed(), root, children) });
   }
   return results;
 }

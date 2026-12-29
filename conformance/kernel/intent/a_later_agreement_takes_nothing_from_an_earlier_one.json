@@ -1,0 +1,83 @@
+{
+  "kind": "intent",
+  "name": "a_later_agreement_takes_nothing_from_an_earlier_one",
+  "claim": "C29",
+  "covers": [
+    "intent/mutant_last_agreement_only"
+  ],
+  "why": "Each agreement is to one wording and stands beside the others. So an intent that goes back to a wording the owner agreed to earlier needs no new agreement, and neither does one that goes forward again.",
+  "policy": {
+    "exception_separation": "apart",
+    "min_hard_gates": 1
+  },
+  "criteria": {
+    "c1": {
+      "gate": "hard"
+    },
+    "c2": {
+      "gate": "soft"
+    }
+  },
+  "steps": [
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "open"
+      }
+    },
+    {
+      "do": {
+        "check": {
+          "criterion": "c1",
+          "status": "passed"
+        }
+      },
+      "expect": {
+        "status": "fulfilled"
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "criterion": "c2",
+          "to": "deferred"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "delivered"
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "criterion": "c2",
+          "to": "soft"
+        }
+      },
+      "expect": {
+        "status": "fulfilled"
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "criterion": "c2",
+          "to": "deferred"
+        }
+      },
+      "expect": {
+        "status": "delivered"
+      }
+    }
+  ]
+}

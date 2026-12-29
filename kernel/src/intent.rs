@@ -54,6 +54,10 @@ impl Criterion {
         self.passing() && !self.below
     }
 }
+/// What an intent says in intent scenarios: the gate of each criterion as it is written, in the order of their names.
+fn wording(criteria: &BTreeMap<String, Criterion>) -> Vec<String> {
+    criteria.values().map(|c| c.gate.clone()).collect()
+}
 pub fn run(input: &Value) -> Result<Vec<Value>, String> {
     let mut criteria: BTreeMap<String, Criterion> = input
         .get("criteria")
@@ -64,13 +68,15 @@ pub fn run(input: &Value) -> Result<Vec<Value>, String> {
     let policy = input.get("policy");
     let floor = rank(policy.get("exception_separation").str());
     let min = hard_gate_floor(policy)?;
-    let mut confirmed = false;
+    // Each wording that the owner has agreed to, with the gates that exceptions have changed under it (decision 0107).
+    let mut agreed: BTreeMap<Vec<String>, BTreeMap<String, String>> = BTreeMap::new();
     let mut results = Vec::new();
     for step in input.get("steps").array() {
         let action = step.get("do");
         let mut amendment = None;
         if action.opt("confirm").is_some() {
-            confirmed = true
+            // Agreeing to the same wording again keeps the exceptions under it.
+            agreed.entry(wording(&criteria)).or_default();
         }
         // A step that names a criterion the intent does not have, or carries a
         // gate, status or level that does not exist, changes nothing.
@@ -82,18 +88,19 @@ pub fn run(input: &Value) -> Result<Vec<Value>, String> {
         }
         if let Some(a) = action.opt("edit") {
             if let (Some(c), Some(to)) = (named(&mut criteria, a), gate(a)) {
-                if c.gate != to {
-                    c.gate = to.into();
-                    confirmed = false;
-                }
+                c.gate = to.into();
             }
         }
         if let Some(a) = action.opt("amend") {
-            let (effective, level) = match (named(&mut criteria, a), gate(a)) {
-                (Some(c), Some(to)) => {
-                    let (effective, level) = judged(a, floor);
-                    if effective {
-                        c.gate = to.into();
+            let name = a.text("criterion").filter(|n| criteria.contains_key(*n));
+            let (effective, level) = match (name, gate(a)) {
+                (Some(name), Some(to)) => {
+                    let (allowed, level) = judged(a, floor);
+                    // An exception is to a wording that the owner has agreed to. In a draft there is none.
+                    let under = agreed.get_mut(&wording(&criteria)).filter(|_| allowed);
+                    let effective = under.is_some();
+                    if let Some(under) = under {
+                        under.insert(name.into(), to.into());
                     }
                     (effective, level)
                 }
@@ -104,7 +111,23 @@ pub fn run(input: &Value) -> Result<Vec<Value>, String> {
                 ("level", json::string(level)),
             ]));
         }
-        let status = status(confirmed, &criteria.values().collect::<Vec<_>>(), min);
+        let exceptions = agreed.get(&wording(&criteria));
+        let in_force: Vec<Criterion> = criteria
+            .iter()
+            .map(|(name, c)| Criterion {
+                gate: exceptions
+                    .and_then(|under| under.get(name))
+                    .unwrap_or(&c.gate)
+                    .clone(),
+                checks: c.checks.clone(),
+                below: false,
+            })
+            .collect();
+        let status = status(
+            exceptions.is_some(),
+            &in_force.iter().collect::<Vec<_>>(),
+            min,
+        );
         let mut result = vec![("status", json::string(status))];
         if let Some(a) = amendment {
             result.push(("amendment", a))

@@ -21,7 +21,7 @@
     "13": "temporal property violated",
     "other": "did not complete; counts as neither outcome"
   },
-  "bounds": "a root and one child, two criteria each, hard or soft; floors of one and two hard gates; at most six changes of shape or confirmations",
+  "bounds": "a root and one child, two criteria each, hard or soft, with every choice of gates at the start and one criterion of each whose gate is edited; floors of one and two hard gates; any number of edits, additions, removals and agreements",
   "cases": [
     {
       "config": "design.cfg",
@@ -83,6 +83,34 @@
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: editing a gate keeps the confirmation.",
+      "of": "ConfirmationMatches"
+    },
+    {
+      "config": "mutant_edit_ends_agreement.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect: an edit ends the agreement to the intent it changes, so undoing the edit does not make the tree confirmed again.",
+      "of": "ConfirmationMatches"
+    },
+    {
+      "config": "mutant_removal_ends_agreement.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect: removing the child ends the agreement to it, so the tree is a draft when the child comes back as it was.",
+      "of": "ConfirmationMatches"
+    },
+    {
+      "config": "mutant_last_agreement_only.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect: only what the owner agreed to last counts, so a tree that goes back to what was agreed to earlier is a draft.",
+      "of": "ConfirmationMatches"
+    },
+    {
+      "config": "mutant_agreed_only_as_a_whole.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect: the intents of a tree count as agreed to only if the owner agreed to all of them at the same time.",
       "of": "ConfirmationMatches"
     },
     {
