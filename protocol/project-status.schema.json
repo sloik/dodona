@@ -346,6 +346,20 @@
           "description": "Each effective criterion's evidence level, including any criterion amendment cap.",
           "additionalProperties": { "$ref": "common.schema.json#/$defs/assurance" }
         },
+        "no_code_checked": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "Each criterion with a check of a specification or a build and none that looked at code (decision 0099). A deferred criterion never stands here.",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["level", "declared"],
+            "additionalProperties": false,
+            "properties": {
+              "level": { "$ref": "common.schema.json#/$defs/assurance", "description": "What the criterion's checks reach. criterion_levels gives it only if declared is true, and none otherwise." },
+              "declared": { "type": "boolean", "description": "Whether the owner has confirmed that the criterion is about the specification itself." }
+            }
+          }
+        },
         "amended_criteria": {
           "type": "object",
           "minProperties": 1,
@@ -367,6 +381,13 @@
                 "description": "Scoped criteria only (decision 0048): the authored patterns for each project configuration.",
                 "minProperties": 1,
                 "additionalProperties": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+              },
+              "not_applicable": {
+                "type": "array",
+                "description": "The evidence links that the owner declared not applicable, as the confirmed baseline holds them.",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": { "$ref": "messages.schema.json#/$defs/evidence_link" }
               }
             },
             "dependentRequired": { "condition": ["limit_days"], "limit_days": ["condition"], "configuration": ["scopes"], "scopes": ["configuration"] },

@@ -22,6 +22,7 @@ from intents import Unreadable, read as read_intent  # noqa: E402
 from judge import judge  # noqa: E402
 from model_request import git, policy_at, policy_source  # noqa: E402
 from run_run_cases import status_part  # noqa: E402
+from trace_counts import shown_for_models  # noqa: E402
 
 
 # The checker's first line ends in `(Linux 6.8.0 aarch64, ...`: the system, its version and the architecture of the machine, in Java's words.
@@ -192,15 +193,23 @@ def require_trace_model_criterion(root: pathlib.Path, status: dict) -> None:
     _, criteria, _ = read_intent(root / "intents/0006-intent-to-delivery-is-traceable.md")
     criterion, = [item for item in criteria if item["id"] == "1"]
     expected = criterion.get("checks", [])
-    judged = status["judged"]["intents"]["0006"]["criteria"]["1"]["checked_by"]
-    if not expected or judged != expected:
+    judged = status["judged"]["intents"]["0006"]["criteria"]["1"]
+    if not expected or judged["checked_by"] != expected:
         raise ValueError("the native intent 0006 model criterion does not link every authored case")
+    # Decision 0099: what the report shows for it rests on this declaration and on the kind of each case.
+    if sorted(judged.get("not_applicable", [])) != sorted(criterion.get("not_applicable", [])):
+        raise ValueError("the native intent 0006 model criterion declares something else than its author wrote")
+    looked_at = status["judged"]["obligations"]
+    if any(looked_at.get(name, {}).get("preimage", {}).get("kind") != "specification" for name in expected):
+        raise ValueError("a linked intent 0006 model case does not say that it judged a specification")
     report = status["report"]
     obligations = report["obligations"]
     if any(obligations.get(name, {}).get("status") != "passed" for name in expected):
         raise ValueError("a linked intent 0006 model case has no current passing result")
-    if report["intents"]["0006"]["criterion_levels"]["1"] != "bounded":
-        raise ValueError("the intent 0006 model criterion did not earn bounded assurance")
+    shown = shown_for_models(report["intents"]["0006"], "1")
+    if shown is None or report["intents"]["0006"]["criterion_levels"]["1"] != shown:
+        raise ValueError("the intent 0006 model criterion did not earn bounded assurance for its models, or the report shows another level "
+                         "for it than the owner's confirmation gives it (decision 0099)")
 
 
 def verify(root: pathlib.Path, run: dict, status: dict, events: list, *,

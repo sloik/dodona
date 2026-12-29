@@ -15,7 +15,7 @@ What a `checked` status means here, and no more:
 
 - **Many of these properties still restate a rule.** A second review on 2026-11-18 found that most properties in seven rewritten models restated their own definitions ([log](../docs/reviews/2026-11-18-rewritten-models.md)). Issue 27 repaired six of them: each keeps a specification, stated over the history of events or every record, apart from a kernel working from what it stores, and adds planted defects for the direction a property did not check. Where the two sides still compute the same thing from equal values, the section says so under **What still restates the rule**; there `checked` means the rule is written down exactly and each planted defect listed is caught, not that the rule is right.
 - A bounded model check shows a property for the bounds in the configuration, not for all sizes. Each section states its bounds.
-- The models have one kernel, a ledger that keeps what it is given, and abstract hashes that never collide.
+- Apart from [the ledger's own](#modelled-in-ledgerledgerwritestla), the models have one kernel and a ledger that keeps what it is given. Their hashes are abstract and never collide.
 - Nothing here says anything about an implementation. That is a separate conformance obligation ([decision 0012](../decisions/0012-spec-to-code-conformance-is-an-explicit-seam.md)).
 
 ## Modelled in `kernel/EvidenceReuse.tla`
@@ -74,7 +74,7 @@ Every combination of three links, each with one of six levels or unreported, and
 | # | Claim | Decision | Property | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
 | C24 | The shown level of a criterion is the weakest of its evidence links. Native reports expose the level of each effective criterion, including the cap applied after an amendment. The model covers three links and no amendment; the native reports and the cap after an amendment are judged by kit scenarios, not by `WeakestLink` | [0019](../decisions/0019-assurance-is-stated-per-link.md) | `WeakestLink` | The links are averaged; the level is always the lowest; the middle link is skipped; the kernel's scale puts observed above sampled | **checked**, run 148 |
-| C31 | A link with nothing reported counts as none and never raises the level | [0019](../decisions/0019-assurance-is-stated-per-link.md) | `WeakestLink` | A link nobody reported is left out | **checked**, run 148 |
+| C31 | A link with nothing reported counts as none and never raises the level. In a native report that holds for the link from the specification to the code: a criterion with a check of a specification, and none that looked at code, shows `none` until its owner has confirmed that it isn't about code ([decision 0099](../decisions/0099-a-check-says-whether-it-judged-a-specification-or-code.md)). The model has no kind of check and no such declaration, so kit scenarios judge that part, not `WeakestLink` | [0019](../decisions/0019-assurance-is-stated-per-link.md) | `WeakestLink` | A link nobody reported is left out | **checked**, run 148 |
 | C19 | A check is reported as shown able to fail exactly when it has planted defects and every one was caught; with none planted it says so, and with one missed it says that | [data model](../MODEL.md#3-obligations) | `NonVacuitySound` | A planted defect that never ran counts as caught; a check with none planted is reported as shown; a check whose planted defect was missed is reported as having none | **checked**, run 148 |
 
 ## Modelled in `tree/IntentTree.tla`
@@ -149,7 +149,7 @@ Bounds: one obligation, which can or cannot be checked, fixed from the start; at
 
 | # | Claim | Decision | Check | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C37 | Both kernels give the model's own answer on every state the two dump models reach: the status of each obligation, and for an intent whether it is delivered or fulfilled and how each exception request is graded | [0025](../decisions/0025-the-first-seed-kernel.md) | `tools/check_states.py` over the model checker's list of states; recorded from a development machine, and repeated in CI on every change to main. The run binds what decides the comparison's outcome ([0058](../decisions/0058-c37-binds-what-decides-the-states-comparison.md)): the files the `states` path depends on, computed by `tools/check_repo.py`, and the ten listed defects, by content in a run's `listed_defects` or, as runs 142 to 147 do, by each kernel's whole `defects.json`. Whether each kernel still loads is not judged by that run: every pull request's CI runs both kernels through the kit, the status cases and their unit tests, so a module outside that set that throws at load time is caught on the pull request that adds it | Runs 142, 143, 144, 145, 146, 147, 150, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 171 and 172 planted ten listed defects one at a time, two in the evidence model and eight in the intent model, four of each kernel's ([kernel/dump-defects.json](kernel/dump-defects.json), [intent/dump-defects.json](intent/dump-defects.json)); each made between 404 and 34,064 states disagree, after the unchanged copy agreed on every state. The earlier five-defect run in the [review](../docs/reviews/2026-11-17-kit-and-seed.md) was never recorded and is not relied on | **checked**, run 172 |
+| C37 | Both kernels give the model's own answer on every state the two dump models reach: the status of each obligation, and for an intent whether it is delivered or fulfilled and how each exception request is graded | [0025](../decisions/0025-the-first-seed-kernel.md) | `tools/check_states.py` over the model checker's list of states; recorded from a development machine, and repeated in CI on every change to main. The run binds what decides the comparison's outcome ([0058](../decisions/0058-c37-binds-what-decides-the-states-comparison.md)): the files the `states` path depends on, computed by `tools/check_repo.py`, and the ten listed defects, by content in a run's `listed_defects` or, as runs 142 to 147 do, by each kernel's whole `defects.json`. Whether each kernel still loads is not judged by that run: every pull request's CI runs both kernels through the kit, the status cases and their unit tests, so a module outside that set that throws at load time is caught on the pull request that adds it | Runs 142, 143, 144, 145, 146, 147, 150, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 170, 171, 172, 173 and 174 planted ten listed defects one at a time, two in the evidence model and eight in the intent model, four of each kernel's ([kernel/dump-defects.json](kernel/dump-defects.json), [intent/dump-defects.json](intent/dump-defects.json)); each made between 404 and 34,064 states disagree, after the unchanged copy agreed on every state. The earlier five-defect run in the [review](../docs/reviews/2026-11-17-kit-and-seed.md) was never recorded and is not relied on | **checked**, run 174 |
 
 Earlier comparisons keep their original input bundles. The comparison ties the code to the models for all states within the bounds of the dump models, which are smaller than the main ones: for evidence, two obligations, one run in flight and at most three records; for intents, two criteria and one exception. It says nothing about what the models do not cover.
 
@@ -162,7 +162,6 @@ These claims are not checked by a model. The named tools exercise the available 
 | C7 | The same content has the same identity on every platform, and a path is accepted on all platforms or none | [0004](../decisions/0004-definition-identity-comes-from-the-language-provider.md), [0009](../decisions/0009-platform-order-and-portability-rules.md) | `tools/run_vectors.py`, `tools/run_path_vectors.py`, `tools/path_differential.py` | The vectors and random paths that were tried, on macOS, Linux and Windows. Not every content or path. Only the kernels that were judged. The [protected run at 526267c](https://github.com/sloik/dodona/actions/runs/47040792729) completed the vectors and random path comparisons on all three platforms. The intent 0004 hard count samples Linux and macOS vectors | sampled by the kit |
 | C13 | No malformed, late or out-of-order provider message leads to a pass | [0003](../decisions/0003-providers-are-separate-processes.md) | `tools/run_provider_cases.py`, `tools/run_check_cases.py` | Both kernels and the stage-0 reference hosts, against a provider and a checker that break one rule at a time, judged from what the provider and the executor record of what the host sent them, against what the contract says it must send; a host written to forge those records is not caught ([decision 0033](../decisions/0033-a-kernel-hosts-providers.md)). Late and out-of-order messages across several requests in flight are not covered, nor is a process that deliberately leaves the provider's process group or job | sampled by the kit |
 | C14 | Adding a platform to the lock changes no existing entry | [0008](../decisions/0008-reproducibility-levels.md) | `tools/check_repo.py` | The staged resolver extends a generated lock with a second platform. It refuses to drop or replace an old pin or change its upstream source, the entry version or the dependency closure. The predecessor and destination are preserved on refusal. The cases use staged fixture releases. | sampled by the kit |
-| C18 | A record no trusted kernel wrote is never reused; a torn ledger write never changes a status silently | [0015](../decisions/0015-ledger-integrity-and-record-trust.md) | `tools/run_ledger_cases.py`, `tools/run_kit.py` | A ledger damaged in each listed way, cut at every byte of its last entry, and written by two kernels at once; and status scenarios with records from another writer, another platform and a key that does not match. A crash in the middle of a write is imitated by cutting the file, not caused | sampled by the kit |
 | C20 | The conformance kit rejects kernels with known defects. Each kernel's manifest lists its own ([first](../kernel/defects.json), [second](../kernel2/defects.json)). Beside those, it lists unit-witnessed planted defects no kit case can judge, each caught by the unit test it names and counted separately, never in this claim's numbers. The earlier [serial inventories at `9225a1b`](#serial-planted-defect-inventories-at-9225a1b) had named catches for 275 in the first kernel and 319 in the second. | [0011](../decisions/0011-self-hosting-through-a-verified-seed.md) | `tools/kit_adequacy.py`, `kernel2/plant.js` | Earlier reports credited 216 and 244 catches respectively and could count judge crashes as catches. The later serial runs required a named judge rejection for every defect and reported zero unfinished cases. Coverage extends to defects listed by the authors and reviewers. | sampled by the kit |
 | C36 | A separation level is never shown without its weakest source, and a fact not covered by a valid attestation is treated as declared | [0024](../decisions/0024-separation-is-graded-not-enforced.md) | `tools/run_kit.py`, `tools/run_attest_check.py`, `tools/run_harness_check.py` | Kernels grading act records: check values written into the kit, others made at test time, and records a reference harness signs after really starting a checker. The key is a published fixture, and the reference harness reads it from a file the working agent could read too, so nothing real is vouched for | sampled by the kit |
 | C21 | Two independent kernels agree on real project states, and any disagreement is reported as a conflict | [0011](../decisions/0011-self-hosting-through-a-verified-seed.md) | `tools/kernel_differential.py`, `tools/run_kit.py` | Two kernels, in Rust and JavaScript, the second written without sight of the first, give the same full answers on every scenario and on reshuffled ones. Not on real project states at scale, and a disagreement is reported by the tool, not yet by a kernel as a conflict. Each kernel was written in a fresh context, without sight of the other, with one exception recorded in the README: while the hosts were reworked, the first kernel's author was shown a list quoting lines of the second kernel's host code; both authors are the same make of AI model as the kit's, which a project may or may not want | sampled by the kit |
@@ -230,6 +229,29 @@ The model follows one logical submission with a fixed request, one executor and 
 | # | Claim | Decision | Property or check | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
 | C12 | A run is not submitted twice and not lost across a kernel restart, within the bounds below: one submission, one restart, no confirmed loss, and an executor that keeps its key-to-handle association, so that it does not start a second run under one key | [0007](../decisions/0007-execution-backend-is-separate-from-the-verifier.md) | `AtMostOneStart`, `SameSubmission`, `PreparationSurvives`, `SavedHandleIsPolled` | Replay with a different key, lose the prepared submission, or resubmit instead of polling a saved handle. An executor assumption control starts twice under one key | **checked**, run 148 |
+
+## Modelled in `ledger/LedgerWrites.tla`
+
+Two kernels and a stranger append to one ledger file, as [the ledger's format](../protocol/ledger.md) describes it. Every part of an append is a step of its own: take the lock, read, cut torn bytes off, write a piece of the line, write the rest, flush, let go of the lock, answer. A kernel can die between any two steps, and a write or a flush can fail. The power can go at any moment. The disk then holds any state that the file has had since it was last flushed. The bounds are three appends in all, two deaths or power losses, and one failed write or flush.
+
+| # | Claim | Decision | Property | Planted defect that must fail | Status |
+|---|---|---|---|---|---|
+| C18 | A record no trusted kernel wrote is never reused; a torn ledger write never changes a status silently. An entry that a kernel has confirmed stays, and no crash, failed write or second writer makes a ledger that a reader has to refuse. A conditional append stands directly behind the entry that its caller named | [0015](../decisions/0015-ledger-integrity-and-record-trust.md) | `OnlyWholeAndOwn`, `CutOffIsSaid`, `ToldIsKept`, `NeverCorrupt`, `RefusedForAReason`, `GuardIsKept` | Count a stranger's entry, or one whose line isn't finished. Read past a torn ending without a word. Confirm an entry before it is flushed, or after its write failed. After a failed write cut one line too many off, or leave the piece. Append without the lock, from what was read before it was taken, or behind torn bytes. Ignore the entry that the caller named | **checked**, run 169 |
+
+What a caller was told, which lines a kernel wrote to their end and what went wrong are recorded beside the file. The properties compare what a reader makes of the file with that. **What still restates the rule:** `GuardIsKept` compares the two entries that the kernel compares itself. A stranger's entry never counts here because the stranger signs with a name of its own.
+
+**The claim rests on four assumptions.** A case for each breaks it, and the claim then fails:
+
+- Nobody removes the lock file of a kernel that still writes (`assumption_clear_a_live_lock`).
+- After a power loss the disk holds a beginning of what was written, never the end of a line without its middle (`assumption_disk_keeps_a_later_piece`).
+- Once the content of a new ledger is flushed, the disk also keeps its name (`assumption_disk_forgets_a_new_file`). No kernel here flushes the folder.
+- Nobody who may write the file signs with an accepted kernel's name (`assumption_stranger_takes_the_name`).
+
+**A limit that the model shows:** a reader doesn't take the lock. So it can count an entry that is written and not flushed yet, and a power loss can take that entry away again (`reach_seen_and_lost`). Its writer had not confirmed it.
+
+The model leaves out how long an append waits for the lock, the recoverable writer of [decision 0047](../decisions/0047-serialise-recoverable-ledger-writes.md), an append of several entries at once, a stranger leaving a partial line, and bytes that somebody changes in the middle of the file. The kit judges the last of these.
+
+**The kit samples the same claim on both kernels.** `tools/run_ledger_cases.py` damages a ledger in each listed way, cuts it at every byte of its last entry, lets two kernels write at once and lets an append wait while another entry is written. Status scenarios bring records from another writer, from another platform and with a key that does not match. A crash in the middle of a write is imitated by cutting the file, not caused. A unit test in each kernel gives an append a disk whose flush fails. [The coverage index](../conformance/kernel/index.json) names what stands for each planted defect of the model.
 
 ## Not yet modelled
 
@@ -1825,6 +1847,53 @@ Both unchanged kernels agreed with the model on every state of both models: 71,7
 
 It binds what decision 0058 computes: the 55 files the `states` path depends on, and the ten listed defects by content in `listed_defects`. Of those 55, these differ from run 167: `kernel/src/project_status.rs`, `kernel/src/status.rs`, `kernel2/project-run.js`, `kernel2/status.js`. The first kernel was built with the CI-pinned Rust 1.100.0, the second ran on Node v24.23.0, and the checker on Python 3.12.3. The record is in [`runs/run-168`](runs/run-168/every-state/complete.txt).
 
+### Run 169 — the ledger file through crashes, failed writes and power losses
+
+2026-12-28. One job on the shared Oracle queue, sent from the owner's development machine by `tools/check_models.py --batch --only ledger` through the stage-0 host from branch `argo/235-ledger-model`. It ran on aarch64, as the job measured and the checker's own output says. It completed and listed every case sent, and every case matched: 28 cases, all of them new. The design was searched to its end: 144,516 distinct states, 28 steps deep. Each of the eleven planted defects breaks one property. Four cases break an assumption, and the claim fails in each. Six reachability cases show that what the properties speak of does happen in the model, and each of them has a planted defect of its own. The model, this run and this record are Argo's (`self`).
+
+**`ledger`** (28 cases; job `6a7c908760f84e9a8e0871d164b29efd`; claim C18)
+
+| Case | Expected | Result | States generated / distinct |
+|---|---|---|---|
+| `design` | no-violation | no-violation | 531901 / 144516 |
+| `mutant_tell_before_flush` | violation | violation of ToldIsKept | 3753 / 1421 |
+| `mutant_tell_a_failure` | violation | violation of ToldIsKept | 3807 / 1451 |
+| `mutant_undo_too_much` | violation | violation of ToldIsKept | 113139 / 33087 |
+| `mutant_no_lock` | violation | violation of NeverCorrupt | 23749 / 8095 |
+| `mutant_read_before_lock` | violation | violation of NeverCorrupt | 2518 / 1024 |
+| `mutant_append_behind_torn` | violation | violation of NeverCorrupt | 25035 / 8621 |
+| `mutant_count_the_torn_entry` | violation | violation of OnlyWholeAndOwn | 211 / 140 |
+| `mutant_count_a_stranger` | violation | violation of OnlyWholeAndOwn | 7 / 7 |
+| `mutant_hide_the_torn_end` | violation | violation of CutOffIsSaid | 747 / 397 |
+| `mutant_leave_the_piece` | violation | violation of RefusedForAReason | 11996 / 4473 |
+| `mutant_ignore_the_guard` | violation | violation of GuardIsKept | 2336 / 984 |
+| `assumption_clear_a_live_lock` | violation | violation of NeverCorrupt | 5572 / 2203 |
+| `assumption_disk_keeps_a_later_piece` | violation | violation of NeverCorrupt | 752 / 400 |
+| `assumption_disk_forgets_a_new_file` | violation | violation of ToldIsKept | 13338 / 4268 |
+| `assumption_stranger_takes_the_name` | violation | violation of OnlyWholeAndOwn | 7 / 7 |
+| `reach_seen_and_lost` | violation | violation of NoSeenEntryLost | 6582 / 2309 |
+| `unreach_seen_and_lost_readers_wait_for_the_flush` | no-violation | no-violation | 1525742 / 410944 |
+| `reach_torn_end_healed` | violation | violation of NoTornEndHealed | 88065 / 26967 |
+| `unreach_torn_end_healed_never_heal` | no-violation | no-violation | 477054 / 128170 |
+| `reach_two_told` | violation | violation of NoTwoTold | 182567 / 52494 |
+| `unreach_two_told_tell_only_one` | no-violation | no-violation | 510579 / 138203 |
+| `reach_refusal_for_a_change` | violation | violation of NoRefusalForAChange | 301 / 192 |
+| `unreach_refusal_for_a_change_ignore_the_guard` | no-violation | no-violation | 714107 / 188800 |
+| `reach_line_lost_to_the_power` | violation | violation of NoLineLostToThePower | 1923 / 844 |
+| `unreach_line_lost_to_the_power_power_loss_keeps_all` | no-violation | no-violation | 359781 / 130778 |
+| `reach_guarded_append_after_a_failure` | violation | violation of NoGuardedAppendAfterAFailure | 150106 / 44028 |
+| `unreach_guarded_append_after_a_failure_give_up_after_a_failure` | no-violation | no-violation | 385740 / 108698 |
+
+### Run 170 — every retained state again, after a test was added beside the first kernel's ledger code
+
+2026-12-28. The same comparison as runs 142 to 168, on the same retained dumps (Model checks run 49077509117; member digests verified against run 168's provenance), rerun by Argo (`self`). The first kernel gained one test for [issue 235](https://github.com/sloik/dodona/issues/235): an entry that was written before the lock was held stays, and the new one follows it. The test stands in the same file as the ledger's code, and this measurement binds whole files. No other line of a bound file changed, so this run only shows that the record matches the files as they are now.
+
+Both unchanged kernels agreed with the model on every state of both models: 71,744 in the evidence model and 78,894 in the intent model, with 0 differences. All ten listed planted defects were caught, by this many differing states:
+- **first kernel:** 15,104, 11,349, 404, 34,020 and 4,860;
+- **second kernel:** 34,064, 11,349, 404, 34,020 and 4,860.
+
+It binds what decision 0058 computes: the 55 files the `states` path depends on, and the ten listed defects by content in `listed_defects`. Of those 55, only `kernel/src/ledger.rs` differs from run 168. The first kernel was built with the CI-pinned Rust 1.100.0, the second ran on Node v24.23.0, and the checker on Python 3.12.3. The record is in [`runs/run-170`](runs/run-170/every-state/complete.txt).
+
 ### Run 171 — every retained state again, so that the run's own list names every file it binds
 
 2026-12-28. The same comparison as runs 142 to 168, on the same retained dumps (Model checks run 49077509117; member digests verified against run 168's provenance), rerun by Argo (`self`). No file that it binds has changed since run 168.
@@ -1848,3 +1917,27 @@ Both unchanged kernels agreed with the model on every state of both models: 71,7
 - **second kernel:** 34,064, 11,349, 404, 34,020 and 4,860.
 
 It binds what decision 0058 computes: the 56 files the `states` path depends on, and the ten listed defects by content in `listed_defects`. Of those 56, these differ from run 171: `kernel/src/host.rs`, `kernel/src/main.rs`, `kernel/src/project_status.rs`, `kernel/src/project_status/resumable_executor.rs`, `kernel2/check.js`, `kernel2/host-rules.js`, `kernel2/project-status.js`. New among them: `kernel/src/fields.rs`. The first kernel was built with the CI-pinned Rust 1.100.0, the second ran on Node v24.23.0, and the checker on Python 3.12.3. The record is in [`runs/run-172`](runs/run-172/every-state/complete.txt).
+
+### Run 173 — every retained state again, after decision 0104
+
+2026-12-28. The same comparison as runs 142 to 172, on the same retained dumps (Model checks run 49077509117; member digests verified against run 172's provenance), rerun by Argo (`self`) after both kernels gained [decision 0104](../decisions/0104-a-confirmation-covers-what-each-check-is-and-not-only-its-name.md): a confirmation covers what each check is, and not only its name. The first kernel's ledger has one more test, for claim C18.
+
+In the models, a confirmation covers a goal's gates, and no check is planted in another one. So none of the changes is used here and this run does not judge them; the kit's cases and the planted defects do. It shows that what the models describe is still decided as before.
+
+Both unchanged kernels agreed with the model on every state of both models: 71,744 in the evidence model and 78,894 in the intent model, with 0 differences. All ten listed planted defects were caught, by this many differing states:
+- **first kernel:** 15,104, 11,349, 404, 34,020 and 4,860;
+- **second kernel:** 34,064, 11,349, 404, 34,020 and 4,860.
+
+It binds what decision 0058 computes: the 56 files the `states` path depends on, and the ten listed defects by content in `listed_defects`. Of those 56, these differ from run 172: `kernel/src/ledger.rs`, `kernel/src/status.rs`, `kernel2/status.js`. The first kernel was built with the CI-pinned Rust 1.100.0, the second ran on Node v24.23.0, and the checker on Python 3.12.3. The record is in [`runs/run-173`](runs/run-173/every-state/complete.txt).
+
+### Run 174 — every retained state again, after decision 0099
+
+2026-12-28. The same comparison as runs 142 to 173, on the same retained dumps (Model checks run 49077509117; member digests verified against run 173's provenance), rerun by Argo (`self`) after both kernels gained [decision 0099](../decisions/0099-a-check-says-whether-it-judged-a-specification-or-code.md): a check says whether it judged a specification or code, and a model alone gives the code no level.
+
+In the models, a check has no kind and a criterion no declaration, and this comparison looks at no criterion's level. So none of the changes is used here and this run does not judge them; the kit's cases and the planted defects do. It shows that what the models describe is still decided as before.
+
+Both unchanged kernels agreed with the model on every state of both models: 71,744 in the evidence model and 78,894 in the intent model, with 0 differences. All ten listed planted defects were caught, by this many differing states:
+- **first kernel:** 15,104, 11,349, 404, 34,020 and 4,860;
+- **second kernel:** 34,064, 11,349, 404, 34,020 and 4,860.
+
+It binds what decision 0058 computes: the 56 files the `states` path depends on, and the ten listed defects by content in `listed_defects`. Of those 56, these differ from run 173: `kernel/src/project_status.rs`, `kernel/src/status.rs`, `kernel2/project-run.js`, `kernel2/project-status.js`, `kernel2/status.js`, `kernel2/vocabulary.js`. The first kernel was built with the CI-pinned Rust 1.100.0, the second ran on Node v24.23.0, and the checker on Python 3.12.3. The record is in [`runs/run-174`](runs/run-174/every-state/complete.txt).

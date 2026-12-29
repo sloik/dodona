@@ -446,17 +446,23 @@ def planned_samples(report: dict) -> dict:
     return planned
 
 
+def checking_session(name: str):
+    """The session that checks this obligation: its binding's, kept open since step 5, if the provider offers `obligation.check` and
+    a check takes an obligation of this kind (decision 0099 rule 7). Otherwise None."""
+    enumerated = ps.ENUMERATED[name]
+    session = ps.KEEP_OPEN.get(enumerated["binding"]["name"])
+    if session is None or enumerated["item"]["kind"] not in ps.CHECKED_KINDS:
+        return None
+    offered = {c.get("capability") for c in session.manifest.get("capabilities", []) if isinstance(c, dict)}
+    return session if "obligation.check" in offered else None
+
+
 def book_samples(asked: dict, root: pathlib.Path, plan: list[str], samples: dict, writer: str) -> dict:
     if not samples:
         return {}
     assignments, records = {}, []
     for name in plan:
-        if name not in samples:
-            continue
-        binding = ps.ENUMERATED[name]["binding"]
-        session = ps.KEEP_OPEN.get(binding["name"])
-        if session is None or not any(capability.get("capability") == "obligation.check"
-                                      for capability in session.manifest.get("capabilities", [])):
+        if name not in samples or checking_session(name) is None:
             continue
         body = dict(samples[name], writer=writer)
         identity = canonical.identity(body)
@@ -531,10 +537,8 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
             finals.pop(name, None)
             receipts[name], words[name] = [], []
             binding = ps.ENUMERATED[name]["binding"]
-            sess = ps.KEEP_OPEN.get(binding["name"])
-            offered = {c.get("capability") for c in sess.manifest.get("capabilities", []) if isinstance(c, dict)} if sess else set()
-            if sess is None or "obligation.check" not in offered:
-                finals[name] = {"refused": "check-not-offered"}  # the binding or its provider does not check
+            if (sess := checking_session(name)) is None:
+                finals[name] = {"refused": "check-not-offered"}  # the binding or its provider does not check, or nobody checks this kind
                 continue
             item = {k: v for k, v in ps.ENUMERATED[name]["item"].items() if k != "inputs"}
             gen = host.check_steps(sess, dict(item, binding=binding["name"]), ps.ENUMERATED[name]["inputs"],

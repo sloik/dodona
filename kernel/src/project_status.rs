@@ -1500,7 +1500,7 @@ fn offers_check(manifest: &Value) -> bool {
 fn obligation_shaped(o: &Value) -> bool {
     is_object(Some(o))
         && named(o, "name")
-        && o.text("kind").is_some()
+        && o.text("kind").is_some_and(|kind| status::KINDS.contains(&kind))
         && strings(o.opt("specified_by")).is_some()
         && o.opt("targets").is_none_or(|t| strings(Some(t)).is_some())
         && o.text("expect").is_some()
@@ -1741,7 +1741,7 @@ fn obligations(
                     "obligation",
                     json::string(&canonical::identity(&json::object(question))),
                 ),
-                ("kind", json::string("check")),
+                ("kind", o.get("kind").clone()),
                 (
                     "inputs",
                     json::object(vec![
@@ -1841,6 +1841,18 @@ fn obligations(
         }
         settled.append(&mut walk);
     }
+    // A planted defect is about the same thing as the check it is planted in. Nobody knows what one is about that its
+    // provider rejects (decision 0099).
+    let kinds: BTreeMap<&str, &str> =
+        out.found.iter().filter_map(|(name, o)| Some((name.as_str(), o.get("preimage").text("kind")?))).collect();
+    for (name, _) in &out.found {
+        let kind = kinds[name.as_str()];
+        let Some((of, its)) = planted.get(name.as_str()).and_then(|of| Some((of, *kinds.get(of)?))) else { continue };
+        if its != kind {
+            let why = format!("{name} is of the kind `{kind}`, and {of}, in which it is planted, is of the kind `{its}`");
+            return stop("bad-answer", why);
+        }
+    }
     out.listed
         .sort_by(|a, b| order(&a.0, &b.0).then_with(|| order(&a.1, &b.1)));
     out.not_checkable = sort_set(std::mem::take(&mut out.not_checkable));
@@ -1873,6 +1885,12 @@ fn varying_links(links: &[Value]) -> Option<Vec<(String, Value)>> {
         ]))
     }).collect())
 }
+/// The links that a criterion declares not applicable (decision 0099): at least one, each of them known and there once.
+fn is_declaration(links: &Value) -> bool {
+    let known = |links: &[String]| links.iter().all(|link| status::LINKS.contains(&link.as_str()));
+    let once = |links: &[String]| (1..links.len()).all(|k| !links[..k].contains(&links[k]));
+    strings(Some(links)).is_some_and(|links| !links.is_empty() && known(&links) && once(&links))
+}
 fn criterion_shaped(c: &Value) -> bool {
     is_object(Some(c))
         && named(c, "id")
@@ -1880,7 +1898,7 @@ fn criterion_shaped(c: &Value) -> bool {
         && c.text("gate").is_some()
         && list(c.opt("links")).is_some_and(|links| varying_links(links).is_some())
         && scoped_links_shaped(c)
-        && matches!(c.opt("not_applicable"), None | Some(Value::Array(_)))
+        && c.opt("not_applicable").is_none_or(is_declaration)
 }
 /// Decision 0048: a scoped criterion maps project names to distinct patterns, and each of its links names the
 /// authored patterns it matched, all from those scopes. A criterion without scopes carries no link patterns.
@@ -2082,8 +2100,6 @@ struct Intents {
     /// id -> the intent as status scenarios take it, sorted by id.
     judged: Vec<(String, Value)>,
     touches: BTreeMap<String, Vec<String>>,
-    /// A criterion declares what no status rule reads.
-    unread: bool,
     /// A scoped criterion has no scope for this project, or a pattern of its scope matches nothing (decision 0048).
     unknown_scope: bool,
     unresolved_scope: bool,
@@ -2214,12 +2230,6 @@ fn intents(
         answers.extend(items.iter().cloned());
         authored.extend(amendments.iter().cloned());
     }
-    let criteria = |i: &Value| i.get("criteria").array().to_vec();
-    let unread = answers.iter().flat_map(criteria).any(|c| {
-        c.opt("not_applicable").is_some()
-            || (c.text("gate") != Some("deferred")
-                && (c.opt("condition").is_some() || c.opt("limit_days").is_some()))
-    });
     // Over the intents of every binding, each rule over every intent before the next.
     for i in &answers {
         let ids: Vec<&str> = i
@@ -2336,7 +2346,7 @@ fn intents(
                         fields.push(("varying", sorted_object(varying)));
                     }
                     // Issue 249: carried into the baseline the owner confirms, each distinct
-                    // member once, sorted by its canonical text. Its doubt stays: no rule honours it.
+                    // member once, sorted by its canonical text. Decision 0099 says what one of them changes.
                     if let Some(Value::Array(declared)) = c.opt("not_applicable") {
                         fields.push(("not_applicable", canonical_set(declared)));
                     }
@@ -2370,7 +2380,6 @@ fn intents(
     Ok(Intents {
         judged,
         touches,
-        unread,
         unknown_scope: unknown_scope.get(),
         unresolved_scope: unresolved_scope.get(),
         unmatched: unmatched.get(),
@@ -2978,6 +2987,26 @@ fn clock_unresolved(report: &Value) -> bool {
     })
 }
 
+/// Whether a criterion declares what no status rule reads: a schedule although its gate isn't deferred, or links that don't
+/// apply. The rules read one such declaration: the link to the code alone, on a criterion that the report names because
+/// nobody looked at code for it (decision 0099 rule 8).
+fn declares_unread(criterion: &Value, named: bool) -> bool {
+    let scheduled = criterion.opt("condition").is_some() || criterion.opt("limit_days").is_some();
+    if scheduled && criterion.text("gate") != Some("deferred") {
+        return true;
+    }
+    criterion.opt("not_applicable").is_some_and(|links| !(named && links.array().iter().all(status::is_code_link)))
+}
+
+fn any_unread(intents: &[(String, Value)], report: &Value) -> bool {
+    intents.iter().any(|(id, intent)| {
+        let named = report.opt("intents").and_then(|all| all.opt(id)?.opt("no_code_checked"));
+        intent.get("criteria").object().iter().any(|(name, criterion)| {
+            declares_unread(criterion, named.is_some_and(|criteria| criteria.opt(name).is_some()))
+        })
+    })
+}
+
 /// Step 11 and the answer, from what steps 2 to 10 read and judged. The run
 /// command's report (its step 14) is made here too, from a snapshot judged
 /// again after the ledgers are read again.
@@ -3013,7 +3042,7 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
             matches!(report.get("project").opt("varying_unresolved"), Some(Value::Bool(true))),
             "runs that must agree are not complete",
         ),
-        (intents.unread, "a criterion declares what no status rule reads"),
+        (any_unread(&intents.judged, &report), "a criterion declares what no status rule reads"),
         (not_compared(input), "the policy was not compared with the reference it names"),
         (
             !not_compared(input) && change_uncounted(input, &read.entries),
@@ -3615,10 +3644,12 @@ mod run_input {
     ];
 
     /// Whether a check can be asked of its binding's session at all: there is
-    /// one (the binding lists `obligation.check`) and its manifest offers the
-    /// check. Otherwise the obligation is counted as `refused`, and nothing is sent.
-    pub(super) fn can_check(offers_check: Option<bool>) -> bool {
-        offers_check == Some(true)
+    /// one (the binding lists `obligation.check`), its manifest offers the
+    /// check, and the obligation is of a kind that is put to one (decision 0099
+    /// rule 7). Otherwise the obligation is counted as `refused`, and nothing is sent.
+    pub(super) fn can_check(offers_check: Option<bool>, check: &Checkable) -> bool {
+        let kind = check.obligation.text("kind");
+        offers_check == Some(true) && kind.is_some_and(|kind| crate::status::CHECKED_KINDS.contains(&kind))
     }
 
     /// One check under way: what the host rules judge it against, and its runs.
@@ -3952,7 +3983,7 @@ mod run_input {
             let lane = lanes.iter().position(|l| &l.binding == binding);
             let checkable = checks.iter().find(|c| &c.binding == binding && &c.name == name);
             let (l, c) = match (lane, checkable) {
-                (Some(l), Some(c)) if can_check(Some(lanes[l].offers_check)) => (l, c),
+                (Some(l), Some(c)) if can_check(Some(lanes[l].offers_check), c) => (l, c),
                 _ => {
                     ended[i] = Some((Ended::Refused("check-not-offered"), 0));
                     continue;
@@ -4580,9 +4611,8 @@ mod run_input {
         let mut bookings = Vec::new();
         for (binding, name) in &plan.to_check {
             let Some((target, slot)) = plan.samples.get(name) else { continue };
-            if !checks.iter().any(|check| &check.binding == binding && &check.name == name)
-                || !lanes.iter().any(|lane| &lane.binding == binding && can_check(Some(lane.offers_check)))
-            {
+            let takes = |check: &Checkable| lanes.iter().any(|lane| &lane.binding == binding && can_check(Some(lane.offers_check), check));
+            if !checks.iter().any(|check| &check.binding == binding && &check.name == name && takes(check)) {
                 continue;
             }
             let body = json::object(vec![
@@ -5769,7 +5799,7 @@ mod run_input {
                 binding: binding.to_owned(),
                 name: name.to_owned(),
                 obligation: v(&format!(
-                    r#"{{"binding":"{binding}","name":"{name}","kind":"k","specified_by":["a.txt"],"targets":[],"expect":"holds","config":{{}}}}"#
+                    r#"{{"binding":"{binding}","name":"{name}","kind":"check","specified_by":["a.txt"],"targets":[],"expect":"holds","config":{{}}}}"#
                 )),
                 inputs: Files::new(vec![("a.txt".to_owned(), A.to_owned())]),
                 tools: v(&format!(r#"[{{"name":"checker","version":"2.1","digest":"{C}"}}]"#)),
@@ -5966,9 +5996,18 @@ mod run_input {
         fn only_an_offered_check_is_asked() {
             // A binding that lists only enumeration has no kept session; a
             // manifest that does not offer the check gets none sent.
-            assert!(can_check(Some(true)));
-            assert!(!can_check(Some(false)));
-            assert!(!can_check(None));
+            let of_kind = |kind: &str| {
+                let mut check = checkable("a", "o1");
+                *check.obligation.opt_mut("kind").unwrap() = json::string(kind);
+                check
+            };
+            assert!(can_check(Some(true), &of_kind("check")));
+            assert!(!can_check(Some(false), &of_kind("check")));
+            assert!(!can_check(None, &of_kind("check")));
+            // Of the other kinds only a specification is put to a check (decision 0099).
+            assert!(can_check(Some(true), &of_kind("specification")));
+            assert!(!can_check(Some(true), &of_kind("build")));
+            assert!(!can_check(Some(true), &of_kind("conformance")));
         }
 
         // The scheduler, with a scripted executor: no process is started.
@@ -6665,7 +6704,6 @@ mod run_input {
                 intents: Intents {
                     judged: vec![],
                     touches: BTreeMap::new(),
-                    unread: false,
                     unknown_scope: false,
                     unresolved_scope: false,
                     unmatched: false,
@@ -7002,7 +7040,7 @@ mod run_input {
         fn obligation() -> Value {
             json::object(vec![
                 ("name", json::string("o1")),
-                ("kind", json::string("model")),
+                ("kind", json::string("specification")),
                 ("specified_by", Value::Array(vec![json::string("spec/a.tla")])),
                 ("targets", Value::Array(vec![])),
                 ("expect", json::string("violated")),

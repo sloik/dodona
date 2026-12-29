@@ -13,7 +13,7 @@ const { isObject } = require('./wire');
 const { compareUnits } = require('./canonical');
 const { identityOf } = require('./identity');
 const rules = require('./host-rules');
-const { isReason, isolationRank, weakestIsolation } = require('./vocabulary');
+const { isReason, isolationRank, weakestIsolation, CHECKED_KINDS } = require('./vocabulary');
 const {
   answerProblem, shapeProblem, runKey, isRegularFile, fileIdentity, namedFiles, reportEnding, openOutputReader, readReport, firstLineReader,
 } = require('./check');
@@ -409,12 +409,20 @@ async function exchange(check, body) {
   return { outcome: 'next', number, run_key: runKey(check.key, number, reply.next), run: reply.next };
 }
 
-// Starts the check of one planned obligation on its binding's kept session. A binding
-// with no kept session (it does not list obligation.check), or whose manifest does not
-// offer obligation.check, is refused, and nothing is sent.
+// The kept session of a planned obligation's binding, or null where its check can't be put to it: the binding doesn't list
+// obligation.check, its manifest doesn't offer it, or the obligation is of a kind that nobody puts to a check yet (decision
+// 0099 rule 7).
+function takingSession(sessions, { binding, name }) {
+  const session = sessions.find((each) => each.binding.name === binding && each.offers_check);
+  const kind = session?.obligations.find((item) => item.name === name)?.kind;
+  return session === undefined || (kind !== undefined && !CHECKED_KINDS.includes(kind)) ? null : session;
+}
+
+// Starts the check of one planned obligation on its binding's kept session. Where no
+// session takes it, it is refused, and nothing is sent.
 async function startCheck(sessions, planned, root, retry) {
-  const session = sessions.find((each) => each.binding.name === planned.binding);
-  if (session === undefined || !session.offers_check) return { check: null, step: { outcome: 'refused', reason: 'check-not-offered' } };
+  const session = takingSession(sessions, planned);
+  if (session === null) return { check: null, step: { outcome: 'refused', reason: 'check-not-offered' } };
   const body = startBody(session, planned.name);
   if (retry && !stillTheSame(root, body.inputs)) return null;
   const check = {
@@ -731,9 +739,10 @@ async function bookSamples(asked, sessions, plan, options) {
   const problem = ledgerProblem(asked.root, asked.ledger, asked.owner_ledger);
   if (problem !== null) throw new Stop('ledger-not-written', problem);
   const bookings = [];
-  for (const { binding, name } of plan.check) {
+  for (const planned of plan.check) {
+    const { name } = planned;
     const sample = plan.samples.get(name);
-    if (!sample || !sessions.some((session) => session.binding.name === binding && session.offers_check)) continue;
+    if (!sample || takingSession(sessions, planned) === null) continue;
     const body = { ...sample, writer: asked.site.writer };
     const identity = identityOf(body);
     assignments.set(name, identity);

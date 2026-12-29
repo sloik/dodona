@@ -114,6 +114,8 @@ def index(body: dict) -> dict:
                 criterion["unmatched"] = [p for p in sorted(set(item.get("checks", []))) if not any(fnmatch.fnmatchcase(name, p) for name in matches)]
             if item["gate"] == "deferred":  # the reader requires both on a deferred criterion
                 criterion["condition"], criterion["limit_days"] = item["condition"], item["limit_days"]
+            if "not_applicable" in item:
+                criterion["not_applicable"] = item["not_applicable"]
             criteria.append(criterion)
         intent = {"name": ident, "file": path, "statement": fields.get("title", ""), "text": text,
                   "owner": {"id": fields.get("owner", "")}, "criteria": criteria, "children": [], "touches": fields.get("touches", [])}

@@ -1595,7 +1595,15 @@ test('batch append: a write or flush that fails leaves the ledger as it was, its
     ['a failure after a torn ending was cut', { writeSync: () => { throw new Error('ENOSPC'); } }, true],
   ]) {
     heldLedger(({ ledger, whole }) => {
-      const got = ledgerFile.appendAll(ledger, TWO, 1000, { io: ioWith(changes) });
+      const io = ioWith(changes);
+      const done = [];
+      const watched = {
+        ...io,
+        ftruncateSync: (descriptor, length) => { io.ftruncateSync(descriptor, length); done.push('cut'); },
+        fsyncSync: (descriptor) => { io.fsyncSync(descriptor); done.push('flushed'); },
+      };
+      const got = ledgerFile.appendAll(ledger, TWO, 1000, { io: watched });
+      assert.deepEqual(done.slice(-2), ['cut', 'flushed'], `${why}: the cut is on the disk too`);
       assert.equal(got.refused, 'not-written', why);
       assert.equal(got.rolled_back, true, why);
       assert.deepEqual(fs.readFileSync(ledger), whole, `${why}: only the whole entry it held`);
@@ -1635,6 +1643,18 @@ test('batch append: the target is judged again once the lock is held, before the
     assert.equal(lockHeld, true);
     assert.deepEqual(fs.readFileSync(ledger), whole);
     assert.equal(fs.existsSync(`${ledger}.lock`), false);
+  });
+});
+
+test('batch append: an entry written before the lock was held stays, and is followed', () => {
+  heldLedger(({ ledger, first }) => {
+    const other = require('./ledger').encodeEntry({ previous: first, kind: 'note', body: { n: 'other' } });
+    // `check` is asked as soon as the lock is held. A kernel that had read the ledger before that would write over this entry.
+    const got = ledgerFile.appendAll(ledger, TWO, 1000, { check: () => { fs.appendFileSync(ledger, other.line); return null; } });
+    assert.equal(got.appended.length, 2);
+    const { entries, torn } = ledgerFile.read({ ledger });
+    assert.deepEqual(entries.map((entry) => entry.body), [{ n: 0 }, { n: 'other' }, { n: 1 }, { n: 2 }]);
+    assert.deepEqual([entries[2].previous, torn], [other.identity, false]);
   });
 });
 

@@ -18,6 +18,8 @@ function sortedCopy(list) {
 
 const SCHEDULE_FIELDS = ['condition', 'limit_days'];
 const SCOPE_FIELDS = ['configuration', 'scopes'];
+// In a check's name: what stands before the last one is the check that it is planted in (decision 0104 rule 2).
+const DEFECT_MARK = '::defect:';
 
 function hasSchedule(criterion) {
   return SCHEDULE_FIELDS.some((key) => Object.hasOwn(criterion, key));
@@ -105,7 +107,7 @@ function criterionView(criterion, gate = criterion.gate) {
     if (Object.hasOwn(criterion, key)) fields[key] = criterion[key];
   }
   // Issue 249: the evidence links the owner declares not applicable are part of what the
-  // owner confirms, exactly as the scenario gives them. No status rule honours them yet.
+  // owner confirms, exactly as the scenario gives them. Decision 0099 says what one of them changes.
   if (Object.hasOwn(criterion, 'not_applicable')) fields.not_applicable = criterion.not_applicable;
   return fields;
 }
@@ -118,13 +120,57 @@ function sampleDeclaration(plan) {
   return validDeclaration(plan) ? plan : null;
 }
 
+// The check that a name says its own is planted in, or null where it says that it is no planted defect.
+function toldByName(name) {
+  const at = name.lastIndexOf(DEFECT_MARK);
+  return at < 0 ? null : name.slice(0, at);
+}
+
+// The kind that a check's preimage gives, or null where it gives none that is text.
+function kindOf(obligation) {
+  const kind = isObject(obligation.preimage) ? obligation.preimage.kind : null;
+  return typeof kind === 'string' ? kind : null;
+}
+
+// What these checks are, and the ones that they are planted in, wherever their names don't say it. `defects` gives for each
+// the check it is planted in, or null for no planted defect (decision 0104). `kinds` gives the kind of each that isn't
+// `check` (decision 0099). Of a check that the project doesn't have they say nothing. A field that would be empty is left
+// out, so a goal with nothing but checks of code that are what their names say keeps the baseline it had before.
+function checksUnsaid(names, obligations) {
+  const defects = {};
+  const kinds = {};
+  const seen = new Set();
+  const left = [...names];
+  while (left.length > 0) {
+    const name = left.pop();
+    if (seen.has(name) || !Object.hasOwn(obligations, name)) continue;
+    seen.add(name);
+    const of = typeof obligations[name].defect_of === 'string' ? obligations[name].defect_of : null;
+    if (of !== toldByName(name)) put(defects, name, of);
+    const kind = kindOf(obligations[name]);
+    if (kind !== 'check') put(kinds, name, kind);
+    if (of !== null) left.push(of);
+  }
+  return { ...(Object.keys(defects).length > 0 ? { defects } : {}), ...(Object.keys(kinds).length > 0 ? { kinds } : {}) };
+}
+
 // The baseline of an intent: the identity of everything that sets its bar.
-function baselineOf(intent) {
+function baselineOf(intent, obligations) {
   const criteria = {};
   for (const [name, criterion] of Object.entries(intent.criteria)) {
     put(criteria, name, criterionView(criterion));
   }
-  return identityOf({ owner: intent.owner, words: typeof intent.words === 'string' ? intent.words : '', children: sortedCopy(intent.children), criteria });
+  const checks = Object.values(intent.criteria).flatMap((criterion) => criterion.checked_by);
+  return identityOf({ owner: intent.owner, words: typeof intent.words === 'string' ? intent.words : '', children: sortedCopy(intent.children), criteria,
+    ...checksUnsaid(checks, obligations) });
+}
+
+// Decision 0099 rule 3: a criterion has a check that isn't one of code, and none that looked at code. A planted defect shows
+// that its check notices a mistake, not that the code has none. Of a check that the project doesn't have nobody knows it.
+function noLookAtCode(criterion, obligations) {
+  const checks = criterion.checked_by.filter((name) => Object.hasOwn(obligations, name)).map((name) => obligations[name]);
+  const ofCode = (check) => vocabulary.CODE_KINDS.includes(kindOf(check));
+  return checks.some((check) => !ofCode(check)) && !checks.some((check) => ofCode(check) && typeof check.defect_of !== 'string');
 }
 
 function needsSample(criterion, obligation) {
@@ -132,8 +178,8 @@ function needsSample(criterion, obligation) {
 }
 
 // The target of an act that says a check tests a criterion.
-function pairingTarget(intentId, criterion, obligation) {
-  return identityOf({ intent: intentId, criterion, obligation });
+function pairingTarget(intentId, criterion, obligation, obligations) {
+  return identityOf({ intent: intentId, criterion, obligation, ...checksUnsaid([obligation], obligations) });
 }
 
 // The level an act record is graded at for an intent: as in acts scenarios,
@@ -393,7 +439,7 @@ function amendmentEffects(ledger, id, intent, baseline, policy) {
 
 function judgeIntent(id, intent, obligations, levels, ledger, state) {
   const policy = state.policy;
-  const baseline = baselineOf(intent);
+  const baseline = baselineOf(intent, state.obligations);
   // Every agreed act record in the ledger; an entry whose body is not an object takes part in no rule.
   const agreed = ledger.filter((entry) => entry.kind === 'act' && isObject(entry.body) && entry.body.result === 'agreed')
     .map((entry) => entry.body);
@@ -505,7 +551,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   const matchByCriterion = new Map();
   for (const [name, criterion] of Object.entries(intent.criteria)) {
     matchByCriterion.set(name, criterion.checked_by.map((obligation) => {
-      const target = pairingTarget(id, name, obligation);
+      const target = pairingTarget(id, name, obligation, state.obligations);
       const levels = agreed.filter((act) => act.kind === MATCH && act.target === target).map((act) => levelFor(act, intent, policy));
       return highest(levels);
     }));
@@ -513,6 +559,9 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
 
   // The level shown: the weakest criterion, each the weakest of its obligations. A criterion
   // with any pairing below the match-check floor shows at most `asserted` (decision 0055 rule 3).
+  // After all of that, one that nobody looked at code for shows `none`, unless its owner has confirmed that it is about
+  // the specification itself. The report names it with the level that it has otherwise (decision 0099).
+  const noCodeChecked = {};
   const criterionLevels = Object.keys(intent.criteria).sort().map((name) => {
     const criterion = effects.criteria.get(name) ?? intent.criteria[name];
     const own = criterion.checked_by.map((obligation) => {
@@ -529,7 +578,11 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
       : (own.length === 0 ? 'none' : weakestOf(own));
     const capped = effects.criteria.has(name) ? weakestOf([level, 'asserted']) : level;
     const belowFloor = (matchByCriterion.get(name) ?? []).some((pairing) => rank(pairing) < rank(matchFloor));
-    return { name, level: belowFloor ? weakestOf([capped, 'asserted']) : capped };
+    const reached = belowFloor ? weakestOf([capped, 'asserted']) : capped;
+    if (deferred(criterion) || !noLookAtCode(criterion, state.obligations)) return { name, level: reached };
+    const declared = confirmed && Array.isArray(criterion.not_applicable) && criterion.not_applicable.includes(vocabulary.LINKS[0]);
+    put(noCodeChecked, name, { level: reached, declared });
+    return { name, level: declared ? reached : 'none' };
   });
   const shownLevel = criterionLevels.length === 0 ? 'none' : weakestOf(criterionLevels.map((item) => item.level));
   const shown = {
@@ -583,7 +636,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   // behind a soft gate does not (decision 0050 row 1).
   const failed = all.some((c) => (c.gate === 'hard' || c.gate === 'deferred') && c.failing);
   const levelsByCriterion = Object.fromEntries(criterionLevels.map(({ name, level }) => [name, level]));
-  return { baseline, gates, score, shown, levelsByCriterion, exceptions, separation, confirmed, uncovered, open, failed, amendmentsResolved: effects.resolved, varyingSamples, varyingUnresolved, scheduledReports, deferredKnown, deferredUnresolved, amendedCriteria: effects.criteria,
+  return { baseline, gates, score, shown, levelsByCriterion, noCodeChecked, exceptions, separation, confirmed, uncovered, open, failed, amendmentsResolved: effects.resolved, varyingSamples, varyingUnresolved, scheduledReports, deferredKnown, deferredUnresolved, amendedCriteria: effects.criteria,
     overdue: Object.values(scheduledReports).some((item) => item.state === 'overdue'), unguarded: false, complete: false };
 }
 
@@ -701,6 +754,7 @@ function report(state, ledger) {
     put(shown, id, {
       status: judged.status, baseline: judged.baseline, gates: judged.gates, score: judged.score, shown: judged.shown, exceptions: judged.exceptions, separation: judged.separation,
       criterion_levels: judged.levelsByCriterion,
+      ...(Object.keys(judged.noCodeChecked).length ? { no_code_checked: judged.noCodeChecked } : {}),
       ...(judged.amendedCriteria.size ? { amended_criteria: Object.fromEntries(judged.amendedCriteria) } : {}),
       ...(Object.keys(judged.scheduledReports).length ? { deferred_schedule: judged.scheduledReports } : {}),
       ...(Object.keys(judged.varyingSamples).length ? { varying_samples: judged.varyingSamples } : {}),

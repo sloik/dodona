@@ -464,6 +464,17 @@ def output(folders: list[str]) -> str:
     return " and ".join(f"{RUNS}{folder}/{PRINTED}" for folder in folders)
 
 
+def looked_at_no_code(name: str, told: dict, criterion: dict) -> str:
+    """Why a criterion shows no level, or on whose word it shows one, where none of its checks looked at code (decision 0099)."""
+    if told["declared"]:
+        return f"  criterion {name} is not about code, as its owner has confirmed, and none of its checks looked at any"
+    reaches = "" if told["level"] == "none" else f" What they did look at reaches {told['level']}."
+    declared = criterion.get("not_applicable", [])
+    return (f"  criterion {name} shows no level: none of its checks looked at code.{reaches} "
+            + ("The criterion declares that it is not about code, and that counts once its owner has confirmed it" if "specification-code" in declared else
+               f'If the criterion is not about code, its owner can declare that and confirm it: "not_applicable": {json.dumps([*declared, "specification-code"])}'))
+
+
 def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[str, int]) -> list[str]:
     """The report as an agent reads it first: every status, for whatever is not passed the reason, and what the model asks of
     each intent's headline: how strong the evidence is and how far apart the work and its judging were (MODEL.md, Separation).
@@ -485,6 +496,7 @@ def short(answer: dict, notes: list[str], project: pathlib.Path, before: dict[st
                   for each, criterion in sorted(answer["judged"]["intents"][name]["criteria"].items())
                   if criterion["gate"] != "deferred" and not criterion["checked_by"]]
         lines += [f"  criterion {clean(row['criterion'])} asks for {clean(row['pattern'])}, and no check has such a name" for row in answer["not_matched"] if row["intent"] == name]
+        lines += [looked_at_no_code(clean(each), told, answer["judged"]["intents"][name]["criteria"][each]) for each, told in sorted(intent.get("no_code_checked", {}).items())]
     lines += map(ruled_out, answer["not_given"])
     asks = answer["judged"]["policy"].get("non_vacuity") is True
     links = [(intent, ident, criterion, check) for intent, item in answer["judged"]["intents"].items() for ident, criterion in item["criteria"].items() for check in criterion["checked_by"]]

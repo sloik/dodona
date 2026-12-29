@@ -18,10 +18,12 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import host  # noqa: E402
 import intents  # noqa: E402
-from project_status import varying_links  # noqa: E402
+from project_status import canonical_sorted, varying_links  # noqa: E402
 import status  # noqa: E402
 
 ROOT = host.ROOT
+# The evidence links of protocol/messages.schema.json, in the order in which it names them.
+LINKS = ("specification-code", "code-runs", "runs-world")
 
 
 def provider_view(root: pathlib.Path) -> tuple[dict, list, dict[str, str]]:
@@ -47,6 +49,8 @@ def provider_view(root: pathlib.Path) -> tuple[dict, list, dict[str, str]]:
         for c in it["criteria"]:
             item = seen[it["name"]]["criteria"][c["id"]]
             item.update({key: c[key] for key in ("condition", "limit_days") if key in c})
+            if "not_applicable" in c:
+                item["not_applicable"] = canonical_sorted(c["not_applicable"])
             varying = varying_links(c["links"])
             if varying:
                 item["varying"] = varying
@@ -249,13 +253,62 @@ def check_unmatched_markdown() -> list[str]:
     return problems
 
 
+def check_declared_markdown() -> list[str]:
+    """The evidence links that a criterion declares not applicable (decision 0099): the reader, the provider and the stage-0 view
+    accept the same lists, the table shows each link, and a criterion without a declaration reads and renders as before."""
+    problems = []
+    row = {"id": "1", "words": "The model holds", "gate": "hard", "checks": ["model/*"], "checked_by": "Said in a note"}
+    with tempfile.TemporaryDirectory() as work:
+        root = pathlib.Path(work)
+        path = root / "intents" / "0001-probe.md"
+        path.parent.mkdir()
+
+        def three(item) -> tuple[object, object, object]:
+            """What the reader, the provider and the stage-0 view take from it: the declaration, None if they see none, or `refused`."""
+            path.write_text('---\nid: "0001"\ntitle: Declared\nowner: owner\nworker: worker\ncriteria: ' + json.dumps([item])
+                            + '\n---\n\n# Declared\n\n## Criteria\n\n' + intents.table([item]) + "\n", encoding="utf-8")
+            try:
+                read = intents.read(path)[1][0].get("not_applicable")
+            except intents.Unreadable:
+                read = "refused"
+            reader = host.Session([sys.executable, str(ROOT / "providers" / "intents" / "provider.py")], root, [])
+            try:
+                answer = reader.ask("intent.index", {"binding": "intents", "files": [host.file_ref(path, root)],
+                                                     "obligations": [{"binding": "checks", "name": "model/design"}]})
+            finally:
+                reader.close()
+            told = answer["intents"][0]["criteria"][0].get("not_applicable") if answer["intents"] else "refused"
+            try:
+                seen = status.read_intents({"model/design": "checks"}, path.parent)["0001"]["criteria"]["1"].get("not_applicable")
+            except SystemExit:
+                seen = "refused"
+            return read, told, seen
+
+        code, runs, world = LINKS
+        if three(row) != (None, None, None) or "not applicable" in intents.table([row]):
+            problems.append("a criterion that declares nothing is read or shown as if it did")
+        for links in ([code], [world, code], [world, runs, code]):
+            got, shown = three(dict(row, not_applicable=links)), intents.table([dict(row, not_applicable=links)])
+            # A baseline holds the links sorted, so the stage-0 view does too. The provider hands them on as they are written.
+            if got != (links, links, sorted(links)):
+                problems.append(f"the declaration {json.dumps(links)} is not read alike: {json.dumps(got)}")
+            if "; declared not applicable: " + ", ".join(f"`{link}`" for link in links) + ". Said in a note |" not in shown:
+                problems.append(f"the generated table hides the declaration {json.dumps(links)}")
+        for label, bad in (("an empty list", []), ("a link that nobody knows", ["runs-everywhere"]), ("a known link beside one that nobody knows", [code, "specification"]),
+                           ("a link twice", [code, code]), ("one word in place of a list", code), ("an object in place of a list", {code: True}),
+                           ("a list in the list", [[code]]), ("nothing at all", None)):
+            if (got := three(dict(row, not_applicable=bad))) != ("refused",) * 3:
+                problems.append(f"with {label} as declaration the reader, the provider and the stage-0 view give {json.dumps(got)}, and each has to refuse")
+    return problems
+
+
 def main() -> int:
     seen, rejected, bindings = provider_view(ROOT)
     read = status.read_intents(bindings)
     for item in read.values():
         item["children"] = sorted(item["children"])
     linked = sum(1 for it in seen.values() for c in it["criteria"].values() if c["checked_by"])
-    problems = check_varying_markdown() + check_scoped_markdown() + check_unmatched_markdown()
+    problems = check_varying_markdown() + check_scoped_markdown() + check_unmatched_markdown() + check_declared_markdown()
     if rejected:
         problems.append(f"the provider rejected {json.dumps(rejected)}")
     if seen != read:

@@ -43,7 +43,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import canonical  # noqa: E402
 import host  # noqa: E402
 import run_kit  # noqa: E402
-from project_status import reconcile_report  # noqa: E402
+from project_status import checks_unsaid, reconcile_report  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CASES = ROOT / "conformance" / "project" / "cases.json"
@@ -107,6 +107,10 @@ def ledger_bytes(entries: list[dict]) -> bytes:
     return out
 
 
+# Beside the checks' preimages, each under its name, stand all intents and all checks of the reference's view. A name is a text.
+ALL_INTENTS, ALL_CHECKS = ("intents",), ("checks",)
+
+
 def fill(value, preimages: dict):
     """Placeholders in a case's ledger entries: `$preimage:NAME` and `$key:NAME` stand for the obligation's
     preimage as things stand, and its identity; `$baseline:ID` for the intent's baseline as the status rules
@@ -117,9 +121,11 @@ def fill(value, preimages: dict):
     if isinstance(value, str) and value.startswith("$key:"):
         return canonical.identity(preimages.get(value[len("$key:"):], {}))
     if isinstance(value, str) and value.startswith("$baseline:"):
-        it = preimages.get("$intents", {}).get(value[len("$baseline:"):], {})
+        it = preimages.get(ALL_INTENTS, {}).get(value[len("$baseline:"):], {})
         kept = ("varying", "condition", "limit_days", "configuration", "scopes", "not_applicable")
+        names = [name for v in it.get("criteria", {}).values() for name in v["checked_by"]]
         return canonical.identity({"owner": it.get("owner"), "words": it.get("words", ""), "children": canonical.sort_set(it.get("children", [])),
+                                   **checks_unsaid(names, preimages.get(ALL_CHECKS, {})),
                                    "criteria": {c: {"words": v.get("words", ""), "gate": v["gate"], "checked_by": canonical.sort_set(v["checked_by"]),
                                                     **{key: v[key] for key in kept if key in v}}
                                                 for c, v in it.get("criteria", {}).items()}})
@@ -416,9 +422,7 @@ def _preimages(case: dict, site: dict) -> dict:
     if "refused" in ref:
         return {}  # a fixture can be refused before it gets to any of its ledger contents
     view = ref["judged"]
-    found = {n: o["preimage"] for n, o in view["obligations"].items()}
-    found["$intents"] = view["intents"]
-    return found
+    return {**{n: o["preimage"] for n, o in view["obligations"].items()}, ALL_INTENTS: view["intents"], ALL_CHECKS: view["obligations"]}
 
 
 def scenario_report(kernel: list[str], view: dict, *, timeout: float | None = None) -> dict:

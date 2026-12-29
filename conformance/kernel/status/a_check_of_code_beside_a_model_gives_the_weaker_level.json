@@ -1,0 +1,568 @@
+{
+  "kind": "status",
+  "name": "a_check_of_code_beside_a_model_gives_the_weaker_level",
+  "claim": "C31",
+  "covers": [],
+  "why": "Decision 0099 rule 3: with a test or a conformance check beside the model, somebody looked at code. The criterion then shows the weakest level of all its checks, as before, and a declaration has no meaning there. That holds before those checks have run, and when they fail. Only c5 has nobody who looked at code.",
+  "self": {
+    "writer": "kernel-a",
+    "platform": "p1"
+  },
+  "policy": {
+    "min_hard_gates": 1,
+    "required": [
+      "i1"
+    ],
+    "trusted_writers": [],
+    "floors": {
+      "confirm-baseline": "helper",
+      "match-check": "self"
+    },
+    "attestors": {
+      "harness-1": "6b65792d666f722d7468652d6b69742d6f6e6c792d6e6f742d612d736563726574"
+    },
+    "makes": [
+      [
+        "vendor-a/family-x",
+        "vendor-a/family-x-small"
+      ],
+      [
+        "vendor-b/family-y"
+      ]
+    ]
+  },
+  "obligations": {
+    "model": {
+      "preimage": {
+        "obligation": "sha256:d7c95de092606f4633d030a1f24c6642a5c45ffa959197c1721974baa251f669",
+        "kind": "specification",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5"
+          ],
+          "closure": [
+            "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5",
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      }
+    },
+    "unit": {
+      "preimage": {
+        "obligation": "sha256:3ce65ca43565c6b75fca74383ae46beca6e26692bbb992b9ad1ee5e95f92f1be",
+        "kind": "check",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54"
+          ],
+          "closure": [
+            "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54",
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      }
+    },
+    "seam": {
+      "preimage": {
+        "obligation": "sha256:ef9cfc1a81a79015b9cf14ea767e824d2833d111164935e10d70869f72b32f18",
+        "kind": "conformance",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:376c952d9073f836bb21aeef09d742eb949e01f723ad9bcc08ca0a0da623c14d"
+          ],
+          "closure": [
+            "sha256:376c952d9073f836bb21aeef09d742eb949e01f723ad9bcc08ca0a0da623c14d",
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      }
+    }
+  },
+  "intents": {
+    "i1": {
+      "owner": "owner-1",
+      "worker": "worker-1",
+      "children": [],
+      "criteria": {
+        "c1": {
+          "gate": "hard",
+          "checked_by": [
+            "model",
+            "unit"
+          ]
+        },
+        "c2": {
+          "gate": "hard",
+          "checked_by": [
+            "model",
+            "unit"
+          ],
+          "not_applicable": [
+            "specification-code"
+          ]
+        },
+        "c3": {
+          "gate": "hard",
+          "checked_by": [
+            "model",
+            "seam"
+          ]
+        },
+        "c4": {
+          "gate": "hard",
+          "checked_by": [
+            "unit"
+          ],
+          "not_applicable": [
+            "specification-code"
+          ]
+        },
+        "c5": {
+          "gate": "hard",
+          "checked_by": [
+            "model"
+          ]
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "do": {
+        "append": {
+          "kind": "act",
+          "body": {
+            "ticket": "t-1",
+            "kind": "confirm-baseline",
+            "target": "sha256:fdcb4185d9cafad5e56414828633fb91e564b5e99ae42119e6097acf0fbdb019",
+            "lineage": {
+              "intent": "i1",
+              "kind": "confirm-baseline"
+            },
+            "result": "agreed",
+            "actor": {
+              "id": "owner-1",
+              "session": "s-owner",
+              "started_by": "harness-1"
+            },
+            "worker": {
+              "id": "worker-1",
+              "session": "s-100"
+            },
+            "brief": {
+              "issued_by": "kernel",
+              "content": "sha256:ec3f4a4cd18a80ef0278399034b7262590a4c80ed67cadddb91c6e8769e387b9"
+            },
+            "given": [
+              {
+                "role": "criteria",
+                "content": "sha256:262d517bffd06484e2341b4a379c7f4fa4be9284a9a82631c03420953d60bd67"
+              }
+            ],
+            "fresh_context": true,
+            "transcript": "sha256:54e6289e14c7b0e7ad9acc2dfc4c1e3d027d0eef7f5c4c3fe7c292761d0e06a6"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "criterion_levels": {
+              "c1": "none",
+              "c2": "none",
+              "c3": "none",
+              "c4": "none",
+              "c5": "none"
+            },
+            "no_code_checked": {
+              "c5": {
+                "level": "none",
+                "declared": false
+              }
+            },
+            "status": "open"
+          }
+        },
+        "project": {
+          "status": "unknown"
+        }
+      },
+      "whole": [
+        [
+          "intents",
+          "i1",
+          "criterion_levels"
+        ],
+        [
+          "intents",
+          "i1",
+          "no_code_checked"
+        ]
+      ]
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "model",
+            "preimage": {
+              "obligation": "sha256:d7c95de092606f4633d030a1f24c6642a5c45ffa959197c1721974baa251f669",
+              "kind": "specification",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5"
+                ],
+                "closure": [
+                  "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:50114317e698f691e6ee8e58330237e216313027d7ff64e95939d6aceb9d6b0d",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "proven"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "criterion_levels": {
+              "c1": "none",
+              "c2": "none",
+              "c3": "none",
+              "c4": "none",
+              "c5": "none"
+            },
+            "no_code_checked": {
+              "c5": {
+                "level": "proven",
+                "declared": false
+              }
+            },
+            "status": "open"
+          }
+        },
+        "project": {
+          "status": "unknown"
+        }
+      },
+      "whole": [
+        [
+          "intents",
+          "i1",
+          "criterion_levels"
+        ],
+        [
+          "intents",
+          "i1",
+          "no_code_checked"
+        ]
+      ]
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "unit",
+            "preimage": {
+              "obligation": "sha256:3ce65ca43565c6b75fca74383ae46beca6e26692bbb992b9ad1ee5e95f92f1be",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54"
+                ],
+                "closure": [
+                  "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:d9052a747b0a5a800d7735ad8cfe78e8420a499b32d11220a82bb29e7e543500",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "sampled"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "criterion_levels": {
+              "c1": "sampled",
+              "c2": "sampled",
+              "c3": "none",
+              "c4": "sampled",
+              "c5": "none"
+            },
+            "no_code_checked": {
+              "c5": {
+                "level": "proven",
+                "declared": false
+              }
+            },
+            "status": "open"
+          }
+        },
+        "project": {
+          "status": "unknown"
+        }
+      },
+      "whole": [
+        [
+          "intents",
+          "i1",
+          "criterion_levels"
+        ],
+        [
+          "intents",
+          "i1",
+          "no_code_checked"
+        ]
+      ]
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "seam",
+            "preimage": {
+              "obligation": "sha256:ef9cfc1a81a79015b9cf14ea767e824d2833d111164935e10d70869f72b32f18",
+              "kind": "conformance",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:376c952d9073f836bb21aeef09d742eb949e01f723ad9bcc08ca0a0da623c14d"
+                ],
+                "closure": [
+                  "sha256:376c952d9073f836bb21aeef09d742eb949e01f723ad9bcc08ca0a0da623c14d",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:fcf6349cb3a91e348232d9c5c5ae6b746f489c793c962de21878740fd2c75125",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "bounded"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "criterion_levels": {
+              "c1": "sampled",
+              "c2": "sampled",
+              "c3": "bounded",
+              "c4": "sampled",
+              "c5": "none"
+            },
+            "no_code_checked": {
+              "c5": {
+                "level": "proven",
+                "declared": false
+              }
+            },
+            "status": "fulfilled"
+          }
+        },
+        "project": {
+          "status": "passed"
+        }
+      },
+      "whole": [
+        [
+          "intents",
+          "i1",
+          "criterion_levels"
+        ],
+        [
+          "intents",
+          "i1",
+          "no_code_checked"
+        ]
+      ]
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "unit",
+            "preimage": {
+              "obligation": "sha256:3ce65ca43565c6b75fca74383ae46beca6e26692bbb992b9ad1ee5e95f92f1be",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54"
+                ],
+                "closure": [
+                  "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:d9052a747b0a5a800d7735ad8cfe78e8420a499b32d11220a82bb29e7e543500",
+            "platform": "p1",
+            "verdict": "failed",
+            "writer": "kernel-a",
+            "level": "sampled"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "criterion_levels": {
+              "c1": "none",
+              "c2": "none",
+              "c3": "bounded",
+              "c4": "none",
+              "c5": "none"
+            },
+            "no_code_checked": {
+              "c5": {
+                "level": "proven",
+                "declared": false
+              }
+            },
+            "status": "open"
+          }
+        },
+        "project": {
+          "status": "failed"
+        }
+      },
+      "whole": [
+        [
+          "intents",
+          "i1",
+          "criterion_levels"
+        ],
+        [
+          "intents",
+          "i1",
+          "no_code_checked"
+        ]
+      ]
+    }
+  ]
+}

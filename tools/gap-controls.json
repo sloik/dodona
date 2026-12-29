@@ -71,6 +71,13 @@
    "says": "the named-defect check missed a check left with no defect of its own"
   },
   {
+   "check": "gap_a_pairing_names_the_files_of_its_check",
+   "file": "tools/confirm.py",
+   "find": "        if published.get(check) != key:",
+   "replace": "        if False:",
+   "says": "a pairing takes file names from a check with a different key"
+  },
+  {
    "check": "gap_a_planted_model_case_is_covered_by_a_scenario",
    "file": "conformance/kernel/decisions/a_definition_that_disappears.json",
    "find": "  \"covers\": [\n",
@@ -362,7 +369,14 @@
    "file": ".github/site/test_intent_trace_status.py",
    "find": "test_requires_the_current_source_and_both_exact_samples",
    "replace": "test_requires_the_current_source_and_both_exact_sampleq",
-   "says": "combined intent trace: exercise the exact provider guide receipt, its deferred criterion, stale source and malformed preimage controls"
+   "says": "combined intent trace: exercise the exact provider guide receipt, its deferred criterion, a criterion with only models behind it, stale source and malformed preimage controls"
+  },
+  {
+   "check": "gap_confirmation_counts_follow_the_table",
+   "file": "intents/README.md",
+   "find": "| [0001](0001-dodona.md) |",
+   "replace": "| [0000](0000.md) | An extra intent | | draft |\n| [0001](0001-dodona.md) |",
+   "says": "docs/pitch.md: the number of intents waiting for confirmation"
   },
   {
    "check": "gap_counted_evidence_shares_node_pin",
@@ -825,8 +839,8 @@
   {
    "check": "gap_ledger_guards_have_named_witnesses",
    "file": "kernel2/defects.json",
-   "find": "a conditional append against a stale head preserves the ledger bytes",
-   "replace": "a conditional append against a stale head preserves the ledger byteq",
+   "find": "\"witness\": \"run_ledger_cases: a conditional append against a stale head preserves the ledger bytes",
+   "replace": "\"witness\": \"run_ledger_cases: a conditional append against a stale head preserves the ledger byteq",
    "says": "kernel2: ledger: a conditional append ignores the reviewed head needs the witness run_ledger_cases: a conditional append against a stale head preserves the ledger bytes"
   },
   {
@@ -856,6 +870,13 @@
    "find": "no host reads `determinism`",
    "replace": "no host reads `max_reproducibility`",
    "says": "docs/writing-a-provider.md does not state:"
+  },
+  {
+   "check": "gap_markdown_declarations_are_read_alike",
+   "file": "providers/intents/provider.py",
+   "find": "                criterion[\"not_applicable\"] = item[\"not_applicable\"]\n",
+   "replace": "                criterion[\"note\"] = item[\"not_applicable\"]\n",
+   "says": "is not read alike"
   },
   {
    "check": "gap_markdown_scoped_checks_are_exercised",
@@ -1282,9 +1303,9 @@
   {
    "check": "gap_readme_counts",
    "file": "README.md",
-   "find": ", most of them still only proposed",
+   "find": ", many of them still only proposed",
    "replace": "",
-   "says": "README.md: must say that most decisions are still only proposed exactly while that is so:"
+   "says": "README.md: must say that many decisions are still only proposed exactly while more than a quarter are:"
   },
   {
    "check": "gap_readme_kit_counts_can_change_separately",
@@ -1725,6 +1746,13 @@
    "find": "It does not vary environment variables or network access.",
    "replace": "It varies environment variables and network access.",
    "says": "docs/writing-a-provider.md must say what the kit tries and what it leaves alone"
+  },
+  {
+   "check": "gap_the_model_provider_lists_files_in_the_protocols_order",
+   "file": "providers/tlc/provider.py",
+   "find": "modules = in_order(",
+   "replace": "modules = sorted(",
+   "says": "the planted mistake no longer applies: specified_by is sorted by code point"
   },
   {
    "check": "gap_the_provider_kit_sees_what_a_host_refuses",

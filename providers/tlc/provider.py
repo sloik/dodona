@@ -78,12 +78,17 @@ def read():
     return json.loads(line.decode("utf-8")) if line else None
 
 
+def in_order(paths) -> list[str]:
+    """Sorted as the protocol sorts names, by UTF-16 code units. Python itself sorts by code point, and a kernel refuses that where the two differ."""
+    return sorted(paths, key=lambda path: path.encode("utf-16-be"))
+
+
 def enumerate_obligations(body: dict) -> dict:
     obligations, rejected = [], []
     folders = sorted({str(pathlib.PurePosixPath(f["path"]).parent) for f in body["files"] if f["path"].endswith("expected.json")})
     for folder in folders:
         spec = json.loads(pathlib.Path(folder, "expected.json").read_text(encoding="utf-8"))
-        modules = sorted(f["path"] for f in body["files"] if f["path"].startswith(folder + "/") and f["path"].endswith(".tla"))
+        modules = in_order(f["path"] for f in body["files"] if f["path"].startswith(folder + "/") and f["path"].endswith(".tla"))
         # An unreach_ configuration is a planted defect of a reachability case: a variant in which
         # the behaviour that case shows can no longer happen, so it must show no violation. It is
         # never a design.
@@ -135,14 +140,15 @@ def enumerate_obligations(body: dict) -> dict:
                     rejected.append({"name": f"{short}/{case['config'][:-4]}", "code": "defect-of-nothing",
                                      "detail": f"the check it names, {case['for']!r}, is not one in this model that this planted defect could be of"})
                     continue
-            item = {"name": f"{short}/{case['config'][:-4]}", "kind": "check",
+            # What a model shows holds for the model and says nothing about code (decision 0099).
+            item = {"name": f"{short}/{case['config'][:-4]}", "kind": "specification",
                     "specified_by": modules, "targets": [config],
                     "expect": "violated" if guards and (case["expect"] != "no-violation" or unreachable(case)) else "holds",
                     "config": {"root": case.get("model", spec["model"]), "config": case["config"], "folder": folder,
                                "arguments": spec["arguments"], "model": spec["model"],
                                "case": {k: case[k] for k in ("config", "expect", "expect_exit", "of") if k in case}}}
             # What a check of it may read: every file in the model's folder but the expectations.
-            item["inputs"] = sorted(f["path"] for f in body["files"] if f["path"].startswith(folder + "/") and not f["path"].endswith(".json"))
+            item["inputs"] = in_order(f["path"] for f in body["files"] if f["path"].startswith(folder + "/") and not f["path"].endswith(".json"))
             if item["expect"] == "violated":
                 item["defect_of"] = f"{short}/{guards[0]['config'][:-4]}"
             obligations.append(item)

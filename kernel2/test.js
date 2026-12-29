@@ -317,9 +317,9 @@ test('core keys: sets must be sorted, the platform stays out', () => {
 test('status: baseline and pairing targets are identities of their objects', () => {
   const intent = { owner: 'o', worker: 'w', children: ['b', 'a'], criteria: { c: { gate: 'hard', checked_by: ['y', 'x'] } } };
   const same = { ...intent, children: ['a', 'b'], criteria: { c: { gate: 'hard', checked_by: ['x', 'y'] } } };
-  assert.equal(status.baselineOf(intent), status.baselineOf(same));
-  assert.notEqual(status.baselineOf(intent), status.baselineOf({ ...intent, owner: 'p' }));
-  assert.equal(status.pairingTarget('i', 'c', 'o'), identity.identityOf({ intent: 'i', criterion: 'c', obligation: 'o' }));
+  assert.equal(status.baselineOf(intent, {}), status.baselineOf(same, {}));
+  assert.notEqual(status.baselineOf(intent, {}), status.baselineOf({ ...intent, owner: 'p' }, {}));
+  assert.equal(status.pairingTarget('i', 'c', 'o', {}), identity.identityOf({ intent: 'i', criterion: 'c', obligation: 'o' }));
 });
 
 test('ledger: entries chain, a torn tail is dropped, damage is refused with a line number', () => {
@@ -1745,6 +1745,25 @@ test('ledger-append: a write that stops short reports nothing and leaves the led
   });
 });
 
+test('ledger-append: a flush that fails reports nothing, and what was written is cut off and flushed', () => {
+  withLedger((file, whole) => {
+    const done = [];
+    const io = {
+      ...ledgerIo(fs.writeSync),
+      ftruncateSync: (descriptor, length) => { done.push('cut'); fs.ftruncateSync(descriptor, length); },
+      fsyncSync: (descriptor) => {
+        done.push('flush');
+        if (done.length === 1) throw new Error('EIO');
+        fs.fsyncSync(descriptor);
+      },
+    };
+    assert.throws(() => ledgerFile.append({ ledger: file, kind: 'note', body: { n: 1 }, wait_ms: 1000 }, { io }), /the entry was not written: EIO/);
+    assert.deepEqual(done, ['flush', 'cut', 'flush']);
+    assert.deepEqual(fs.readFileSync(file), whole);
+    assert.equal(fs.existsSync(`${file}.lock`), false);
+  });
+});
+
 test('planted: ledger-append takes one short write for the whole entry', () => {
   plantedCopy('ledger-file.js', '    while (bytes && written < bytes.length) {\n', '    if (bytes && written < bytes.length) {\n', (copy) => {
     withLedger((file) => {
@@ -1833,10 +1852,10 @@ test('depth: the canonical encoding refuses past its limit and writes any depth 
 
 test('baseline: a criterion\'s not_applicable is part of what the owner confirms (issue 249)', () => {
   const intentWith = (extra) => ({ owner: 'o', words: 'w', children: [], criteria: { c: { words: 's', gate: 'hard', checked_by: ['o1'], ...extra } } });
-  const without = status.baselineOf(intentWith({}));
-  const declared = status.baselineOf(intentWith({ not_applicable: [{ binding: 'b', obligation: 'o1' }] }));
+  const without = status.baselineOf(intentWith({}), {});
+  const declared = status.baselineOf(intentWith({ not_applicable: [{ binding: 'b', obligation: 'o1' }] }), {});
   assert.notEqual(declared, without, 'adding the declaration changes the baseline');
-  assert.notEqual(status.baselineOf(intentWith({ not_applicable: [] })), without, 'an empty declaration is a declaration');
+  assert.notEqual(status.baselineOf(intentWith({ not_applicable: [] }), {}), without, 'an empty declaration is a declaration');
   assert.equal(declared, identity.identityOf({ owner: 'o', words: 'w', children: [],
     criteria: { c: { words: 's', gate: 'hard', checked_by: ['o1'], not_applicable: [{ binding: 'b', obligation: 'o1' }] } } }));
 });

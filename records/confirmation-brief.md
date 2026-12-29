@@ -8,13 +8,13 @@ You are one of two confirming reviewers for one intent, or its checks reviewer a
 
 You are given one of two roles:
 
-- **Purpose reviewer.** For every criterion, decide whether its words and its gate serve the goals in `intents/goals.md`, and whether its gate is the right one under [decision 0018](../decisions/0018-hard-soft-and-deferred-gates.md). A criterion that is true but serves no goal, or that asks less than a goal needs, does not serve it.
+- **Purpose reviewer.** For every criterion, decide whether its words and its gate serve the goals in `intents/goals.md`, and whether its gate is the right one under [decision 0018](../decisions/0018-hard-soft-and-deferred-gates.md). A criterion that is true but serves no goal, or that asks less than a goal needs, does not serve it. If a criterion declares `specification-code` not applicable, it says that it is about a specification and not about code ([decision 0099](../decisions/0099-a-check-says-whether-it-judged-a-specification-or-code.md)). Decide whether that is true of its words.
 - **Checks reviewer.** For every hard criterion, decide whether the checks bound to it would fail if its words were false. Read the checks themselves, not their names: open the test, model or scenario each one runs, and say which part of the words each one would catch failing. Words that no bound check would catch failing are not shown. You also judge each **pairing** of a criterion with a check bound to it, soft criteria included: does this check test this criterion? "Judging the pairings" below says how.
 
 ## What you are given
 
 1. **The goals:** `intents/goals.md`, the person's own words.
-2. **The intent as a kernel resolves it:** each criterion's words, its gate, and the checks bound to it, for the commit under review. The agent that starts you gives you these as the criteria to judge.
+2. **The intent as a kernel resolves it:** each criterion's words, its gate, what it declares not applicable, if anything, and the checks bound to it, for the commit under review. The agent that starts you gives you these as the criteria to judge.
 3. **Read access to the repository** at that commit, to read any check, model, scenario, decision or document.
 
 The criteria you are given include at least one **control**: a criterion altered so that it is wrong in the way your role is asked to find. For the purpose reviewer, it is a criterion whose words or gate do not serve the goals, or whose gate contradicts decision 0018. For the checks reviewer, it is a criterion whose words are false against its bound checks. You are not told which criterion is a control, or how many there are. Judge every criterion the same way.
@@ -27,6 +27,8 @@ This part is for the checks reviewer ([decision 0073](../decisions/0073-the-chec
 
 - **A family of cases may be judged together, never by name alone.** You may give one verdict for all the cases of one model once you have read the model and its list of expected outcomes, and have compared that list with the cases bound to the criterion. Name the family, the number of cases and the file you compared. A case the comparison leaves over is judged on its own.
 - **A planted defect bound beside the check it must break is judged with that check.** It tests the criterion when the check does and the defect breaks something the words ask for. Where the words are about planted defects, judge it like any other check.
+- **Whether a check is a planted defect, and of which check, belongs to what you judge** ([decision 0104](../decisions/0104-a-confirmation-covers-what-each-check-is-and-not-only-its-name.md)). A name such as `CHECK::defect:NAME` says it. For every other planted defect the preview says it under `defects`, with the check it is planted in. If a check becomes something else later, your verdict on it no longer counts.
+- **Whether a check looked at code belongs to it as well** ([decision 0099](../decisions/0099-a-check-says-whether-it-judged-a-specification-or-code.md)). The preview gives, under `kinds`, the kind of each check that isn't of the kind `check`. One of the kind `specification` looked at a model alone, so it shows nothing that the words say about code. If the kind changes later, your verdict no longer counts either.
 - **A pairing you doubt does not test its criterion** for this purpose. Say what you doubt.
 - **Say so if an earlier act is no longer true.** The intent cannot be confirmed again while an act counts for a pairing you do not say tests its criterion, and the tool records no act either while an earlier act counts for a pairing your file leaves out.
 

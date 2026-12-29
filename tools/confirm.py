@@ -131,9 +131,14 @@ confirmation command, listing every attempt, the two reviews included:
         "ended": "valid", "discarded", "control missed", "incomplete" or "unfinished", "judged": {"1": "sha256:..."}}]}
 
 `judged` names each criterion the attempt was given, as it was written then.
-The preview prints that identity as `criteria_as_written`. The command refuses
-a second valid review for one role and an unchanged criterion. It takes from
-the file how each attempt ended, and cannot tell whether the list is complete.
+The preview prints that identity as `criteria_as_written`. Whether a check is a
+planted defect, and of which check, belongs to it wherever the check's name does
+not say it (decision 0104); the preview shows that as `defects`. So does the kind
+of each check that is not of the kind `check` (decision 0099), shown as `kinds`,
+and so do the evidence links that the criterion declares not applicable.
+The command refuses a second valid review for one role and an unchanged
+criterion. It takes from the file how each attempt ended, and cannot tell
+whether the list is complete.
 """
 from __future__ import annotations
 
@@ -158,6 +163,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import canonical  # noqa: E402
 import host  # noqa: E402
 import policy_input  # noqa: E402
+import project_status  # noqa: E402
 import sessions as known  # noqa: E402
 import status  # noqa: E402
 
@@ -249,10 +255,12 @@ def record(intent_id: str, intent: dict, baseline: str, worked: str, identity: t
 
 
 def observation_lines(criterion: dict, policy: dict) -> list[str]:
-    """What the owner is shown of a deferred criterion's observation and limit before agreeing."""
+    """What the owner is shown before agreeing: the evidence links that a criterion declares not applicable (decision 0099), and
+    the observation and limit of a deferred one."""
+    lines = [f"    declared not applicable: {', '.join(criterion['not_applicable'])}"] if criterion.get("not_applicable") else []
     if criterion.get("gate") != "deferred":
-        return []
-    lines = [f"    observed after delivery, within {criterion.get('limit_days')} days: {criterion.get('condition')}"]
+        return lines
+    lines.append(f"    observed after delivery, within {criterion.get('limit_days')} days: {criterion.get('condition')}")
     longest = policy.get("gates", {}).get("max_deferred_days")
     if isinstance(longest, int) and isinstance(criterion.get("limit_days"), int) and criterion["limit_days"] > longest:
         lines.append(f"    its limit is longer than policy allows ({longest} days)")
@@ -595,6 +603,18 @@ def preview_confirmation(intent_id: str, kernel: list[str], request: dict,
     return judged_confirmation(intent_id, kernel, request, identity, worked)[1:]
 
 
+def what_the_checks_are(view: dict, names: set[str]) -> dict:
+    """The kernel's word on each check of the project: its kind, and the check it is planted in, if any. The owner confirms both
+    for the goal's checks (decisions 0099 and 0104), so neither may be missing."""
+    told = view["judged"].get("obligations")
+    told = told if isinstance(told, dict) else {}
+    for name in sorted({*names, *told}):
+        said = told.get(name)
+        if not isinstance(said, dict) or not isinstance(said.get("defect_of", ""), str) or project_status.kind_of(said) is None:
+            raise DeliveryRefused(f"native status did not say what check {name!r} is")
+    return told
+
+
 def judged_confirmation(intent_id: str, kernel: list[str], request: dict,
                         identity: tuple[str, str], worked: str) -> tuple[dict, dict, dict]:
     """The kernel's own view of the project, with the confirmation it would take and what the reviewer is shown."""
@@ -631,9 +651,11 @@ def judged_confirmation(intent_id: str, kernel: list[str], request: dict,
         for pattern in required:
             if not any(fnmatchcase(name, pattern) for name in checked_by):
                 raise DeliveryRefused(f"native status did not resolve criterion {item['id']} check {pattern!r}{where}")
+    checks = {name for criterion in criteria.values() for name in criterion["checked_by"]}
     entry = {"kind": "act", "body": record(intent_id, intent, report["baseline"], worked, identity)}
     details = {"owner": intent["owner"], "worker": intent["worker"], "policy": view["policy_source"],
-               "criteria": criteria, "children": intent.get("children", []), "status": report["status"]}
+               "criteria": criteria, "children": intent.get("children", []), "status": report["status"],
+               **project_status.checks_unsaid(checks, what_the_checks_are(view, checks))}
     if scoped:
         details["scopes"] = scoped
     return view, entry, details
@@ -645,10 +667,12 @@ ATTEMPT_ROLES = (*REVIEWER_ROLES, "pairings")  # 0073: a review of the pairings 
 ATTEMPT_ENDS = ("valid", "discarded", "control missed", "incomplete", "unfinished")
 
 
-def criteria_as_written(intent: dict) -> dict[str, str]:
-    """What a review of a criterion stands for: its words, its gate and its bound checks."""
-    return {name: canonical.identity({"words": criterion.get("words", ""), "gate": criterion["gate"],
-                                      "checked_by": sorted(criterion["checked_by"])})
+def criteria_as_written(intent: dict, obligations: dict) -> dict[str, str]:
+    """What a review of a criterion stands for: its words, its gate, its bound checks and what each of them is, and the evidence
+    links that it declares not applicable (decision 0099)."""
+    return {name: canonical.identity({"words": criterion.get("words", ""), "gate": criterion["gate"], "checked_by": sorted(criterion["checked_by"]),
+                                      **({"not_applicable": criterion["not_applicable"]} if "not_applicable" in criterion else {}),
+                                      **project_status.checks_unsaid(criterion["checked_by"], obligations)})
             for name, criterion in sorted(intent["criteria"].items())}
 
 
@@ -762,41 +786,68 @@ def intent_pairings(intent: dict) -> list[Pairing]:
     return [(name, obligation) for name, criterion in sorted(intent["criteria"].items()) for obligation in criterion["checked_by"]]
 
 
-def pairing_target(intent_id: str, criterion: str, obligation: str) -> str:
-    return canonical.identity({"intent": intent_id, "criterion": criterion, "obligation": obligation})
+def pairing_target(intent_id: str, criterion: str, obligation: str, obligations: dict) -> str:
+    return canonical.identity({"intent": intent_id, "criterion": criterion, "obligation": obligation, **project_status.checks_unsaid([obligation], obligations)})
 
 
-def match_act(intent_id: str, intent: dict, pairing: Pairing, session: str, worked: str) -> dict:
+def match_act(intent_id: str, intent: dict, pairing: Pairing, session: str, worked: str, obligations: dict) -> dict:
     return {"kind": "act", "body": {
-        "ticket": "match-" + secrets.token_hex(8), "kind": "match-check", "target": pairing_target(intent_id, *pairing),
+        "ticket": "match-" + secrets.token_hex(8), "kind": "match-check", "target": pairing_target(intent_id, *pairing, obligations),
         "lineage": {"intent": intent_id, "criterion": pairing[0], "kind": "match-check"}, "result": "agreed",
         "actor": {"id": intent["owner"], "session": session, "started_by": intent["worker"]},
         "worker": {"id": intent["worker"], "session": worked}}}
 
 
-def checked_files(snapshot: dict, commit: str, listed: list[Pairing]) -> tuple[dict[Pairing, list[str]], int]:
-    """The commit's files that each listed check names, and how many of the files named a run made instead.
+def files_of_checks(listed: list[Pairing], published: dict, rebuilt: dict, enumerated: dict) -> dict[Pairing, set[str]]:
+    """Use the providers' names only if they reproduced the published checks (decisions 0086 and 0104)."""
+    if published.keys() != rebuilt.keys():
+        raise DeliveryRefused("the rebuilt project and the published trace list different checks")
+    for check, key in rebuilt.items():
+        if published.get(check) != key:
+            raise DeliveryRefused("the published trace does not say which files its checks name: "
+                                  f"the rebuilt check {check} differs from the published one")
+    files: dict[Pairing, set[str]] = {}
+    for pairing in listed:
+        files[pairing] = set()
+        checks = with_the_checks_they_are_planted_in([pairing[1]], rebuilt)
+        for check, key in checks.items():
+            if "defect_of" in key and key["defect_of"] not in checks:
+                raise DeliveryRefused(f"the rebuilt project lacks the check {check} is planted in")
+            if check not in enumerated:
+                raise DeliveryRefused(f"the providers did not list the files of {check}")
+            item = enumerated[check]["item"]
+            files[pairing].update(item["specified_by"], item["targets"])
+    return files
 
-    A status names a check's files by their content. A file that was staged with other content than the commit's is found
-    by its path, without the folder it was staged under."""
+
+def checked_files(request: dict, published: bytes, commit: str, listed: list[Pairing]) -> tuple[dict[Pairing, list[str]], int]:
+    """Ask the rebuilt project's providers for the files. A published key has only one digest for each list.
+
+    A file staged under out/ may differ from its original in the commit. A path with no original belongs to a run."""
     try:
-        obligations = host.strict_load(snapshot["status.json"])["judged"]["obligations"]
-        staged = host.strict_load(snapshot["inputs.json"])["files"]
-        contents = {pairing: {*inputs["specified_by"], *inputs["targets"]} for pairing in listed if pairing[1] in obligations
-                    for inputs in [obligations[pairing[1]]["preimage"]["inputs"]]}
+        obligations = host.strict_load(published)["judged"]["obligations"]
+        if not isinstance(obligations, dict):
+            raise TypeError("obligations is not an object")
+        if missing := [pairing for pairing in listed if pairing[1] not in obligations]:
+            raise DeliveryRefused(f"a pairing does not resolve in the project: {named(missing[0])}")
+        project_status.ENUMERATED.clear()
+        rebuilt = project_status.run(request)["judged"]["obligations"]
+        paths = files_of_checks(listed, obligations, rebuilt, project_status.ENUMERATED)
+    except project_status.Stop as err:
+        raise DeliveryRefused(f"could not list the checks of the rebuilt project: {err.reason} {err.detail}") from err
     except (KeyError, TypeError) as err:
         raise DeliveryRefused(f"the published trace does not say which files its checks name: {err}") from err
-    if missing := [pairing for pairing in listed if pairing not in contents]:
-        raise DeliveryRefused(f"a pairing does not resolve in the project: {named(missing[0])}")
     with tarfile.open(fileobj=io.BytesIO(git_archive(commit))) as source:
-        own = {member.name: "sha256:" + hashlib.sha256(source.extractfile(member).read()).hexdigest() for member in source if member.isfile()}
-    where: dict[str, set[str]] = {}
-    for path, identity in [*own.items(), *staged.items()]:
-        original = path if path in own or not path.startswith("out/") else path.split("/", 2)[-1]
-        if original in own:
-            where.setdefault(identity, set()).add(original)
-    files = {pairing: sorted(set().union(*(where.get(content, ()) for content in contents[pairing]))) for pairing in listed}
-    return files, len(set().union(*contents.values()) - set(where))
+        own = {member.name for member in source if member.isfile()}
+    all_paths = set().union(*paths.values())
+    original = {}
+    for path in all_paths:
+        parts = path.split("/", 2)
+        candidate = parts[2] if path not in own and len(parts) == 3 and parts[0] == "out" else path
+        if candidate in own:
+            original[path] = candidate
+    files = {pairing: sorted({original[path] for path in names if path in original}) for pairing, names in paths.items()}
+    return files, len(all_paths) - len(original)
 
 
 def match_checks(steps: list) -> list[dict]:
@@ -804,6 +855,17 @@ def match_checks(steps: list) -> list[dict]:
     appended = [step.get("do", {}).get("append") for step in steps]
     return [entry["body"] for entry in appended if isinstance(entry, dict) and entry.get("kind") == "act"
             and isinstance(entry.get("body"), dict) and entry["body"].get("kind") == "match-check"]
+
+
+def with_the_checks_they_are_planted_in(names, obligations: dict) -> dict:
+    """These checks and, for a planted defect, the check it is planted in, and so on: all that their targets rest on (decision 0104)."""
+    found, left = {}, list(names)
+    while left:
+        name = left.pop()
+        if name in obligations and name not in found:
+            found[name] = obligations[name]
+            left.append(obligations[name].get("defect_of"))
+    return found
 
 
 def level_together(kernel: list[str], judged: dict, intent_id: str, pairings: list[Pairing]) -> str:
@@ -816,8 +878,9 @@ def level_together(kernel: list[str], judged: dict, intent_id: str, pairings: li
     for criterion, obligation in pairings:
         criteria.setdefault(criterion, {"gate": "hard", "words": "", "checked_by": []})["checked_by"].append(obligation)
     alone = {"owner": intent["owner"], "worker": intent["worker"], "children": [], "criteria": criteria}
-    targets = {pairing_target(intent_id, *pairing) for pairing in pairings}
-    asked = {**judged, "policy": {**judged["policy"], "required": [intent_id]}, "obligations": {}, "intents": {intent_id: alone},
+    obligations = with_the_checks_they_are_planted_in([obligation for _, obligation in pairings], judged["obligations"])
+    targets = {pairing_target(intent_id, *pairing, obligations) for pairing in pairings}
+    asked = {**judged, "policy": {**judged["policy"], "required": [intent_id]}, "obligations": obligations, "intents": {intent_id: alone},
              "steps": [{"do": {"append": {"kind": "act", "body": body}}} for body in match_checks(judged["steps"])
                        if body.get("target") in targets]}
     first = host.kernel(kernel, "scenario", asked)["results"][-1]["intents"][intent_id]
@@ -836,7 +899,7 @@ def pairing_levels(kernel: list[str], judged: dict, intent_id: str) -> dict[Pair
     pairings = intent_pairings(judged["intents"][intent_id])
     targets = {act["target"] for act in match_checks(judged["steps"]) if isinstance(act.get("target"), str)}
     levels = dict.fromkeys(pairings, "self")
-    held = [pairing for pairing in pairings if pairing_target(intent_id, *pairing) in targets]
+    held = [pairing for pairing in pairings if pairing_target(intent_id, *pairing, judged["obligations"]) in targets]
     # A kernel judges the intent anew after every act, so it is asked about a few pairings at a time, and about
     # each one alone only where a group is not all at `helper`.
     for start in range(0, len(held), PAIRINGS_ASKED_TOGETHER):
@@ -858,7 +921,7 @@ def earlier_acts_problem(levels: dict[Pairing, str], listed: list[Pairing]) -> s
 
 
 def matches_problem(intent_id: str, levels: dict[Pairing, str], listed: list[Pairing], acts: list[dict],
-                    session: str, confirmed: bool) -> str | None:
+                    session: str, confirmed: bool, obligations: dict) -> str | None:
     """Why the checks reviewer's file cannot be recorded. One bad pairing refuses the whole file."""
     unresolved = [pairing for pairing in listed if pairing not in levels]
     if unresolved:
@@ -868,7 +931,7 @@ def matches_problem(intent_id: str, levels: dict[Pairing, str], listed: list[Pai
         return f"a pairing is listed twice: {named(twice[0])}"
     mine = {act.get("target") for act in acts if isinstance(act.get("actor"), dict) and act["actor"].get("session") == session
             and isinstance(act.get("target"), str)}
-    again = [pairing for pairing in listed if pairing_target(intent_id, *pairing) in mine]
+    again = [pairing for pairing in listed if pairing_target(intent_id, *pairing, obligations) in mine]
     if again:
         return f"reviewer session {session} already has an act for {named(again[0])}"
     if not confirmed:
@@ -1043,15 +1106,9 @@ def record_trace_confirmation_at_terminal(args) -> int:
     # Decision 0079: who did the work comes before anything is asked of a kernel, and every commit is asked about at once.
     head_commit = git_head()
     history, judged_file = work_history(args, head_commit), intent_path(args.intent, head_commit)
-    files, by_a_run = checked_files(before, head_commit, listed) if listed is not None else ({}, 0)
-    history.work({judged_file, *itertools.chain(*files.values())})
-    done_by = work_by(history, [judged_file], reviewers or ())
-    works = {pairing: work_by(history, [judged_file, *files[pairing]], [reviewers[1] if reviewers else args.checks_reviewer]) for pairing in files}
     ledger = ROOT / "records" / "owner.ledger"
     if not ledger.parent.is_dir() or (ledger.exists() and (ledger.is_symlink() or not ledger.is_file())):
         raise DeliveryRefused("recording needs a regular owner ledger reached without links")
-    head = delivery_ledger_head(args.kernel, ledger, allow_first=True)
-    reviewed = ledger.read_bytes() if ledger.exists() else None
     with tempfile.TemporaryDirectory(prefix="dodona-trace-review-") as work:
         request, published, commit, interpreter = rebuild_trace(trace, pathlib.Path(work))
         if commit != head_commit:
@@ -1059,6 +1116,12 @@ def record_trace_confirmation_at_terminal(args) -> int:
         if interpreter:
             print(f"status will start the trace's providers under {sys.executable} (the trace ran them under {interpreter})",
                   flush=True)
+        files, by_a_run = checked_files(request, published, commit, listed) if listed is not None else ({}, 0)
+        history.work({judged_file, *itertools.chain(*files.values())})
+        done_by = work_by(history, [judged_file], reviewers or ())
+        works = {pairing: work_by(history, [judged_file, *files[pairing]], [reviewers[1] if reviewers else args.checks_reviewer]) for pairing in files}
+        head = delivery_ledger_head(args.kernel, ledger, allow_first=True)
+        reviewed = ledger.read_bytes() if ledger.exists() else None
         # The trace judged the commit's own owner ledger: reproduce that first, byte for byte.
         view = host.kernel(args.kernel, "status", request)
         if (canonical.encode(view) + "\n").encode() != published:
@@ -1071,7 +1134,7 @@ def record_trace_confirmation_at_terminal(args) -> int:
         elif mirror.exists():
             mirror.unlink()
         view, entry, details = judged_confirmation(args.intent, args.kernel, request, identity, done_by.field())
-    written = criteria_as_written(view["judged"]["intents"][args.intent])
+    written = criteria_as_written(view["judged"]["intents"][args.intent], view["judged"]["obligations"])
     if attempts is not None and (problem := attempts_problem(attempts, written, reviewers, reports)) is not None:
         raise DeliveryRefused(problem)
     if reviewers:
@@ -1085,7 +1148,7 @@ def record_trace_confirmation_at_terminal(args) -> int:
         else:
             session = reviewers[1] if reviewers else args.checks_reviewer
             confirmed = reviewers is not None or is_confirmed(args.kernel, judged, args.intent)
-            problem = matches_problem(args.intent, levels, listed, match_checks(judged["steps"]), session, confirmed)
+            problem = matches_problem(args.intent, levels, listed, match_checks(judged["steps"]), session, confirmed, judged["obligations"])
         if problem is not None:
             raise DeliveryRefused(problem)
     if listed is not None:
@@ -1134,14 +1197,14 @@ def record_matches(args, trace: pathlib.Path, before: dict, ledger: pathlib.Path
     alike = list(dict.fromkeys(works[pairing] for pairing in listed))
     listed = sorted(listed, key=lambda pairing: alike.index(works[pairing]))  # acts on the same work stand together
     signed = [*[(entry, done_by) for entry in confirmation],
-              *[(match_act(args.intent, intent, pairing, session, works[pairing].field()), works[pairing]) for pairing in listed]]
+              *[(match_act(args.intent, intent, pairing, session, works[pairing].field(), judged["obligations"]), works[pairing]) for pairing in listed]]
     entries = [entry for entry, _ in signed]
     reports = args.reports[1] if args.reviewers else args.checks_report
     shown = {"owner_ledger": str(ledger), "trace": {"commit": commit, "directory": str(trace)}, "scope": details,
              "checks_review": {"session": session, "report": reports}, "work_judged": work_shown([work for _, work in signed]), "pending_entries": entries,
-             **reviews_and_attempts(args, attempts, criteria_as_written(intent))}
+             **reviews_and_attempts(args, attempts, criteria_as_written(intent, judged["obligations"]))}
     print(json.dumps(shown, indent=2, ensure_ascii=True))
-    print_attempts_note(args, attempts, criteria_as_written(intent))
+    print_attempts_note(args, attempts, criteria_as_written(intent, judged["obligations"]))
     print(f"the intent has {len(levels)} pairings; the file covers {len(listed)}")
     for pairing in levels:
         if pairing not in listed:

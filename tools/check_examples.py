@@ -85,11 +85,17 @@ def check_project_intents(validator, *, root: pathlib.Path = ROOT) -> tuple[int,
     varying = dict(valid_deferred, checks=["quality/*"], varying={"quality/*": {"runs": 5, "agree": 4}})
     if not validator.is_valid(dict(valid, criteria=[varying])):
         problems.append("project intent schema refuses valid varying checks")
+    links = ["specification-code", "code-runs", "runs-world"]
+    for declared in (*([link] for link in links), links[::-1]):  # decision 0099: the intent reader takes and refuses the same lists
+        if not validator.is_valid(dict(valid, criteria=[dict(valid_deferred, not_applicable=declared)])):
+            problems.append(f"project intent schema refuses the declaration {declared}")
     for label, changed in (
         ("a varying declaration without links", {"criteria": [{key: value for key, value in varying.items() if key != "checks"}]}),
         ("an empty varying declaration", {"criteria": [dict(varying, varying={})]}),
         ("a varying selector with table markup", {"criteria": [dict(varying, varying={"a|b": {"runs": 5, "agree": 4}})]}),
         ("a varying declaration using a boolean count", {"criteria": [dict(varying, varying={"quality/*": {"runs": True, "agree": 4}})]}),
+        *((f"{label} as declaration", {"criteria": [dict(valid_deferred, not_applicable=declared)]}) for label, declared in (
+            ("an empty list", []), ("an unknown link", ["runs-everywhere"]), ("a link twice", links[:1] * 2), ("one word", links[0]))),
         ("a letter in the intent ID", {"id": "00a1"}),
         ("an inline value for touches", {"touches": "source/"}),
         ("an unknown top-level field", {"oth": "unknown"}),
@@ -252,7 +258,7 @@ def evidence_strength_problems(validator) -> list[str]:
     for label, inputs, valid in (("one digest for each list", lists, True), ("a cut digest for its targets", {"targets": digest[:-1]}, False)):
         if validator.is_valid(dict(stated, inputs=dict(stated["inputs"], **inputs))) != valid:
             problems.append(f"evidence with {label}: {'refused' if valid else 'accepted'} by evidence-record.schema.json")
-    for kind, needs_strength in (("check", True), ("conformance", True), ("build", False)):
+    for kind, needs_strength in (("check", True), ("specification", True), ("conformance", True), ("build", False)):
         without_strength = dict(record, kind=kind)
         with_strength = dict(without_strength, strength={"class": "test", "rank": "sampled"})
         invalid, valid = ((without_strength, with_strength) if needs_strength else (with_strength, without_strength))
@@ -762,6 +768,9 @@ def native_evidence_problems(validator, stage0) -> list[str]:
     for verdict in ("passed", "failed"):
         if not validator.is_valid(dict(body, verdict=verdict)):
             problems.append(f"native evidence {verdict}: rejected by project-evidence.schema.json")
+    for kind, known in (("specification", True), ("conformance", True), ("build", True), ("model", False)):  # decision 0099
+        if validator.is_valid(dict(body, preimage=dict(body["preimage"], kind=kind))) != known:
+            problems.append(f"native evidence of the kind `{kind}`: {'refused' if known else 'accepted'} by project-evidence.schema.json")
     lists = {name: digest for name in ("specified_by", "targets", "closure")}  # one digest for each list (decision 0086)
     digests = dict(body, preimage=dict(body["preimage"], inputs=dict(body["preimage"]["inputs"], **lists)))
     if not validator.is_valid(digests):
@@ -1010,7 +1019,7 @@ def status_strength_problems(validator) -> list[str]:
         return list(validator.iter_errors(report))
 
     problems = []
-    for kind, without, with_one in ((None, False, True), ("check", False, True), ("conformance", False, True),
+    for kind, without, with_one in ((None, False, True), ("check", False, True), ("specification", False, True), ("conformance", False, True),
                                     ("build", True, False), ("reproducibility", True, True)):
         named = {} if kind is None else {"kind": kind}
         label = "of no stated kind" if kind is None else f"of kind {kind}"

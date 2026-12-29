@@ -256,14 +256,29 @@ class ModelResults(unittest.TestCase):
 
     def test_trace_model_criterion_requires_all_current_links_and_bounded_assurance(self):
         names = ["example/design", "example/plant"]
-        criteria = [{"id": "1", "words": "Bounded intent models", "gate": "hard", "checks": names}]
+        links = ["specification-code"]
+        criteria = [{"id": "1", "words": "Bounded intent models", "gate": "hard", "not_applicable": links, "checks": names}]
         path = self.intent.with_name("0006-intent-to-delivery-is-traceable.md")
         path.write_text(f'---\nid: "0006"\ncriteria: {json.dumps(criteria)}\n---\n\n{table(criteria)}\n',
                         encoding="utf-8")
         status = copy.deepcopy(self.status)
-        status["judged"]["intents"]["0006"] = {"criteria": {"1": {"checked_by": names}}}
-        status["report"]["intents"]["0006"] = {"criterion_levels": {"1": "bounded"}}
+        status["judged"]["intents"]["0006"] = {"criteria": {"1": {"checked_by": names, "not_applicable": links}}}
+        status["judged"]["obligations"] = {name: {"preimage": {"kind": "specification"}} for name in names}
+        def report(shown, level, declared):
+            return {"criterion_levels": {"1": shown}, "no_code_checked": {"1": {"level": level, "declared": declared}}}
+        status["report"]["intents"]["0006"] = report("bounded", "bounded", True)
         model_results.require_trace_model_criterion(self.root, status)
+        # Decision 0099: until the owner has confirmed that it is about the models themselves, the criterion shows no level. A
+        # confirmation needs a trace, so the trace has to come about then too.
+        waiting = copy.deepcopy(status)
+        waiting["report"]["intents"]["0006"] = report("none", "bounded", False)
+        model_results.require_trace_model_criterion(self.root, waiting)
+        for label, shown in (("a level that nobody confirmed", report("bounded", "bounded", False)), ("no level, though it is confirmed", report("none", "bounded", True)),
+                             ("models that reach less", report("none", "sampled", False)), ("less, and it is confirmed", report("sampled", "sampled", True)),
+                             ("a report that names no such criterion", {"criterion_levels": {"1": "bounded"}}),
+                             ("a report that names another one", {"criterion_levels": {"1": "bounded"}, "no_code_checked": {"2": {"level": "bounded", "declared": True}}})):
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, "did not earn bounded assurance"):
+                model_results.require_trace_model_criterion(self.root, {**status, "report": {**status["report"], "intents": {"0006": shown}}})
         for label, change, reason in (
             ("missing link", lambda row: row["judged"]["intents"]["0006"]["criteria"]["1"].update(checked_by=names[:1]),
              "does not link every authored case"),
@@ -272,11 +287,22 @@ class ModelResults(unittest.TestCase):
              "has no current passing result"),
             ("wrong grade", lambda row: row["report"]["intents"]["0006"]["criterion_levels"].update({"1": "sampled"}),
              "did not earn bounded assurance"),
+            ("a declaration left out", lambda row: row["judged"]["intents"]["0006"]["criteria"]["1"].pop("not_applicable"), "declares something else than its author wrote"),
+            ("another link declared", lambda row: row["judged"]["intents"]["0006"]["criteria"]["1"].update(not_applicable=["code-runs"]), "declares something else than its author wrote"),
+            ("one link more", lambda row: row["judged"]["intents"]["0006"]["criteria"]["1"].update(not_applicable=["code-runs", *links]), "declares something else than its author wrote"),
+            ("a case that looked at code", lambda row: row["judged"]["obligations"][names[1]]["preimage"].update(kind="check"), "does not say that it judged a specification"),
+            ("a case without a kind", lambda row: row["judged"]["obligations"][names[0]]["preimage"].pop("kind"), "does not say that it judged a specification"),
+            ("a case that nobody judged", lambda row: row["judged"]["obligations"].pop(names[0]), "does not say that it judged a specification"),
         ):
             with self.subTest(label=label), self.assertRaisesRegex(ValueError, reason):
                 damaged = copy.deepcopy(status)
                 change(damaged)
                 model_results.require_trace_model_criterion(self.root, damaged)
+        # A native report sorts what its author may have written in another order.
+        criteria[0]["not_applicable"] = ["specification-code", "code-runs"]
+        path.write_text(f'---\nid: "0006"\ncriteria: {json.dumps(criteria)}\n---\n\n{table(criteria)}\n', encoding="utf-8")
+        status["judged"]["intents"]["0006"]["criteria"]["1"]["not_applicable"] = ["code-runs", "specification-code"]
+        model_results.require_trace_model_criterion(self.root, status)
 
     def test_inventory_cannot_drop_a_case(self):
         for view in (self.run, self.status):

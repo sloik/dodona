@@ -19,6 +19,8 @@ supersedes: []
 
 [Amended by 0102](0102-a-planted-defect-is-of-a-check-in-its-own-providers-answer.md), once that record is accepted and built: a planted defect shows only a check that its own provider gives in the same answer.
 
+[Amended by 0099](0099-a-check-says-whether-it-judged-a-specification-or-code.md), once that record is accepted and built: a criterion for which only a specification was checked may declare the link to the code not applicable, and that raises no doubt any more.
+
 ## Context
 
 The native `status` of both kernels reports `project_status: unknown` for dodona's own project. In the published trace of `main` at `90e7c63f` it gives two doubts:

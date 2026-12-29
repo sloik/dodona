@@ -30,6 +30,7 @@ as unfinished, including Python's default exit 1 before the writer starts.
 """
 from __future__ import annotations
 
+import concurrent.futures
 import contextlib
 import hashlib
 import json
@@ -37,7 +38,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
-from time import monotonic
+from time import monotonic, sleep
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import canonical  # noqa: E402
@@ -46,6 +47,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 WRITER_MISMATCH = 3
 HELD_WAIT_MS = 1500
 SHORT_WRITE = "a short write leaves only whole entries and a guarded retry works"
+FOLLOWED = "an entry written while an append waits for the lock is followed"
 APPENDED = {"append", "identity", "file", "then"}
 KNOWN = {  # the parts of each case file and the fields of each part; `about` and `note` are for a reader
     "cases.json": {"about": None, "append": {"kind", "body"}, "entries": {"entry", "identity", "line"}, "file": None, "damage": {"name", "how", "expect", "note"}},
@@ -189,6 +191,30 @@ def short_write(command: list[str], path: pathlib.Path, good: bytes, previous: s
     if again != {"appended": canonical.identity(entry)} or not path.exists() or path.read_bytes() != good + line(entry) or lock.exists():
         return False, "the guarded retry with room did not append the entry once and release the lock"
     return True, ""
+
+
+def follows(command: list[str], path: pathlib.Path, good: bytes, previous: str, pause: float) -> tuple[bool, str]:
+    """The judge holds the lock, as another kernel would, and writes an entry while this kernel waits. One that had read the ledger
+    before the lock was its own would cut that entry off, or name the wrong entry as the one before its own.
+
+    Nothing shows from outside that a kernel waits, so the judge gives it `pause` seconds. One that starts later than that reads the
+    entry in either case: a kernel that does it right is never refused for being slow, and one that doesn't may pass."""
+    lock = path.with_name(path.name + ".lock")
+    path.write_bytes(good)
+    lock.write_bytes(b"held by the judge\n")
+    other = {"previous": previous, "kind": "note", "body": {"by": "another kernel"}}
+    own = {"previous": canonical.identity(other), "kind": "note", "body": {"by": "this kernel"}}
+    request = {"ledger": str(path), "kind": own["kind"], "body": own["body"], "wait_ms": 30_000}
+    with concurrent.futures.ThreadPoolExecutor(1) as beside:
+        asked = beside.submit(ask, command, "ledger-append", request)
+        sleep(pause)
+        with path.open("ab") as file:
+            file.write(line(other))
+        lock.unlink(missing_ok=True)
+        answer = asked.result()
+    whole = path.read_bytes() == good + line(other) + line(own)
+    return (answer == {"appended": canonical.identity(own)} and whole and not lock.exists(),
+            f"answered {answer}; the file {'holds both entries' if whole else 'is not what two appends in turn leave'}{'; its lock is still there' if lock.exists() else ''}")
 
 
 def main() -> int:
@@ -404,6 +430,9 @@ def main() -> int:
               f"ledger unchanged: {unchanged}; marker intact: {intact}")
         # A wrong answer may already have removed the fixture's marker.
         lock.unlink(missing_ok=observed_marker is None)
+
+        # What the request took beyond its wait is what this kernel needs to start on this machine, now.
+        check(FOLLOWED, *follows(command, folder / "followed.ledger", good, last_id, 0.1 + 4 * max(0.0, elapsed_ms - HELD_WAIT_MS) / 1000))
 
         # A folder the kernel cannot write: no lock is ever seen held, so the wait ends in not-writable (issue 209).
         sealed = folder / "not-writable"

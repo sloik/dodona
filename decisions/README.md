@@ -133,6 +133,8 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0094](0094-a-result-keeps-how-its-runs-were-isolated-and-a-policy-can-ask-for-more.md) | A result keeps how its runs were isolated, and a policy can ask for more | accepted |
 | [0095](0095-a-check-gives-the-same-answer-when-an-unlisted-file-changes.md) | A check gives the same answer when an unlisted file changes | accepted |
 | [0096](0096-a-planted-defect-is-judged-by-the-cases-it-names.md) | A planted defect is judged by the cases it names | accepted |
+| [0099](0099-a-check-says-whether-it-judged-a-specification-or-code.md) | A check says whether it judged a specification or code, and a model alone gives the code no level | accepted |
 | [0101](0101-two-bindings-may-check-the-same-file.md) | Two bindings may check the same file | accepted |
 | [0102](0102-a-planted-defect-is-of-a-check-in-its-own-providers-answer.md) | A planted defect is of a check in its own provider's answer | accepted |
 | [0103](0103-a-field-that-nobody-knows-in-a-providers-message-is-refused.md) | A field that nobody knows in a provider's message is refused | accepted |
+| [0104](0104-a-confirmation-covers-what-each-check-is-and-not-only-its-name.md) | A confirmation covers what each check is, and not only its name | accepted |

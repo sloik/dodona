@@ -16,6 +16,10 @@ amends:
 
 [Amended by 0073](0073-the-checks-reviewers-judgment-is-recorded-as-match-check-acts.md), once that record is accepted: a fresh checks reviewer may judge the pairings of criteria whose review stands; it replaces no standing review.
 
+[Amended by 0104](0104-a-confirmation-covers-what-each-check-is-and-not-only-its-name.md), once that record is accepted and built: a review also stands for what each check is, a planted defect or not, where the check's name doesn't say it.
+
+[Amended by 0099](0099-a-check-says-whether-it-judged-a-specification-or-code.md), once that record is accepted and built: a review also stands for whether each check looked at a specification or at code, and for what the criterion's owner declares not applicable.
+
 ## Context
 
 [Decision 0053](0053-an-agent-owned-project-confirms-through-a-reviewer-that-did-not-build-it.md) has an owning agent start two fresh sessions, a purpose reviewer and a checks reviewer, to confirm an intent's criteria. A review that confirms its planted control is discarded.

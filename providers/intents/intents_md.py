@@ -13,6 +13,8 @@ An intent's criteria are data, kept in its front matter as one JSON line:
 A varying check declares its counts in a `varying` object keyed by a pattern also listed in `checks`.
 A deferred criterion also says what is to be observed and within how many days of delivery
 (decision 0018): "condition" and "limit_days". No other criterion has them.
+A criterion may name the evidence links that don't apply to it, in "not_applicable". With
+"specification-code" it is about the specification itself, and not about code (decision 0099).
 
 That line is the only thing a reader takes the criteria from. The table under
 "## Criteria" is written from it by this tool, so what a person sees on
@@ -33,6 +35,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 GATES = ("hard", "soft", "deferred")
+LINKS = ("specification-code", "code-runs", "runs-world")  # the evidence links that MODEL.md names
 MAX_EXACT_INTEGER = 9_007_199_254_740_991
 # What a criterion's words and note may hold: plain text that Markdown and HTML render as itself.
 PLAIN = re.compile(r"[A-Za-z0-9 .,;:'()/+?%-]+")
@@ -124,8 +127,8 @@ def criteria_of(fields: dict) -> list[dict]:
         raise Unreadable("the criteria line must be a list with at least one criterion")
     seen = set()
     for item in items:
-        if not isinstance(item, dict) or set(item) - {"id", "words", "gate", "checks", "checked_by", "condition", "limit_days", "varying", "scopes"}:
-            raise Unreadable("each criterion has only id, words, gate, checks, checked_by, condition, limit_days, varying and scopes")
+        if not isinstance(item, dict) or set(item) - {"id", "words", "gate", "checks", "checked_by", "condition", "limit_days", "varying", "scopes", "not_applicable"}:
+            raise Unreadable("each criterion has only id, words, gate, checks, checked_by, condition, limit_days, varying, scopes and not_applicable")
         ident, words, gate = item.get("id"), item.get("words"), item.get("gate")
         if not (isinstance(ident, str) and ident.isascii() and ident.isdigit()) or ident in seen:
             raise Unreadable(f"criterion id {ident!r} is not a new number written in plain digits")
@@ -167,6 +170,10 @@ def criteria_of(fields: dict) -> list[dict]:
                 selected.update(patterns)
             if selected != set(checks):
                 raise Unreadable(f"criterion {ident}: every pattern in checks must belong to a scope")
+        if "not_applicable" in item:
+            links = item["not_applicable"]
+            if not isinstance(links, list) or not links or not all(isinstance(link, str) and link in LINKS for link in links) or len(set(links)) != len(links):
+                raise Unreadable(f"criterion {ident}: not_applicable must list at least one evidence link, each once, out of {', '.join(LINKS)}")
         note = item.get("checked_by", "")
         if not isinstance(note, str) or (note and not plain(note)):
             raise Unreadable(f"criterion {ident}: checked_by must be plain text")
@@ -213,6 +220,9 @@ def shown_checks(item: dict) -> str:
     for project, selected in sorted(scopes.items() if isinstance(scopes, dict) else []):
         shown_scope = selected if isinstance(selected, list) else [selected]
         cell += f"; in project `{project}`: " + ", ".join(f"`{pattern}`" for pattern in shown_scope)
+    declared = item.get("not_applicable")
+    if isinstance(declared, list) and declared:
+        cell += "; declared not applicable: " + ", ".join(f"`{link}`" for link in declared)
     return cell + (f". {item['checked_by']}" if item.get("checked_by") else "")
 
 

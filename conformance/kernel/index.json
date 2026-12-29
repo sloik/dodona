@@ -1,5 +1,5 @@
 {
-  "about": "Which modelled cases have no scenario, and why. Every other case in spec/*/expected.json must appear in a kernel scenario's covers list or have a project status, project run or native executor witness. tools/check_repo.py enforces the bindings.",
+  "about": "Which modelled cases have no scenario, and why. Every other case in spec/*/expected.json must appear in a kernel scenario's covers list, have a project status, project run, native executor or ledger witness, or stand under unit_tests with the reason why no judge can see it. tools/check_repo.py enforces the bindings.",
   "not_covered": {
     "executor-boundary/restart_design": "The design explores all bounded states. Native restart probes sample specific crash cuts.",
     "executor-boundary/assumption_executor_loses_deduplication": "The executor owns physical starts. The persistent fixture's duplicate-start control exercises this on the executor side.",
@@ -77,7 +77,24 @@
     "varying-samples/unreach_complete_fail_never_summarized": "A planted defect of the reachability case reach_complete_fail: it shows the check of claim C26 can fail. Like the reach case it breaks, it is about what the model can do, and no kernel scenario plants it.",
     "touch-collisions/unreach_report_aliases_unreported": "A planted defect of the reachability case reach_report_aliases: it shows the check of claim C27 can fail. Like the reach case it breaks, it is about what the model can do, and no kernel scenario plants it.",
     "touch-collisions/unreach_start_disjoint_never_starts": "A planted defect of the reachability case reach_start_disjoint: it shows the check of claim C27 can fail. Like the reach case it breaks, it is about what the model can do, and no kernel scenario plants it.",
-    "tree-depth/unreach_delivered_soft_middle_never_confirmed": "A planted defect of the reachability case reach_delivered_soft_middle: it shows the check of claim C34 can fail. Like the reach case it breaks, it is about what the model can do, and no kernel scenario plants it."
+    "tree-depth/unreach_delivered_soft_middle_never_confirmed": "A planted defect of the reachability case reach_delivered_soft_middle: it shows the check of claim C34 can fail. Like the reach case it breaks, it is about what the model can do, and no kernel scenario plants it.",
+    "ledger/design": "The design explores all bounded states. The ledger judge and the unit tests of each kernel sample them.",
+    "ledger/assumption_clear_a_live_lock": "About somebody who removes the lock of a kernel that still writes. No kernel does that, and none can prevent it.",
+    "ledger/assumption_disk_keeps_a_later_piece": "About a disk that keeps later bytes of a write and loses earlier ones. A kernel cannot make it do so.",
+    "ledger/assumption_disk_forgets_a_new_file": "About a disk that loses a new file whose bytes it was told to keep. No kernel here flushes the folder of a new ledger.",
+    "ledger/assumption_stranger_takes_the_name": "About a stranger who signs with an accepted kernel's name. Whoever may write the file can do that, as the threat model says.",
+    "ledger/reach_seen_and_lost": "Losing the power cannot be put to a kernel here. This case shows that the model gets there.",
+    "ledger/unreach_seen_and_lost_readers_wait_for_the_flush": "A planted defect of the reachability case reach_seen_and_lost: it shows the check of claim C18 can fail. It removes a behaviour from the model, and no kernel scenario plants it.",
+    "ledger/reach_torn_end_healed": "The case that cuts the last entry at every byte shows it for a kernel. This case shows that the model gets there.",
+    "ledger/unreach_torn_end_healed_never_heal": "A planted defect of the reachability case reach_torn_end_healed: it shows the check of claim C18 can fail. It removes a behaviour from the model, and no kernel scenario plants it.",
+    "ledger/reach_two_told": "The case with two writers shows it for a kernel. This case shows that the model gets there.",
+    "ledger/unreach_two_told_tell_only_one": "A planted defect of the reachability case reach_two_told: it shows the check of claim C18 can fail. It removes a behaviour from the model, and no kernel scenario plants it.",
+    "ledger/reach_refusal_for_a_change": "The cases of a conditional append show it for a kernel. This case shows that the model gets there.",
+    "ledger/unreach_refusal_for_a_change_ignore_the_guard": "A planted defect of the reachability case reach_refusal_for_a_change: it shows the check of claim C18 can fail. It removes a behaviour from the model, and no kernel scenario plants it.",
+    "ledger/reach_line_lost_to_the_power": "Losing the power cannot be put to a kernel here. This case shows that the model gets there.",
+    "ledger/unreach_line_lost_to_the_power_power_loss_keeps_all": "A planted defect of the reachability case reach_line_lost_to_the_power: it shows the check of claim C18 can fail. It removes a behaviour from the model, and no kernel scenario plants it.",
+    "ledger/reach_guarded_append_after_a_failure": "The case of a short write shows it for a kernel. This case shows that the model gets there.",
+    "ledger/unreach_guarded_append_after_a_failure_give_up_after_a_failure": "A planted defect of the reachability case reach_guarded_append_after_a_failure: it shows the check of claim C18 can fail. It removes a behaviour from the model, and no kernel scenario plants it."
   },
   "project_statuses": {
     "reference-policy/mutant_follow_working": "a lower sampling floor remains visibly different from the reference",
@@ -118,5 +135,19 @@
     "executor-boundary/reach_present_tool_mismatch": "a saved executor report with a different tool digest gives no evidence",
     "executor-boundary/reach_recovered_success": "a saved executor report with a different tool digest gives no evidence",
     "liveness/mutant_no_resubmit_after_loss": "saved handles survive outage and confirmed loss"
+  },
+  "ledger_cases": {
+    "ledger/mutant_no_lock": "a held lock refuses an append",
+    "ledger/mutant_read_before_lock": "an entry written while an append waits for the lock is followed",
+    "ledger/mutant_append_behind_torn": "torn at every byte of the last entry",
+    "ledger/mutant_tell_a_failure": "a short write leaves only whole entries and a guarded retry works",
+    "ledger/mutant_undo_too_much": "a short write leaves only whole entries and a guarded retry works",
+    "ledger/mutant_leave_the_piece": "a short write leaves only whole entries and a guarded retry works",
+    "ledger/mutant_count_the_torn_entry": "torn at every byte of the last entry",
+    "ledger/mutant_hide_the_torn_end": "torn at every byte of the last entry",
+    "ledger/mutant_ignore_the_guard": "a conditional append against a stale head preserves the ledger bytes"
+  },
+  "unit_tests": {
+    "ledger/mutant_tell_before_flush": "Nothing shows from outside whether a kernel had its entry flushed before it answered. In each kernel a unit test gives it a disk whose flush fails."
   }
 }

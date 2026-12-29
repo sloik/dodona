@@ -1,0 +1,84 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Warning: Please run the Java VM which executes TLC with a throughput optimized garbage collector by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 43 and seed 8104200981597633249 with 1 worker on 1 cores with 494MB heap and 64MB offheap memory [pid: 4190458] (Linux 7.0.0-1013-oracle aarch64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /work/ledger/LedgerWrites.tla
+Parsing file /tmp/Naturals.tla
+Parsing file /tmp/Sequences.tla
+Parsing file /tmp/FiniteSets.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module LedgerWrites
+Starting... (2026-12-28 01:00:01)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-28 01:00:01.
+Error: Invariant OnlyWholeAndOwn is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ wrote = {}
+/\ cutOff = FALSE
+/\ disturbed = FALSE
+/\ job = [ first |->
+      [ id |-> 0,
+        guard |-> 4,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ],
+  second |->
+      [ id |-> 0,
+        guard |-> 4,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ] ]
+/\ file = [lines |-> <<>>, torn |-> 0, spoiled |-> FALSE]
+/\ told = {}
+/\ lock = "free"
+/\ step = [first |-> "idle", second |-> "idle"]
+/\ used = [appends |-> 0, deaths |-> 0, failures |-> 0, looks |-> 0]
+/\ since = {[lines |-> <<>>, torn |-> 0, spoiled |-> FALSE]}
+/\ seen = {}
+
+State 2: <Stranger line 203, col 5 to line 210, col 74 of module LedgerWrites>
+/\ wrote = {}
+/\ cutOff = FALSE
+/\ disturbed = FALSE
+/\ job = [ first |->
+      [ id |-> 0,
+        guard |-> 4,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ],
+  second |->
+      [ id |-> 0,
+        guard |-> 4,
+        after |-> 0,
+        length |-> 0,
+        glued |-> FALSE,
+        healed |-> FALSE,
+        failedBefore |-> FALSE,
+        refused |-> "no" ] ]
+/\ file = [ lines |-> <<[id |-> 1, after |-> 0, by |-> "stranger"]>>,
+  torn |-> 0,
+  spoiled |-> FALSE ]
+/\ told = {}
+/\ lock = "free"
+/\ step = [first |-> "idle", second |-> "idle"]
+/\ used = [appends |-> 1, deaths |-> 0, failures |-> 0, looks |-> 0]
+/\ since = { [ lines |-> <<[id |-> 1, after |-> 0, by |-> "stranger"]>>,
+    torn |-> 0,
+    spoiled |-> FALSE ] }
+/\ seen = {}
+
+7 states generated, 7 distinct states found, 5 states left on queue.
+The depth of the complete state graph search is 2.
+Finished in 01s at (2026-12-28 01:00:01)
