@@ -12094,6 +12094,7 @@ OUTDATED_STATEMENTS = (
     ("README.md", "Neither stops a merge until `main`'s rules require it", _main_requires_its_two_judges, "both are among the checks that main requires"),
     ("README.md", "and a metrics ratchet, on every pull request |", _mains_judges_run_only_into_main, "a pull request into another branch starts neither"),
     ("ARCHITECTURE.md", "Both kernels ask for it, and no provider offers it yet", _a_shipped_provider_compares_code, "a provider in providers/ offers conformance.check"),
+    ("ARCHITECTURE.md", "and no provider offers one yet", _a_shipped_provider_compares_code, "a provider in providers/ offers conformance.check"),
     ("README.md", "and no provider offers one yet", _a_shipped_provider_compares_code, "a provider in providers/ offers conformance.check"),
 )
 
@@ -12162,12 +12163,12 @@ def gap_status_statements_match_the_tree() -> None:
     if (not all(outdated_statement_problems(lambda name, text=text: text, accepted) for text in (before, counted))
             or outdated_statement_problems(lambda name: after, accepted)):
         problems.append("outdated statement control: a sentence that counts the accepted decisions was not told from one that names the index")
-    # Four sentences that waited for something, which has come, and one that promised too much. The tree says so of all five.
+    # Five sentences that waited for something, which has come, and one that promised too much. The tree says so of all six.
     changed = [row for row in OUTDATED_STATEMENTS if row[2] in (_the_provider_trial_is_recorded, _main_requires_its_two_judges, _mains_judges_run_only_into_main,
                                                                 _a_shipped_provider_compares_code)]
     old = "(the trial). Its observation is still to be recorded |\n| Checks, and a metrics ratchet, on every pull request | Neither stops a merge until `main`'s rules require it |"
     old += "\n| Conformance | Both kernels ask for it, and no provider offers it yet |\n| Both kernels ask for such checks, and no provider offers one yet |"
-    if len(outdated_statement_problems(lambda name: old, changed)) != 5 or outdated_statement_problems(lambda name: "Checks, and a metrics ratchet, on every pull request into `main` |", changed):
+    if len(outdated_statement_problems(lambda name: old, changed)) != 6 or outdated_statement_problems(lambda name: "Checks, and a metrics ratchet, on every pull request into `main` |", changed):
         problems.append("outdated statement control: a sentence of the README that the tree makes false was not refused, or the one in its place was")
     records = {"---\nid: \"1\"\nstatus: accepted\n---\n# A\n": True,
                "---\nid: \"1\"\nstatus: proposed\n---\n# A\n\nstatus: accepted\n": False, "# A\nstatus: accepted\n": False}
