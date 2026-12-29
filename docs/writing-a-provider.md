@@ -506,6 +506,7 @@ gets the same name:
 | `steps-malformed` | replay `rejected` | The list of steps isn't one that `steps_from_tlc.py` writes |
 | `replay-file-outside` | replay `rejected` | The list, the mapping or a file of the model isn't among the binding's files |
 | `variables-not-told` | replay `rejected` | `compared` and `not_compared` together don't name each variable of the model once |
+| `action-is-replayed` | replay `rejected` | `not_replayed` names an action that the list of steps has |
 | `no-code` | replay `rejected` | Every file of the binding belongs to a model or a mapping, so none is left to be the code |
 | `defects-without-a-replay` | replay `rejected` | A list of planted mistakes whose description isn't there |
 | `defect-outside-the-code` | replay `rejected` | A mistake planted in a file that isn't the code: the model, the list or the mapping, for example |
@@ -514,8 +515,8 @@ gets the same name:
 | `no-such-way` | replay final `reason` | `schedules` names a way that the model doesn't have |
 | `clean-copy-differs` | replay final `reason` | The code differs from the model before anything is planted, so nobody can tell whether the planted mistake was noticed |
 | `mapping-does-not-load` | replay final `reason` | The mapping or the code that it loads can't be loaded, or it exports no `actions` |
-| `action-not-mapped` | replay final `reason` | The mapping has no function for an action that the list of steps names |
-| `action-not-in-the-model` | replay final `reason` | The mapping has a function for an action that the list of steps doesn't name |
+| `action-not-mapped` | replay final `reason` | The mapping has no function for an action that the list of steps or `not_replayed` names |
+| `action-not-in-the-model` | replay final `reason` | The mapping has a function for an action that neither the list of steps nor `not_replayed` names |
 | `mapping-shows-other-variables` | replay final `reason` | `seen` gives back other variables than `compared` names |
 | `replay-stopped` | replay final `reason` | The code or the mapping threw an error, or `seen` gave back a value that no model has. What the run printed says which |
 | `replay-cut-short` | replay final `reason` | The replay ended before it had gone every way, or it was cut off. The code ended the process, for example, the time was up, or more than 8 MB were printed |

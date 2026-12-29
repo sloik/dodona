@@ -73,4 +73,4 @@ So a planted mistake makes it harder to lose a requirement quietly, and it doesn
 - One Mac and one version of Node (24.23.0) ran S1 to S5. The second kernel ran the checks. Then both kernels and the reference were asked for a report on these results. In each of the 13 projects all three gave the same answer.
 - The program keeps the state of each attempt to itself, so four of the model's six variables were not compared.
 - The first trial had not tried the replies in the opposite order. That order is among the five ways here. A lost reply isn't, because the model has no step for it.
-- In S1 to S6 the provider's files had these SHA-256 digests: `provider.py` `94c882a81c49fe25d72d5929e647a5c851d7374335cae2d22ef45d4532fd94e9`, `steps_from_tlc.py` `6bcc75029e2b22481e884165978a77c237373be8ab7daea9a39cc8df0966b014`.
+- In S1 to S6 the provider's files had these SHA-256 digests: `provider.py` `18cffee443b79cc06a36accce2740de509c47e89fddc2eed0ff8ccc329a2ad77`, `steps_from_tlc.py` `6bcc75029e2b22481e884165978a77c237373be8ab7daea9a39cc8df0966b014`.
