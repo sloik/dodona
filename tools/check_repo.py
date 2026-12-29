@@ -11724,6 +11724,18 @@ def _several_decisions_are_accepted() -> bool:
     return _accepted_decisions() > 1
 
 
+def _the_provider_trial_is_recorded() -> bool:
+    """Whether the owner's ledger holds an observation of 0003, where only criterion 3 waits for one."""
+    import ledger
+
+    entries = ledger.read(ROOT / "records" / "owner.ledger")["entries"]
+    return any(one["kind"] == "act" and one["body"].get("kind") == "close-deferred" and one["body"].get("lineage", {}).get("intent") == "0003" for one in entries)
+
+
+def _main_requires_its_two_judges() -> bool:
+    return {"documents follow code (judged by main)", "metrics only go up (judged by main)"} <= REQUIRED_CHECK_NAMES
+
+
 # A sentence that was true when it was written, the document it stood in, and what in the tree makes it false.
 OUTDATED_STATEMENTS = (
     ("ARCHITECTURE.md", "Almost nothing in this document is implemented", _kernels_exist, "two kernels exist"),
@@ -11740,6 +11752,8 @@ OUTDATED_STATEMENTS = (
      "a record under decisions/ has status: accepted"),
     ("ARCHITECTURE.md", "all are proposals", _a_decision_is_accepted, "a record under decisions/ has status: accepted"),
     ("ARCHITECTURE.md", "every other is a proposal", _several_decisions_are_accepted, "more than one record under decisions/ has status: accepted"),
+    ("README.md", "Its observation is still to be recorded", _the_provider_trial_is_recorded, "records/owner.ledger holds it"),
+    ("README.md", "Neither stops a merge until `main`'s rules require it", _main_requires_its_two_judges, "both are among the checks that main requires"),
 )
 
 
@@ -11807,6 +11821,10 @@ def gap_status_statements_match_the_tree() -> None:
     if (not all(outdated_statement_problems(lambda name, text=text: text, accepted) for text in (before, counted))
             or outdated_statement_problems(lambda name: after, accepted)):
         problems.append("outdated statement control: a sentence that counts the accepted decisions was not told from one that names the index")
+    # Two sentences that waited for something. It has come, and the tree says so.
+    waited = [row for row in OUTDATED_STATEMENTS if row[2] in (_the_provider_trial_is_recorded, _main_requires_its_two_judges)]
+    if len(outdated_statement_problems(lambda name: "(the trial). Its observation is still to be recorded |\n| Neither stops a merge until `main`'s rules require it |", waited)) != 2:
+        problems.append("outdated statement control: a sentence that waits for something was not refused after it had come")
     records = {"---\nid: \"1\"\nstatus: accepted\n---\n# A\n": True,
                "---\nid: \"1\"\nstatus: proposed\n---\n# A\n\nstatus: accepted\n": False, "# A\nstatus: accepted\n": False}
     if any(front_matter_says_accepted(text) is not expected for text, expected in records.items()):
