@@ -75,7 +75,7 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0034](0034-a-kernel-runs-a-project-and-reports-its-status.md) | A kernel runs a project's checks and reports its status, from what providers and a batch executor tell it | proposed |
 | [0035](0035-a-test-runner-provider.md) | A stock Node test supplies one sampled obligation per dedicated evidence file | proposed |
 | [0036](0036-pull-requests-open-ready-and-merge-after-checks-pass.md) | Reviewable pull requests open ready and merge automatically once their checks pass | proposed, owner direction |
-| [0037](0037-static-analysis-runs-in-ci-for-each-language.md) | Static analysis runs in CI for each language and format the repository holds | proposed |
+| [0037](0037-static-analysis-runs-in-ci-for-each-language.md) | Static analysis runs in CI for each language and format the repository holds | accepted |
 | [0038](0038-a-site-can-set-a-minimum-batch-wait.md) | A site can set a minimum batch wait | proposed |
 | [0039](0039-tree-scenarios-name-a-parent.md) | Tree scenarios name a parent for each branch below the root | proposed, owner direction |
 | [0040](0040-directory-output-reads-use-held-roots.md) | Directory output reads use held roots | proposed |
@@ -83,7 +83,7 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0042](0042-unsupported-reasons-are-keyed-scheduling-records.md) | Unsupported reasons are keyed scheduling records | proposed |
 | [0043](0043-recover-submissions-by-key-and-handle.md) | Recover submissions by key and handle | proposed |
 | [0044](0044-renovate-pins-qualify-by-what-changed.md) | Renovate pins qualify by what changed | accepted, owner direction |
-| [0045](0045-split-windows-qualification-without-dropping-checks.md) | Split Windows qualification without dropping checks | proposed, owner direction |
+| [0045](0045-split-windows-qualification-without-dropping-checks.md) | Split Windows qualification without dropping checks | accepted, owner direction |
 | [0046](0046-a-harness-the-working-agent-cannot-reach.md) | A harness the working agent cannot reach | proposed |
 | [0047](0047-serialise-recoverable-ledger-writes.md) | Serialise recoverable ledger writes for the lifetime of a writer | proposed |
 | [0048](0048-confirmations-bind-to-the-project-that-resolves-checks.md) | Confirmations bind to the project that resolves the checks | proposed, owner direction |
