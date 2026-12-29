@@ -7939,6 +7939,7 @@ def gap_native_status_lists_unshown_criteria() -> None:
                    "allows asserted at most, a check on something that varies allows sampled at most, none of its checks looked at code")
         for named, given, words in (
                 (weak, {}, less), (weak, {"gate": "Hard"}, less), (weak, {"gate": "soft"}, None), (closed, observed, None), (capped, behind, nothing),
+                (closed, {**observed, "criterion": vary}, None), (weak, {"separation": {"weakest": "self", "apart_or_better": 0}}, less),
                 (weak, two, less), (weak, elsewhere, less), (weak, enough, less), (weak, {"good": {"non_vacuous": "not-shown"}}, less),
                 ({**weak, "capped_by": ["varying"]}, loose, less + ", a check on something that varies allows sampled at most"),
                 (granted, {**without, "asks": "sampled"}, "asserted, and the policy asks for sampled: an accepted exception allows asserted at most, "
@@ -7950,7 +7951,7 @@ def gap_native_status_lists_unshown_criteria() -> None:
             if (readout.get("not_passed_because"), readout.get("criteria_not_shown"), readout["intents"][0].get("below_minimum")) != wanted:
                 problems.append(f"tools/status.py must say of a criterion below the level the policy asks for what lies behind it: {given} {readout}{said.stderr}")
         # Its own reason keeps this one from being met. So nothing is said about its level, and the readout still doesn't count it as shown.
-        for given in ({"good": {"status": "failed"}}, {"good": {"isolation": "none"}, "policy": {"min_isolation": "enforced"}},
+        for given in ({"good": {"status": "failed"}}, {"good": {"status": "failed"}, **two}, {"good": {"isolation": "none"}, "policy": {"min_isolation": "enforced"}},
                       {"good": {"non_vacuous": "not-shown"}, "policy": {"non_vacuity": True}}, {"criterion": {"checked_by": []}},
                       {"criterion": vary, "varying_samples": {"2": {"good": {"verdict": "pending"}}}}, {"gate": "deferred", "deferred_schedule": {"2": {"state": "overdue"}}}):
             silent, spoken = low(None, "none", reaches="none", **given), low({"2": {**weak, "level": "none", "checks": {"good": "none"}}}, "none", reaches="none", **given)
@@ -7984,7 +7985,10 @@ def gap_native_status_lists_unshown_criteria() -> None:
                 ("a rule that allows what is asked for", {**granted, "capped_by": ["exception", "match-check", "varying"]}, {**without, "asks": "sampled"}),
                 ("a rule that nobody knows", {**weak, "capped_by": ["weather"]}, {}), ("the rules in another order", {**capped, "capped_by": ["match-check", "exception", "varying", "no-code-checked"]}, behind),
                 ("a rule twice", {**capped, "capped_by": ["exception", "exception", "match-check", "varying", "no-code-checked"]}, behind), ("a field that nobody knows", {**weak, "why": "x"}, {}),
-                ("a field too few", {"level": "sampled", "asked": "bounded", "checks": {"good": "sampled"}}, {}), ("nothing at all", None, {})):
+                ("a field too few", {"level": "sampled", "asked": "bounded", "checks": {"good": "sampled"}}, {}), ("nothing at all", None, {}),
+                ("a level that the report doesn't show anywhere", weak, {"shown": None, "reaches": None, "policy": {"min_shown": {}}}),
+                ("a criterion of a policy that asks for no level", weak, {"reaches": None, "policy": {"min_shown": {}}}),
+                ("nothing at all, and the criterion shows what the policy asks for", None, {"asks": "sampled"})):
             said = low(None if told == "left out" else {"2": told}, **given)
             if said.returncode != 1 or said.stdout or "native status report refused: i criterion 2: what the report says about its level doesn't follow" not in said.stderr:
                 problems.append(f"tools/status.py took a report whose below_minimum holds {what}: {said.stderr}")
@@ -8015,12 +8019,15 @@ def gap_native_status_lists_unshown_criteria() -> None:
         mapped = {"judged": {**fully_shown["judged"], "obligations": {"good": {"preimage": {}, "specified_by": ["m.tla"], "mapping": ["map.js"], "targets": ["app.js"]}}}}
         for what, said in (("nothing, and the policy asks for levels", low({"2": weak}, reaches=None)), ("nothing, and one compares code with a specification", invoke({**fully_shown, **mapped})),
                            ("a list", low({"2": weak}, check_levels=["2"])), ("no word about a criterion", low({"2": weak}, check_levels={})),
-                           ("a criterion that is not there", low({"2": weak}, check_levels={"2": {"good": "sampled"}, "3": {}})), ("a deferred criterion", low({"2": closed}, **observed, check_levels={"2": {"good": "none"}}))):
+                           ("a criterion that is not there", low({"2": weak}, check_levels={"2": {"good": "sampled"}, "3": {}})),
+                           ("a criterion that is not there, and the policy asks for no level", low(None, check_levels={"2": {"good": "sampled"}, "3": {}}, policy={"min_shown": {}})),
+                           ("a deferred criterion", low({"2": closed}, **observed, check_levels={"2": {"good": "none"}}))):
             if said.returncode != 1 or said.stdout or "native status report refused: i has an incomplete or invalid map of what its checks reach" not in said.stderr:
                 problems.append(f"tools/status.py took a report whose check_levels holds {what}: {said.stdout}{said.stderr}")
-        bare = low(None, None, policy={"min_shown": {}})
-        if bare.returncode != 1 or bare.stdout or "native status report refused: i has an incomplete or invalid criterion level map" not in bare.stderr:
-            problems.append(f"tools/status.py took a report that says what its checks reach and not what its criterion shows: {bare.stdout}{bare.stderr}")
+        for what, bare in (("what its checks reach and not what its criterion shows", low(None, None, policy={"min_shown": {}})),
+                           ("neither, although the policy asks for levels", low(None, None, reaches=None))):
+            if bare.returncode != 1 or bare.stdout or "native status report refused: i has an incomplete or invalid criterion level map" not in bare.stderr:
+                problems.append(f"tools/status.py didn't say that the levels are missing in a report that says {what}: {bare.stdout}{bare.stderr}")
         # The headline of a goal names its weakest criterion, and the readers take from there which check to name.
         def headed(levels: dict, level: str, ident: str | None) -> subprocess.CompletedProcess:
             intent = {"status": "draft", "criterion_levels": levels, "shown": {"level": level, "weakest_criterion": ident}}
