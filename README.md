@@ -61,7 +61,7 @@ dodona is bootstrapped in six stages ([decision 0011](decisions/0011-self-hostin
 | A kernel hosts providers itself: a provider session and one check to a verdict | Done ([decision 0033](decisions/0033-a-kernel-hosts-providers.md), first step; [PR 36](https://github.com/sloik/dodona/pull/36)) |
 | A kernel runs the whole pipeline and answers one status command an agent can run, replacing the Python helpers | Both kernels support native `run` and `status`. The protected model workflow uses them for the project run and status ([decision 0034](decisions/0034-a-kernel-runs-a-project-and-reports-its-status.md)) |
 | A second real provider of another kind, a test runner, end to end into the ledger and the status | The Node provider records sampled pass and fail evidence. Both kernels show a skipped test as unknown and reuse the recorded results on a rerun ([decision 0035](decisions/0035-a-test-runner-provider.md)) |
-| Checks that documentation follows code, and a metrics ratchet, on every pull request | Both run on every pull request, and `main` requires both before a merge ([documents](docs/gap-checks.md#a-change-must-bring-its-documents), [metrics](docs/metrics.md)) |
+| Checks that documentation follows code, and a metrics ratchet, on every pull request into `main` | Both run on each of them, and `main` requires both before a merge ([documents](docs/gap-checks.md#a-change-must-bring-its-documents), [metrics](docs/metrics.md)) |
 
 ### Not planned yet
 
