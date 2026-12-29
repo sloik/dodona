@@ -38,9 +38,12 @@ model. If it stops the replay in another way, nobody has noticed it.
 from __future__ import annotations
 
 import json
+import pathlib
 import re
 import sys
-import pathlib
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import steps_from_tlc  # noqa: E402  it writes the list of steps, and says whether something is one
 
 NAME, VERSION, PROTOCOL = "dodona.replay", "0.1.0", "0.2"
 KIND, CAPABILITY, CLASS = "conformance", "conformance.check", "trace-replay"
@@ -305,15 +308,8 @@ def description_in(path: str, files: list[str]) -> dict:
 
 
 def steps_in(path: str) -> dict:
-    """The list of a model's steps, if it has the shape that steps_from_tlc.py writes. One without a step isn't one: nothing could differ from it."""
-    model, whole, lists = strict_json(path, "steps-malformed"), lambda n, end: type(n) is int and 0 <= n < end, ("made_from", "variables", "first", "states", "next")
-    if not isinstance(model, dict) or set(model) != {*lists, "left_out"} or not all(isinstance(model[name], list) for name in lists) or not whole(model["left_out"], float("inf")):
-        raise Unusable("steps-malformed", f"{path} is no list that steps_from_tlc.py writes")
-    count, names = len(model["states"]), model["variables"]
-    if (not model["made_from"] or not all(isinstance(file, dict) and set(file) == {"path", "identity"} and texts(list(file.values())) for file in model["made_from"])
-            or not texts(names) or len(set(names)) != len(names) or not all(isinstance(state, list) and len(state) == len(names) for state in model["states"])
-            or not model["first"] or not model["next"] or not all(whole(n, count) for n in model["first"])
-            or not all(isinstance(step, list) and len(step) == 3 and whole(step[0], count) and isinstance(step[1], str) and whole(step[2], count) for step in model["next"])):
+    model = strict_json(path, "steps-malformed")
+    if not steps_from_tlc.is_a_list(model):
         raise Unusable("steps-malformed", f"{path} is no list that steps_from_tlc.py writes")
     return model
 

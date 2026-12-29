@@ -196,6 +196,21 @@ def steps_of(dump: str, log: str, narrowed: bool = False) -> dict:
             "next": [[number[ident], action, number[end]] for ident in number for action, _, end in sorted(on[ident])]}
 
 
+def is_a_list(model) -> bool:
+    """Whether this has the shape of what this program writes. The replay provider asks that of each list it reads. One without a step
+    isn't a list: nothing could differ from it."""
+    whole, named = lambda n, end: type(n) is int and 0 <= n < end, lambda words: all(isinstance(word, str) and word for word in words)
+    lists = ("made_from", "variables", "first", "states", "next")
+    if not isinstance(model, dict) or set(model) != {*lists, "left_out"} or not all(isinstance(model[name], list) for name in lists):
+        return False
+    count, names = len(model["states"]), model["variables"]
+    return (whole(model["left_out"], float("inf")) and named(names) and len(set(names)) == len(names)
+            and model["made_from"] != [] and all(isinstance(file, dict) and set(file) == {"path", "identity"} and named(file.values()) for file in model["made_from"])
+            and all(isinstance(state, list) and len(state) == len(names) for state in model["states"])
+            and model["first"] != [] and all(whole(n, count) for n in model["first"])
+            and model["next"] != [] and all(isinstance(step, list) and len(step) == 3 and whole(step[0], count) and isinstance(step[1], str) and whole(step[2], count) for step in model["next"]))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="A model's steps, as TLC dumped them, for the replay provider.")
     parser.add_argument("--dump", required=True, type=pathlib.Path)

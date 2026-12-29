@@ -262,13 +262,16 @@ jobs:
       - name: Qualify the Node test provider
         if: ${{ matrix.part != 'kernel' }}
         run: ${{ matrix.python }} providers/node-test/test_provider.py
+      - name: Test the provider that replays a model's steps (decision 0100)
+        if: ${{ matrix.part != 'kernel' }}
+        run: ${{ matrix.python }} providers/replay/test_provider.py
       - name: Test the local Node executor
         if: ${{ matrix.part != 'kernel' }}
         run: ${{ matrix.python }} .github/site/test_local_executor.py
       - name: Judge a Node project's run and ledger with both kernels
         if: ${{ matrix.part != 'kernel' }}
         run: ${{ matrix.python }} .github/site/test_node_project.py --kernel ${{ matrix.rust_kernel }}
-      - name: Judge the Node provider's answers with both kernels, and refuse copies of it that are wrong (decision 0072)
+      - name: Judge the answers of both providers that use Node with both kernels, and refuse copies that are wrong (decisions 0072 and 0105)
         if: ${{ matrix.part != 'kernel' }}
         run: ${{ matrix.python }} .github/site/judge_provider_answers.py --kernel ${{ matrix.rust_kernel }}
       - name: Count the intent and amendment schema criterion
