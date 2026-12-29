@@ -226,26 +226,33 @@ def once(text: str, find: str, put: str) -> str:
 class Steps(unittest.TestCase):
     """steps_from_tlc.py: from what TLC wrote to the list that a replay reads."""
 
-    def written(self, dump: str = DOOR_DUMP, log: str = DOOR_LOG, config: str = DOOR["formal/Door.cfg"], model: dict | None = None, named: tuple = ()) -> tuple[int, str, str]:
-        """The command's exit status and what it printed, for a model in a folder of its own: the door's, if no other one is given."""
+    def written(self, dump: str = DOOR_DUMP, log: str = DOOR_LOG, config: str = DOOR["formal/Door.cfg"], model: dict | None = None, named: tuple = (), out: str = "d.json") -> tuple[int, str, str]:
+        """The command's exit status, the list that stands there afterwards and what was refused, for a model in a folder of its own: the
+        door's, if no other one is given. `self.told` is what the command said."""
         model = model or {"formal/Door.tla": DOOR["formal/Door.tla"]}
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
-            for path, text in {**{f"p/{path}": text for path, text in model.items()}, "p/formal/Door.cfg": config, "d.dot": dump, "d.txt": log}.items():
+            for path, text in {**{f"p/{path}": text for path, text in model.items()}, "p/formal/Door.cfg": config, "d.dot": dump, "d.txt": log, "d.json": "an old list"}.items():
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).write_bytes(text.encode("utf-8"))
-            words = ["steps", "--root", str(root / "p"), "--dump", str(root / "d.dot"), "--log", str(root / "d.txt"), "--config", "formal/Door.cfg"]
+            words = ["steps", "--root", str(root / "p"), "--dump", str(root / "d.dot"), "--log", str(root / "d.txt"), "--config", "formal/Door.cfg", "--out", str(root / out)]
             words += [word for path in named or model for word in ("--model", path)]
             with patch.object(sys, "argv", words), contextlib.redirect_stdout(io.StringIO()) as told, contextlib.redirect_stderr(io.StringIO()) as refused:
-                return steps_from_tlc.main(), told.getvalue(), refused.getvalue()
+                status = steps_from_tlc.main()
+            self.told = told.getvalue()
+            return status, (root / "d.json").read_bytes().decode("utf-8"), refused.getvalue()
 
     def refused(self, words: str, **change) -> None:
-        status, told, why = self.written(**change)
-        self.assertEqual((status, told), (2, ""))
+        status, there, why = self.written(**change)
+        self.assertEqual((status, there, self.told), (2, "an old list", ""))
         self.assertIn(words, why)
 
     def test_the_list_of_the_fixture_is_what_the_dump_gives(self):
         self.assertEqual(self.written(), (0, DOOR[LIST], ""))
+        self.assertRegex(self.told, r"d\.json: 3 states, 4 steps\n$")
+
+    def test_a_list_that_cannot_be_written_is_told(self):
+        self.refused("gone", out="gone/d.json")
 
     def test_the_list_holds_the_steps_that_the_four_actions_have(self):
         # Worked out here from the model's text, without TLC: when an action can be taken, and what it changes.
@@ -354,6 +361,7 @@ class Steps(unittest.TestCase):
                     status, told, why = self.written(dump, log, f"SPECIFICATION Spec\n{word}\n", COUNT)
                     self.assertEqual((status, why), (0, ""))
                     self.assertEqual((json.loads(told)["left_out"], json.loads(told)["next"]), (left_out, steps))
+                    self.assertRegex(self.told, rf", {left_out} left out by a constraint\n$")
             self.refused(counted, dump=dump, log=log, config="SPECIFICATION Spec\n", model=COUNT)
 
     def test_a_dump_that_stops_before_its_end_is_refused(self):

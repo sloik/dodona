@@ -1,6 +1,6 @@
 """Write a model's steps, as TLC dumped them, into the list that the replay provider reads.
 
-    python providers/replay/steps_from_tlc.py --root . --dump steps.dot --log tlc.txt --model Checkout.tla --config design.cfg > design.steps.json
+    python providers/replay/steps_from_tlc.py --root . --dump steps.dot --log tlc.txt --model Checkout.tla --config design.cfg --out design.steps.json
 
 TLC writes the dump with `-dump dot,actionlabels steps.dot`, and its log is what it printed in the same run. The list is made only from
 a complete run without an error, and only if the dump holds as many states and steps as the log counts. Name each file of the model with
@@ -13,7 +13,8 @@ constraint the ways end where TLC stopped looking: it counts the steps and the f
 dump has lost, so these are among them.
 
 The states are numbered in the order in which they are met from the first ones, step by step in the order of the texts. So the same
-model gives the same list on every machine.
+model gives the same list on every machine. The program writes the file itself, because a shell that redirects may change the bytes, and
+it empties the old list before the program has looked at anything. A refusal leaves the old list as it is.
 """
 from __future__ import annotations
 
@@ -211,29 +212,12 @@ def is_a_list(model) -> bool:
             and model["next"] != [] and all(isinstance(step, list) and len(step) == 3 and whole(step[0], count) and isinstance(step[1], str) and whole(step[2], count) for step in model["next"]))
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="A model's steps, as TLC dumped them, for the replay provider.")
-    parser.add_argument("--dump", required=True, type=pathlib.Path)
-    parser.add_argument("--log", required=True, type=pathlib.Path)
-    parser.add_argument("--model", required=True, action="append", help="a file of the model, by its path in the project; name each one that TLC read, without its own modules")
-    parser.add_argument("--config", required=True, help="the configuration that TLC ran with, by its path in the project")
-    parser.add_argument("--root", type=pathlib.Path, default=pathlib.Path("."), help="the project's folder")
-    args = parser.parse_args()
-    try:
-        made_from = {path: (args.root / path).read_bytes() for path in [*args.model, args.config]}
-        words, log = words_of(made_from[args.config].decode("utf-8")), args.log.read_text(encoding="utf-8")
-        if merging := sorted(words & MERGES):
-            raise NotReadable(f"{args.config} has {merging[0]}, and then TLC leaves states out")
-        check_files(log, args.model)
-        found = steps_of(args.dump.read_text(encoding="utf-8"), log, bool(words & NARROWS))
-    except (NotReadable, OSError, UnicodeDecodeError) as err:
-        print(f"refused: {err}", file=sys.stderr)
-        return 2
-    identity = [{"path": path, "identity": "sha256:" + hashlib.sha256(made_from[path]).hexdigest()} for path in sorted(made_from)]
-    rows = lambda key: ",\n  ".join(json.dumps(row, ensure_ascii=False) for row in found[key])  # noqa: E731  one state and one step a line, so that a change can be read
-    sys.stdout.write(f'''{{
+def as_text(found: dict) -> str:
+    """The list as JSON, with one state and one step a line, so that a change can be read."""
+    rows = lambda key: ",\n  ".join(json.dumps(row, ensure_ascii=False) for row in found[key])  # noqa: E731
+    return f'''{{
  "made_from": [
-  {(","+chr(10)+"  ").join(json.dumps(each, ensure_ascii=False) for each in identity)}
+  {rows("made_from")}
  ],
  "variables": {json.dumps(found["variables"])},
  "first": {json.dumps(found["first"])},
@@ -245,7 +229,31 @@ def main() -> int:
   {rows("next")}
  ]
 }}
-''')
+'''
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="A model's steps, as TLC dumped them, for the replay provider.")
+    parser.add_argument("--dump", required=True, type=pathlib.Path)
+    parser.add_argument("--log", required=True, type=pathlib.Path)
+    parser.add_argument("--model", required=True, action="append", help="a file of the model, by its path in the project; name each one that TLC read, without its own modules")
+    parser.add_argument("--config", required=True, help="the configuration that TLC ran with, by its path in the project")
+    parser.add_argument("--root", type=pathlib.Path, default=pathlib.Path("."), help="the project's folder")
+    parser.add_argument("--out", required=True, type=pathlib.Path, help="the file to write the list to")
+    args = parser.parse_args()
+    try:
+        made_from = {path: (args.root / path).read_bytes() for path in [*args.model, args.config]}
+        words, log = words_of(made_from[args.config].decode("utf-8")), args.log.read_text(encoding="utf-8")
+        if merging := sorted(words & MERGES):
+            raise NotReadable(f"{args.config} has {merging[0]}, and then TLC leaves states out")
+        check_files(log, args.model)
+        found = steps_of(args.dump.read_text(encoding="utf-8"), log, bool(words & NARROWS))
+        found["made_from"] = [{"path": path, "identity": "sha256:" + hashlib.sha256(made_from[path]).hexdigest()} for path in sorted(made_from)]
+        args.out.write_bytes(as_text(found).encode("utf-8"))
+    except (NotReadable, OSError, UnicodeDecodeError) as err:
+        print(f"refused: {err}", file=sys.stderr)
+        return 2
+    print(f"{args.out}: {len(found['states'])} states, {len(found['next'])} steps" + (f", {found['left_out']} left out by a constraint" if found["left_out"] else ""))
     return 0
 
 
