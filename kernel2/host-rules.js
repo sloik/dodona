@@ -7,6 +7,7 @@
 const { checkPath } = require('./paths');
 const { caselessKey } = require('./unicode');
 const { identityOf } = require('./identity');
+const { unknownField } = require('./fields');
 const { isReach, isGranted } = require('./vocabulary');
 
 // The one protocol version every host's `hello` offers (conformance/README.md,
@@ -75,15 +76,17 @@ function inputProblem(request) {
     || !Array.isArray(obligation.targets) || !obligation.targets.every(isString)) return 'bad-input';
   if (!isListOf(request.inputs, ['path', 'identity'])) return 'bad-input';
   if (!isListOf(request.tools, ['name', 'digest'])) return 'bad-input';
-  if (!isObject(request.platform)) return 'bad-input';
+  // Rule 3 has every run name this platform, and rule 2 refuses a field that nobody knows.
+  if (!isObject(request.platform) || unknownField('next.platform', request.platform) !== null) return 'bad-input';
   if (!Number.isSafeInteger(request.deadline_ms) || request.deadline_ms <= 0) return 'bad-input';
   return null;
 }
 
 // The manifest of a checking provider: `bad-manifest` unless it names the protocol
-// version `hello` offered and has the contract's shape.
+// version `hello` offered, has the contract's shape and holds no field that nobody knows.
 function manifestProblem(manifest) {
   if (!isObject(manifest) || manifest.protocol !== PROTOCOL || !Array.isArray(manifest.capabilities)) return 'bad-manifest';
+  if (unknownField('manifest', manifest) !== null) return 'bad-manifest';
   if (!manifest.capabilities.every((entry) => isObject(entry) && isString(entry.capability))) return 'bad-manifest';
   const names = manifest.capabilities.map((entry) => entry.capability);
   if (new Set(names).size !== names.length) return 'bad-manifest';
@@ -107,9 +110,9 @@ function declaredTools(manifest) {
   return new Set(manifest.tools.map((tool) => tool.name));
 }
 
-// Rule 2: the shape of a run description.
+// Rule 2: the shape of a run description. `env` is left to rule 7.
 function hasShape(run) {
-  return isObject(run)
+  return isObject(run) && unknownField('next', run) === null
     && isObject(run.program) && isString(run.program.tool) && isString(run.program.path)
     && Array.isArray(run.args)
     && isListOf(run.inputs, ['path', 'identity'])
@@ -228,6 +231,7 @@ function rank(strength) {
 //   identityOf     path to the identity of its bytes under the root, or null
 function finalProblem(final, check) {
   if (!isObject(final)) return 'bad-final';
+  if (unknownField('final', final) !== null) return 'bad-final';
   if ('attachments' in final && !isListOf(final.attachments, ['path', 'identity'])) return 'bad-final';
   if ('trusted_base' in final && !isGranted(final.trusted_base)) return 'bad-final';
   if ('reach' in final && !isReach(final.reach)) return 'bad-final';

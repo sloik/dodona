@@ -22,6 +22,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import canonical  # noqa: E402
 import host  # noqa: E402
 import ledger  # noqa: E402
+import message_schemas  # noqa: E402
 from policy_input import FLOOR_DEFAULTS  # noqa: E402
 from versions import satisfies  # noqa: E402
 
@@ -200,6 +201,9 @@ def check_input(asked) -> dict | None:
             and type(deadline) is int and 0 < deadline <= 86_400_000
     if not ok:
         raise Stop("bad-input", "the input does not have the shape the contract gives")
+    # Every run has to name this platform and may hold no such field, so no check could be answered (decision 0103).
+    if unknown := message_schemas.unknown_field("site.platform", site["platform"], message_schemas.PLATFORM):
+        raise Stop("bad-input", unknown)
     if "as_of" in asked and (type(asked["as_of"]) is not int or not 0 <= asked["as_of"] <= 9_007_199_254_740_991):
         raise Stop("bad-input", "as_of is not a whole UTC second")
     problem = policy_problem(asked.get("policy"))
@@ -291,7 +295,7 @@ def session(root: pathlib.Path, site: dict, binding: dict):
     try:
         sess = host.Session(site["providers"][binding["provider"]]["command"], root, TRANSCRIPT, deadline_ms=site["deadline_ms"])
     except host.Refused as err:
-        raise Stop(str(err), binding["provider"]) from None
+        raise Stop(str(err), f"{binding['provider']}: {err.detail}" if err.detail else binding["provider"]) from None
     except OSError as err:
         raise Stop("provider-not-started", f"{binding['provider']}: {err}") from None
     manifest = sess.manifest
@@ -307,9 +311,12 @@ def session(root: pathlib.Path, site: dict, binding: dict):
 
 def ask(sess, capability: str, body: dict) -> dict:
     try:
-        return sess.ask(capability, body)
+        answer = sess.ask(capability, body)
     except host.Refused as err:
         raise Stop(str(err), capability) from None
+    if unknown := message_schemas.unknown_field(capability, answer):  # decision 0103
+        raise Stop("bad-answer", f"binding {body['binding']}: {unknown}")
+    return answer
 
 
 def code_digest(root: pathlib.Path, paths: list[str]) -> str:

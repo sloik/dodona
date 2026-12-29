@@ -1039,6 +1039,13 @@
    "says": "tools/__pycache__/planted.txt: a generated file is under version control"
   },
   {
+   "check": "gap_no_page_calls_an_accepted_record_proposed",
+   "file": "docs/research/verified-compilation-paths.md",
+   "find": "[decision 0064](../../decisions/0064-qualifying-verification-technologies.md). Nothing was installed",
+   "replace": "[decision 0064](../../decisions/0064-qualifying-verification-technologies.md), which is still proposed. Nothing was installed",
+   "says": "docs/research/verified-compilation-paths.md: calls a record proposed that no longer is"
+  },
+  {
    "check": "gap_node_defects_need_a_clean_copy_that_passes",
    "file": "providers/node-test/provider.py",
    "find": "fs.rmSync(dir, {recursive: true, force: true});",
@@ -1685,6 +1692,13 @@
    "says": "` is read from a request, and the contract does not name it"
   },
   {
+   "check": "gap_the_fields_of_a_message_are_the_same_everywhere",
+   "file": "protocol/messages.schema.json",
+   "find": "        \"cwd\": {\n",
+   "replace": "        \"stdin\": {\"type\": \"string\"},\n        \"cwd\": {\n",
+   "says": "kernel/src/fields.rs: `next` has the fields"
+  },
+  {
    "check": "gap_the_first_run_page_explains_every_word_of_a_report",
    "file": "docs/first-run.md",
    "find": "| intent `uncovered` |",
@@ -1711,6 +1725,13 @@
    "find": "It does not vary environment variables or network access.",
    "replace": "It varies environment variables and network access.",
    "says": "docs/writing-a-provider.md must say what the kit tries and what it leaves alone"
+  },
+  {
+   "check": "gap_the_provider_kit_sees_what_a_host_refuses",
+   "file": "protocol/provider-manifest.schema.json",
+   "find": "    \"tools\",\n    \"trusted_base\"\n",
+   "replace": "    \"trusted_base\"\n",
+   "says": "every kernel refuses a `manifest` with `tools` left out, and the provider kit doesn't see it"
   },
   {
    "check": "gap_the_readme_counts_the_ledger_checks",

@@ -88,7 +88,8 @@ AS_GIVEN = ("not_served", "not_checkable", "not_checkable_why", "not_matched", "
 EXPECTED_OF_A_REPORT = frozenset({"status", "project_status", "coverage", *AS_GIVEN})
 # The run judge shares the report fields. Only a status case can put a bound on the reply, or say which files a binding claims.
 EXPECTED_OF_STATUS = EXPECTED_OF_A_REPORT | {"answer_within_seconds", "claimed"}
-EXPECTED_OF_A_REFUSAL = frozenset({"refused", "provider_messages"})
+# `names` says which field nobody knows and where it stands, in words that the refusal's detail has to hold (decision 0103).
+EXPECTED_OF_A_REFUSAL = frozenset({"refused", "names", "provider_messages"})
 PARTS = {"status": frozenset({"obligations", "intents", "project"})}  # the expectations that have named parts
 
 
@@ -449,6 +450,8 @@ def refused_otherwise(expect: dict, got: dict, asked: dict) -> list[str]:
     """What is wrong with a refusal, going by the fixture alone."""
     if not refusal(got) or got["refused"] != expect["refused"]:
         return [f"expected exactly refused {expect['refused']} with a detail, got {json.dumps(got)[:200]}"]
+    if expect.get("names", "") not in got["detail"]:
+        return [f"the refusal does not say that {expect['names']}: {got['detail'][:300]}"]
     if "provider_messages" in expect:
         messages = {record.removesuffix(".record.jsonl"): [[message["type"], message["capability"]] for message in sent] for record, sent in asked.items()}
         if not same(messages, expect["provider_messages"]):

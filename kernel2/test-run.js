@@ -1956,11 +1956,11 @@ test('the run command checks, records and reports as status does, with counts', 
   }
 });
 
-test('answers: one of next and final, and never declared (issue 225)', () => {
+test('answers: one of next and final, and nothing beside it (issue 225, decision 0103)', () => {
   assert.equal(shapeProblem({ next: {} }), null);
   assert.equal(shapeProblem({ final: {} }), null);
-  assert.equal(shapeProblem({ next: {}, other: 1 }), null, 'another field is ignored');
-  for (const body of [{}, { next: {}, final: {} }, { next: {}, declared: [] }, { final: {}, declared: [] }, { declared: ['a.txt'] }]) {
+  for (const body of [{}, { next: {}, final: {} }, { next: {}, declared: [] }, { final: {}, declared: [] }, { declared: ['a.txt'] },
+    { next: {}, other: 1 }, { final: {}, 'x-note': null }]) {
     assert.equal(shapeProblem(body), 'neither-or-both', JSON.stringify(body));
   }
 });

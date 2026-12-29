@@ -18,6 +18,8 @@ Providers are written by other people in other languages, and must work on every
 
 A provider is an executable. The kernel starts it and exchanges UTF-8 JSON messages over standard input and output, one per line, delimited by a single line-feed byte. The first exchange negotiates the protocol version and the capabilities offered. Every message is validated against the published schema; an invalid message ends the session, and any check in flight in it gets verdict `error`.
 
+[Amended by 0103](0103-a-field-that-nobody-knows-in-a-providers-message-is-refused.md), once that record is accepted and built: a kernel refuses a message with a field that its schema doesn't name. Of all else that the schemas ask, it looks at what [the contract](../conformance/README.md) names. The provider kit holds a message to all of it.
+
 The kernel drives and the provider answers. A capability that needs tools to run returns a run description instead of running anything; after the run it is asked to interpret the outputs and returns either a further run or a final result.
 
 The kernel bounds every provider: a deadline per request on a monotonic clock, a maximum message size, a cap on captured error output, and termination of the whole process tree on timeout. Bulk data never travels in messages; it is passed as files in a per-run working directory.

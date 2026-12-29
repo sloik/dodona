@@ -118,7 +118,8 @@ def providers_here(project: pathlib.Path) -> dict[str, dict]:
         try:
             session = host.Session(command, project, [])
         except host.Refused as err:
-            raise Refused(f"{command[1]} does not answer as a provider does: {err}{'. ' + WHY[str(err)] if str(err) in WHY else ''}") from err
+            why = one_line(err.detail) or WHY.get(str(err), "")  # which field is wrong, if the host knows it
+            raise Refused(f"{command[1]} does not answer as a provider does: {err}{'. ' + why if why else ''}") from err
         session.close()
         name = session.manifest["name"]
         if name in here:

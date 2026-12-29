@@ -6,6 +6,7 @@ mod attempts;
 mod canonical;
 mod decisions;
 mod evidence;
+mod fields;
 mod host;
 mod intent;
 mod json;

@@ -27,6 +27,7 @@ const { Wire, isObject, MAX_DEPTH } = require('./wire');
 const { validDeclaration, validPolicy } = require('./varying');
 const { ISOLATION } = require('./vocabulary');
 const hostRules = require('./host-rules');
+const { unknownField } = require('./fields');
 const { ECHO } = require('./session');
 const { runScenario } = require('./scenario');
 const versions = require('./versions');
@@ -239,6 +240,9 @@ function checkInput(asked) {
     && isStrings(ledgers) && isRelative(asked.project) && isRelative(asked.owner_ledger) && ledgers.every(isRelative)
     && siteHasShape(own(asked, 'site'));
   if (!shaped) throw new Stop('bad-input', 'the input does not have the shape the contract gives');
+  // Every run has to name this platform and may hold no such field, so no check could be answered (decision 0103).
+  const unread = unknownField('next.platform', asked.site.platform, 'site.platform');
+  if (unread !== null) throw new Stop('bad-input', unread);
   if (Object.hasOwn(asked, 'as_of') && (!Number.isSafeInteger(asked.as_of) || asked.as_of < 0)) {
     throw new Stop('bad-input', 'as_of is not a whole UTC second');
   }
@@ -464,7 +468,10 @@ async function openHello(wire, deadline, subject) {
   if (opening.reason !== undefined) throw new Stop(opening.reason, subject);
   if (opening.message.type !== 'manifest' || opening.message.echo !== ECHO) throw new Stop('bad-manifest', 'no manifest, or its echo differs');
   const manifest = own(opening.message, 'manifest');
-  if (hostRules.manifestProblem(manifest) !== null) throw new Stop('bad-manifest', 'the manifest does not have its shape');
+  if (hostRules.manifestProblem(manifest) !== null) {
+    const unknown = unknownField('manifest', manifest);
+    throw new Stop('bad-manifest', unknown === null ? 'the manifest does not have its shape' : `${subject}: ${unknown}`);
+  }
   if (!isString(own(manifest, 'name')) || !isString(own(manifest, 'version')) || own(manifest, 'protocol') !== PROTOCOL) {
     throw new Stop('bad-manifest', 'name and version must be strings, and protocol the one hello offered, 0.2');
   }
@@ -543,7 +550,10 @@ async function ask(root, site, binding, capability, body, granted, keep = null, 
   let answer = null;
   let ended = { confirmed: true };
   try {
-    answer = await converse(wire, binding, site.deadline_ms, capability, body);
+    const read = await converse(wire, binding, site.deadline_ms, capability, body);
+    const unknown = unknownField(capability, read.body); // decision 0103
+    if (unknown !== null) throw new Stop('bad-answer', `binding ${binding.name}: ${unknown}`);
+    answer = read;
   } finally {
     if (keep === null || answer === null) ended = await endSession(wire, child);
     else keep({ binding, wire, child, manifest: answer.manifest, next_id: 2 });

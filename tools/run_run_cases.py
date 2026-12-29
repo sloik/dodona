@@ -60,7 +60,7 @@ EXPECTED_OF_A_REPORT = rsc.EXPECTED_OF_A_REPORT | {
     "alternate_executor_batches", "automatic_retry_inputs", "batches", "counts", "no_sample_dispatch", "not_answered", "recorded", "recorded_first",
     "restart_unsupported", "retry", "retry_checked", "retry_project_status", "run_receipts", "sample_results", "sample_slots", "undecided", "undecided_again",
     "undecided_before", "written_kinds"}
-EXPECTED_OF_A_REFUSAL = frozenset({"refused", "batches", "corrupt_ledger_bytes", "deadline_phase", "written_kinds"})
+EXPECTED_OF_A_REFUSAL = frozenset({"refused", "names", "batches", "corrupt_ledger_bytes", "deadline_phase", "written_kinds"})
 PARTS = {**rsc.PARTS, "retry": frozenset({"inputs", "recorded"}), "restart_unsupported": frozenset({"obligation", "input", "content"}),
          "deadline_phase": frozenset({"starts", "result", "batch_runs"})}
 COUNT_KEYS = ("obligations", "reused", "known_unsupported", "checked", "passed", "failed", "error", "unavailable", "unsupported", "refused", "not_checkable")
@@ -624,6 +624,8 @@ def refused_otherwise(expect: dict, result: dict) -> list[str]:
     first, problems = result["first"], []
     if not rsc.refusal(first) or first["refused"] != expect["refused"]:
         problems.append(f"expected exactly refused {expect['refused']}, got {json.dumps(first)[:200]}")
+    elif expect.get("names", "") not in first["detail"]:
+        problems.append(f"the refusal does not say that {expect['names']}: {first['detail'][:300]}")
     if "deadline_phase" in expect and not reached_deadline_phase(result, expect["deadline_phase"]):
         problems.append("the run did not reach the delayed result with the expected batch and unchanged project")
     if "batches" in expect and len(result["sent"]) != expect["batches"]:
@@ -814,14 +816,15 @@ def judge(case: dict, site: dict, command: list[str], status: list[str], kernel:
 
 
 def variant(original: dict, item: dict) -> dict:
-    """A case that differs from another in what `case` gives, in how its provider answers the checks in `checks`, and in the fields
-    of that provider's manifest in `manifest`."""
-    if unknown := sorted(item.keys() - {"from", "case", "checks", "manifest"}):
+    """A case that differs from another in what `case` gives, in what its provider answers in `answers`, in how it answers the
+    checks in `checks`, and in the fields of its manifest in `manifest`."""
+    if unknown := sorted(item.keys() - {"from", "case", "answers", "checks", "manifest"}):
         raise ValueError(f"the variant {item['case']['name']!r} holds what nothing reads: {', '.join(unknown)}")
     case = {**original, **item["case"]}
-    if item.keys() & {"checks", "manifest"}:
+    if item.keys() & {"answers", "checks", "manifest"}:
         case["providers"] = copy.deepcopy(original["providers"])
         answers = case["providers"]["t.check"]["answers"]
+        answers.update(item.get("answers", {}))
         answers["checks"] = item.get("checks", answers["checks"])
         answers["manifest"] |= item.get("manifest", {})
     return case

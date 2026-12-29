@@ -58,7 +58,6 @@ import argparse
 import ast
 import concurrent.futures
 import contextlib
-from functools import cache
 import hashlib
 import json
 import os
@@ -76,9 +75,11 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import host  # noqa: E402
+import project_status  # noqa: E402
 import provider_host  # noqa: E402
 import provider_answers  # noqa: E402
 import provider_fixture  # noqa: E402
+from message_schemas import MESSAGES, UNREAD, schema_errors, schemas  # noqa: E402  the one reader of the schemas
 import run_provider_cases as observing  # noqa: E402  the session's one request, a host's answer, and the fixture's stop
 
 PLANTS = ROOT / "conformance" / "provider"
@@ -90,7 +91,6 @@ LEAST_LINE = 1024  # the smallest limit the schema lets a hello announce
 GRACE_SECONDS = 1.0  # the one second the guide gives (docs/writing-a-provider.md, "The session")
 PLATFORM = {"os": "linux", "arch": "x86_64"}  # named in requests only: nothing is run
 NEEDS_ENUMERATE = ("obligation.check", "artifact.build", "conformance.check")
-UNREAD = "is not read by this check"
 SESSION, WIRE, FIXTURE = "session", "wire", "fixture"
 PARTS = {SESSION: "session", WIRE: "wire", FIXTURE: "answers"}  # each part, and what a result says it judged
 UNDECLARED = "undeclared"  # not a part: one more rule, judged only when such a change is handed in
@@ -178,93 +178,56 @@ class CouldNotRun(Exception):
     """A case could not be run or observed. It is not a pass, and not the provider's failure either."""
 
 
-def schema_errors(value, shape: dict, schemas: dict, here: str) -> list[str]:
-    """Where `value` breaks `shape`, for the keywords the message schemas use (the jsonschema package is not needed
-    here). A keyword this reader does not know is itself an error, so a schema that grows one is not passed unread.
-    `$` ends a pattern at the end of the text, not before a last line feed as Python reads it, and true is not 1."""
-    known = {"$ref", "type", "const", "enum", "required", "properties", "patternProperties", "additionalProperties",
-             "items", "minItems", "uniqueItems", "minProperties", "minLength", "maxLength", "minimum", "pattern",
-             "allOf", "oneOf", "anyOf", "not", "if", "then", "else", "description", "title", "default", "$schema",
-             "$id", "$defs", "$comment", "examples"}
-    errors = [f"the schema keyword {key} {UNREAD}" for key in shape if key not in known]
-    if "$ref" in shape:
-        file, _, pointer = shape["$ref"].partition("#")
-        file = file or here
-        target = schemas[file]
-        for part in [part for part in pointer.split("/") if part]:
-            target = target[part]
-        errors += schema_errors(value, target, schemas, file)
-    number = isinstance(value, (int, float)) and not isinstance(value, bool)
-    kinds = {"object": isinstance(value, dict), "array": isinstance(value, list), "string": isinstance(value, str),
-             "boolean": isinstance(value, bool), "null": value is None, "number": number,
-             "integer": number and float(value).is_integer()}
-    if "type" in shape:
-        wanted = shape["type"] if isinstance(shape["type"], list) else [shape["type"]]
-        if not any(kinds[kind] for kind in wanted):
-            return errors + [f"{value!r} is not of type {shape['type']}"]
-    if "const" in shape and not observing.same(value, shape["const"]):
-        errors.append(f"{value!r} is not {shape['const']!r}")
-    if "enum" in shape and not any(observing.same(value, one) for one in shape["enum"]):
-        errors.append(f"{value!r} is not one of the listed values")
-    if isinstance(value, str):
-        if len(value) < shape.get("minLength", 0) or len(value) > shape.get("maxLength", len(value)):
-            errors.append(f"{value!r} has a length outside the schema's bounds")
-        if "pattern" in shape and not re.search(re.sub(r"(?<!\\)\$$", r"\\Z", shape["pattern"]), value):
-            errors.append(f"{value!r} does not match the schema's pattern")
-    if number and "minimum" in shape and value < shape["minimum"]:
-        errors.append(f"{value!r} is below the minimum")
-    if isinstance(value, dict):
-        errors += [f"'{key}' is a required property" for key in shape.get("required", []) if key not in value]
-        if len(value) < shape.get("minProperties", 0):
-            errors.append("the object has too few properties")
-        properties, patterned = shape.get("properties", {}), shape.get("patternProperties", {})
-        for key, item in value.items():
-            matched = [pattern for pattern in patterned if re.search(pattern, key)]
-            for pattern in matched:
-                errors += [f"{key}: {e}" for e in schema_errors(item, patterned[pattern], schemas, here)]
-            if key in properties:
-                errors += [f"{key}: {e}" for e in schema_errors(item, properties[key], schemas, here)]
-            elif not matched and shape.get("additionalProperties") is False:
-                errors.append(f"'{key}' is not allowed")
-            elif not matched and isinstance(shape.get("additionalProperties"), dict):
-                errors += [f"{key}: {e}" for e in schema_errors(item, shape["additionalProperties"], schemas, here)]
-    if isinstance(value, list):
-        if len(value) < shape.get("minItems", 0):
-            errors.append("the list has too few items")
-        if shape.get("uniqueItems") and len({json.dumps(item, sort_keys=True) for item in value}) != len(value):
-            errors.append("the list repeats an item")
-        if "items" in shape:
-            for place, item in enumerate(value):
-                errors += [f"{place}: {e}" for e in schema_errors(item, shape["items"], schemas, here)]
-    if "if" in shape:
-        chosen = "then" if not schema_errors(value, shape["if"], schemas, here) else "else"
-        errors += schema_errors(value, shape.get(chosen, {}), schemas, here)
-    if "not" in shape and not schema_errors(value, shape["not"], schemas, here):
-        errors.append("it matches a shape the schema forbids")
-    for branch in shape.get("allOf", []):
-        errors += schema_errors(value, branch, schemas, here)
-    if "oneOf" in shape:
-        found = [schema_errors(value, branch, schemas, here) for branch in shape["oneOf"]]
-        if sum(not e for e in found) != 1:
-            errors.append("it matches no single branch: " + "; ".join(min(found, key=len)))
-    if "anyOf" in shape and all(schema_errors(value, branch, schemas, here) for branch in shape["anyOf"]):
-        errors.append("it matches no branch")
-    return errors
-
-
-@cache
-def schemas() -> dict:
-    return {path.name: json.loads(path.read_text(encoding="utf-8")) for path in sorted((ROOT / "protocol").glob("*.schema.json"))}
-
-
 def misfits(message: dict) -> list[str]:
     """Where a message breaks the shape protocol/messages.schema.json gives its type."""
     shape = {"$ref": f"#/$defs/{'manifest_message' if message['type'] == 'manifest' else message['type']}"}
-    found = schema_errors(message, shape, schemas(), "messages.schema.json")
+    found = schema_errors(message, shape, schemas(), MESSAGES)
     unread = [error for error in found if error.endswith(UNREAD)]
     if unread:
         raise KitDefect(f"the kit cannot read the protocol's schemas: {unread[0]}")
     return found
+
+
+def manifest_fault(message: dict) -> Broken | None:
+    """What a host would refuse in the answer to hello."""
+    if wrong := misfits(message):
+        return Broken("manifest", "not-schema-valid", wrong[0])
+    names = [offered["capability"] for offered in message["manifest"]["capabilities"]]
+    if twice := next((name for name in names if names.count(name) > 1), None):  # no schema can say it
+        return Broken("manifest", "capability-twice", f"{twice} is listed twice")
+    return None
+
+
+def index_fault(capability: str, body: dict) -> tuple[str, str] | None:
+    """What a host refuses in an index that fits its schema, as a reason and in words. It takes comparing two parts of the index,
+    or looking at a name that is data, and no schema here does either. The reference's own functions decide."""
+    if capability == "definition.index":
+        names = [one["name"] for one in body["definitions"]]
+        if len(set(names)) != len(names):
+            return "definition-twice", f"{next(name for number, name in enumerate(names) if name in names[:number])!r} is listed twice"
+    for intent in body["intents"] if capability == "intent.index" else ():
+        for criterion in intent["criteria"]:
+            place, links = f"intent {intent['name']!r}, criterion {criterion['id']!r}", criterion["links"]
+            if project_status.varying_links(links) is None:
+                link = next(link for number, link in enumerate(links, 1) if project_status.varying_links(links[:number]) is None)
+                runs, agree = link["varying"]["runs"], link["varying"]["agree"]
+                if agree > runs:
+                    return "impossible-plan", f"{place}: {link['obligation']!r} needs {agree} agreeing runs of {runs}"
+                return "two-plans", f"{place}: {link['obligation']!r} has two plans"
+            if not project_status.scoped_links_shaped(criterion):
+                if "" in criterion["scopes"]:
+                    return "nameless-scope", f"{place}: a scope has an empty name"
+                foreign = next(link for link in links if not project_status.scoped_links_shaped({**criterion, "links": [link]}))
+                return "foreign-pattern", f"{place}: {foreign['obligation']!r} names a pattern that none of the criterion's scopes has: {foreign['patterns']}"
+    return None
+
+
+def answer_fault(asked: str, message: dict) -> Broken | None:
+    """What a host would refuse in the answer to a request for `asked`, whatever it was asked about."""
+    if wrong := misfits(message):
+        return Broken("answer", "not-schema-valid", f"{asked}: {wrong[0]}")
+    fault = index_fault(message["capability"], message["body"]) if message["type"] == "result" else None
+    return fault and Broken("answer", fault[0], f"{asked}: {fault[1]}")
 
 
 def compact(message: dict) -> bytes:
@@ -386,9 +349,8 @@ class Conversation(host.Session):
         message = self.hear("manifest")
         if message["type"] != "manifest":
             raise Broken("manifest", "not-a-manifest", f"hello was answered with a {message['type']}")
-        wrong = misfits(message)
-        if wrong:
-            raise Broken("manifest", "not-schema-valid", wrong[0])
+        if fault := manifest_fault(message):
+            raise fault
         if message["echo"] != provider_host.ECHO:
             raise Broken("echo", "changed", f"sent {provider_host.ECHO!r}, got {message['echo']!r}")
         if message["manifest"]["protocol"] != PROTOCOL:
@@ -402,9 +364,8 @@ class Conversation(host.Session):
         self.say({"type": "request", "id": ident, "deadline_ms": deadline_ms, "capability": capability, "body": body}, deadline_ms)
         message = self.hear("in-time")
         self.unasked(message)
-        wrong = misfits(message)
-        if wrong:
-            raise Broken("answer", "not-schema-valid", f"{capability}: {wrong[0]}")
+        if fault := answer_fault(capability, message):
+            raise fault
         if message["id"] != ident:
             raise Broken("same-id", "wrong-id", f"asked {capability} as {ident!r}, answered {message['id']!r}")
         self.answered.add(ident)
@@ -462,8 +423,10 @@ def ask_body(capability: str, files: list[dict], tools: list[str]) -> dict:
              "tools": [{"name": name, "version": "0", "digest": digest} for name in tools],
              "obligation": {"binding": "kit", "name": paths[0], "kind": "check", "specified_by": paths[:1], "targets": paths[1:2],
                             "expect": "holds", "config": {}}}
-    if capability in ("intent.index", "decision.index", "definition.index"):
+    if capability in ("decision.index", "definition.index"):
         return {"binding": "kit", "files": files}
+    if capability == "intent.index":  # a host says which checks there are, and a link names one of them
+        return {"binding": "kit", "files": files, "obligations": [{"binding": "kit", "name": name} for name in ("kit/often", "kit/once")]}
     if capability == "obligation.enumerate":
         return {"binding": "kit", "files": files, "definitions": [
             {"name": file["path"], "identity": file["identity"], "depends_on": [], "granularity": "file", "files": [file["path"]]}
@@ -772,6 +735,8 @@ def planted_case(case: dict, hello_ms: int, request_ms: int, tmp: pathlib.Path) 
         found, wanted = sorted(map(list, report.broken)), sorted(case["breaks"])
         if found != wanted:
             wrong.append(f"reported broken: {found}, expected {wanted} {list(report.broken.values())}")
+        if case.get("names", "") not in " ".join(report.broken.values()):
+            wrong.append(f"no word of {case['names']!r} in what it says: {list(report.broken.values())}")
         unrun = [rule for rule in report.rules() if report.state(rule) == "NOT RUN"]
         if unrun != case.get("not_run", []):
             wrong.append(f"reported not run: {unrun}, expected {case.get('not_run', [])}")
@@ -887,6 +852,8 @@ def answer_case(spec: dict, fixtures: dict, case: dict) -> tuple[str, str]:
         return f"the result of a provider that passes says {said['judged']!r} and does not name {lacking}", ""
     if found != wanted or case.get("because", "") not in report.missed.get(next(iter(wanted["not_run"]), ""), ""):
         return f"found {found}, expected {wanted} {report.broken} {report.missed}", ""
+    if case.get("names", "") not in " ".join(report.broken.values()):
+        return f"no word of {case['names']!r} in what it says: {report.broken}", ""
     return "", ""
 
 

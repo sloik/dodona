@@ -38,7 +38,7 @@ a case whose records cannot be observed: a transcript, run record or
 process-id file that is not a regular file the judge created, too large, or
 malformed; a missing transcript or process id, except for the cases whose
 curated expectation is a refusal before the provider starts (outcome
-`refused`, reason `bad-input` or `unknown-file`, zero runs: ten cases), where
+`refused`, reason `bad-input` or `unknown-file`, zero runs), where
 the provider must never have been started; this is read from the curated case,
 never from the answer. An empty run record, created by the judge, proves that
 no run was given. The host reads its standard input from a private regular
@@ -263,7 +263,7 @@ def observe(case: dict, host: list[str], tmp: pathlib.Path) -> tuple[list[str], 
         gone_wrong, gone_unfinished = observing.watch_fixture(tmp, nonce, work)
         problems += gone_wrong
         unfinished += gone_unfinished
-    return problems, unfinished, None if seen_by["answer"] is None else {**seen_by, "obligation": obligation, "inputs": inputs, "tools": tools}
+    return problems, unfinished, None if seen_by["answer"] is None else {**seen_by, "obligation": obligation, "inputs": inputs, "tools": tools, "platform": asked.get("platform")}
 
 
 def differences(case: dict, seen: dict) -> list[str]:
@@ -296,7 +296,7 @@ def differences(case: dict, seen: dict) -> list[str]:
         if given.get("run_key") != canonical.identity({"check": check_key, "run": n, "description": canonical.identity(given.get("run"))}):
             problems.append(f"run {n} was not given the key the contract gives")
     starts = [m for m in got_msgs if m["got"] == "start"]
-    if starts and not same(starts[0].get("body"), {"obligation": obligation, "inputs": inputs, "tools": tools, "platform": PLATFORM}):
+    if starts and not same(starts[0].get("body"), {"obligation": obligation, "inputs": inputs, "tools": tools, "platform": seen["platform"]}):
         problems.append("the start request did not carry the obligation, inputs, tools and platform the host was given")
     hellos = [m for m in got_msgs if m["got"] == "hello"]
     echo = hellos[0].get("echo") if hellos else None

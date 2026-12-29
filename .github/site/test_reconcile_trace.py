@@ -222,7 +222,9 @@ def zipped(members):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         for name, data in members:
-            archive.writestr(name, data)
+            member = zipfile.ZipInfo(name)
+            member.filename = name  # Keep the exact spelling under test, even when ZipInfo normalizes it.
+            archive.writestr(member, data)
     return buffer.getvalue()
 
 
@@ -353,11 +355,14 @@ class UnpackTrace(unittest.TestCase):
             self.unpack(zipped([("status.json", b"{}")]))
 
     def test_refuses_members_that_are_not_plain_relative_paths(self):
-        for name in ("/abs", "../up", "a/../b", "a\\b", "C:/x", "a//b", "./a"):
+        for name in ("/abs", "../up", "a/../b", "a\\b", "a\0b", "C:/x", "a//b", "./a"):
             with self.subTest(name=name):
                 self.setUp()
+                data = zipped([("inputs.json", self.inputs), (name, b"x")])
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    self.assertEqual(archive.infolist()[1].orig_filename, name)
                 with self.assertRaisesRegex(reconcile.ReconciliationError, "not a plain relative path"):
-                    self.unpack(zipped([("inputs.json", self.inputs), (name, b"x")]))
+                    self.unpack(data)
                 self.assertFalse(self.out.exists())
 
     def test_refuses_a_member_listed_twice(self):

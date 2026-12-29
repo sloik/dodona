@@ -28,6 +28,7 @@ Stage-0 helpers ([decision 0023](../decisions/0023-stage-0-checks-run-in-ci-with
 | [kit_adequacy.py](kit_adequacy.py) | Plants each listed defect in the first kernel and requires the kit to reject it; its `unit_defects` are planted for the unit test each names and counted separately |
 | [recover_plant_batches.py](recover_plant_batches.py) | Recovers owned workspaces left by stopped mutation batches |
 | [ledger.py](ledger.py) | Reads and writes the reference ledger format |
+| [message_schemas.py](message_schemas.py) | Reads the protocol's schemas: what is wrong with a message, and which fields each object in it may hold. The provider kit, the reference host and the repository check use it |
 | [path_differential.py](path_differential.py) | Compares a kernel's path check with the reference on random paths |
 | [pathcheck.py](pathcheck.py) | Reference implementation of the [path check](../protocol/path-check.md) |
 | [policy_input.py](policy_input.py) | Validates a policy and prepares the fields and defaults a kernel uses including varying floors and the longest allowed deferred limit |

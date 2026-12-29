@@ -117,14 +117,12 @@ function answerProblem(message, id) {
   return null;
 }
 
-// The reason an answer's body has the wrong shape, or null: it must carry exactly one of
-// `next` and `final`, and never `declared`. A provider cannot declare inputs of its own,
-// since no host builds them into the key, so such an answer is refused rather than read
-// with the field dropped (issue 225). Both are `neither-or-both`.
+// The reason an answer's body has the wrong shape, or null: it holds `next` or `final`, and
+// nothing else. What a provider says beside them would go unread. With `declared` it names
+// further inputs, for example, and no host builds those into the key (issue 225, decision 0103).
 function shapeProblem(body) {
-  if (Object.hasOwn(body, 'declared')) return 'neither-or-both';
-  if (Object.hasOwn(body, 'next') === Object.hasOwn(body, 'final')) return 'neither-or-both';
-  return null;
+  const names = Object.keys(body);
+  return names.length === 1 && ['next', 'final'].includes(names[0]) ? null : 'neither-or-both';
 }
 
 // The key a run is submitted under: its check, its number and its description.

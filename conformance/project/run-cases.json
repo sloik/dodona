@@ -31486,6 +31486,362 @@
      "project_status": "passed"
     }
    }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "checks": {
+    "o1": {
+     "more_in_run": {
+      "stdin": "m/b.txt"
+     }
+    }
+   },
+   "case": {
+    "name": "a run with a field that nobody knows is refused",
+    "why": "Decision 0103. The provider asks for something that no executor would do, so the run isn't sent, and o2 is checked as usual.",
+    "expect": {
+     "not_answered": [
+      {
+       "binding": "checks",
+       "ended": "refused",
+       "name": "o1",
+       "reason": "bad-description"
+      }
+     ],
+     "recorded": {
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "checked": 2,
+      "passed": 1,
+      "refused": 1
+     },
+     "batches": 1,
+     "undecided": [
+      [
+       "o1",
+       "error",
+       "bad-description",
+       "host"
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "checks": {
+    "o1": {
+     "more_in_final": {
+      "raech": {
+       "finished": false,
+       "stated": {
+        "cases": 12
+       }
+      }
+     }
+    }
+   },
+   "case": {
+    "name": "a final with a field that nobody knows is refused",
+    "why": "Decision 0103. The provider misspells `reach`. Read past, a pass whose search never finished would be recorded and would count.",
+    "expect": {
+     "not_answered": [
+      {
+       "binding": "checks",
+       "ended": "refused",
+       "name": "o1",
+       "reason": "bad-final"
+      }
+     ],
+     "recorded": {
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "checked": 2,
+      "passed": 1,
+      "refused": 1
+     },
+     "batches": 1,
+     "undecided": [
+      [
+       "o1",
+       "error",
+       "bad-final",
+       "host"
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "checks": {
+    "o1": {
+     "more_beside_final": {
+      "reach": {
+       "finished": false,
+       "stated": {
+        "cases": 12
+       }
+      }
+     }
+    }
+   },
+   "case": {
+    "name": "a field beside a final is refused",
+    "why": "Decision 0103. The provider says beside its final, not in it, that the search hadn't finished.",
+    "expect": {
+     "not_answered": [
+      {
+       "binding": "checks",
+       "ended": "refused",
+       "name": "o1",
+       "reason": "neither-or-both"
+      }
+     ],
+     "recorded": {
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "checked": 2,
+      "passed": 1,
+      "refused": 1
+     },
+     "batches": 1,
+     "undecided": [
+      [
+       "o1",
+       "error",
+       "neither-or-both",
+       "host"
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "checks": {
+    "o1": {
+     "more_in_run": {
+      "outputs": [
+       {
+        "path": "report.txt",
+        "optional": true,
+        "directory": false
+       }
+      ],
+      "limits": {
+       "wall_ms": 10000,
+       "memory_bytes": 1073741824,
+       "output_bytes": 1048576
+      }
+     },
+     "more_in_final": {
+      "reason": "looked-at-all-of-it",
+      "summary": {
+       "cases": 100,
+       "of-which": {
+        "rejectd": 1
+       }
+      },
+      "attachments": [
+       {
+        "path": "m/a.txt",
+        "identity": "sha256:87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7",
+        "name": "what was checked"
+       }
+      ]
+     },
+     "reach": {
+      "finished": true,
+      "stated": {
+       "cases": 100
+      }
+     },
+     "trusted_base": [
+      "the clock is right"
+     ]
+    }
+   },
+   "case": {
+    "name": "a run and a final with every field that the protocol names are taken",
+    "why": "Decision 0103. A control beside the refused ones. The names in `summary` and in `stated` are the provider's own.",
+    "expect": {
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "checked": 2,
+      "passed": 2
+     },
+     "batches": 1
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "answers": {
+    "obligation.enumerate": {
+     "obligations": [
+      {
+       "name": "o1",
+       "kind": "check",
+       "specified_by": [
+        "m/a.txt"
+       ],
+       "targets": [
+        "m/b.txt"
+       ],
+       "expect": "holds",
+       "config": {
+        "n": 1
+       },
+       "inputs": [
+        "m/a.txt",
+        "m/b.txt"
+       ]
+      },
+      {
+       "name": "o2",
+       "kind": "check",
+       "specified_by": [
+        "m/a.txt"
+       ],
+       "targets": [
+        "m/c.txt"
+       ],
+       "expect": "holds",
+       "config": {
+        "n": 2
+       },
+       "inputs": [
+        "m/a.txt",
+        "m/c.txt"
+       ]
+      }
+     ],
+     "rejectd": [
+      {
+       "name": "m/d.txt",
+       "code": "unread"
+      }
+     ]
+    }
+   },
+   "case": {
+    "name": "a run whose list of rejected checks is misspelt is refused",
+    "why": "Decision 0103. The session that a run keeps for its checks is asked for them as a status's is. Read past, both checks would be recorded, and nobody would hear of the third.",
+    "expect": {
+     "refused": "bad-answer",
+     "names": "obligation.enumerate holds `rejectd`",
+     "batches": 0,
+     "written_kinds": []
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "answers": {
+    "intent.index": {
+     "intents": [
+      {
+       "name": "i1",
+       "file": "intents/1.md",
+       "statement": "s",
+       "text": "the intent as written",
+       "owner": {
+        "id": "owner"
+       },
+       "worker": {
+        "id": "worker"
+       },
+       "criteria": [
+        {
+         "id": "1",
+         "statement": "c",
+         "gate": "hard",
+         "links": [
+          {
+           "binding": "checks",
+           "obligation": "o1"
+          },
+          {
+           "binding": "checks",
+           "obligation": "o2"
+          }
+         ]
+        }
+       ],
+       "children": [],
+       "touches": []
+      }
+     ],
+     "amendments": [],
+     "rejected": []
+    },
+    "manifest_later": {
+     "tools": [
+      {
+       "name": "checker",
+       "constrain": "=1"
+      }
+     ]
+    }
+   },
+   "manifest": {
+    "capabilities": [
+     {
+      "capability": "obligation.enumerate",
+      "determinism": "deterministic"
+     },
+     {
+      "capability": "obligation.check",
+      "determinism": "deterministic",
+      "strength": {
+       "class": "c",
+       "rank": "bounded"
+      }
+     },
+     {
+      "capability": "intent.index",
+      "determinism": "deterministic"
+     }
+    ]
+   },
+   "case": {
+    "files": {
+     "dodona.toml": "[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\", \"intent.index\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\", \"intents/[0-9]*.md\"]\n",
+     "m/a.txt": "a\n",
+     "m/b.txt": "b\n",
+     "m/c.txt": "c\n",
+     "intents/1.md": "one\n",
+     "code/check.py": "print(1)\n",
+     "code/intents.py": "print(2)\n"
+    },
+    "name": "a run is refused for a field that nobody knows in a second manifest",
+    "why": "Decision 0103. The session for the checks is open when the same provider is started for its intents, and only then it misspells which versions of the tool it rules out.",
+    "expect": {
+     "refused": "bad-manifest",
+     "names": "manifest.tools[0] holds `constrain`",
+     "batches": 0,
+     "written_kinds": []
+    }
+   }
   }
  ]
 }

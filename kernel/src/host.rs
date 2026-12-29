@@ -7,6 +7,7 @@
 //! input, `manifest` for the manifest, `run_fault` for a `next`, `report_fault`
 //! for what an executor reports, `final_verdict` for a `final`.
 use crate::canonical;
+use crate::fields;
 use crate::json::{self, Value};
 use crate::path;
 use crate::proc::{self, Ending, Teardown, Tree};
@@ -173,6 +174,7 @@ pub fn described(run: &Value) -> bool {
         _ => false,
     };
     matches!(run, Value::Object(_))
+        && fields::unknown("next", run).is_none()
         && is_object(program)
         && program.is_some_and(|p| p.text("tool").is_some() && p.text("path").is_some())
         && matches!(run.opt("args"), Some(Value::Array(_)))
@@ -634,18 +636,17 @@ pub enum Shape<'a> {
     Final(&'a Value),
 }
 
-/// The answer's body as one of the two shapes the contract gives it: exactly one
-/// of `next` and `final`. None is `neither-or-both`, and so is a body that
-/// carries `declared`, whatever else it carries: no host builds a provider's
-/// further inputs into the key, so such an answer is refused rather than read
-/// with the field dropped (issue 225). A check and a run read answers with this.
+/// The answer's body as one of the two shapes the contract gives it: `next` or
+/// `final`, and nothing else. None is `neither-or-both`. What a provider says
+/// beside them would go unread. With `declared` it names further inputs, for
+/// example, and no host builds those into the key (issue 225, decision 0103).
+/// A check and a run read answers with this.
 pub fn shape(body: &Value) -> Option<Shape<'_>> {
-    if body.opt("declared").is_some() {
-        return None;
-    }
-    match (body.opt("next"), body.opt("final")) {
-        (Some(run), None) => Some(Shape::Next(run)),
-        (None, Some(f)) => Some(Shape::Final(f)),
+    let Value::Object(fields) = body else { return None };
+    let [(name, said)] = fields.as_slice() else { return None };
+    match name.as_str() {
+        "next" => Some(Shape::Next(said)),
+        "final" => Some(Shape::Final(said)),
         _ => None,
     }
 }
@@ -658,6 +659,7 @@ pub fn final_verdict(
     root: &Path,
 ) -> Result<String, &'static str> {
     let shaped = matches!(f, Value::Object(_))
+        && fields::unknown("final", f).is_none()
         && f.opt("attachments")
             .is_none_or(|a| objects_with(Some(a), &["path", "identity"]))
         && f.opt("trusted_base").is_none_or(crate::status::takes_for_granted)
@@ -713,9 +715,13 @@ pub fn final_verdict(
 }
 
 /// What the manifest declares: its tools, and the strength of `obligation.check`.
-/// None when it does not have the shape the contract gives it.
+/// None when it does not have the shape the contract gives it, or holds a field
+/// that nobody knows.
 pub fn manifest(m: &Value) -> Option<(Vec<String>, Ceiling)> {
     let manifest = m.opt("manifest")?;
+    if fields::unknown("manifest", manifest).is_some() {
+        return None;
+    }
     if !objects_with(manifest.opt("capabilities"), &["capability"]) {
         return None;
     }
@@ -985,7 +991,12 @@ fn read_input(v: &Value) -> Option<(Asked, Given)> {
         obligation: obligation.clone(),
         inputs: pairs("inputs", "path", "identity")?,
         tools: pairs("tools", "name", "digest")?,
-        platform: v.opt("platform").filter(|p| is_object(Some(p)))?.clone(),
+        // Rule 3 has every run name this platform, and rule 2 refuses a field that
+        // nobody knows.
+        platform: v
+            .opt("platform")
+            .filter(|p| is_object(Some(p)) && fields::unknown("next.platform", p).is_none())?
+            .clone(),
         declared: vec![],
         ceiling: None,
     };
