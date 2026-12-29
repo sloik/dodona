@@ -10410,14 +10410,13 @@ def gap_match_acts_refusals_can_fail() -> None:
     levels = [step["expect"]["intents"]["i1"]["separation"]["apart_or_better"] for step in case["steps"]]
     counted = [step["do"]["append"]["body"]["target"] for step, before, after in zip(case["steps"], [0, *levels], levels) if after > before]
 
-    def made(obligations: dict) -> list[str]:
-        return [confirm.pairing_target("i1", criterion, name, obligations)
-                for criterion, item in sorted(case["intents"]["i1"]["criteria"].items()) for name in item["checked_by"]]
-
-    if len(counted) != 2 or made(case["obligations"]) != counted:
+    pairs = [(criterion, name) for criterion, item in sorted(case["intents"]["i1"]["criteria"].items()) for name in item["checked_by"]]
+    made, bare = ([confirm.pairing_target("i1", *pair, known) for pair in pairs] for known in (case["obligations"], {}))
+    if made != counted:
         problems.append("confirm.py: where a name does not say what its check is, a match-check act's target is not the one the kit's kernels count (decision 0104)")
-    if made({}) == counted:
-        problems.append("confirm.py: the case for decision 0104 holds no check whose name leaves out what it is")
+    # A name says that its check is a planted defect, or it doesn't. The act has to say what the check is, or it hasn't. The case needs all four.
+    if len({("::defect:" in name, target != without) for (_, name), target, without in zip(pairs, made, bare)}) != 4:
+        problems.append("confirm.py: the case for decision 0104 does not hold every sort of pairing")
     one, two = ("1", "tests/a::one"), ("1", "tests/a::two")
     none = {one: "self", two: "self"}
     earlier = [{"target": confirm.pairing_target("0001", *one, {}), "actor": {"session": "checks-session"}}]
