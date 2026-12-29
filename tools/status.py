@@ -442,6 +442,26 @@ def counts_for(report: dict, intent: str, ident: str, criterion: dict, link: str
     return found.get("status") == "passed" and link not in loose
 
 
+def stated_levels(report: dict) -> dict[str, set[str]] | None:
+    """The levels that each check can have from its results, read as a kernel reads them: a result that states no level, or one off the scale, states
+    `asserted`. The report was made from these results, and not all of them have to count. But two that differ in nothing but their strength count
+    together or not at all, so the weaker one gives no level. None for a report that doesn't say which results there were."""
+    if "steps" not in report["judged"]:
+        return None
+    alike: dict[tuple[str, str], str] = {}
+    for step in report["judged"]["steps"]:
+        entry = step["do"].get("append", {})
+        body = entry.get("body") if entry.get("kind") == "evidence" else None
+        if isinstance(body, dict) and isinstance(body.get("obligation"), str):
+            rest = json.dumps({field: value for field, value in body.items() if field not in ("level", "strength")}, sort_keys=True)
+            level = body["level"] if body.get("level") in project_status.SCALE else "asserted"
+            alike[body["obligation"], rest] = max(alike.get((body["obligation"], rest), "none"), level, key=project_status.SCALE.index)
+    stated: dict[str, set[str]] = {}
+    for (link, _), level in alike.items():
+        stated.setdefault(link, set()).add(level)
+    return stated
+
+
 def lacks_only_a_level(report: dict, intent: str, ident: str, criterion: dict, loose: dict[str, str]) -> bool:
     """Whether a criterion has what its gate calls for, whatever level it shows (decision 0097, rule 1): an observation has closed a
     deferred one, and any other has a check, and each of its checks counts as passed for it."""
@@ -450,24 +470,24 @@ def lacks_only_a_level(report: dict, intent: str, ident: str, criterion: dict, l
     return bool(criterion["checked_by"]) and all(counts_for(report, intent, ident, criterion, link, loose) for link in criterion["checked_by"])
 
 
-def level_follows(report: dict, intent: str, ident: str, criterion: dict, loose: dict[str, str]) -> bool:
+def level_follows(report: dict, intent: str, ident: str, criterion: dict, loose: dict[str, str], stated: dict[str, set[str]] | None) -> bool:
     """Whether all that a report says about the level of a criterion fits together (decisions 0097 and 0100). A check that doesn't count for it
-    reaches nothing, and one over several runs what samples can show. From the levels of the checks and the rules this works out what the criterion
-    shows, what it would show if somebody had looked at code, and what `below_minimum` says, and compares. One thing stands nowhere else in a report:
-    whether a match of the criterion is below the policy's floor. Where too few acts are apart for all of its matches, one is. Where it stays open,
-    either answer may fit. An earlier kernel's report doesn't say what the checks reach, so there a level is only held against the most that the
-    rules allow."""
+    reaches nothing, one over several runs what samples can show, and any other a level that one of its results states. From the levels of the checks
+    and the rules this works out what the criterion shows, what it would show if somebody had looked at code, and what `below_minimum` says, and
+    compares. One thing stands nowhere else in a report: whether a match of the criterion is below the policy's floor. Where too few acts are apart
+    for all of its matches, one is. Where it stays open, either answer may fit. An earlier kernel's report doesn't say what the checks reach, so
+    there a level is only held against the most that the rules allow."""
     result, policy, scale = report["report"]["intents"][intent], report["judged"]["policy"], project_status.SCALE
     shown, told, no_code = result.get("criterion_levels", {}).get(ident), result.get("below_minimum", {}), result.get("no_code_checked", {}).get(ident)
     if shown is None:
         return ident not in told
     closed, whole = gate_in_force(criterion) == "deferred", lacks_only_a_level(report, intent, ident, criterion, loose)
     links, varying, says_each = criterion["checked_by"], criterion.get("varying", {}), "check_levels" in result
-    most = {link: "none" if not counts_for(report, intent, ident, criterion, link, loose) else "sampled" if link in varying else scale[-1]
-            for link in ([] if closed else links)}
-    each = result["check_levels"].get(ident, {}) if says_each else most
-    if (not isinstance(each, dict) or each.keys() != most.keys() or closed and no_code is not None
-            or any(level not in scale or most[link] not in (level, scale[-1]) for link, level in each.items())):
+    can_reach = {link: {"none"} if not counts_for(report, intent, ident, criterion, link, loose) else {"sampled"} if link in varying
+                 else set(scale) if stated is None else stated.get(link, set()) for link in ([] if closed else links)}
+    each = result["check_levels"].get(ident, {}) if says_each else {link: max(levels, key=scale.index, default="none") for link, levels in can_reach.items()}
+    if (not isinstance(each, dict) or each.keys() != can_reach.keys() or closed and no_code is not None
+            or any(level not in scale or level not in can_reach[link] for link, level in each.items())):
         return False
     grades, apart, asked = project_status.LEVELS, result.get("separation", {}), policy.get("min_shown", {}).get(gate_in_force(criterion), "none")
     floor, less = grades.index(policy.get("floors", {}).get("match-check", "self")), scale[:scale.index(asked)]
@@ -513,6 +533,7 @@ def native_criteria(report: dict) -> dict:
         raise ValueError("the judged and reported intent inventories differ")
     verdicts, loose, asked = {"passed", "failed", "unknown", "conflict"}, too_loose(report), judged["policy"].get("min_shown")
     compares = any("mapping" in item for item in judged.get("obligations", {}).values())
+    stated, everywhere = stated_levels(report), {}
     intents, effective = [], {}
     for ident, intent in sorted(judged["intents"].items()):
         result = native["intents"][ident]
@@ -571,8 +592,12 @@ def native_criteria(report: dict) -> dict:
                         current[link] = native["obligations"].get(link, {"status": "unknown"})["status"]
                 if not set(current.values()) <= verdicts:
                     raise ValueError(f"{ident} criterion {name} has an invalid verdict")
-            if not level_follows(report, ident, name, criterion, loose):
+            if not level_follows(report, ident, name, criterion, loose, stated):
                 raise ValueError(f"{ident} criterion {name}: what the report says about its level doesn't follow from the rest of it")
+            # A check reaches one level in the whole report, whichever criterion it stands behind. Only the samples of a criterion are its own.
+            for link, level in (reached or {}).get(name, {}).items():
+                if link not in declarations and everywhere.setdefault(link, level) != level:
+                    raise ValueError(f"{ident} criterion {name}: one of its checks reaches another level here than for another criterion")
             if compared := conformance_checks(report, ident, name):
                 conformance[name] = compared
             if not lacks_only_a_level(report, ident, name, criterion, loose) or levels.get(name) == "none" or name in below:

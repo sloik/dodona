@@ -10116,9 +10116,10 @@ def gap_the_policys_reader_loses_no_minimum() -> None:
 
 
 # What a report's reader says of a level that a conformance check gave (decision 0100, rule 9), written like PACKAGE_PLANTS.
-HEADLINE, SUMMARY, TOO_LOW, UNSEEN = (
+HEADLINE, SUMMARY, TOO_LOW, UNSEEN, CAN_REACH = (
     "test_a_level_that_a_conformance_check_gave_names_the_check_its_method_and_its_specification", "test_the_summary_names_the_conformance_checks_behind_each_level",
-    "test_a_level_below_the_policys_names_the_conformance_check_that_reached_it", "test_a_criterion_that_no_check_of_code_stands_behind_says_so")
+    "test_a_level_below_the_policys_names_the_conformance_check_that_reached_it", "test_a_criterion_that_no_check_of_code_stands_behind_says_so",
+    "test_a_report_gives_a_check_only_a_level_that_it_can_reach")
 CONFORMANCE_LEVEL_PLANTS = {
     "tools/status.py": {
         "a stronger conformance check gets the credit": ('.items() if told["level"] == level}', ".items()}", HEADLINE, "'sampled (criterion 1, check r, conformance"),
@@ -10140,7 +10141,14 @@ CONFORMANCE_LEVEL_PLANTS = {
         "a level that is too low doesn't name what reached it": ("if name in says else", "if False else", TOO_LOW, "(conformance: trace-replay against m.cfg, m.tla)"),
         "one whose check has no room stays without a word": ("by_conformance({name: compared[name] for name in named if name in compared})", "by_conformance(compared)", TOO_LOW, "(0, 0) != (5, 0)"),
         "tests can crowd it out": (", item[0] not in compared, item[0])", ", item[0])", TOO_LOW, "check unit4 reaches sampled"),
-        "the summary's reason leaves out how the check got there": (", conformance_checks(report, name, ident))", ")", TOO_LOW, "(conformance: trace-replay against m.cfg, m.tla)")},
+        "the summary's reason leaves out how the check got there": (", conformance_checks(report, name, ident))", ")", TOO_LOW, "(conformance: trace-replay against m.cfg, m.tla)"),
+        "a check reaches one level here and another there": (" and everywhere.setdefault(link, level) != level", " and False", CAN_REACH, "'read' != '0001 criterion 2: two levels'"),
+        "only the criteria of one goal are compared": ("        criteria = effective[ident] = {", "        everywhere = {}\n        criteria = effective[ident] = {", CAN_REACH, "'read' != '0002 criterion 1: two levels'"),
+        "samples are held against results": ("if link not in declarations and everywhere", "if everywhere", CAN_REACH, "two levels' != 'read'"),
+        "a level that no result states is taken": ("set(scale) if stated is None else stated.get(link, set())", "set(scale)", CAN_REACH, "'read' != '0001 criterion 1: no such level'"),
+        "an entry that is no result states a level": (' if entry.get("kind") == "evidence" else None', "", CAN_REACH, "no such level' != 'read'"),
+        "a result without a level states nothing": ('in project_status.SCALE else "asserted"', 'in project_status.SCALE else "none"', CAN_REACH, "no such level' != 'read'"),
+        "the weaker of two results that are alike gives a level": ('if field not in ("level", "strength")', "if True", CAN_REACH, "'read' != '0001 criterion 1: no such level'")},
     "tools/use.py": {
         "its headline shows a bare level": ("credit = status.given_by(answer, name, weakest, level)", 'credit = ""', HEADLINE, "'bounded' != 'bounded (criterion 1, check r, conformance"),
         "a name in its headline can write a line of the report": ("{clean(f' (criterion {weakest}, {credit})') if credit else ''}", "{f' (criterion {weakest}, {credit})' if credit else ''}", HEADLINE, "project passed against a"),
@@ -21217,6 +21225,52 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertNotIn("conformance", summary("asserted", {"r": bounded}, {"gate": "deferred"}, **observed))
         self.assertNotIn("conformance", summary("asserted", {"r": bounded}, amended_criteria={"1": {"gate": "deferred", "checked_by": ["r"]}}, **observed))
         self.assertIn("conformance", summary("bounded", {"r": bounded}, {"gate": "Deferred"}))  # a gate that nobody can read is hard
+
+    def test_a_report_gives_a_check_only_a_level_that_it_can_reach(self):
+        """The readers name the check behind a level by what the report says that each one reaches (decision 0100, rule 9). So that has to be right.
+        A check reaches one level in the whole report, and one of its results states it. Only the samples of a criterion are its own."""
+        plan, passed = {"varying": {"r": {"runs": 2, "agree": 2}}}, {"r": {"verdict": "passed", "completed": [1, 2]}}
+        said = {"one of its checks reaches another level here than for another criterion": "two levels", "what the report says about its level doesn't follow from the rest of it": "no such level"}
+        def read(answer: dict) -> str:
+            try:
+                self.use.status.native_criteria(answer)
+            except ValueError as err:
+                where, _, why = str(err).partition(": ")
+                return f"{where}: {said.get(why, why)}"
+            return "read"
+        def twice(first: str, second: str, sampled: str = "", goals: bool = False) -> str:
+            """Check r stands behind two criteria, of one goal or of two, and reaches these levels for them. One of the two can have samples of its own."""
+            answer = self.showing("asserted", {"r": [("trace-replay", "bounded")], "unit": None}, plan if sampled == "1" else None, {"r": first}, status="open")
+            judged, told = answer["judged"]["intents"], answer["report"]["intents"]
+            goal, name = ("0002", "1") if goals else ("0001", "2")
+            if goals:
+                judged["0002"], told["0002"] = {"criteria": {}}, {**copy.deepcopy(told["0001"]), "criterion_levels": {}, "check_levels": {}, "shown": {"level": second, "weakest_criterion": "1"}}
+            judged[goal]["criteria"][name] = {"gate": "hard", "checked_by": ["r"], **(plan if sampled == "2" else {})}
+            told[goal]["criterion_levels"][name], told[goal]["check_levels"][name] = second, {"r": second}
+            if sampled:
+                told[goal if sampled == "2" else "0001"]["varying_samples"] = {name if sampled == "2" else "1": passed}
+            return read(answer)
+        for goals, where in ((False, "0001 criterion 2"), (True, "0002 criterion 1")):
+            for given, wanted in ((("bounded", "bounded"), "read"), (("bounded", "sampled"), f"{where}: two levels"), (("sampled", "bounded"), f"{where}: two levels"),
+                                  (("sampled", "bounded", "1"), "read"), (("bounded", "sampled", "2"), "read")):
+                self.assertEqual(twice(*given, goals=goals), wanted, given)
+        def stated(level: str, *results, criterion: dict | None = None, status: str = "passed", **intent) -> str:
+            """Check r reaches this level, and its results state these, one of them by another writer. Another check's result and an entry of another kind state more."""
+            answer = self.showing(level, {"r": [("trace-replay", "bounded")]}, criterion, {"r": level}, status="open", **intent)
+            answer["report"]["obligations"]["r"]["status"] = status
+            entries = [("evidence", {"obligation": "r", "strength": number, **({} if each is None else each if isinstance(each, dict) else {"level": each})}) for number, each in enumerate(results)]
+            entries += [("evidence", {"obligation": "s", "level": "proven"}), ("note", {"obligation": "r", "level": "proven"}), ("evidence", "proven"), ("evidence", {"level": "proven"})]
+            answer["judged"]["steps"] = [{"do": {"set_gate": {"intent": "", "criterion": "", "to": "hard"}}}, *({"do": {"append": {"kind": kind, "body": body}}} for kind, body in entries)]
+            return read(answer)
+        apart, no_such = {"level": "bounded", "writer": "w"}, "0001 criterion 1: no such level"
+        for level, results, wanted in (("bounded", ["sampled", "bounded"], "read"), ("bounded", ["bounded", "sampled"], "read"), ("proven", ["sampled", "bounded"], no_such),
+                                       ("sampled", ["sampled", "bounded"], no_such), ("sampled", ["bounded", "sampled"], no_such),  # whatever makes one count, makes the stronger one count
+                                       ("sampled", ["sampled", apart], "read"), ("bounded", ["sampled", apart], "read"),  # the report doesn't say which of these counts
+                                       ("asserted", ["bounded"], no_such), ("bounded", [], no_such), ("none", ["bounded"], no_such), ("none", ["none"], "read"),
+                                       ("asserted", [None], "read"), ("asserted", ["made up"], "read"), ("asserted", [["proven"]], "read"), ("none", [None], no_such)):
+            self.assertEqual(stated(level, *results), wanted, (level, results))
+        self.assertEqual(stated("sampled", "bounded", criterion=plan, varying_samples={"1": passed}), "read")  # its level comes from a rule
+        self.assertEqual(stated("none", "bounded", status="unknown"), "read")  # its result doesn't count
 
     def test_a_level_below_the_policys_names_the_conformance_check_that_reached_it(self):
         """Decision 0100, rule 9, in the sentence of the short report and in the summary's reasons why a project isn't passed."""
