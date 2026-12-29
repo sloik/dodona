@@ -4,6 +4,7 @@
 """
 
 import copy
+from fnmatch import fnmatchcase
 import json
 import os
 from pathlib import Path
@@ -861,6 +862,25 @@ class ClaimCoverageReceipt(unittest.TestCase):
                 combined["judged"]["intents"]["0002"]["criteria"]["3"]["checked_by"] = linked
                 with self.assertRaisesRegex(ValueError, "disjoint model run cases"):
                     trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
+
+    def test_counts_every_model_case_that_the_goal_binds(self):
+        """Which model cases criteria 2 and 3 rest on is the goal's to say, so the trace has to take each case that main brings."""
+        commit = trace.git("rev-parse", "HEAD").decode().strip()
+        goal = trace.git("show", f"{commit}:{claim_coverage.INTENT}").decode()
+        bound = {item["id"]: item["checks"] for item in json.loads(re.search(r"^criteria: (.+)$", goal, re.M).group(1))}
+        lists = [path for path in trace.git("ls-tree", "-r", "--name-only", commit, "spec").decode().splitlines() if path.endswith("/expected.json")]
+        cases = [f"{path.split('/')[1]}/{case['config'].removesuffix('.cfg')}" for path in lists
+                 for case in json.loads(trace.git("show", f"{commit}:{path}"))["cases"]]
+        _, sample = self.reports()
+        _, combined = self.reports()
+        taken = []
+        for criterion, check in (("2", trace.CLAIM_DEFECTS), ("3", trace.CLAIM_RUNS)):
+            models = [name for name in cases if any(fnmatchcase(name, pattern) for pattern in bound[criterion])]
+            combined["report"]["obligations"].update({name: {"status": "passed"} for name in models})
+            combined["judged"]["intents"]["0002"]["criteria"][criterion]["checked_by"] = [*models, check, f"{check}::defect:d"]
+            taken += models
+        self.assertEqual(sorted(taken), sorted(cases))
+        trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
 
     def test_claim_runs_stage_the_configurations_and_the_intent_they_read(self):
         commit = trace.git("rev-parse", "HEAD").decode().strip()
