@@ -13,11 +13,13 @@ What it reads: each file `X.replay.json` of its binding describes one replay and
      "length": 7}                                  replay every way through the model of at most so many steps
 
 In the place of `length` there may be `schedules`, a list of ways, each a list of the model's actions in their order. Then only
-those are replayed, and the result is a sample.
+those are replayed, and the result is a sample. Several lists may share a mapping. If it has an action that this list lacks, the
+description names it in `not_replayed`, again with the reason: {"Refund": "refund.replay.json replays it"}.
 
 The mapping is a module that exports `start(state)`, which starts the code and gives back whatever stands for that run,
-`actions`, an object with one function `(run, before, after)` for each action of the model, and `seen(run)`, which gives back
-an object with the compared variables as the code shows them now. It may export `stop(run)`, which is called at the end of a way.
+`actions`, an object with one function `(run, before, after)` for each action in the list or in `not_replayed`, and `seen(run)`,
+which gives back an object with the compared variables as the code shows them now. It may export `stop(run)`, which is called at
+the end of a way.
 The states are objects of the model's variables. A set of the model is a `Set`, a sequence an array, a record an object, a
 function a `Map` and a model value `Symbol.for(NAME)`. `seen` gives its values in these forms and in no other: at a promise, an object
 of a class, or a field that a list of the fields lacks, the replay stops, because what it passed over nobody would know. Two equal
@@ -53,7 +55,7 @@ OUTPUT_BYTES = 8_388_608
 TEXT_BYTES = 1_048_576  # what the runner passes on of what the code printed
 MOST_WAYS = 10_000
 DESCRIPTION = re.compile(r"(.+)\.replay\.json")
-FIELDS, EITHER, DEFECT = {"steps", "mapping", "compared", "not_compared"}, {"length", "schedules"}, {"name", "file", "find", "replace"}
+FIELDS, EITHER, DEFECT = {"steps", "mapping", "compared", "not_compared"}, ({"length"}, {"schedules"}), {"name", "file", "find", "replace"}
 SPEAKS = "dodona-replay: "
 # What the runner says came of a replay. Only the two judge the code, and only with the numbers that say how far the replay went.
 JUDGES = ("same", "different")
@@ -185,7 +187,7 @@ const replay = (name, defect) => {
   return !done.error && done.status === 0 ? judge(lines) : {outcome: 'replay-cut-short'};
 };
 const judge = (lines) => {
-  const names = new Set(model.next.map((step) => step[1])), counts = {ways: ways.length, steps: ways.reduce((sum, way) => sum + way.steps.length, 0),
+  const names = new Set(model.next.map((step) => step[1]).concat(Object.keys(told.not_replayed || {}))), counts = {ways: ways.length, steps: ways.reduce((sum, way) => sum + way.steps.length, 0),
     model_steps: model.next.length, model_steps_replayed: new Set(ways.flatMap((way) => way.steps)).size, left_out: model.left_out, ways_cut_off: cut};
   const threw = lines.find((line) => line.threw !== undefined);
   if (lines.length === 0 || (threw && threw.way === undefined)) return {outcome: 'mapping-does-not-load', threw: threw && threw.threw};
@@ -292,14 +294,20 @@ def texts(value) -> bool:
     return isinstance(value, list) and all(isinstance(one, str) and one for one in value)
 
 
+def reasons(value) -> bool:
+    return isinstance(value, dict) and all(isinstance(why, str) and why.strip() for why in value.values())
+
+
 def description_in(path: str, files: list[str]) -> dict:
     told = strict_json(path, "replay-malformed")
-    if not isinstance(told, dict) or not FIELDS < set(told) or not set(told) - FIELDS < EITHER:  # one of the two, and nothing else
+    if not isinstance(told, dict) or not FIELDS <= set(told) or set(told) - FIELDS - {"not_replayed"} not in EITHER:  # one of the two, and nothing else
         raise Unusable("replay-malformed", "a replay has the fields steps, mapping, compared, not_compared and one of length and schedules")
     if not isinstance(told["steps"], str) or not isinstance(told["mapping"], str):
         raise Unusable("replay-malformed", "steps and mapping are paths")
-    if not texts(told["compared"]) or not told["compared"] or not isinstance(told["not_compared"], dict) or not all(isinstance(why, str) and why.strip() for why in told["not_compared"].values()):
+    if not texts(told["compared"]) or not told["compared"] or not reasons(told["not_compared"]):
         raise Unusable("replay-malformed", "compared names at least one variable, and not_compared gives a reason for each of the others")
+    if not reasons(told.get("not_replayed", {})):
+        raise Unusable("replay-malformed", "not_replayed gives a reason for each action that it names")
     if type(told.get("length", 1)) is not int or told.get("length", 1) < 1:
         raise Unusable("replay-malformed", "length is a whole number above 0")
     if "schedules" in told and not (isinstance(told["schedules"], list) and told["schedules"] and all(texts(way) and way for way in told["schedules"])):
@@ -358,6 +366,8 @@ def enumerate_obligations(body: dict) -> dict:
                 raise Unusable("replay-file-outside", f"{told['steps']} was made from {lacking[0]}, which is not among the binding's files")
             if sorted([*told["compared"], *told["not_compared"]]) != sorted(model["variables"]):
                 raise Unusable("variables-not-told", f"compared and not_compared together name each variable of the model once: {', '.join(model['variables'])}")
+            if both := [action for _, action, _ in model["next"] if action in told.get("not_replayed", {})]:
+                raise Unusable("action-is-replayed", f"not_replayed names {both[0]}, and {told['steps']} has steps of that name")
         except Unusable as err:
             rejected.append({"name": path, "code": err.code, "detail": err.detail})
         else:

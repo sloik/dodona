@@ -490,6 +490,7 @@ class Listed(Project):
                 "a field too many": {"unless": 1}, "both ways to choose": {"schedules": [["Open"]]}, "no way to choose": {"drop": "length"},
                 "steps that are no path": {"steps": 1}, "a mapping that is no path": {"mapping": None}, "a variable that is no text": {"compared": ["open", 1]},
                 "a list of reasons": {"not_compared": ["open"]}, "an empty reason": {"compared": ["open"], "not_compared": {"locked": " "}},
+                "an action without a reason": {"not_replayed": {"Kick": " "}}, "a list of actions": {"not_replayed": ["Kick"]}, "what isn't replayed for how far to go": {"drop": "length", "not_replayed": {}},
                 "no steps to take": {"length": 0}, "half a step": {"length": 1.5}, "true for a number": {"length": True}, "a text for a number": {"length": "4"},
                 "no schedule": {"drop": "length", "schedules": []}, "a schedule without a step": {"drop": "length", "schedules": [["Open"], []]},
                 "an action that is no text": {"drop": "length", "schedules": [["Open", 1]]}, "one way and no list of them": {"drop": "length", "schedules": ["Open"]}}.items():
@@ -522,6 +523,12 @@ class Listed(Project):
                 self.edit(CHECK, compared=compared, not_compared=reasons)
                 self.assertEqual(self.rejected(), [(CHECK, "variables-not-told")])
         self.edit(CHECK, compared=["open"], not_compared={"locked": "the lock can't be seen from outside"})
+        self.assertEqual(self.rejected(), [])
+
+    def test_an_action_that_the_list_has_is_replayed(self):
+        self.edit(CHECK, not_replayed={"Kick": "kick.replay.json replays it", "Lock": "so does this one"})
+        self.assertEqual(self.rejected(), [(CHECK, "action-is-replayed")])
+        self.edit(CHECK, not_replayed={"Kick": "kick.replay.json replays it"})
         self.assertEqual(self.rejected(), [])
 
     def test_a_list_of_steps_has_the_shape_that_the_converter_gives(self):
@@ -776,6 +783,14 @@ class Replays(Running):
             with self.subTest(what=what):
                 self.files[MAPPING] = once(DOOR[MAPPING], find, put)
                 self.assertEqual(self.outcome(self.came()), ("error", outcome))
+
+    def test_a_mapping_may_serve_a_list_that_lacks_some_of_its_actions(self):
+        self.edit(CHECK, not_replayed={"Kick": "kick.replay.json replays it"})
+        for what, put, came in (("it is told", "Kick: () => {},", ("passed", "same")), ("nobody has it", "", ("error", "action-not-mapped")),
+                                ("another one isn't told", "Kick: () => {}, Ring: () => {},", ("error", "action-not-in-the-model"))):
+            with self.subTest(what=what):
+                self.files[MAPPING] = once(DOOR[MAPPING], "  Lock:", f"  {put}\n  Lock:")
+                self.assertEqual(self.outcome(self.came()), came)
 
     def test_each_way_starts_anew_and_is_ended(self):
         self.files[MAPPING] = once(DOOR[MAPPING], "exports.start = () => new Door();", "exports.start = () => { console.log('start'); return new Door(); };\nexports.stop = () => console.log('stop');")

@@ -76,7 +76,7 @@ Seams that are easy to blur, and are kept apart on purpose:
 
 - **Verifier and executor are different providers** ([0007](decisions/0007-execution-backend-is-separate-from-the-verifier.md)). "Check this model with this tool" and "run it on that machine" are separate choices. A verifier never starts a tool; it describes runs, and the kernel hands them to the configured executor. A check may need several runs in sequence; the provider returns either the next run or a final result, and every run is recorded.
 - **Conformance is its own seam** ([0012](decisions/0012-spec-to-code-conformance-is-an-explicit-seam.md)). A verified specification says nothing about code unless something connects them. That connection is a first-class obligation with a stated method and trusted base. A build step between a verified source and a running binary is part of that chain and is recorded as such.
-- **Tests are verifiers.** A test suite is an `obligation.check` provider with weaker evidence than a proof. The evidence class is always recorded and always shown.
+- **Tests are verifiers.** A test suite is an `obligation.check` provider with weaker evidence than a proof. The evidence class is always recorded, and shown for every check that has passed.
 
 ## 4. Identity
 

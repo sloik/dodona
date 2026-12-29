@@ -1,7 +1,7 @@
 ---
 id: "0097"
 title: A policy asks for a level by gate, and a report shows where each level comes from
-status: proposed
+status: accepted
 date: 2026-12-28
 governs:
   - ARCHITECTURE.md
@@ -138,3 +138,7 @@ Two sentences of the contract say that a criterion which nothing checks is never
 
 - A project needs a strong result for one check whatever criterion it stands behind, and can't say so.
 - A criterion is held back by its level, and somebody who has only the report can't tell what to improve.
+
+## Acceptance
+
+Accepted as written at `3d6a0fba7a620233e314ef069dab8f3ada0be80c` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/0097-minimum` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "Whether a deferred one is still open depends on its level alone, and a deferred criterion below its minimum stays open until its level rises." The key was sealed on #165 before the reviewer started (comment 8193166405, SHA-256 `d6931a4c3452a30701e99535cdd7e3dcc1f42e83be6b4c0953a4021673807fae`) and revealed with the full review after it.

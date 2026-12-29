@@ -9363,6 +9363,22 @@ def gap_combined_trace_requires_claim_coverage() -> None:
                         "for every claim criterion")
 
 
+def gap_the_trace_takes_the_model_cases_that_its_goal_binds() -> None:
+    """The combined trace's script keeps lists of its own of the model cases that criteria 2 and 3 of intent 0002 may credit. The trace is made
+    only on main, so a list that lacks one of the goal's patterns would refuse the goal's own cases there, after the merge."""
+    import intents
+
+    _, criteria, _ = intents.read(ROOT / "intents/0002-kernel-design-is-checked.md")
+    script = ast.parse((ROOT / ".github/site/intent_trace_status.py").read_text(encoding="utf-8"))
+    lists = {target.id: ast.literal_eval(node.value) for node in script.body if isinstance(node, ast.Assign) for target in node.targets
+             if isinstance(target, ast.Name) and target.id in ("PLANTED_CASES", "RUN_CASES")}
+    for criterion, name in (("2", "PLANTED_CASES"), ("3", "RUN_CASES")):
+        bound = {pattern for item in criteria if item["id"] == criterion for pattern in item["checks"] if ".test.js" not in pattern}
+        if not bound or (apart := sorted(bound ^ set(lists.get(name, ())))):
+            problems.append(f"combined intent trace: {name} in .github/site/intent_trace_status.py must name the model cases that intent 0002 "
+                            f"criterion {criterion} binds; only one of the two names {', '.join(apart) if bound else 'any'}")
+
+
 def output_trial_staleness(record: dict, output: str, question: str) -> list[str]:
     """What makes a trial record stale: it was made from another question or another output."""
     found = []
@@ -10229,12 +10245,24 @@ REPLAY_PLANTS = {
     "providers/replay/provider.py": {
         "the provider takes any JSON for a list of steps": ("if not steps_from_tlc.is_a_list(model):", "if False:",
             "test_a_list_of_steps_has_the_shape_that_the_converter_gives", "[] != [('door.replay.json', 'steps-malformed')]"),
-        "a variable may be left out without a reason": (' or not all(isinstance(why, str) and why.strip() for why in told["not_compared"].values())', "",
+        "a variable may be left out without a reason": (' or not reasons(told["not_compared"])', "",
+            "test_a_description_has_exactly_its_fields", "[('door.replay.json', 'variables-not-told')] != [('door.replay.json', 'replay-malformed')]"),
+        "an empty reason is one": ("isinstance(why, str) and why.strip() for why", "isinstance(why, str) for why",
             "test_a_description_has_exactly_its_fields", "[] != [('door.replay.json', 'replay-malformed')]"),
         "true is a length": ('type(told.get("length", 1)) is not int', 'not isinstance(told.get("length", 1), int)',
             "test_a_description_has_exactly_its_fields", "[] != [('door.replay.json', 'replay-malformed')]"),
-        "a field that nobody knows is passed over": ("or not set(told) - FIELDS < EITHER:", "or not set(told) & EITHER:",
+        "a field that nobody knows is passed over": ('or set(told) - FIELDS - {"not_replayed"} not in EITHER:', 'or not {"length", "schedules"} & set(told):',
             "test_a_description_has_exactly_its_fields", "[] != [('door.replay.json', 'replay-malformed')]"),
+        "a word on what isn't replayed will do for how far to go": ('or set(told) - FIELDS - {"not_replayed"} not in EITHER:', 'or not set(told) - FIELDS or set(told) - FIELDS - {"not_replayed"} not in (*EITHER, set()):',
+            "test_a_description_has_exactly_its_fields", "[] != [('door.replay.json', 'replay-malformed')]"),
+        "an action may be left out without a reason": ('if not reasons(told.get("not_replayed", {})):', "if False:",
+            "test_a_description_has_exactly_its_fields", "[] != [('door.replay.json', 'replay-malformed')]"),
+        "an action of the list may be called one that isn't replayed": ("if both := [", "if False and [",
+            "test_an_action_that_the_list_has_is_replayed", "[] != [('door.replay.json', 'action-is-replayed')]"),
+        "nobody hears of an action that isn't replayed and isn't there": ("missing = Array.from(names).find(", "missing = model.next.map((step) => step[1]).find(",
+            "test_a_mapping_may_serve_a_list_that_lacks_some_of_its_actions", "('passed', 'same') != ('error', 'action-not-mapped')"),
+        "a mapping serves only lists with all of its actions": (".concat(Object.keys(told.not_replayed || {})))", ")",
+            "test_a_mapping_may_serve_a_list_that_lacks_some_of_its_actions", "('error', 'action-not-in-the-model') != ('passed', 'same')"),
         "a schedule may be empty": ("all(texts(way) and way for way in told", "all(texts(way) for way in told",
             "test_a_description_has_exactly_its_fields", "[] != [('door.replay.json', 'replay-malformed')]"),
         "a repeated key is taken": ("if len({key for key, _ in items}) != len(items):", "if False:",
@@ -16329,7 +16357,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_combined_trace_publishes_staged_inputs,
                gap_renovate_shadow_requires_exact_receipts,
                gap_combined_trace_requires_current_self_status,
-               gap_combined_trace_requires_claim_coverage, gap_default_floors_are_the_same_everywhere,
+               gap_combined_trace_requires_claim_coverage, gap_the_trace_takes_the_model_cases_that_its_goal_binds, gap_default_floors_are_the_same_everywhere,
                gap_claim_defects_agree_with_the_model_provider,
                gap_output_trial_is_current_and_bound,
                gap_staged_output_trial_reads_beside_itself,

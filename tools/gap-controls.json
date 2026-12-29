@@ -1832,6 +1832,13 @@
    "says": "and the trace would refuse them, so no commit could get a trace"
   },
   {
+   "check": "gap_the_trace_takes_the_model_cases_that_its_goal_binds",
+   "file": ".github/site/intent_trace_status.py",
+   "find": "\"ledger/assumption_*\", ",
+   "replace": "",
+   "says": "combined intent trace: RUN_CASES in .github/site/intent_trace_status.py must name the model cases that intent 0002 criterion 3 binds; only one of the two names ledger/assumption_*"
+  },
+  {
    "check": "gap_the_update_bot_names_itself_in_its_commits",
    "file": "renovate.json",
    "find": "  \"commitBody\": \"Session: renovate\",\n",
