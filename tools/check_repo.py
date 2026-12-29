@@ -9582,6 +9582,55 @@ def gap_evidence_that_needs_no_planted_defect_does_not_wait_for_one() -> None:
             problems.append(f"checks.yml: {what} was not noticed")
 
 
+def gap_the_trace_names_the_projects_in_the_goals_scopes() -> None:
+    """The standalone project and dodona can both count a check whose staged project has no scope (0048)."""
+    script = ast.parse((ROOT / ".github/site/intent_trace_status.py").read_text(encoding="utf-8"))
+    roots = {target.id.removesuffix("_ROOT"): node.value.value
+             for node in script.body if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+             for target in node.targets if isinstance(target, ast.Name) and target.id.endswith("_ROOT")}
+    collect, = [node for node in script.body if isinstance(node, ast.FunctionDef) and node.name == "collect"]
+    projects: dict[str, list[str]] = {}
+    for call in ast.walk(collect):
+        # The script writes each project under PREFIX_PROJECT, and stages its checks under PREFIX_ROOT.
+        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "write" and len(call.args) == 2):
+            continue
+        path, data = call.args
+        if not (isinstance(path, ast.BinOp) and isinstance(path.op, ast.Div) and isinstance(path.left, ast.Name) and path.left.id == "root"
+                and isinstance(path.right, ast.Name) and path.right.id.endswith("_PROJECT")):
+            continue
+        directory = roots.get(path.right.id.removesuffix("_PROJECT"))
+        if not directory or not (isinstance(data, ast.Call) and isinstance(data.func, ast.Attribute) and data.func.attr == "encode"):
+            continue
+        # The first string is the project header. The bindings that follow are assembled at run time.
+        header = data.func.value
+        while isinstance(header, ast.BinOp) and isinstance(header.op, ast.Add):
+            header = header.left
+        if isinstance(header, ast.Constant) and isinstance(header.value, str):
+            try:
+                projects.setdefault(directory, []).append(tomllib.loads(header.value)["project"]["name"])
+            except (tomllib.TOMLDecodeError, KeyError, TypeError):
+                problems.append(f"combined intent trace: cannot read the project name for {directory}")
+
+    needed = set()
+    for intent, criteria in criteria_of_the_intents().items():
+        for item in criteria:
+            checks = item.get("checks", [])
+            for check in checks:
+                parts = check.split("/", 2)
+                if len(parts) != 3 or parts[0] != "out" or parts[2] not in checks:
+                    continue
+                directory = f"out/{parts[1]}"
+                needed.add(directory)
+                names = projects.get(directory, [])
+                scopes = item.get("scopes", {})
+                expected = [name for name, patterns in scopes.items() if name != "dodona" and patterns == [check]]
+                if len(expected) != 1 or names != expected or check not in scopes.get("dodona", []):
+                    problems.append(f"combined intent trace: the project for {directory} must have its own scope for "
+                                    f"{check} in intent {intent} criterion {item['id']} (written {names}, scoped {expected})")
+    if not needed or projects.keys() != needed:
+        problems.append("combined intent trace: the staged projects must correspond to the staged checks in the goals")
+
+
 def gap_combined_trace_requires_provider_guide() -> None:
     import intents
 
@@ -16431,6 +16480,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_status_keeps_literal_obligation_names, gap_batch_wait_respects_site_and_run_limits,
               gap_thin_coverage_is_shown, gap_native_tree_promotion_is_exercised, gap_status_report_names_policy_on_pass, gap_stage0_status_binds_policy_evidence, gap_status_reports_missing_evidence_honestly,
               gap_every_provider_message_has_an_example, gap_provider_guide_evidence_is_counted,
+              gap_the_trace_names_the_projects_in_the_goals_scopes,
               gap_combined_trace_requires_provider_guide,
               gap_native_amendment_doubt_is_exercised,
               gap_native_status_lists_unshown_criteria, gap_reader_trial_scorer_is_strict, gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,

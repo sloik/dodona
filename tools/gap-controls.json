@@ -1839,6 +1839,13 @@
    "says": "and the trace would refuse them, so no commit could get a trace"
   },
   {
+   "check": "gap_the_trace_names_the_projects_in_the_goals_scopes",
+   "file": ".github/site/intent_trace_status.py",
+   "find": "dodona-trace-provider-guide",
+   "replace": "dodona-trace-provider-guide-typo",
+   "says": "combined intent trace: the project for out/provider-guide must have its own scope"
+  },
+  {
    "check": "gap_the_trace_takes_the_model_cases_that_its_goal_binds",
    "file": ".github/site/intent_trace_status.py",
    "find": "\"ledger/assumption_*\", ",
