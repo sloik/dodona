@@ -148,7 +148,7 @@ $ git commit -q -m "A door, its model, and what ties them"
 $ python3 ../dodona/tools/use.py run
 project unknown
 intent 0001 draft
-  evidence: bounded, separation: self (confirm-baseline), 0 of 3 acts apart or better
+  evidence: bounded (criterion 1, check door.replay.json, conformance: trace-replay against formal/Door.cfg, formal/Door.steps.json, formal/Door.tla), separation: self (confirm-baseline), 0 of 3 acts apart or better
   no confirmation counts for this intent and its checks as they are now: sha256:73670101f29bb9b27faf6bb086f5cba3dd22638e3ee20528569599997a08be8f
 check door.replay.json passed
   compares door.js with its specification in formal/Door.cfg, formal/Door.steps.json, formal/Door.tla, through door.mapping.js, door.replay.json
@@ -160,7 +160,7 @@ ran 2 of 2 checks: 2 passed
 policy the same as on refs/heads/main
 ```
 
-Both checks passed, and the evidence is `bounded`. The line that begins with `compares` names the files on both sides and the ones between them. Whoever agrees to the goal should read those, and the mapping above all: that it calls the right things is only its author's word. The goal is still a `draft`, because nobody has agreed to it yet. That goes as in [step 5 of a first run](first-run.md#5-agree-to-the-goal). Until then the project is `unknown`, and the command ends with status 2.
+Both checks passed, and the evidence is `bounded`. Behind that word stand the criterion it belongs to, the check that earned it, the method, and the files of the specification. The line that begins with `compares` names the files on both sides and the ones between them. Whoever agrees to the goal should read those, and the mapping above all: that it calls the right things is only its author's word. The goal is still a `draft`, because nobody has agreed to it yet. That goes as in [step 5 of a first run](first-run.md#5-agree-to-the-goal). Until then the project is `unknown`, and the command ends with status 2.
 
 ## 6. Break the program
 
@@ -282,7 +282,7 @@ The mapping needs the new action. Somebody pushes, as before:
 $ python3 ../dodona/tools/use.py run
 project unknown
 intent 0001 draft
-  evidence: bounded, separation: self (confirm-baseline), 0 of 4 acts apart or better
+  evidence: bounded (criterion 1, check door.replay.json, conformance: trace-replay against formal/Door.cfg, formal/Door.steps.json, formal/Door.tla), separation: self (confirm-baseline), 0 of 4 acts apart or better
   no confirmation counts for this intent and its checks as they are now: sha256:73a914357aaa286257c7c9ba2c61de2e1e55c9acfabfd82d98573291cc68ad7d
 check door.replay.json passed
   compares door.js with its specification in formal/Door.cfg, formal/Door.steps.json, formal/Door.tla, through door.mapping.js, door.replay.json
