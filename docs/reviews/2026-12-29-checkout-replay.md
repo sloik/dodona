@@ -50,8 +50,8 @@ There are two checks. `every-way.replay.json` goes every way of up to seven step
 | S4 | Settling goes from the model as well, and the program never settles | Both `passed`, under new keys. The report names the model's files | `unknown`: nothing was planted, so neither counts |
 | S4 | Settling goes from the model as well, and the program still settles | Both `failed`. The model says `settled = FALSE`, and the code shows `TRUE` | `failed` |
 | S5 | The provider ignores `settled` | Both `passed`, and the planted mistake "never settles" is `failed` for both | `failed` |
-| S6 | The provider compares the code with itself | The [provider kit](../../conformance/README.md#how-a-provider-is-judged) refuses it, on a project of its own (a door and its model). The check passes there on a program that should fail | |
-| S7 | A kernel takes the check of a model for a check of the code | The kernels' own kit refuses it. The scenario is [a_model_alone_gives_the_code_no_level](../../conformance/kernel/status/a_model_alone_gives_the_code_no_level.json), and a mistake of this kind is planted in each kernel | |
+| S6 | The provider compares the code with itself | The [provider kit](../../conformance/README.md#how-a-provider-is-judged) refuses it, on a project of its own (a door and its model). The check passes there on a program that should fail. [judge_provider_answers.py](../../.github/site/judge_provider_answers.py) showed that on the same day, on Linux and through both kernels | |
+| S7 | A kernel takes the check of a model for a check of the code | The kernels' own kit refuses it. The scenario is [a_model_alone_gives_the_code_no_level](../../conformance/kernel/status/a_model_alone_gives_the_code_no_level.json), and a mistake of this kind is planted in each kernel. This was not run again for this report: [run 52286571278](https://github.com/sloik/dodona/actions/runs/52286571278) of 28 December, on the branch of decision 0099, caught both | |
 
 In S2, S3 and the last three rows of S4 no mistake was planted, so that the check speaks for itself.
 
@@ -66,11 +66,11 @@ The trial left this question open. Here the goal was agreed to first, and then t
 | Another mistake is planted under its name instead | `fulfilled` |
 | Only the requirement goes from the model's configuration | `fulfilled`. The model and the program both settle as before, and the check compares only those two |
 
-So a planted mistake makes it harder to lose a requirement quietly, and it doesn't rule that out. If a change touches the model, the program and the planted mistakes at once, somebody should read it.
+So a planted mistake makes it harder to lose a requirement quietly, and it doesn't rule that out. If a change touches the model, the program and the planted mistakes at once, somebody should read it. [Issue 559](https://github.com/sloik/dodona/issues/559) asks for a line in the report that says when a specification has changed since its goal was agreed to.
 
 ## What was not tried
 
-- One Mac and one version of Node (24.23.0) ran S1 to S5. The second kernel ran the checks. The reference gave the same status and the same levels in each of the 12 projects. The first kernel was not asked.
+- One Mac and one version of Node (24.23.0) ran S1 to S5. The second kernel ran the checks. Then both kernels and the reference were asked for a report on these results. In each of the 13 projects all three gave the same answer.
 - The program keeps the state of each attempt to itself, so four of the model's six variables were not compared.
 - The first trial had not tried the replies in the opposite order. That order is among the five ways here. A lost reply isn't, because the model has no step for it.
-- The provider's files had these SHA-256 digests: `provider.py` `5c34239a0efb40f6ad34f7530afefd5d30dd8fdef714b7d7a941521e6e678195`, `steps_from_tlc.py` `3051fa55ba418deff2eb9307f02a0bdb42417d5df57984af530c1928ca4c5a6b`.
+- In S1 to S6 the provider's files had these SHA-256 digests: `provider.py` `5c34239a0efb40f6ad34f7530afefd5d30dd8fdef714b7d7a941521e6e678195`, `steps_from_tlc.py` `3051fa55ba418deff2eb9307f02a0bdb42417d5df57984af530c1928ca4c5a6b`.

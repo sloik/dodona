@@ -32,13 +32,16 @@ There is a model and a program, and nothing ties them yet:
 
 ## 2. Write down the model's steps
 
-TLC can write every state and every step of a model into a file. This is the command, in the folder `formal`:
+TLC can write every state and every step of a model into a file. This is how, with the place where you keep `tla2tools.jar` in the third line:
 
 ```text
+mkdir out
+cd formal
 java -cp tla2tools.jar tlc2.TLC -workers 1 -metadir ../out -dump dot,actionlabels ../out/Door.dot -config Door.cfg Door.tla > ../out/Door.txt
+cd ..
 ```
 
-`Door.dot` then holds the states and the steps, and `Door.txt` what TLC printed. For the example both are in `tlc`. The provider brings a program that makes a list of them:
+`out/Door.dot` then holds the states and the steps, and `out/Door.txt` what TLC printed. The example brings both files in `tlc`, so you can go on without TLC. For your own model, name the two in `out` instead. The provider has a program that makes a list of them:
 
 ```console
 $ python3 providers/replay/steps_from_tlc.py --dump tlc/Door.dot --log tlc/Door.txt --model formal/Door.tla --config formal/Door.cfg --out formal/Door.steps.json
@@ -70,7 +73,7 @@ formal/Door.steps.json: 3 states, 4 steps
 
 The model has three states, numbered from 0. The door is closed and unlocked in the first one, and `[0, "Lock", 1]` leads from there to the locked door.
 
-The program makes a list only from a complete run without an error, and only if the dump holds as many states and steps as TLC counted. Name each file of the model with a `--model` of its own. The program compares them with the files that TLC says it read. It can't see which configuration TLC took, or whether you have changed a file since. So run it right after TLC. Commit the list with the model: the same model gives the same list on every machine, so anybody can make it again and compare.
+The program makes a list only from a complete run without an error, and only if the dump holds as many states and steps as TLC counted. Only a model with `CONSTRAINT` is [different](#your-own-project). Name each file of the model with a `--model` of its own. The program compares them with the files that TLC says it read. It can't see which configuration TLC took, or whether you have changed a file since. So run it right after TLC. Commit the list with the model: the same model gives the same list on every machine, so anybody can make it again and compare.
 
 ## 3. Tie the model's words to the program
 
@@ -157,7 +160,7 @@ ran 2 of 2 checks: 2 passed
 policy the same as on refs/heads/main
 ```
 
-Both checks passed, and the evidence is `bounded`. The line that begins with `compares` names the files on both sides and the ones between them. Whoever agrees to the goal should read those, and the mapping above all: that it calls the right things is only its author's word. The goal is still a `draft`, because nobody has agreed to it yet. That goes as in [step 5 of a first run](first-run.md#5-agree-to-the-goal).
+Both checks passed, and the evidence is `bounded`. The line that begins with `compares` names the files on both sides and the ones between them. Whoever agrees to the goal should read those, and the mapping above all: that it calls the right things is only its author's word. The goal is still a `draft`, because nobody has agreed to it yet. That goes as in [step 5 of a first run](first-run.md#5-agree-to-the-goal). Until then the project is `unknown`, and the command ends with status 2.
 
 ## 6. Break the program
 
@@ -296,11 +299,11 @@ Now both mistakes are noticed.
 
 ## Your own project
 
-- **The files.** In the binding, `match` has to take the model, the list, the mapping, the description, the planted mistakes and every file that the program loads. A check gets only these files. Whatever has no other part in a replay counts as the program, and all checks of the binding run again when one of those files changes. So give two programs a binding each.
+- **The files.** Take the example's `dodona.toml`, `policy.toml`, `.gitignore`, `.gitattributes` and goal, and put your own names into `match` and into the goal's `checks`. `match` has to take the model, the list, the mapping, the description, the planted mistakes and every file that the program loads. A check gets only these files. Whatever has no other part in a replay counts as the program, and all checks of the binding run again when one of those files changes. So give two programs a binding each.
 - **Several checks.** Each file that ends in `.replay.json` is one. They may share a list or a mapping.
-- **An action with a parameter.** `Pay(order)` stands in the list as `Pay`, once for each order. `before` and `after` show which one it is, and the mapping has to call the program for that one. It's the same with an action that can end in several ways. If the program does another step of that name than the way asks for, the check has no verdict and says `another-step-of-the-model`, because the program may be right.
+- **An action with a parameter.** `Pay(order)` stands in the list as `Pay`, once for each two states that it leads between. `before` and `after` show which order it is, and the mapping has to call the program for that one. If they don't show it, paying either one does the same in the model, and the mapping may take any of them. It's the same with an action that can end in several ways. If the first difference is that the program did another step of that name, the check has no verdict and says `another-step-of-the-model`, because the program may be right. If the choice shows only later, in a variable that you don't compare, the check fails. So let the mapping lead the program at the step where the choice is made.
 - **A model that comes to an end.** TLC calls a state without a next step a deadlock and stops with an error. If your model may end, put `CHECK_DEADLOCK FALSE` into its configuration.
-- **A model with `CONSTRAINT`.** TLC counts what lies outside and doesn't write it down. The list says in `left_out` how much that is. A program that goes there is told as different, although the model may allow it.
+- **A model with `CONSTRAINT`.** TLC counts what lies outside and doesn't write it down. The list says in `left_out` how much that is. A step that is missing for another reason counts there too, and nobody can tell the two apart. A program that goes there is told as different, although the model may allow it.
 - **A model with `SYMMETRY` or `VIEW`.** The program that makes the list refuses it, because TLC then leaves states out that a way needs. Take a configuration without them.
 - **Time.** A check has two minutes for all its ways. If that isn't enough, lower `length`.
 - **No verdict.** The report gives the reason, and [the table of reasons](writing-a-provider.md#reason-and-rejected-codes) says what each one means.
@@ -311,4 +314,4 @@ Now both mistakes are noticed.
 - **Ways that the model doesn't have, and longer ones.** Nor does it show what the program does when nobody asks it to.
 - **When something happens.** A way is an order of steps and has no clock. That an answer comes within a second needs a test of its own.
 - **That the list is TLC's.** The check compares the files that the list says it was made from, and takes the rest on trust. Whoever can change the list can take a step out. Make it again and compare.
-- **That the mapping is honest.** One that works out the model's answer by itself and never calls the program passes. A planted mistake shows that it looks. And a program that is written to deceive can do it, since it runs in the same process as the mapping.
+- **That the mapping is honest.** One that works out the model's answer by itself and never calls the program passes. A planted mistake that is noticed shows that it looks, at that place. And a program that is written to deceive can do it, since it runs in the same process as the mapping.
