@@ -181,7 +181,7 @@ const replay = (name, defect) => {
     {cwd: path.join(dir, 'work'), env: Object.assign({}, process.env, {TMPDIR: tmp, TEMP: tmp, TMP: tmp}), maxBuffer: """ + str(OUTPUT_BYTES) + """});
   printed.push(done.stdout, done.stderr);
   const lines = fs.existsSync(report) ? fs.readFileSync(report, 'utf8').split(nl).slice(0, -1).map((line) => JSON.parse(line)) : [];
-  return done.status === 0 ? judge(lines) : {outcome: 'replay-cut-short'};
+  return !done.error && done.status === 0 ? judge(lines) : {outcome: 'replay-cut-short'};
 };
 const judge = (lines) => {
   const names = new Set(model.next.map((step) => step[1])), counts = {ways: ways.length, steps: ways.reduce((sum, way) => sum + way.steps.length, 0),

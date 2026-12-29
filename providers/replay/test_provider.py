@@ -226,20 +226,21 @@ def once(text: str, find: str, put: str) -> str:
 class Steps(unittest.TestCase):
     """steps_from_tlc.py: from what TLC wrote to the list that a replay reads."""
 
-    def written(self, dump: str = DOOR_DUMP, log: str = DOOR_LOG, config: str = DOOR["formal/Door.cfg"], model: dict | None = None, named: tuple = (), out: str = "d.json") -> tuple[int, str, str]:
+    def written(self, dump: str = DOOR_DUMP, log: str = DOOR_LOG, config: str = DOOR["formal/Door.cfg"], model: dict | None = None, named: tuple = (), out: str = "d.json", settings: str = "formal/Door.cfg") -> tuple[int, str, str]:
         """The command's exit status, the list that stands there afterwards and what was refused, for a model in a folder of its own: the
-        door's, if no other one is given. `self.told` is what the command said."""
+        door's, if no other one is given. `self.told` is what the command said, with `out` for the whole name it was given."""
         model = model or {"formal/Door.tla": DOOR["formal/Door.tla"]}
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             for path, text in {**{f"p/{path}": text for path, text in model.items()}, "p/formal/Door.cfg": config, "d.dot": dump, "d.txt": log, "d.json": "an old list"}.items():
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
-            words = ["steps", "--root", str(root / "p"), "--dump", str(root / "d.dot"), "--log", str(root / "d.txt"), "--config", "formal/Door.cfg", "--out", str(root / out)]
+            typed = f"{root.as_posix()}/./{out}"  # no system would write it so by itself
+            words = ["steps", "--root", str(root / "p"), "--dump", str(root / "d.dot"), "--log", str(root / "d.txt"), "--config", settings, "--out", typed]
             words += [word for path in named or model for word in ("--model", path)]
             with patch.object(sys, "argv", words), contextlib.redirect_stdout(io.StringIO()) as told, contextlib.redirect_stderr(io.StringIO()) as refused:
                 status = steps_from_tlc.main()
-            self.told = told.getvalue()
+            self.told = told.getvalue().replace(typed, out)
             self.assertEqual(sorted(path.name for path in root.iterdir()), ["d.dot", "d.json", "d.txt", "p"])  # and nothing beside them stays behind
             return status, (root / "d.json").read_bytes().decode("utf-8"), refused.getvalue()
 
@@ -250,7 +251,12 @@ class Steps(unittest.TestCase):
 
     def test_the_list_of_the_fixture_is_what_the_dump_gives(self):
         self.assertEqual(self.written(), (0, DOOR[LIST], ""))
-        self.assertRegex(self.told, r"d\.json: 3 states, 4 steps\n$")
+        self.assertEqual(self.told, "d.json: 3 states, 4 steps\n")
+
+    def test_a_file_has_one_name_in_the_list_however_it_was_typed(self):
+        for door in ("./formal/Door", str(pathlib.PurePath("formal/Door"))):  # on Windows the second one has a backslash
+            with self.subTest(door=door):
+                self.assertEqual(self.written(named=(door + ".tla",), settings=door + ".cfg"), (0, DOOR[LIST], ""))
 
     def test_a_list_that_cannot_be_written_is_told(self):
         self.refused("gone", out="gone/d.json")
@@ -795,8 +801,16 @@ class Replays(Running):
         self.assertEqual(self.said.count(b"xxxxxxxx") * 8, provider.TEXT_BYTES)
 
     def test_a_run_that_prints_too_much_is_cut_short(self):
-        self.files[CODE] = f"require('fs').writeSync(1, 'x'.repeat({provider.OUTPUT_BYTES + 1}));\n" + DOOR[CODE]
-        self.assertEqual(self.outcome(self.came()), ("error", "replay-cut-short"))
+        much = f"require('fs').writeSync(1, 'x'.repeat({provider.OUTPUT_BYTES + 1}))"
+        # It waits after that, so it is ended before it has shown anything. Otherwise the machine's load would decide how far it gets.
+        waits = f"{much};\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n"
+        # It shows everything and ends well. Only then a program prints that it left behind.
+        leaves = ("const left = require('child_process').spawn(process.execPath, ['--eval', \"process.stdin.resume().on('end', () => " + much
+                  + ")\"], {stdio: ['pipe', 'inherit', 'inherit']});\nleft.unref();\nleft.stdin.unref();\n")
+        for what, code in (("the run prints", waits), ("a program that it left behind prints", leaves)):
+            with self.subTest(what):
+                self.files[CODE] = code + DOOR[CODE]
+                self.assertEqual(self.outcome(self.came()), ("error", "replay-cut-short"))
 
     def test_code_that_takes_another_step_of_the_model_was_not_followed(self):
         # A coin that falls on either side: one action, two next states. The code always shows the same side.

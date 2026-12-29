@@ -247,18 +247,24 @@ def put(text: str, out: pathlib.Path) -> None:
         new.replace(out)
 
 
+def in_project(path: str) -> str:
+    """A file's name as dodona has it on every system: with forward slashes, and nothing before it."""
+    return pathlib.PurePath(path).as_posix()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="A model's steps, as TLC dumped them, for the replay provider.")
     parser.add_argument("--dump", required=True, type=pathlib.Path)
     parser.add_argument("--log", required=True, type=pathlib.Path)
-    parser.add_argument("--model", required=True, action="append", help="a file of the model, by its path in the project; name each one that TLC read, without its own modules")
-    parser.add_argument("--config", required=True, help="the configuration that TLC ran with, by its path in the project")
+    parser.add_argument("--model", required=True, type=in_project, action="append", help="a file of the model, by its path in the project; name each one that TLC read, without its own modules")
+    parser.add_argument("--config", required=True, type=in_project, help="the configuration that TLC ran with, by its path in the project")
     parser.add_argument("--root", type=pathlib.Path, default=pathlib.Path("."), help="the project's folder")
-    parser.add_argument("--out", required=True, type=pathlib.Path, help="the file to write the list to")
+    parser.add_argument("--out", required=True, help="the file to write the list to")
     args = parser.parse_args()
+    out = pathlib.Path(args.out)
     try:
         made_from = {path: (args.root / path).read_bytes() for path in [*args.model, args.config]}
-        if args.out.exists() and any(args.out.samefile(file) for file in (args.dump, args.log, *(args.root / path for path in made_from))):
+        if out.exists() and any(out.samefile(file) for file in (args.dump, args.log, *(args.root / path for path in made_from))):
             raise NotReadable(f"the list is made from {args.out}, and would take its place")
         words, log = words_of(made_from[args.config].decode("utf-8")), text_of(args.log)
         if merging := sorted(words & MERGES):
@@ -266,7 +272,7 @@ def main() -> int:
         check_files(log, args.model)
         found = steps_of(args.dump.read_text(encoding="utf-8"), log, bool(words & NARROWS))
         found["made_from"] = [{"path": path, "identity": "sha256:" + hashlib.sha256(made_from[path]).hexdigest()} for path in sorted(made_from)]
-        put(as_text(found), args.out)
+        put(as_text(found), out)
     except (NotReadable, OSError, UnicodeDecodeError) as err:
         print(f"refused: {err}", file=sys.stderr)
         return 2

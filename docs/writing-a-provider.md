@@ -518,7 +518,7 @@ gets the same name:
 | `action-not-in-the-model` | replay final `reason` | The mapping has a function for an action that the list of steps doesn't name |
 | `mapping-shows-other-variables` | replay final `reason` | `seen` gives back other variables than `compared` names |
 | `replay-stopped` | replay final `reason` | The code or the mapping threw an error, or `seen` gave back a value that no model has. What the run printed says which |
-| `replay-cut-short` | replay final `reason` | The replay ended before it had gone every way. The code ended the process, for example, or the time was up |
+| `replay-cut-short` | replay final `reason` | The replay ended before it had gone every way, or it was cut off. The code ended the process, for example, the time was up, or more than 8 MB were printed |
 | `another-step-of-the-model` | replay final `reason` | The code shows what the model says after another step of the same name than this way asks for. The code may be right. Let the mapping steer it by `after` |
 
 ## Where to look for the exact shape
