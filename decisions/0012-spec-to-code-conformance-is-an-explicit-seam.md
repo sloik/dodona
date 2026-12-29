@@ -22,6 +22,8 @@ A build step between a verified source and what actually runs is part of the sam
 
 Evidence class and method are provider-named, so a new kind of tool needs no kernel change. Each comes with a rank the provider picks from a short list the kernel owns (exhaustive, bounded, sampled, documented), which is what policy compares. Results are reported per layer. "Specification verified" and "implementation conforms" are never merged into one green result.
 
+[Amended by 0097](0097-a-policy-asks-for-a-level-by-gate-and-a-report-shows-where-each-level-comes-from.md): a policy compares the level that a criterion shows, which the ranks behind it give, and no rank by itself.
+
 ## Consequences
 
 - A weak conformance method is visible as weak.

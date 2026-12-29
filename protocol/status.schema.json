@@ -240,8 +240,8 @@
           "description": "How far the result looked (decision 0080). Only for a passed or failed obligation."
         },
         "strength": {
-          "$ref": "common.schema.json#/$defs/strength",
-          "description": "The provider's class with the weakest rank among the records it rests on. Required once a check or a conformance obligation is decided. A build has none: building shows nothing about correctness (decision 0050, row 3)."
+          "$ref": "project-status.schema.json#/$defs/obligation/properties/strength",
+          "description": "The provider's class and rank of each record that a pass can take its level from, the strongest first (decision 0097). Required once an obligation of the kind check, specification or conformance has passed, and for no other status. A build has none: building shows nothing about correctness (decision 0050, row 3)."
         },
         "non_vacuous": {
           "enum": [
@@ -297,9 +297,7 @@
           "if": {
             "properties": {
               "status": {
-                "not": {
-                  "const": "unknown"
-                }
+                "const": "passed"
               },
               "kind": {
                 "enum": [
@@ -314,6 +312,38 @@
             "required": [
               "strength"
             ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "status": {
+                    "not": {
+                      "const": "passed"
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "const": "build"
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "strength"
+              ]
+            }
           }
         },
         {
@@ -350,25 +380,6 @@
                   "failed"
                 ]
               }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "build"
-              }
-            },
-            "required": [
-              "kind"
-            ]
-          },
-          "then": {
-            "not": {
-              "required": [
-                "strength"
-              ]
             }
           }
         }

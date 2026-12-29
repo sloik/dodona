@@ -75,6 +75,8 @@ Taking the strongest is the more generous reading. Today no rule turns a level i
 
 **Consequence.** MODEL.md §5 states the level sentence. MODEL.md:89 says that no scenario judges the rank rule yet. Follow-up: a scenario fixes how an obligation whose records state different ranks reports its rank, before any kernel reports one. Before any kernel applies a level or strength minimum to delivery, a scenario fixes which level or rank the minimum is compared with. If it is compared with the strongest record, this row must be decided again.
 
+[Amended by 0097](0097-a-policy-asks-for-a-level-by-gate-and-a-report-shows-where-each-level-comes-from.md): a minimum is compared with the level that the report shows for a criterion, which takes the strongest among the results that count. The sentence of MODEL.md about the weakest rank goes, and so does a policy's minimum for the rank of each result.
+
 ### 3. A status without a strength: ruled
 
 - protocol/status.schema.json:258-286: a status other than `unknown` requires `strength`, `non_vacuous`, `isolation` and `trusted_base`.

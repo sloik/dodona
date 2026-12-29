@@ -1,0 +1,490 @@
+{
+  "kind": "status",
+  "name": "a_sample_never_reaches_more_than_sampled",
+  "claim": "C38",
+  "covers": [],
+  "why": "Decision 0097 rule 6: c1 samples unit, and lint is a plain check. An ordinary result of unit doesn't count for it, not even a proof, and while the sample isn't complete the level isn't what c1 lacks. Here the policy asks for bounded, which no sample reaches. So the report names the sampled check with that level, and the rule beside it. No better check of lint can change that.",
+  "self": {
+    "writer": "kernel-a",
+    "platform": "p1"
+  },
+  "policy": {
+    "min_hard_gates": 1,
+    "required": [
+      "i1"
+    ],
+    "trusted_writers": [],
+    "floors": {
+      "confirm-baseline": "helper",
+      "match-check": "self"
+    },
+    "attestors": {
+      "harness-1": "6b65792d666f722d7468652d6b69742d6f6e6c792d6e6f742d612d736563726574"
+    },
+    "makes": [
+      [
+        "vendor-a/family-x",
+        "vendor-a/family-x-small"
+      ],
+      [
+        "vendor-b/family-y"
+      ]
+    ],
+    "min_shown": {
+      "hard": "bounded"
+    }
+  },
+  "obligations": {
+    "unit": {
+      "preimage": {
+        "obligation": "sha256:d7c95de092606f4633d030a1f24c6642a5c45ffa959197c1721974baa251f669",
+        "kind": "check",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5"
+          ],
+          "closure": [
+            "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5",
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      }
+    },
+    "lint": {
+      "preimage": {
+        "obligation": "sha256:3ce65ca43565c6b75fca74383ae46beca6e26692bbb992b9ad1ee5e95f92f1be",
+        "kind": "check",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54"
+          ],
+          "closure": [
+            "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54",
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      }
+    }
+  },
+  "intents": {
+    "i1": {
+      "owner": "owner-1",
+      "worker": "worker-1",
+      "children": [],
+      "criteria": {
+        "c1": {
+          "gate": "hard",
+          "checked_by": [
+            "unit",
+            "lint"
+          ],
+          "varying": {
+            "unit": {
+              "runs": 2,
+              "agree": 2
+            }
+          }
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "do": {
+        "append": {
+          "kind": "act",
+          "body": {
+            "ticket": "t-1",
+            "kind": "confirm-baseline",
+            "target": "sha256:8bd19e332eeb01a3acdca2f461f5ea3993cbc40ec52cec35dfa7918b79d40032",
+            "lineage": {
+              "intent": "i1",
+              "kind": "confirm-baseline"
+            },
+            "result": "agreed",
+            "actor": {
+              "id": "owner-1",
+              "session": "s-owner",
+              "started_by": "harness-1"
+            },
+            "worker": {
+              "id": "worker-1",
+              "session": "s-100"
+            },
+            "brief": {
+              "issued_by": "kernel",
+              "content": "sha256:ec3f4a4cd18a80ef0278399034b7262590a4c80ed67cadddb91c6e8769e387b9"
+            },
+            "given": [
+              {
+                "role": "criteria",
+                "content": "sha256:262d517bffd06484e2341b4a379c7f4fa4be9284a9a82631c03420953d60bd67"
+              }
+            ],
+            "fresh_context": true,
+            "transcript": "sha256:54e6289e14c7b0e7ad9acc2dfc4c1e3d027d0eef7f5c4c3fe7c292761d0e06a6"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "unit",
+            "preimage": {
+              "obligation": "sha256:d7c95de092606f4633d030a1f24c6642a5c45ffa959197c1721974baa251f669",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5"
+                ],
+                "closure": [
+                  "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:e050d811b40bc4ec687ece8357f1e22d01877e20529384546a1c7f348e77cf0f",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "proven"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "lint",
+            "preimage": {
+              "obligation": "sha256:3ce65ca43565c6b75fca74383ae46beca6e26692bbb992b9ad1ee5e95f92f1be",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54"
+                ],
+                "closure": [
+                  "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:d9052a747b0a5a800d7735ad8cfe78e8420a499b32d11220a82bb29e7e543500",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "asserted"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "status": "open",
+            "score": {
+              "met": 0,
+              "of": 1
+            },
+            "criterion_levels": {
+              "c1": "none"
+            }
+          }
+        },
+        "project": {
+          "status": "unknown"
+        }
+      },
+      "whole": [
+        [
+          "intents",
+          "i1",
+          "criterion_levels"
+        ],
+        [
+          "intents",
+          "i1",
+          "below_minimum"
+        ]
+      ]
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "sample-assignment",
+          "body": {
+            "target": "sha256:44b3437a6e9c911f63726d67578829821f1f2d5212007e26bba2cbb503c8a735",
+            "slot": 1,
+            "writer": "kernel-a"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "sample-result",
+          "body": {
+            "assignment": "sha256:e29f11595432ecd2b497112301b0d995faef87005090f5213a2831ea110640e6",
+            "writer": "kernel-a",
+            "receipt": "sha256:eef8df8961d90329b895a61e1a9e58c8d37ff7aaecb79bc6f88c30d94126fb7b",
+            "verdict": "passed"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "status": "open",
+            "score": {
+              "met": 0,
+              "of": 1
+            },
+            "criterion_levels": {
+              "c1": "none"
+            }
+          }
+        },
+        "project": {
+          "status": "unknown"
+        }
+      },
+      "whole": [
+        [
+          "intents",
+          "i1",
+          "criterion_levels"
+        ],
+        [
+          "intents",
+          "i1",
+          "below_minimum"
+        ]
+      ]
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "sample-assignment",
+          "body": {
+            "target": "sha256:44b3437a6e9c911f63726d67578829821f1f2d5212007e26bba2cbb503c8a735",
+            "slot": 2,
+            "writer": "kernel-a"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "sample-result",
+          "body": {
+            "assignment": "sha256:e980f7283b3457fd8eead051b8b50d84b7e32a050396d73ad70fa637ff581134",
+            "writer": "kernel-a",
+            "receipt": "sha256:3f65769946ad5c31eedc5125dddef4700848d2a2e959a762ada55831e536f2f1",
+            "verdict": "passed"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "status": "open",
+            "score": {
+              "met": 0,
+              "of": 1
+            },
+            "criterion_levels": {
+              "c1": "asserted"
+            },
+            "below_minimum": {
+              "c1": {
+                "level": "asserted",
+                "asked": "bounded",
+                "checks": {
+                  "unit": "sampled",
+                  "lint": "asserted"
+                },
+                "capped_by": [
+                  "varying"
+                ]
+              }
+            }
+          }
+        },
+        "project": {
+          "status": "unknown"
+        }
+      },
+      "whole": [
+        [
+          "intents",
+          "i1",
+          "criterion_levels"
+        ],
+        [
+          "intents",
+          "i1",
+          "below_minimum"
+        ]
+      ]
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "lint",
+            "preimage": {
+              "obligation": "sha256:3ce65ca43565c6b75fca74383ae46beca6e26692bbb992b9ad1ee5e95f92f1be",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54"
+                ],
+                "closure": [
+                  "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:d9052a747b0a5a800d7735ad8cfe78e8420a499b32d11220a82bb29e7e543500",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "proven"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "status": "open",
+            "score": {
+              "met": 0,
+              "of": 1
+            },
+            "criterion_levels": {
+              "c1": "sampled"
+            },
+            "below_minimum": {
+              "c1": {
+                "level": "sampled",
+                "asked": "bounded",
+                "checks": {
+                  "unit": "sampled"
+                },
+                "capped_by": [
+                  "varying"
+                ]
+              }
+            }
+          }
+        },
+        "project": {
+          "status": "unknown"
+        }
+      },
+      "whole": [
+        [
+          "intents",
+          "i1",
+          "criterion_levels"
+        ],
+        [
+          "intents",
+          "i1",
+          "below_minimum"
+        ]
+      ]
+    }
+  ]
+}

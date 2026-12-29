@@ -5,7 +5,7 @@
 
 The full policy is checked against protocol/policy.schema.json first: a policy that does not fit it is refused,
 so a misspelt field is never read as no field. Then it is reduced to what the status rules apply, the intents
-required, the least number of hard gates, the varying bounds, the non-vacuity minimum, the reference line the policy names
+required, the least number of hard gates, the varying bounds, the minimums, the reference line the policy names
 and the separation floors (with the defaults of decision 0050 row 6), and every other
 field the policy holds is named in `not_applied`, so that a reader of the status sees what was not applied and a
 project holding such fields is never reported as passed. The result also carries the identity of the complete authored file. Validating needs the `jsonschema` package; without it
@@ -35,7 +35,8 @@ APPLIED = {("policy",), ("reference",), ("required", "intents"), ("gates", "min_
            ("separation", "floor", "grant-amendment", "level"),
            ("separation", "floor", "close-deferred", "level"), ("separation", "floor", "close-deferred", "source"),
            ("separation", "floor", "change-policy", "level"), ("separation", "floor", "change-policy", "source"),
-           ("minimum", "non_vacuity"), ("minimum", "isolation")}
+           ("minimum",), ("minimum", "non_vacuity"), ("minimum", "isolation"),
+           ("minimum", "shown"), ("minimum", "shown", "hard"), ("minimum", "shown", "soft"), ("minimum", "shown", "deferred")}
 SOURCES = {"close-deferred": "deferred_observation_source", "change-policy": "change_policy_source"}
 
 
@@ -45,6 +46,21 @@ def sort_key(text: str) -> list[int]:
 
 class NotValid(Exception):
     pass
+
+
+class Retired(NotValid):
+    """Nothing is wrong with this policy but a field that no policy has any more (decision 0097, rule 4)."""
+
+    def __init__(self) -> None:
+        super().__init__("a policy has no `minimum.strength_rank` any more. Ask for a level by gate in `minimum.shown` instead (decision 0097)")
+
+
+def without_retired(policy: dict) -> dict:
+    """The policy as its schema is asked about it. The schema's own words for a field that is gone wouldn't say what has taken its place."""
+    minimum = policy.get("minimum")
+    if not isinstance(minimum, dict):
+        return policy
+    return {**policy, "minimum": {field: value for field, value in minimum.items() if field != "strength_rank"}}
 
 
 def validate(policy: dict) -> None:
@@ -97,13 +113,19 @@ def reduce(policy: dict) -> dict:
     # Decision 0094 rule 5 reads the isolation minimum in the same way; absent, it asks for nothing.
     if "isolation" in minimum:
         result["min_isolation"] = minimum["isolation"]
+    # Decision 0097 rule 1 compares this with the level that a criterion shows. A gate left out asks for nothing.
+    if "shown" in minimum:
+        result["min_shown"] = minimum["shown"]
+    # Last, so that whoever catches this knows that nothing else was wrong.
+    if "strength_rank" in minimum:
+        raise Retired
     return result
 
 
 def from_bytes(raw: bytes, *, check_schema: bool) -> dict:
     document = tomllib.loads(raw.decode("utf-8"))
     if check_schema:
-        validate(document)
+        validate(without_retired(document))
     return {**reduce(document), "authored_identity": "sha256:" + hashlib.sha256(raw).hexdigest()}
 
 
@@ -123,6 +145,9 @@ def self_test() -> list[str]:
                       ("a misspelt gate", {"policy": "0.2", "gates": {"min-hard": 5}}),
                       ("a level not on the scale", {"policy": "0.2", "separation": {"floor": {"match-check": {"level": "Apart"}}}}),
                       ("no version", {"required": {"intents": ["i1"]}}),
+                      ("a level asked of a gate that is none", {"policy": "0.2", "minimum": {"shown": {"Hard": "bounded"}}}),
+                      ("a level that is a rank", {"policy": "0.2", "minimum": {"shown": {"hard": "exhaustive"}}}),
+                      ("a least rank, which is gone", {"policy": "0.2", "minimum": {"strength_rank": "bounded"}}),
                       ("required obligations given as text", {"policy": "0.2", "required": {"obligations": "o1"}})):
         try:
             validate(bad)
@@ -153,8 +178,7 @@ def self_test() -> list[str]:
     validate(sourced)
     if reduce(sourced)["not_applied"] != ["separation.floor.match-check.source"]:
         problems.append("the match-check floor source, which no rule reads, is not named as not applied")
-    # Decision 0055 rule 4 reads minimum.non_vacuity, so it is applied on and off; a
-    # sibling minimum no rule reads is still named.
+    # Decision 0055 rule 4 reads minimum.non_vacuity, so it is applied on and off.
     for value in (True, False):
         stated = {"policy": "0.2", "minimum": {"non_vacuity": value}}
         validate(stated)
@@ -167,10 +191,37 @@ def self_test() -> list[str]:
         projected = reduce(stated)
         if (projected.get("min_isolation"), projected["not_applied"]) != (word, []):
             problems.append(f"minimum.isolation={word} is not applied")
-    sibling = {"policy": "0.2", "minimum": {"non_vacuity": True, "isolation": "enforced", "strength_rank": "bounded"}}
-    validate(sibling)
-    if reduce(sibling)["not_applied"] != ["minimum.strength_rank"]:
-        problems.append("a minimum no rule reads, beside non_vacuity, is not named as not applied")
+    # Decision 0097 rule 1 reads a level for each gate. An empty table asks for nothing, and so does an empty [minimum].
+    for shown in ({gate: word} for gate in ("hard", "soft", "deferred") for word in ("proven", "bounded", "sampled", "observed", "asserted", "none")):
+        stated = {"policy": "0.2", "minimum": {"shown": shown}}
+        validate(stated)
+        projected = reduce(stated)
+        if (projected.get("min_shown"), projected["not_applied"]) != (shown, []):
+            problems.append(f"minimum.shown {shown} is not applied")
+    every = {"non_vacuity": True, "isolation": "enforced", "shown": {"hard": "bounded", "soft": "sampled", "deferred": "asserted"}}
+    for minimum, want in (({"shown": {}}, {"min_shown": {}}), ({}, {}),
+                          (every, {"non_vacuity": True, "min_isolation": "enforced", "min_shown": every["shown"]})):
+        validate({"policy": "0.2", "minimum": minimum})
+        if reduce({"policy": "0.2", "minimum": minimum}) != {**reduce({"policy": "0.2"}), **want}:
+            problems.append(f"minimum {minimum} does not reduce to {want}")
+    # Rule 4: the least rank is gone. Whoever still asks for one is told what to ask for, and hears of any other fault first.
+    unread = b'policy = "0.2"\n[minimum]\nstrength_rank = "bounded"\n'
+    for beside in (b"", b"non_vacuity = true\n", b'isolation = "enforced"\n[minimum.shown]\nhard = "bounded"\n'):
+        for check_schema in (True, False):
+            try:
+                from_bytes(unread + beside, check_schema=check_schema)
+                problems.append(f"a policy that asks for a least rank is accepted, checked against the schema: {check_schema}")
+            except NotValid as err:
+                if not isinstance(err, Retired) or "`minimum.shown`" not in str(err):
+                    problems.append(f"a policy that asks for a least rank is refused without the words to use instead: {err}")
+    for raw, names in ((unread + b'isolation = "Enforced"\n', "minimum/isolation"), (unread.replace(b"0.2", b"0.1"), "0.1"),
+                       (b"min_hard = 2\n" + unread, "min_hard")):
+        try:
+            from_bytes(raw, check_schema=True)
+            problems.append(f"a policy with a fault at {names}, beside a least rank, is accepted")
+        except NotValid as err:
+            if isinstance(err, Retired) or names not in str(err):
+                problems.append(f"a policy with a fault at {names}, beside a least rank, is refused for something else: {err}")
     # Written out, not read from FLOOR_DEFAULTS: what this tool fills in overrides the kernels' own defaults.
     if reduce({"policy": "0.2"}) != {"required": [], "min_hard_gates": 1, "not_applied": [], "reference": "main",
                                      "floors": {"confirm-baseline": "helper", "close-deferred": "helper", "grant-amendment": "helper",

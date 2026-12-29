@@ -118,7 +118,7 @@
             "sampled",
             "documented"
           ],
-          "description": "Kernel-owned ordering used by policy: all inputs; all inputs within stated bounds; some inputs; no check, only a written mapping."
+          "description": "A list the kernel owns, strongest first: all inputs; all inputs within stated bounds; some inputs; no check, only a written mapping. A rank gives a result its level, which is what policy asks for."
         }
       }
     },

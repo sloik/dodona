@@ -1,0 +1,889 @@
+{
+  "kind": "status",
+  "name": "a_criterion_that_lacks_something_else_is_not_named",
+  "claim": "C38",
+  "covers": [],
+  "why": "Decision 0097 rule 6: the policy asks proven of hard criteria, and no criterion here reaches it. Only c7 lacks nothing else. The check of c1 failed, that of c2 never ran, that of c3 isn't shown able to fail, that of c4 ran without isolation, c5 has none, c6 names one that the project doesn't have, c8 has one that never ran beside the weak one, and the results of c9 contradict each other. The report says each of these things elsewhere.",
+  "self": {
+    "writer": "kernel-a",
+    "platform": "p1"
+  },
+  "policy": {
+    "min_hard_gates": 1,
+    "required": [
+      "i1"
+    ],
+    "trusted_writers": [],
+    "floors": {
+      "confirm-baseline": "helper",
+      "match-check": "self"
+    },
+    "attestors": {
+      "harness-1": "6b65792d666f722d7468652d6b69742d6f6e6c792d6e6f742d612d736563726574"
+    },
+    "makes": [
+      [
+        "vendor-a/family-x",
+        "vendor-a/family-x-small"
+      ],
+      [
+        "vendor-b/family-y"
+      ]
+    ],
+    "min_shown": {
+      "hard": "proven"
+    },
+    "non_vacuity": true,
+    "min_isolation": "enforced"
+  },
+  "obligations": {
+    "failed": {
+      "preimage": {
+        "obligation": "sha256:d7c95de092606f4633d030a1f24c6642a5c45ffa959197c1721974baa251f669",
+        "kind": "check",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5"
+          ],
+          "closure": [
+            "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5",
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      }
+    },
+    "never": {
+      "preimage": {
+        "obligation": "sha256:3ce65ca43565c6b75fca74383ae46beca6e26692bbb992b9ad1ee5e95f92f1be",
+        "kind": "check",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54"
+          ],
+          "closure": [
+            "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54",
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      }
+    },
+    "unshown": {
+      "preimage": {
+        "obligation": "sha256:ef9cfc1a81a79015b9cf14ea767e824d2833d111164935e10d70869f72b32f18",
+        "kind": "check",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:376c952d9073f836bb21aeef09d742eb949e01f723ad9bcc08ca0a0da623c14d"
+          ],
+          "closure": [
+            "sha256:376c952d9073f836bb21aeef09d742eb949e01f723ad9bcc08ca0a0da623c14d",
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      }
+    },
+    "loose": {
+      "preimage": {
+        "obligation": "sha256:f37acffcea668e42f150f5e757cefd5b4ed023005f22b742a257db9f9150a7f9",
+        "kind": "check",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:fbc6bcc8c5df1ea0dac6065436a60ab945ff3fe046e4fae752e1a69136fade56"
+          ],
+          "closure": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19",
+            "sha256:fbc6bcc8c5df1ea0dac6065436a60ab945ff3fe046e4fae752e1a69136fade56"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      }
+    },
+    "weak": {
+      "preimage": {
+        "obligation": "sha256:d1a7580a355d94bad06f542d550fd4bf61e97fbc466464612ef331fe6f655728",
+        "kind": "check",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:0f536b02e555e3ace402dcfdada326c5f2714e26cb8dc7c240a2892a96c966cf"
+          ],
+          "closure": [
+            "sha256:0f536b02e555e3ace402dcfdada326c5f2714e26cb8dc7c240a2892a96c966cf",
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      }
+    },
+    "clash": {
+      "preimage": {
+        "obligation": "sha256:061037ef89c57ddede06a597d88dda53cf51938ce57a2df82e164b8d24f60911",
+        "kind": "check",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:91d04f42cbe07612c44e66795bea2112af507dee8ea78566674fae30259e1b14"
+          ],
+          "closure": [
+            "sha256:91d04f42cbe07612c44e66795bea2112af507dee8ea78566674fae30259e1b14",
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      }
+    },
+    "loose::defect:x": {
+      "preimage": {
+        "obligation": "sha256:ff9422d6ad020a8f1ebf6e4691886afcb0909b514c1796008210c4a159c45825",
+        "kind": "check",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:ebde2995c592401b5a25e0d47ae825151da8a0880f69b036df41ba5bcddf61c8"
+          ],
+          "closure": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19",
+            "sha256:ebde2995c592401b5a25e0d47ae825151da8a0880f69b036df41ba5bcddf61c8"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      },
+      "defect_of": "loose"
+    },
+    "weak::defect:x": {
+      "preimage": {
+        "obligation": "sha256:3f1490eaac172ea0c1ad0f3458459e788d336223395aa8a14ee74d4745b43e74",
+        "kind": "check",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:589b0300dfe5f21f820c1ecfaa18779c209983f38d314bb43482e20e7f5bf4a6"
+          ],
+          "closure": [
+            "sha256:589b0300dfe5f21f820c1ecfaa18779c209983f38d314bb43482e20e7f5bf4a6",
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      },
+      "defect_of": "weak"
+    }
+  },
+  "intents": {
+    "i1": {
+      "owner": "owner-1",
+      "worker": "worker-1",
+      "children": [],
+      "criteria": {
+        "c1": {
+          "gate": "hard",
+          "checked_by": [
+            "failed"
+          ]
+        },
+        "c2": {
+          "gate": "hard",
+          "checked_by": [
+            "never"
+          ]
+        },
+        "c3": {
+          "gate": "hard",
+          "checked_by": [
+            "unshown"
+          ]
+        },
+        "c4": {
+          "gate": "hard",
+          "checked_by": [
+            "loose"
+          ]
+        },
+        "c5": {
+          "gate": "hard",
+          "checked_by": []
+        },
+        "c6": {
+          "gate": "hard",
+          "checked_by": [
+            "gone"
+          ]
+        },
+        "c7": {
+          "gate": "hard",
+          "checked_by": [
+            "weak"
+          ]
+        },
+        "c8": {
+          "gate": "hard",
+          "checked_by": [
+            "weak",
+            "never"
+          ]
+        },
+        "c9": {
+          "gate": "hard",
+          "checked_by": [
+            "clash"
+          ]
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "do": {
+        "append": {
+          "kind": "act",
+          "body": {
+            "ticket": "t-1",
+            "kind": "confirm-baseline",
+            "target": "sha256:af0dfd882e60866c51968647ecf629ae74f0ad686f50a3117ab7686938512684",
+            "lineage": {
+              "intent": "i1",
+              "kind": "confirm-baseline"
+            },
+            "result": "agreed",
+            "actor": {
+              "id": "owner-1",
+              "session": "s-owner",
+              "started_by": "harness-1"
+            },
+            "worker": {
+              "id": "worker-1",
+              "session": "s-100"
+            },
+            "brief": {
+              "issued_by": "kernel",
+              "content": "sha256:ec3f4a4cd18a80ef0278399034b7262590a4c80ed67cadddb91c6e8769e387b9"
+            },
+            "given": [
+              {
+                "role": "criteria",
+                "content": "sha256:262d517bffd06484e2341b4a379c7f4fa4be9284a9a82631c03420953d60bd67"
+              }
+            ],
+            "fresh_context": true,
+            "transcript": "sha256:54e6289e14c7b0e7ad9acc2dfc4c1e3d027d0eef7f5c4c3fe7c292761d0e06a6"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "failed",
+            "preimage": {
+              "obligation": "sha256:d7c95de092606f4633d030a1f24c6642a5c45ffa959197c1721974baa251f669",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5"
+                ],
+                "closure": [
+                  "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:e050d811b40bc4ec687ece8357f1e22d01877e20529384546a1c7f348e77cf0f",
+            "platform": "p1",
+            "verdict": "failed",
+            "writer": "kernel-a",
+            "level": "proven",
+            "isolation": "enforced"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "unshown",
+            "preimage": {
+              "obligation": "sha256:ef9cfc1a81a79015b9cf14ea767e824d2833d111164935e10d70869f72b32f18",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:376c952d9073f836bb21aeef09d742eb949e01f723ad9bcc08ca0a0da623c14d"
+                ],
+                "closure": [
+                  "sha256:376c952d9073f836bb21aeef09d742eb949e01f723ad9bcc08ca0a0da623c14d",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:ec08f482e89dbf94056d6ed94a46e9d86ef53f665d5e78af9bdaedcd659196e6",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "bounded",
+            "isolation": "enforced"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "loose",
+            "preimage": {
+              "obligation": "sha256:f37acffcea668e42f150f5e757cefd5b4ed023005f22b742a257db9f9150a7f9",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:fbc6bcc8c5df1ea0dac6065436a60ab945ff3fe046e4fae752e1a69136fade56"
+                ],
+                "closure": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19",
+                  "sha256:fbc6bcc8c5df1ea0dac6065436a60ab945ff3fe046e4fae752e1a69136fade56"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:bfa661acdaf048a9eddcbb0ff0fb4494ce5f768e2a437c56a5628b38885946a4",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "bounded"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "loose::defect:x",
+            "preimage": {
+              "obligation": "sha256:ff9422d6ad020a8f1ebf6e4691886afcb0909b514c1796008210c4a159c45825",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:ebde2995c592401b5a25e0d47ae825151da8a0880f69b036df41ba5bcddf61c8"
+                ],
+                "closure": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19",
+                  "sha256:ebde2995c592401b5a25e0d47ae825151da8a0880f69b036df41ba5bcddf61c8"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:8c0146f236237c8e5325d9d4d66893d193c488537dc100c6359b7e753ce40ede",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "bounded",
+            "isolation": "enforced"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "weak::defect:x",
+            "preimage": {
+              "obligation": "sha256:3f1490eaac172ea0c1ad0f3458459e788d336223395aa8a14ee74d4745b43e74",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:589b0300dfe5f21f820c1ecfaa18779c209983f38d314bb43482e20e7f5bf4a6"
+                ],
+                "closure": [
+                  "sha256:589b0300dfe5f21f820c1ecfaa18779c209983f38d314bb43482e20e7f5bf4a6",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:3b2a25ca3e0960255b72b3afdefeaafbafa9f562b8de49bc7c5577aeefea57f6",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "bounded",
+            "isolation": "enforced"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "clash",
+            "preimage": {
+              "obligation": "sha256:061037ef89c57ddede06a597d88dda53cf51938ce57a2df82e164b8d24f60911",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:91d04f42cbe07612c44e66795bea2112af507dee8ea78566674fae30259e1b14"
+                ],
+                "closure": [
+                  "sha256:91d04f42cbe07612c44e66795bea2112af507dee8ea78566674fae30259e1b14",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:f328a830dc145af2fa65cbb2f3c8fede2ce3720450622726944c135e0596fbb8",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "bounded",
+            "isolation": "enforced"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "clash",
+            "preimage": {
+              "obligation": "sha256:061037ef89c57ddede06a597d88dda53cf51938ce57a2df82e164b8d24f60911",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:91d04f42cbe07612c44e66795bea2112af507dee8ea78566674fae30259e1b14"
+                ],
+                "closure": [
+                  "sha256:91d04f42cbe07612c44e66795bea2112af507dee8ea78566674fae30259e1b14",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:f328a830dc145af2fa65cbb2f3c8fede2ce3720450622726944c135e0596fbb8",
+            "platform": "p1",
+            "verdict": "failed",
+            "writer": "kernel-a",
+            "level": "bounded",
+            "isolation": "enforced"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "weak",
+            "preimage": {
+              "obligation": "sha256:d1a7580a355d94bad06f542d550fd4bf61e97fbc466464612ef331fe6f655728",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:0f536b02e555e3ace402dcfdada326c5f2714e26cb8dc7c240a2892a96c966cf"
+                ],
+                "closure": [
+                  "sha256:0f536b02e555e3ace402dcfdada326c5f2714e26cb8dc7c240a2892a96c966cf",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:8ee2e580f9e743256eb0f310d4f9baebced28bf67664334a1d35dbca8fe654e1",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "bounded",
+            "isolation": "enforced"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "status": "uncovered",
+            "score": {
+              "met": 0,
+              "of": 9
+            },
+            "criterion_levels": {
+              "c1": "none",
+              "c2": "none",
+              "c3": "none",
+              "c4": "none",
+              "c5": "none",
+              "c6": "none",
+              "c7": "bounded",
+              "c8": "none",
+              "c9": "none"
+            },
+            "below_minimum": {
+              "c7": {
+                "level": "bounded",
+                "asked": "proven",
+                "checks": {
+                  "weak": "bounded"
+                },
+                "capped_by": []
+              }
+            }
+          }
+        },
+        "project": {
+          "status": "failed"
+        }
+      },
+      "whole": [
+        [
+          "intents",
+          "i1",
+          "criterion_levels"
+        ],
+        [
+          "intents",
+          "i1",
+          "below_minimum"
+        ]
+      ]
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "weak",
+            "preimage": {
+              "obligation": "sha256:d1a7580a355d94bad06f542d550fd4bf61e97fbc466464612ef331fe6f655728",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:0f536b02e555e3ace402dcfdada326c5f2714e26cb8dc7c240a2892a96c966cf"
+                ],
+                "closure": [
+                  "sha256:0f536b02e555e3ace402dcfdada326c5f2714e26cb8dc7c240a2892a96c966cf",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:8ee2e580f9e743256eb0f310d4f9baebced28bf67664334a1d35dbca8fe654e1",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "proven",
+            "isolation": "enforced"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "status": "uncovered",
+            "score": {
+              "met": 1,
+              "of": 9
+            },
+            "criterion_levels": {
+              "c1": "none",
+              "c2": "none",
+              "c3": "none",
+              "c4": "none",
+              "c5": "none",
+              "c6": "none",
+              "c7": "proven",
+              "c8": "none",
+              "c9": "none"
+            }
+          }
+        },
+        "project": {
+          "status": "failed"
+        }
+      },
+      "whole": [
+        [
+          "intents",
+          "i1",
+          "criterion_levels"
+        ],
+        [
+          "intents",
+          "i1",
+          "below_minimum"
+        ]
+      ]
+    }
+  ]
+}

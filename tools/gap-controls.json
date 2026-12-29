@@ -753,6 +753,13 @@
    "says": "checks.yml: Linux must count and upload the intent schema evidence after verifying Node"
   },
   {
+   "check": "gap_intent_status_examples",
+   "file": "intents/README.md",
+   "find": "`fulfilled` with 1 of 2 criteria met",
+   "replace": "`fulfilled` with 2 of 2 criteria met",
+   "says": "intents/README.md: show the counterexample from conformance/kernel/status/a_failing_soft_gate_leaves_the_project_passed.json"
+  },
+  {
    "check": "gap_intent_trace_sample_sources_do_not_overlap",
    "file": ".github/site/self_grant_status.py",
    "find": "SOURCE = \"evidence/self-grant-source.json\"",
@@ -1014,8 +1021,8 @@
   {
    "check": "gap_native_status_lists_unshown_criteria",
    "file": "tools/status.py",
-   "find": "            if not supported or levels.get(name) == \"none\":\n",
-   "replace": "            if not supported:\n",
+   "find": "            if not lacks_only_a_level(report, ident, name, criterion, loose) or levels.get(name) == \"none\" or name in below:\n",
+   "replace": "            if not lacks_only_a_level(report, ident, name, criterion, loose):\n",
    "says": "must preserve the effective links, samples, observations and reported levels"
   },
   {
@@ -1673,8 +1680,8 @@
   {
    "check": "gap_status_report_names_policy_on_pass",
    "file": "protocol/status.schema.json",
-   "find": "\"const\": \"passed\"",
-   "replace": "\"const\": \"failed\"",
+   "find": "\"project\": {\n            \"properties\": {\n              \"status\": {\n                \"const\": \"passed\"",
+   "replace": "\"project\": {\n            \"properties\": {\n              \"status\": {\n                \"const\": \"failed\"",
    "says": "a passed project must require policy.identity"
   },
   {
@@ -1755,6 +1762,13 @@
    "says": "the planted mistake no longer applies: specified_by is sorted by code point"
   },
   {
+   "check": "gap_the_policys_reader_loses_no_minimum",
+   "file": "tools/check_repo.py",
+   "find": "        self.assertIn(\"`minimum.shown`\", str(refused.exception))\n",
+   "replace": "        str(refused.exception)\n",
+   "says": "test_a_least_rank_is_refused_with_the_words_to_use_instead does not notice that no word says what to ask for"
+  },
+  {
    "check": "gap_the_provider_kit_sees_what_a_host_refuses",
    "file": "protocol/provider-manifest.schema.json",
    "find": "    \"tools\",\n    \"trusted_base\"\n",
@@ -1795,6 +1809,13 @@
    "find": "\"0003\": {\"1\": \"sampled\", \"2\": \"sampled\", \"3\": DEFERRED}",
    "replace": "\"0003\": {\"1\": \"sampled\", \"2\": \"sampled\", \"3\": \"none\"}",
    "says": "and the trace would refuse them, so no commit could get a trace"
+  },
+  {
+   "check": "gap_the_trace_takes_the_model_cases_that_its_goal_binds",
+   "file": ".github/site/intent_trace_status.py",
+   "find": "\"ledger/assumption_*\", ",
+   "replace": "",
+   "says": "combined intent trace: RUN_CASES in .github/site/intent_trace_status.py must name the model cases that intent 0002 criterion 3 binds; only one of the two names ledger/assumption_*"
   },
   {
    "check": "gap_the_update_bot_names_itself_in_its_commits",

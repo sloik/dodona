@@ -238,6 +238,7 @@ struct Input {
     deferred_observation_source: Option<Value>,
     non_vacuity: Option<Value>,
     min_isolation: Option<Value>,
+    min_shown: Option<Value>,
     floors: Value,
     not_applied: Vec<String>,
 }
@@ -280,8 +281,9 @@ fn policy_problem(p: &Value) -> Option<&'static str> {
     let authored = p.opt("authored_identity");
     let non_vacuity = p.opt("non_vacuity");
     let isolation = p.opt("min_isolation");
+    let shown = p.opt("min_shown");
     let reference = p.opt("reference");
-    let optional = [sampling, maximum, observing, approving, authored, non_vacuity, isolation, reference].into_iter().flatten().count();
+    let optional = [sampling, maximum, observing, approving, authored, non_vacuity, isolation, shown, reference].into_iter().flatten().count();
     if fields.len() != expected.len() + optional || !expected.iter().all(|k| p.opt(k).is_some()) {
         return Some(
             "the policy must hold exactly required, min_hard_gates, floors and not_applied",
@@ -305,6 +307,9 @@ fn policy_problem(p: &Value) -> Option<&'static str> {
     }
     if isolation.is_some_and(|value| !matches!(value, Value::String(word) if status::ISOLATION.contains(&word.as_str()))) {
         return Some("policy.min_isolation is not none, best-effort or enforced");
+    }
+    if crate::assurance::level_by_gate(shown).is_none() {
+        return Some("policy.min_shown maps hard, soft and deferred to levels of the scale");
     }
     if reference.is_some_and(|value| !matches!(value, Value::String(_))) {
         return Some("policy.reference is not a string");
@@ -528,6 +533,7 @@ fn read_input(input: &[u8]) -> Step<Input> {
         deferred_observation_source: policy.opt("deferred_observation_source").cloned(),
         non_vacuity: policy.opt("non_vacuity").cloned(),
         min_isolation: policy.opt("min_isolation").cloned(),
+        min_shown: policy.opt("min_shown").cloned(),
         floors: policy.get("floors").clone(),
         not_applied: strings(policy.opt("not_applied")).unwrap_or_default(),
     })
@@ -2810,6 +2816,7 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
         .map(|value| ("deferred_observation_source", value)));
     policy_fields.extend(input.non_vacuity.iter().cloned().map(|value| ("non_vacuity", value)));
     policy_fields.extend(input.min_isolation.iter().cloned().map(|value| ("min_isolation", value)));
+    policy_fields.extend(input.min_shown.iter().cloned().map(|value| ("min_shown", value)));
     let policy = json::object(policy_fields);
     // Step 10.
     let steps = steps_of(&read.entries);

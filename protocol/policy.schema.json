@@ -53,18 +53,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "strength_rank": {
-          "enum": [
-            "exhaustive",
-            "bounded",
-            "sampled",
-            "documented"
-          ],
-          "description": "Least rank of evidence accepted, strongest first: exhaustive, bounded, sampled, documented. A status reports the weakest rank among its records."
-        },
         "shown": {
           "type": "object",
-          "description": "Least shown level (weakest evidence link) a criterion needs, by gate, for it to count in the score and for a hard gate to count as passed at the demanded level. The scale runs proven, bounded, sampled, observed, asserted, none, strongest first.",
+          "description": "Least shown level (weakest evidence link) a criterion needs, by gate, for it to count in the score and for a hard gate to count as passed at the demanded level (decision 0097). The scale runs proven, bounded, sampled, observed, asserted, none, strongest first. A gate left out asks for nothing, and so does none. A criterion on something that varies shows sampled at most, and one that is deferred, or that an accepted exception has changed, asserted at most.",
           "additionalProperties": false,
           "properties": {
             "hard": {

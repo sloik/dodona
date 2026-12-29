@@ -138,6 +138,25 @@ def isolation_cases() -> list[tuple[str, bytes, bool]]:
     return known + [(f"a status scenario whose min_isolation is {name} is refused", asking(minimum), False) for name, minimum in unknown]
 
 
+def shown_cases() -> list[tuple[str, bytes, bool]]:
+    """A `min_shown` that isn't an object with levels for some of the three gates makes a status scenario invalid (decision 0097). A gate
+    or a level that nobody knows, read as no minimum, would ask for nothing."""
+    def asking(minimum) -> bytes:
+        policy = {"min_hard_gates": 1, "required": [], "trusted_writers": [], "floors": {}, "attestors": {}, "makes": [], "min_shown": minimum}
+        return json.dumps({"kind": "status", "self": {"writer": "w", "platform": "p"}, "policy": policy,
+                           "obligations": {}, "intents": {}, "steps": [{"do": {}}]}).encode("utf-8")
+
+    known = [("an empty object", {}), ("a level for each gate", {"hard": "bounded", "soft": "sampled", "deferred": "asserted"}),
+             *((f"{level} for a hard gate", {"hard": level}) for level in ("none", "asserted", "observed", "sampled", "bounded", "proven"))]
+    unknown = [("a level alone", "bounded"), ("a list", ["hard"]), ("a list of nothing", []), ("a number", 4), ("true", True), ("null", None),
+               ("for a gate in capitals", {"Hard": "bounded"}), ("for a gate that nobody knows, beside one that is known", {"hard": "bounded", "firm": "bounded"}),
+               ("for a gate that a language uses for itself", {"__proto__": "bounded"}), ("a rank", {"hard": "exhaustive"}), ("a level in capitals", {"soft": "Bounded"}),
+               ("an empty level", {"deferred": ""}), ("a level that is a number", {"hard": 4}), ("a level that is null", {"soft": None}), ("a level in a list", {"deferred": ["bounded"]}),
+               ("a level that a language uses for itself", {"hard": "constructor"})]
+    return ([(f"a status scenario whose min_shown is {name} is answered", asking(minimum), True) for name, minimum in known]
+            + [(f"a status scenario whose min_shown is {name} is refused", asking(minimum), False) for name, minimum in unknown])
+
+
 def ended_by_the_system(code: int) -> bool:
     """A status the kernel did not return itself: a POSIX signal, or a Windows exception (NTSTATUS error range)."""
     return code < 0 or 0xC0000000 <= code <= 0xCFFFFFFF
@@ -388,6 +407,7 @@ def main() -> int:
         cases.extend(tree_cases())
         cases.extend(floor_cases())
         cases.extend(isolation_cases())
+        cases.extend(shown_cases())
     except Exception as err:  # the judge could not build its cases: nothing was judged, which is not a pass or a mismatch
         unfinished = 1
         print(f"UNFINISHED the cases could not be made: {type(err).__name__}: {err}")

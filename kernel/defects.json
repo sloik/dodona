@@ -894,7 +894,7 @@
       "witness": "status/nothing_checked_is_nothing_met",
       "model_case": null,
       "file": "src/status.rs",
-      "find": ".filter(|c| c.gate == \"deferred\" && !c.met())",
+      "find": ".filter(|c| c.gate == \"deferred\" && !c.passing())",
       "replace": ".filter(|c| c.gate == \"deferred\" && c.checks.iter().any(|s| s != \"passed\"))"
     },
     {
@@ -7932,6 +7932,558 @@
       "file": "src/project_status.rs",
       "find": "|check: &Checkable| lanes.iter().any(|lane| &lane.binding == binding && can_check(Some(lane.offers_check), check));",
       "replace": "|_: &Checkable| lanes.iter().any(|lane| &lane.binding == binding && lane.offers_check);"
+    },
+    {
+      "name": "strength: the weakest rank stands first",
+      "model_case": null,
+      "witness": "status/a_pass_shows_the_strength_of_every_result_that_counts_for_it",
+      "file": "src/status.rs",
+      "find": "|(rank, class), (other, name)| other.cmp(rank).then_with(|| json::key_order(class, name))",
+      "replace": "|(rank, class), (other, name)| rank.cmp(other).then_with(|| json::key_order(class, name))"
+    },
+    {
+      "name": "strength: the classes of one rank stand in the order of the results",
+      "model_case": null,
+      "witness": "status/a_pass_shows_the_strength_of_every_result_that_counts_for_it",
+      "file": "src/status.rs",
+      "find": "|(rank, class), (other, name)| other.cmp(rank).then_with(|| json::key_order(class, name))",
+      "replace": "|(rank, _), (other, _)| other.cmp(rank)"
+    },
+    {
+      "name": "strength: the classes of one rank are sorted by their bytes",
+      "model_case": null,
+      "witness": "status/a_pass_shows_the_strength_of_every_result_that_counts_for_it",
+      "file": "src/status.rs",
+      "find": "|(rank, class), (other, name)| other.cmp(rank).then_with(|| json::key_order(class, name))",
+      "replace": "|(rank, class), (other, name)| other.cmp(rank).then_with(|| class.cmp(name))"
+    },
+    {
+      "name": "strength: a pair that two results give is shown twice",
+      "model_case": null,
+      "witness": "status/a_pass_shows_the_strength_of_every_result_that_counts_for_it",
+      "file": "src/status.rs",
+      "find": "    stated.dedup();\n",
+      "replace": ""
+    },
+    {
+      "name": "strength: only the first pair is shown",
+      "model_case": null,
+      "witness": "status/a_pass_shows_the_strength_of_every_result_that_counts_for_it",
+      "file": "src/status.rs",
+      "find": "stated.into_iter().map(shown)",
+      "replace": "stated.into_iter().take(1).map(shown)"
+    },
+    {
+      "name": "strength: only the first class of a rank is shown",
+      "model_case": null,
+      "witness": "status/a_pass_shows_the_strength_of_every_result_that_counts_for_it",
+      "file": "src/status.rs",
+      "find": "    stated.dedup();\n",
+      "replace": "    stated.dedup_by_key(|(rank, _)| *rank);\n"
+    },
+    {
+      "name": "strength: only the last result's is shown",
+      "model_case": null,
+      "witness": "status/a_pass_shows_the_strength_of_every_result_that_counts_for_it",
+      "file": "src/status.rs",
+      "find": "deciding.iter().filter_map(pair)",
+      "replace": "deciding.last().into_iter().filter_map(pair)"
+    },
+    {
+      "name": "strength: only that of the results at the level shown is shown",
+      "model_case": null,
+      "witness": "status/a_pass_shows_the_strength_of_every_result_that_counts_for_it",
+      "file": "src/status.rs",
+      "find": "deciding.iter().filter_map(pair)",
+      "replace": "deciding.iter().filter(|b| Some(stated_level(b)) == deciding.iter().map(|b| stated_level(b)).max()).filter_map(pair)"
+    },
+    {
+      "name": "strength: an empty list is left out",
+      "model_case": null,
+      "witness": "status/a_strength_that_nobody_can_read_adds_nothing",
+      "file": "src/status.rs",
+      "find": "            if status == \"passed\" {\n                f.push((\"strength\", strengths(deciding)));\n",
+      "replace": "            if status == \"passed\" && !strengths(deciding).array().is_empty() {\n                f.push((\"strength\", strengths(deciding)));\n"
+    },
+    {
+      "name": "strength: a failure shows one",
+      "model_case": null,
+      "witness": "status/only_a_result_that_counts_shows_its_strength",
+      "file": "src/status.rs",
+      "find": "            if status == \"passed\" {\n                f.push((\"strength\", strengths(deciding)));\n",
+      "replace": "            if [\"passed\", \"failed\"].contains(&status) {\n                f.push((\"strength\", strengths(deciding)));\n"
+    },
+    {
+      "name": "strength: a conflict shows one",
+      "model_case": null,
+      "witness": "status/only_a_result_that_counts_shows_its_strength",
+      "file": "src/status.rs",
+      "find": "            if status == \"passed\" {\n                f.push((\"strength\", strengths(deciding)));\n",
+      "replace": "            if [\"passed\", \"conflict\"].contains(&status) {\n                f.push((\"strength\", strengths(deciding)));\n"
+    },
+    {
+      "name": "strength: that of a result below the isolation minimum is shown",
+      "model_case": null,
+      "witness": "status/with_an_isolation_minimum_only_a_result_that_reaches_it_shows_its_strength",
+      "file": "src/status.rs",
+      "find": "            if status == \"passed\" {\n                f.push((\"strength\", strengths(deciding)));\n",
+      "replace": "            if status == \"passed\" {\n                f.push((\"strength\", strengths(&counting)));\n"
+    },
+    {
+      "name": "strength: a class that is no text is shown",
+      "model_case": null,
+      "witness": "status/a_strength_that_nobody_can_read_adds_nothing",
+      "file": "src/status.rs",
+      "find": "text(strength, \"class\")?.to_owned()",
+      "replace": "strength.opt(\"class\").map(|class| match class { Value::String(name) => name.clone(), other => json::encode(other) })?"
+    },
+    {
+      "name": "strength: a rank that nobody knows is shown as the weakest",
+      "model_case": null,
+      "witness": "status/a_strength_that_nobody_can_read_adds_nothing",
+      "file": "src/status.rs",
+      "find": "host::RANKS.iter().position(|known| *known == word)?",
+      "replace": "host::RANKS.iter().position(|known| *known == word).unwrap_or(0)"
+    },
+    {
+      "name": "strength: whatever else a result says there is shown",
+      "model_case": null,
+      "witness": "status/a_strength_that_nobody_can_read_adds_nothing",
+      "file": "src/status.rs",
+      "find": "        json::object(vec![(\"class\", Value::String(class)), (\"rank\", json::string(host::RANKS[rank]))])\n",
+      "replace": "        deciding.iter().filter_map(|b| b.opt(\"strength\"))\n            .find(|said| text(said, \"class\") == Some(class.as_str()) && text(said, \"rank\") == Some(host::RANKS[rank])).cloned().unwrap_or(Value::Null)\n"
+    },
+    {
+      "name": "strength: that of a writer who doesn't count is shown",
+      "model_case": null,
+      "witness": "status/only_a_result_that_counts_shows_its_strength",
+      "file": "src/status.rs",
+      "find": "            if status == \"passed\" {\n                f.push((\"strength\", strengths(deciding)));\n",
+      "replace": "            if status == \"passed\" {\n                f.push((\"strength\", strengths(&evidence().map(|(_, b)| b).filter(|b| text(b, \"obligation\") == Some(name.as_str()) && text(b, \"platform\") == text(own, \"platform\") && key.is_some() && stated_key(b) == key).collect::<Vec<_>>())));\n"
+    },
+    {
+      "name": "strength: that of a result on another platform is shown",
+      "model_case": null,
+      "witness": "status/only_a_result_that_counts_shows_its_strength",
+      "file": "src/status.rs",
+      "find": "            if status == \"passed\" {\n                f.push((\"strength\", strengths(deciding)));\n",
+      "replace": "            if status == \"passed\" {\n                f.push((\"strength\", strengths(&evidence().map(|(_, b)| b).filter(|b| text(b, \"obligation\") == Some(name.as_str()) && text(b, \"writer\").is_some_and(|writer| trusted_writer(writer, own, policy)) && key.is_some() && stated_key(b) == key).collect::<Vec<_>>())));\n"
+    },
+    {
+      "name": "strength: that of a result for other inputs is shown",
+      "model_case": null,
+      "witness": "status/only_a_result_that_counts_shows_its_strength",
+      "file": "src/status.rs",
+      "find": "            if status == \"passed\" {\n                f.push((\"strength\", strengths(deciding)));\n",
+      "replace": "            if status == \"passed\" {\n                f.push((\"strength\", strengths(&evidence().map(|(_, b)| b).filter(|b| text(b, \"obligation\") == Some(name.as_str()) && text(b, \"writer\").is_some_and(|writer| trusted_writer(writer, own, policy)) && text(b, \"platform\") == text(own, \"platform\")).collect::<Vec<_>>())));\n"
+    },
+    {
+      "name": "strength: that of an entry that is no record is shown",
+      "model_case": null,
+      "witness": "status/only_a_result_that_counts_shows_its_strength",
+      "file": "src/status.rs",
+      "find": "            if status == \"passed\" {\n                f.push((\"strength\", strengths(deciding)));\n",
+      "replace": "            if status == \"passed\" {\n                f.push((\"strength\", strengths(&ledger.iter().filter(|(kind, _)| kind == \"evidence\").map(|(_, b)| b).filter(|b| counts(b, name, key.as_deref(), own, policy)).collect::<Vec<_>>())));\n"
+    },
+    {
+      "name": "level asked: a criterion below it counts in the score",
+      "model_case": null,
+      "witness": "status/a_soft_criterion_below_its_minimum_only_lowers_the_score",
+      "file": "src/status.rs",
+      "find": "let met = criteria.iter().filter(|c| c.met()).count();",
+      "replace": "let met = criteria.iter().filter(|c| c.passing()).count();"
+    },
+    {
+      "name": "level asked: a hard criterion below it holds nothing back",
+      "model_case": null,
+      "witness": "status/a_hard_criterion_counts_only_at_the_level_that_policy_asks_for",
+      "file": "src/status.rs",
+      "find": "criteria.iter().any(|c| c.gate == \"hard\" && !c.met())",
+      "replace": "criteria.iter().any(|c| c.gate == \"hard\" && !c.passing())"
+    },
+    {
+      "name": "level asked: a soft criterion below it holds its goal open",
+      "model_case": null,
+      "witness": "status/a_soft_criterion_below_its_minimum_only_lowers_the_score",
+      "file": "src/status.rs",
+      "find": "criteria.iter().any(|c| c.gate == \"hard\" && !c.met())",
+      "replace": "criteria.iter().any(|c| (c.gate == \"hard\" && !c.met()) || (c.gate == \"soft\" && c.passing() && !c.met()))"
+    },
+    {
+      "name": "level asked: a deferred criterion below it stays open",
+      "model_case": null,
+      "witness": "status/a_minimum_for_deferred_criteria_keeps_none_of_them_open",
+      "file": "src/status.rs",
+      "find": ".filter(|c| c.gate == \"deferred\" && !c.passing())",
+      "replace": ".filter(|c| c.gate == \"deferred\" && !c.met())"
+    },
+    {
+      "name": "level asked: every gate is held to the one of hard criteria",
+      "model_case": null,
+      "witness": "status/a_hard_criterion_counts_only_at_the_level_that_policy_asks_for",
+      "file": "src/status.rs",
+      "find": "                let asked = levels_asked.get(gate).copied().unwrap_or(0);\n",
+      "replace": "                let asked = levels_asked.get(\"hard\").copied().unwrap_or(0);\n"
+    },
+    {
+      "name": "level asked: a gate that the policy leaves out takes the one of hard criteria",
+      "model_case": null,
+      "witness": "status/a_hard_criterion_counts_only_at_the_level_that_policy_asks_for",
+      "file": "src/status.rs",
+      "find": "                let asked = levels_asked.get(gate).copied().unwrap_or(0);\n",
+      "replace": "                let asked = levels_asked.get(gate).or(levels_asked.get(\"hard\")).copied().unwrap_or(0);\n"
+    },
+    {
+      "name": "level asked: a gate that nobody can read is asked for nothing",
+      "model_case": null,
+      "witness": "status/a_gate_nobody_can_read_is_held_to_the_minimum_of_hard_ones",
+      "file": "src/status.rs",
+      "find": "                let asked = levels_asked.get(gate).copied().unwrap_or(0);\n",
+      "replace": "                let asked = levels_asked.get(text(c, \"gate\").unwrap_or(\"\")).copied().unwrap_or(0);\n"
+    },
+    {
+      "name": "level asked: the gate from before an exception decides",
+      "model_case": null,
+      "witness": "status/an_exception_changes_the_level_that_a_criterion_is_asked_for",
+      "file": "src/status.rs",
+      "find": "                let asked = levels_asked.get(gate).copied().unwrap_or(0);\n",
+      "replace": "                let asked = levels_asked.get(intent::gate_as_read(original.opt(\"gate\"))).copied().unwrap_or(0);\n"
+    },
+    {
+      "name": "level asked: `none` asks for a word",
+      "model_case": null,
+      "witness": "status/a_minimum_of_none_asks_for_nothing",
+      "file": "src/status.rs",
+      "find": "                criterion.below = shows < asked;\n",
+      "replace": "                criterion.below = shows < asked;\n                if shows == 0 && levels_asked.get(gate) == Some(&0) {\n                    criterion.checks.push(\"unknown\".to_owned());\n                }\n"
+    },
+    {
+      "name": "level asked: a criterion at exactly that level is below it",
+      "model_case": null,
+      "witness": "status/a_hard_criterion_counts_only_at_the_level_that_policy_asks_for",
+      "file": "src/status.rs",
+      "find": "                criterion.below = shows < asked;\n",
+      "replace": "                criterion.below = shows <= asked && asked > 0;\n"
+    },
+    {
+      "name": "level asked: compared before an exception lowers the level",
+      "model_case": null,
+      "witness": "status/an_exception_changes_the_level_that_a_criterion_is_asked_for",
+      "file": "src/status.rs",
+      "find": "                criterion.below = shows < asked;\n",
+      "replace": "                criterion.below = (if changed.is_some() && !live_schedule { criterion_level(reaches.iter().map(|(_, level)| *level)) } else { shows }) < asked;\n"
+    },
+    {
+      "name": "level asked: compared before a match below the floor lowers the level",
+      "model_case": null,
+      "witness": "status/a_match_below_the_policys_floor_keeps_a_criterion_below_its_minimum",
+      "file": "src/status.rs",
+      "find": "                criterion.below = shows < asked;\n",
+      "replace": "                criterion.below = (if match_below && !live_schedule { criterion_level(reaches.iter().map(|(_, level)| *level)) } else { shows }) < asked;\n"
+    },
+    {
+      "name": "level asked: compared before a criterion that nobody looked at code for loses its level",
+      "model_case": null,
+      "witness": "status/a_model_alone_is_below_every_minimum_until_its_owner_has_confirmed_it",
+      "file": "src/status.rs",
+      "find": "                criterion.below = shows < asked;\n",
+      "replace": "                criterion.below = (if no_code { criterion_level(reaches.iter().map(|(_, level)| *level)) } else { shows }) < asked;\n"
+    },
+    {
+      "name": "level asked: a result below it counts for nothing",
+      "model_case": null,
+      "witness": "status/the_level_of_a_result_decides_and_not_its_rank",
+      "file": "src/status.rs",
+      "find": "            statuses.insert(name, (status, level));\n",
+      "replace": "            statuses.insert(name, if status == \"passed\" && level < levels_asked.get(\"hard\").copied().unwrap_or(0) { (\"unknown\", 0) } else { (status, level) });\n"
+    },
+    {
+      "name": "level asked: a planted defect below it shows nothing",
+      "model_case": null,
+      "witness": "status/a_planted_defect_shows_at_any_level_that_its_check_can_fail",
+      "file": "src/status.rs",
+      "find": ".map(|(status, _)| (other.as_str(), *status))",
+      "replace": ".map(|(status, level)| (other.as_str(), if *level < levels_asked.get(\"hard\").copied().unwrap_or(0) { \"unknown\" } else { *status }))"
+    },
+    {
+      "name": "below its minimum: a criterion that lacks something else is named",
+      "model_case": null,
+      "witness": "status/a_criterion_that_lacks_something_else_is_not_named",
+      "file": "src/status.rs",
+      "find": "                if criterion.passing() && criterion.below {\n",
+      "replace": "                if criterion.below {\n"
+    },
+    {
+      "name": "below its minimum: no criterion is named",
+      "model_case": null,
+      "witness": "status/a_hard_criterion_counts_only_at_the_level_that_policy_asks_for",
+      "file": "src/status.rs",
+      "find": "(!below_minimum.is_empty()).then_some(",
+      "replace": "false.then_some("
+    },
+    {
+      "name": "below its minimum: an empty list stands in the report",
+      "model_case": null,
+      "witness": "status/a_minimum_that_names_no_gate_asks_for_nothing",
+      "file": "src/status.rs",
+      "find": "(!below_minimum.is_empty()).then_some(",
+      "replace": "true.then_some("
+    },
+    {
+      "name": "below its minimum: a soft criterion isn't named",
+      "model_case": null,
+      "witness": "status/a_soft_criterion_below_its_minimum_only_lowers_the_score",
+      "file": "src/status.rs",
+      "find": "                if criterion.passing() && criterion.below {\n",
+      "replace": "                if criterion.passing() && criterion.below && gate != \"soft\" {\n"
+    },
+    {
+      "name": "below its minimum: a deferred criterion isn't named",
+      "model_case": null,
+      "witness": "status/a_minimum_for_deferred_criteria_keeps_none_of_them_open",
+      "file": "src/status.rs",
+      "find": "                if criterion.passing() && criterion.below {\n",
+      "replace": "                if criterion.passing() && criterion.below && gate != \"deferred\" {\n"
+    },
+    {
+      "name": "below its minimum: the level from before it was lowered is given",
+      "model_case": null,
+      "witness": "status/an_exception_changes_the_level_that_a_criterion_is_asked_for",
+      "file": "src/status.rs",
+      "find": "                        (\"level\", json::string(assurance::SCALE[shows])),\n",
+      "replace": "                        (\"level\", json::string(assurance::SCALE[if live_schedule { shows } else { criterion_level(reaches.iter().map(|(_, level)| *level)) }])),\n"
+    },
+    {
+      "name": "below its minimum: a check that is strong enough is named",
+      "model_case": null,
+      "witness": "status/an_exception_changes_the_level_that_a_criterion_is_asked_for",
+      "file": "src/status.rs",
+      "find": "                        .filter(|(_, reached)| !live_schedule && *reached < asked)\n",
+      "replace": "                        .filter(|_| !live_schedule)\n"
+    },
+    {
+      "name": "below its minimum: a check behind a deferred criterion is named",
+      "model_case": null,
+      "witness": "status/a_minimum_for_deferred_criteria_keeps_none_of_them_open",
+      "file": "src/status.rs",
+      "find": "                        .filter(|(_, reached)| !live_schedule && *reached < asked)\n",
+      "replace": "                        .filter(|(_, reached)| *reached < asked)\n"
+    },
+    {
+      "name": "below its minimum: a sampled check is given with the level of its ordinary results",
+      "model_case": null,
+      "witness": "status/a_sample_never_reaches_more_than_sampled",
+      "file": "src/status.rs",
+      "find": "(name, json::string(assurance::SCALE[reached]))",
+      "replace": "(name, json::string(assurance::SCALE[statuses.get(name).map_or(reached, |(_, level)| *level)]))"
+    },
+    {
+      "name": "below its minimum: only the weakest check is named",
+      "model_case": null,
+      "witness": "status/a_sample_never_reaches_more_than_sampled",
+      "file": "src/status.rs",
+      "find": "                        .filter(|(_, reached)| !live_schedule && *reached < asked)\n",
+      "replace": "                        .filter(|(_, reached)| !live_schedule && *reached < asked && Some(*reached) == reaches.iter().map(|(_, level)| *level).min())\n"
+    },
+    {
+      "name": "below its minimum: an exception isn't named",
+      "model_case": null,
+      "witness": "status/an_exception_changes_the_level_that_a_criterion_is_asked_for",
+      "file": "src/status.rs",
+      "find": "                        (\"exception\", \"asserted\", changed.is_some()),\n",
+      "replace": ""
+    },
+    {
+      "name": "below its minimum: a match below the floor isn't named",
+      "model_case": null,
+      "witness": "status/a_match_below_the_policys_floor_keeps_a_criterion_below_its_minimum",
+      "file": "src/status.rs",
+      "find": "                        (\"match-check\", \"asserted\", match_below),\n",
+      "replace": ""
+    },
+    {
+      "name": "below its minimum: the observation isn't named",
+      "model_case": null,
+      "witness": "status/a_minimum_for_deferred_criteria_keeps_none_of_them_open",
+      "file": "src/status.rs",
+      "find": "                        (\"observation\", \"asserted\", live_schedule),\n",
+      "replace": ""
+    },
+    {
+      "name": "below its minimum: the sample isn't named",
+      "model_case": null,
+      "witness": "status/a_sample_never_reaches_more_than_sampled",
+      "file": "src/status.rs",
+      "find": "                        (\"varying\", \"sampled\", sampled),\n",
+      "replace": ""
+    },
+    {
+      "name": "below its minimum: that nobody looked at code isn't named",
+      "model_case": null,
+      "witness": "status/a_model_alone_is_below_every_minimum_until_its_owner_has_confirmed_it",
+      "file": "src/status.rs",
+      "find": "                        (\"no-code-checked\", \"none\", no_code && !declared),\n",
+      "replace": ""
+    },
+    {
+      "name": "below its minimum: a rule that allows the level asked is named",
+      "model_case": null,
+      "witness": "status/each_rule_that_allows_less_than_asserted_is_named",
+      "file": "src/status.rs",
+      "find": "*holds && assurance::rank(allowed) < Some(asked)",
+      "replace": "*holds"
+    },
+    {
+      "name": "below its minimum: only the first rule is named",
+      "model_case": null,
+      "witness": "status/each_rule_that_allows_less_than_proven_is_named",
+      "file": "src/status.rs",
+      "find": "Value::Array(capped_by.collect())",
+      "replace": "Value::Array(capped_by.take(1).collect())"
+    },
+    {
+      "name": "below its minimum: the rules are named in the order of their letters",
+      "model_case": null,
+      "witness": "status/each_rule_that_allows_less_than_proven_is_named",
+      "file": "src/status.rs",
+      "find": "Value::Array(capped_by.collect())",
+      "replace": "sorted(&Value::Array(capped_by.collect()))"
+    },
+    {
+      "name": "below its minimum: an exception for another criterion is named",
+      "model_case": null,
+      "witness": "status/each_rule_that_allows_less_than_proven_is_named",
+      "file": "src/status.rs",
+      "find": "                        (\"exception\", \"asserted\", changed.is_some()),\n",
+      "replace": "                        (\"exception\", \"asserted\", !effects.criteria.is_empty()),\n"
+    },
+    {
+      "name": "below its minimum: a match at `self` is named whatever the floor",
+      "model_case": null,
+      "witness": "status/a_hard_criterion_counts_only_at_the_level_that_policy_asks_for",
+      "file": "src/status.rs",
+      "find": "                        (\"match-check\", \"asserted\", match_below),\n",
+      "replace": "                        (\"match-check\", \"asserted\", checked_by.iter().any(|o| match_check(&ledger, name, cn, o, &obligations, i, policy) == 0)),\n"
+    },
+    {
+      "name": "below its minimum: the observation of another criterion is named",
+      "model_case": null,
+      "witness": "status/each_rule_that_allows_less_than_proven_is_named",
+      "file": "src/status.rs",
+      "find": "                        (\"observation\", \"asserted\", live_schedule),\n",
+      "replace": "                        (\"observation\", \"asserted\", i.get(\"criteria\").object().iter().any(|(_, other)| text(other, \"gate\") == Some(\"deferred\"))),\n"
+    },
+    {
+      "name": "below its minimum: the sample of a deferred criterion is named",
+      "model_case": null,
+      "witness": "status/each_rule_that_allows_less_than_proven_is_named",
+      "file": "src/status.rs",
+      "find": "                    let sampled = !live_schedule && checked_by.iter().any(|o| needs_sample(c, o.str()));\n",
+      "replace": "                    let sampled = checked_by.iter().any(|o| needs_sample(c, o.str()));\n"
+    },
+    {
+      "name": "below its minimum: the sample of another criterion is named",
+      "model_case": null,
+      "witness": "status/each_rule_that_allows_less_than_proven_is_named",
+      "file": "src/status.rs",
+      "find": "                    let sampled = !live_schedule && checked_by.iter().any(|o| needs_sample(c, o.str()));\n",
+      "replace": "                    let sampled = !live_schedule && i.get(\"criteria\").object().iter().any(|(_, other)| other.opt(\"varying\").is_some());\n"
+    },
+    {
+      "name": "below its minimum: that nobody looked at code is named although the owner has declared it",
+      "model_case": null,
+      "witness": "status/a_model_alone_is_below_every_minimum_until_its_owner_has_confirmed_it",
+      "file": "src/status.rs",
+      "find": "                        (\"no-code-checked\", \"none\", no_code && !declared),\n",
+      "replace": "                        (\"no-code-checked\", \"none\", no_code),\n"
+    },
+    {
+      "name": "level asked: a minimum that nobody can read asks for nothing",
+      "model_case": null,
+      "witness": "input-judge: a status scenario whose min_shown is a rank is refused",
+      "file": "src/status.rs",
+      "find": ".ok_or(\"min_shown maps hard, soft and deferred to levels of the scale\")?;",
+      "replace": ".unwrap_or_default();"
+    },
+    {
+      "name": "level asked: a gate that nobody knows is passed over",
+      "model_case": null,
+      "witness": "input-judge: a status scenario whose min_shown is for a gate that nobody knows, beside one that is known is refused",
+      "file": "src/assurance.rs",
+      "find": "levels.iter().map(read)",
+      "replace": "levels.iter().filter(|(gate, _)| GATES.contains(&gate.as_str())).map(read)"
+    },
+    {
+      "name": "level asked: a word off the scale is passed over",
+      "model_case": null,
+      "witness": "input-judge: a status scenario whose min_shown is a level in capitals is refused",
+      "file": "src/assurance.rs",
+      "find": "rank(level)?)),",
+      "replace": "rank(level).unwrap_or(0))),"
+    },
+    {
+      "name": "level asked: a list without entries is taken for a minimum",
+      "model_case": null,
+      "witness": "input-judge: a status scenario whose min_shown is a list of nothing is refused",
+      "file": "src/assurance.rs",
+      "find": "        Some(_) => return None,\n",
+      "replace": "        Some(Value::Array(entries)) if entries.is_empty() => return Some(BTreeMap::new()),\n        Some(_) => return None,\n"
+    },
+    {
+      "name": "level asked: a number is taken for a minimum",
+      "model_case": null,
+      "witness": "input-judge: a status scenario whose min_shown is a number is refused",
+      "file": "src/assurance.rs",
+      "find": "        Some(_) => return None,\n",
+      "replace": "        Some(Value::Number(_)) => return Some(BTreeMap::new()),\n        Some(_) => return None,\n"
+    },
+    {
+      "name": "level asked: the policy's minimum doesn't reach the status rules",
+      "model_case": null,
+      "witness": "status-judge: a project that is held back only by the level its policy asks for",
+      "file": "src/project_status.rs",
+      "find": "    policy_fields.extend(input.min_shown.iter().cloned().map(|value| (\"min_shown\", value)));\n",
+      "replace": ""
+    },
+    {
+      "name": "level asked: a project's minimum that names a rank is accepted",
+      "model_case": null,
+      "witness": "status-judge: a level asked by gate that is a rank is refused",
+      "file": "src/project_status.rs",
+      "find": "crate::assurance::level_by_gate(shown).is_none()",
+      "replace": "shown.is_some_and(|value| !matches!(value, Value::Object(_)))"
+    },
+    {
+      "name": "level asked: a project's minimum that is no object is accepted",
+      "model_case": null,
+      "witness": "status-judge: a level asked by gate that is a text is refused",
+      "file": "src/project_status.rs",
+      "find": "crate::assurance::level_by_gate(shown).is_none()",
+      "replace": "matches!(shown, Some(Value::Object(_))) && crate::assurance::level_by_gate(shown).is_none()"
+    },
+    {
+      "name": "run: a check that keeps a criterion below the level asked is checked again",
+      "model_case": null,
+      "witness": "run-receipts-judge: a pass below the level its policy asks for is not checked again",
+      "file": "src/project_status.rs",
+      "find": "Some(\"passed\") if isolated < minimum =>",
+      "replace": "Some(\"passed\") if isolated < minimum || report.opt(\"intents\").is_some_and(|intents| intents.object().iter().filter_map(|(_, intent)| intent.opt(\"below_minimum\"))\n                    .any(|below| below.object().iter().any(|(_, said)| said.get(\"checks\").opt(&name).is_some()))) =>"
+    },
+    {
+      "name": "run: a result below the level asked fills no slot of a sample",
+      "model_case": null,
+      "witness": "run-receipts-judge: a result below the level its policy asks for is one of a sample's",
+      "file": "src/project_status.rs",
+      "find": "sample_result(&body, &assignments, minimum)).flatten();\n",
+      "replace": "sample_result(&body, &assignments, minimum)).flatten()\n                .filter(|_| body.text(\"verdict\") == Some(\"failed\") || body.text(\"level\").and_then(crate::assurance::rank)\n                    >= input.min_shown.as_ref().and_then(|levels| levels.text(\"hard\")).and_then(crate::assurance::rank));\n"
+    },
+    {
+      "name": "run: a result is kept with the rank that its provider's manifest allows",
+      "model_case": null,
+      "witness": "run-receipts-judge: a run that reaches less than its policy asks for leaves the goal open",
+      "file": "src/project_status.rs",
+      "find": "                        (\"strength\", strength.clone()),\n",
+      "replace": "                        (\"strength\", json::object(vec![(\"class\", strength.get(\"class\").clone()), (\"rank\", json::string(\"bounded\"))])),\n"
     }
   ],
   "unit_defects": [

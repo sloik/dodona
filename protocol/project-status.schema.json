@@ -309,9 +309,20 @@
           "$ref": "common.schema.json#/$defs/isolation",
           "description": "How far the runs were kept apart, by their executors' own word (decision 0094): the strongest among the results that count, each of which has the weakest word of its runs."
         },
+        "strength": {
+          "type": "array",
+          "uniqueItems": true,
+          "description": "The strength of each result that the level of a pass can come from (decision 0097), each once: the strongest rank first, those of one rank sorted by class. A result that states none adds nothing.",
+          "items": { "$ref": "common.schema.json#/$defs/strength" }
+        },
         "non_vacuous": { "enum": ["shown", "not-shown", "none-planted"] }
       },
       "allOf": [
+        {
+          "if": { "properties": { "status": { "const": "passed" } } },
+          "then": { "required": ["strength"] },
+          "else": { "not": { "required": ["strength"] } }
+        },
         {
           "if": { "properties": { "status": { "const": "unknown" } } },
           "then": { "required": ["reason"], "not": { "anyOf": [{ "required": ["trusted_base"] }, { "required": ["isolation"] }] } },
@@ -358,6 +369,35 @@
               "level": { "$ref": "common.schema.json#/$defs/assurance", "description": "What the criterion's checks reach. criterion_levels gives it only if declared is true, and none otherwise." },
               "declared": { "type": "boolean", "description": "Whether the owner has confirmed that the criterion is about the specification itself." }
             }
+          }
+        },
+        "below_minimum": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "Each criterion that lacks nothing but the level that the policy asks of its gate (decision 0097).",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["level", "asked", "checks", "capped_by"],
+            "additionalProperties": false,
+            "properties": {
+              "level": { "$ref": "common.schema.json#/$defs/assurance", "description": "What the criterion shows, as in criterion_levels." },
+              "asked": { "$ref": "common.schema.json#/$defs/assurance", "description": "What the policy's minimum.shown gives for the gate in force." },
+              "checks": {
+                "type": "object",
+                "description": "Each check that reaches less for this criterion than asked, with the level it reaches. Empty for a deferred one, whose level never comes from a check.",
+                "additionalProperties": { "$ref": "common.schema.json#/$defs/assurance" }
+              },
+              "capped_by": {
+                "type": "array",
+                "uniqueItems": true,
+                "description": "What allows the criterion less than asked, whatever its checks reach.",
+                "items": { "enum": ["exception", "match-check", "observation", "varying", "no-code-checked"] }
+              }
+            },
+            "anyOf": [
+              { "properties": { "checks": { "minProperties": 1 } } },
+              { "properties": { "capped_by": { "minItems": 1 } } }
+            ]
           }
         },
         "amended_criteria": {

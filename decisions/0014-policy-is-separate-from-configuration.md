@@ -19,6 +19,8 @@ dodona's user is an agent, and an agent asked to make a project pass can do it h
 
 What must pass is stated in a **policy**, separate from the configuration the working agent edits. Policy names the required obligations, the minimum evidence class, minimum bounds, whether non-vacuity must be shown, the isolation level required, and the providers, executors and record origins that are acceptable.
 
+[Amended by 0097](0097-a-policy-asks-for-a-level-by-gate-and-a-report-shows-where-each-level-comes-from.md): instead of a minimum evidence class a policy names the least level that a criterion has to show, by its gate.
+
 Project status is always reported relative to a policy, with that policy's identity. The kernel also compares the policy in force with a **reference policy**, by default the one on the project's main line, and reports any difference as a separate, prominent result. A change that weakens policy is therefore never invisible inside an otherwise passing report.
 
 How policy is protected from the agent it constrains is not settled: candidates are a signature by the owner, a separate repository, or mandatory review of policy changes.

@@ -30,6 +30,9 @@ const isolationRank = (word) => Math.max(0, ISOLATION.indexOf(word));
 const weakestIsolation = (words) => ISOLATION[Math.min(...words.map(isolationRank))];
 const strongestIsolation = (words) => ISOLATION[Math.max(...words.map(isolationRank))];
 
+// How strong a result of its class is, the weakest rank first (decision 0012).
+const RANKS = ['documented', 'sampled', 'bounded', 'exhaustive'];
+
 // What the answer of an obligation is about (decision 0099). A `check` and a `conformance` looked at code. Only a `check` and
 // a `specification` are put to `obligation.check`.
 const KINDS = ['check', 'specification', 'build', 'conformance'];
@@ -47,6 +50,7 @@ module.exports = {
   weakestIsolation,
   strongestIsolation,
   ISOLATION,
+  RANKS,
   KINDS,
   CODE_KINDS,
   CHECKED_KINDS,
