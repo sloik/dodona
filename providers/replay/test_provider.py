@@ -234,12 +234,13 @@ class Steps(unittest.TestCase):
             root = pathlib.Path(tmp)
             for path, text in {**{f"p/{path}": text for path, text in model.items()}, "p/formal/Door.cfg": config, "d.dot": dump, "d.txt": log, "d.json": "an old list"}.items():
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
-                (root / path).write_bytes(text.encode("utf-8"))
+                (root / path).write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
             words = ["steps", "--root", str(root / "p"), "--dump", str(root / "d.dot"), "--log", str(root / "d.txt"), "--config", "formal/Door.cfg", "--out", str(root / out)]
             words += [word for path in named or model for word in ("--model", path)]
             with patch.object(sys, "argv", words), contextlib.redirect_stdout(io.StringIO()) as told, contextlib.redirect_stderr(io.StringIO()) as refused:
                 status = steps_from_tlc.main()
             self.told = told.getvalue()
+            self.assertEqual(sorted(path.name for path in root.iterdir()), ["d.dot", "d.json", "d.txt", "p"])  # and nothing beside them stays behind
             return status, (root / "d.json").read_bytes().decode("utf-8"), refused.getvalue()
 
     def refused(self, words: str, **change) -> None:
@@ -253,6 +254,27 @@ class Steps(unittest.TestCase):
 
     def test_a_list_that_cannot_be_written_is_told(self):
         self.refused("gone", out="gone/d.json")
+
+    def test_a_disk_that_fills_up_leaves_the_old_list(self):
+        write = pathlib.Path.write_bytes
+
+        def full(path: pathlib.Path, content: bytes) -> int:
+            if b"made_from" not in content:
+                return write(path, content)
+            write(path, content[:7])
+            raise OSError("no space is left")
+        with patch.object(pathlib.Path, "write_bytes", full):
+            self.refused("no space is left")
+
+    def test_the_list_takes_the_place_of_nothing_it_is_made_from(self):
+        for out in ("d.dot", "d.txt", "p/formal/Door.tla", "p/formal/Door.cfg", "p/formal/../formal/Door.cfg"):
+            with self.subTest(out=out):
+                self.refused("would take its place", out=out)
+
+    def test_a_log_that_windows_powershell_wrote_is_read(self):
+        for order in ("utf-16-le", "utf-16-be"):
+            with self.subTest(order=order):
+                self.assertEqual(self.written(log=("\ufeff" + DOOR_LOG.replace("\n", "\r\n")).encode(order)), (0, DOOR[LIST], ""))
 
     def test_the_list_holds_the_steps_that_the_four_actions_have(self):
         # Worked out here from the model's text, without TLC: when an action can be taken, and what it changes.

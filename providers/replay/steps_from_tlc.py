@@ -14,7 +14,8 @@ dump has lost, so these are among them.
 
 The states are numbered in the order in which they are met from the first ones, step by step in the order of the texts. So the same
 model gives the same list on every machine. The program writes the file itself, because a shell that redirects may change the bytes, and
-it empties the old list before the program has looked at anything. A refusal leaves the old list as it is.
+it empties the old list before the program has looked at anything. The list takes the old one's place only once it's written in full, so
+after a refusal the old list is as it was.
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ import json
 import pathlib
 import re
 import sys
+import tempfile
 
 STATE = re.compile(r'(-?[0-9]+) \[label="((?:[^"\\]|\\.)*)"(,style = filled)?\];?')
 STEP = re.compile(r'(-?[0-9]+) -> (-?[0-9]+) \[label="((?:[^"\\]|\\.)*)".*\];?')
@@ -232,6 +234,19 @@ def as_text(found: dict) -> str:
 '''
 
 
+def text_of(log: pathlib.Path) -> str:
+    """What TLC printed. Windows PowerShell writes what it redirects as UTF-16, and says so in the first two bytes."""
+    return log.read_text(encoding="utf-16" if log.read_bytes()[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8")
+
+
+def put(text: str, out: pathlib.Path) -> None:
+    """Write the file beside its place, and then put it there: a disk that fills up leaves what was there before."""
+    with tempfile.TemporaryDirectory(dir=out.parent) as beside:
+        new = pathlib.Path(beside) / out.name
+        new.write_bytes(text.encode("utf-8"))
+        new.replace(out)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="A model's steps, as TLC dumped them, for the replay provider.")
     parser.add_argument("--dump", required=True, type=pathlib.Path)
@@ -243,13 +258,15 @@ def main() -> int:
     args = parser.parse_args()
     try:
         made_from = {path: (args.root / path).read_bytes() for path in [*args.model, args.config]}
-        words, log = words_of(made_from[args.config].decode("utf-8")), args.log.read_text(encoding="utf-8")
+        if args.out.exists() and any(args.out.samefile(file) for file in (args.dump, args.log, *(args.root / path for path in made_from))):
+            raise NotReadable(f"the list is made from {args.out}, and would take its place")
+        words, log = words_of(made_from[args.config].decode("utf-8")), text_of(args.log)
         if merging := sorted(words & MERGES):
             raise NotReadable(f"{args.config} has {merging[0]}, and then TLC leaves states out")
         check_files(log, args.model)
         found = steps_of(args.dump.read_text(encoding="utf-8"), log, bool(words & NARROWS))
         found["made_from"] = [{"path": path, "identity": "sha256:" + hashlib.sha256(made_from[path]).hexdigest()} for path in sorted(made_from)]
-        args.out.write_bytes(as_text(found).encode("utf-8"))
+        put(as_text(found), args.out)
     except (NotReadable, OSError, UnicodeDecodeError) as err:
         print(f"refused: {err}", file=sys.stderr)
         return 2

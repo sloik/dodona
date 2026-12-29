@@ -7726,7 +7726,7 @@ def reason_registry_problems(guide: str, shipped: set) -> list[str]:
 
 
 # Written like a code in a shipped provider, and none: encodings, the name of a tool, and words of the model judge and of an evidence class.
-NOT_A_CODE = {"utf-8", "utf-16-be", "node-packages", "bounded-model-check", "did-not-run", "no-violation", "temporal-violation"}
+NOT_A_CODE = {"utf-8", "utf-16", "utf-16-be", "node-packages", "bounded-model-check", "did-not-run", "no-violation", "temporal-violation"}
 
 
 def shipped_reason_codes(text: str) -> set:
@@ -10323,10 +10323,22 @@ REPLAY_PLANTS = {
             "test_a_list_of_steps_has_the_shape_that_the_converter_gives", "[] != [('door.replay.json', 'steps-malformed')]"),
         "a refusal empties the old list": ("    try:\n        made_from = {path:", '    args.out.write_bytes(b"")\n    try:\n        made_from = {path:',
             "test_only_a_complete_run_gives_a_list", "(2, '', '') != (2, 'an old list', '')"),
-        "nobody hears that the list was not written": ('        args.out.write_bytes(as_text(found).encode("utf-8"))\n', '        args.out.parent.is_dir() and args.out.write_bytes(as_text(found).encode("utf-8"))\n',
+        "nobody hears that the list was not written": ("        put(as_text(found), args.out)\n", "        args.out.parent.is_dir() and put(as_text(found), args.out)\n",
             "test_a_list_that_cannot_be_written_is_told", "!= (2, 'an old list', '')"),
         "nobody hears what a constraint left out": (' if found["left_out"] else ""', ' if False else ""',
             "test_the_list_says_how_much_a_constraint_left_out", "Regex didn't match: ', 7 left out by a constraint"),
+        "a disk that fills up leaves half a list": ("        new = pathlib.Path(beside) / out.name\n", "        new = out\n",
+            "test_a_disk_that_fills_up_leaves_the_old_list", "!= (2, 'an old list', '')"),
+        "the folder for the new list stays behind": ("tempfile.TemporaryDirectory(dir=out.parent)", "tempfile.TemporaryDirectory(dir=out.parent, delete=False)",
+            "test_the_list_of_the_fixture_is_what_the_dump_gives", "First list contains 1 additional elements"),
+        "the list may take the place of what it is made from": ("        if args.out.exists() and any(", "        if False and any(",
+            "test_the_list_takes_the_place_of_nothing_it_is_made_from", "!= (2, 'an old list', '')"),
+        "the list may take the place of its model": ("(args.dump, args.log, *(args.root / path for path in made_from))", "(args.dump, args.log)",
+            "test_the_list_takes_the_place_of_nothing_it_is_made_from", "!= (2, 'an old list', '')"),
+        "a log that Windows PowerShell wrote is not read": (' if log.read_bytes()[:2] in (b"\\xff\\xfe", b"\\xfe\\xff") else "utf-8")', ' if False else "utf-8")',
+            "test_a_log_that_windows_powershell_wrote_is_read", "(2, 'an old list', \"refused: 'utf-8' codec"),
+        "only one order of its bytes is known": ('(b"\\xff\\xfe", b"\\xfe\\xff")', '(b"\\xff\\xfe",)',
+            "test_a_log_that_windows_powershell_wrote_is_read", "(2, 'an old list', \"refused: 'utf-8' codec"),
     },
 }
 
