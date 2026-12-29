@@ -3,7 +3,7 @@
   "name": "a_pairing_says_what_its_check_is",
   "claim": "C36",
   "covers": [],
-  "why": "Decision 0104 rule 5: the act that says that a check tests its criterion holds what that check is, where its name doesn't say it. For ob-a that is nothing, although the goal has other checks. ob-b::defect:x is what its name says, but the check it is planted in is a planted defect itself.",
+  "why": "Decision 0104 rule 5: the act that says that a check tests its criterion holds what that check is, where its name doesn't say it. For ob-a that is nothing, although the goal has other checks. ob-b::defect:x is what its name says, but the check it is planted in is a planted defect itself. The last criterion names two checks. For ob-b the act must say what it is. For ob-a::defect:y its name says it all, and the old target still counts.",
   "self": {
     "writer": "kernel-a",
     "platform": "p1"
@@ -126,6 +126,38 @@
         }
       },
       "defect_of": "ob-b"
+    },
+    "ob-a::defect:y": {
+      "preimage": {
+        "obligation": "sha256:f37acffcea668e42f150f5e757cefd5b4ed023005f22b742a257db9f9150a7f9",
+        "kind": "check",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:fbc6bcc8c5df1ea0dac6065436a60ab945ff3fe046e4fae752e1a69136fade56"
+          ],
+          "closure": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19",
+            "sha256:fbc6bcc8c5df1ea0dac6065436a60ab945ff3fe046e4fae752e1a69136fade56"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      },
+      "defect_of": "ob-a"
     }
   },
   "intents": {
@@ -145,6 +177,13 @@
           "checked_by": [
             "ob-b::defect:x"
           ]
+        },
+        "c3": {
+          "gate": "hard",
+          "checked_by": [
+            "ob-b",
+            "ob-a::defect:y"
+          ]
         }
       }
     }
@@ -157,7 +196,7 @@
           "body": {
             "ticket": "t-1",
             "kind": "confirm-baseline",
-            "target": "sha256:bf4a87ab812d3dcbedd9dc14cd5b5cc3b5ea4f408ed33e04e19e751d0aa4fd46",
+            "target": "sha256:a3487fcc612d20d14e94a54669749fe12295f1855e79482c5286d1d3046157b1",
             "lineage": {
               "intent": "i1",
               "kind": "confirm-baseline"
@@ -195,7 +234,7 @@
               "weakest": "self",
               "act": "match-check",
               "apart_or_better": 0,
-              "of": 3
+              "of": 5
             }
           }
         }
@@ -298,7 +337,7 @@
               "weakest": "self",
               "act": "match-check",
               "apart_or_better": 0,
-              "of": 3
+              "of": 5
             }
           }
         }
@@ -401,7 +440,7 @@
               "weakest": "self",
               "act": "match-check",
               "apart_or_better": 1,
-              "of": 3
+              "of": 5
             }
           }
         }
@@ -504,7 +543,7 @@
               "weakest": "self",
               "act": "match-check",
               "apart_or_better": 1,
-              "of": 3
+              "of": 5
             }
           }
         }
@@ -607,7 +646,7 @@
               "weakest": "self",
               "act": "match-check",
               "apart_or_better": 1,
-              "of": 3
+              "of": 5
             }
           }
         }
@@ -707,10 +746,422 @@
           "i1": {
             "status": "open",
             "separation": {
+              "weakest": "self",
+              "act": "match-check",
+              "apart_or_better": 2,
+              "of": 5
+            }
+          }
+        }
+      }
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "act",
+          "body": {
+            "ticket": "t-1",
+            "kind": "match-check",
+            "target": "sha256:26ac971505821965ba389ff79fc601f20d3e19654ff49f464fc92c3772091b92",
+            "lineage": {
+              "intent": "i1",
+              "criterion": "c3",
+              "kind": "match-check"
+            },
+            "result": "agreed",
+            "actor": {
+              "id": "checker-7",
+              "session": "s-900",
+              "started_by": "harness-1",
+              "make": {
+                "vendor": "vendor-b",
+                "family": "family-y"
+              }
+            },
+            "worker": {
+              "id": "worker-1",
+              "session": "s-100",
+              "make": {
+                "vendor": "vendor-a",
+                "family": "family-x"
+              }
+            },
+            "brief": {
+              "issued_by": "kernel",
+              "content": "sha256:ec3f4a4cd18a80ef0278399034b7262590a4c80ed67cadddb91c6e8769e387b9"
+            },
+            "given": [
+              {
+                "role": "brief",
+                "content": "sha256:ec3f4a4cd18a80ef0278399034b7262590a4c80ed67cadddb91c6e8769e387b9"
+              },
+              {
+                "role": "criteria",
+                "content": "sha256:262d517bffd06484e2341b4a379c7f4fa4be9284a9a82631c03420953d60bd67"
+              },
+              {
+                "role": "known-right",
+                "content": "sha256:0a908abdca8f972ea76a68a8bfe789283dc968a94f3cf49e03bd8718ee6acf03"
+              },
+              {
+                "role": "known-wrong",
+                "content": "sha256:ed93fe9e00c053cad2a33ac06ff9f393b9697861fdb06e79d644503c1a7e9623"
+              },
+              {
+                "role": "work",
+                "content": "sha256:22ac10dee62faec17dca47ff15c4387a0ba49d03382c8d541e2d512a81a82759"
+              }
+            ],
+            "fresh_context": true,
+            "transcript": "sha256:54e6289e14c7b0e7ad9acc2dfc4c1e3d027d0eef7f5c4c3fe7c292761d0e06a6",
+            "known_bad": {
+              "wrong": "sha256:ed93fe9e00c053cad2a33ac06ff9f393b9697861fdb06e79d644503c1a7e9623",
+              "right": "sha256:0a908abdca8f972ea76a68a8bfe789283dc968a94f3cf49e03bd8718ee6acf03",
+              "supplied_by": "owner",
+              "criterion": "c1",
+              "rejected_wrong": true,
+              "accepted_right": true
+            },
+            "attestation": {
+              "harness": "harness-1",
+              "key": "harness-1",
+              "covers": [
+                "actor",
+                "brief",
+                "fresh_context",
+                "given",
+                "kind",
+                "known_bad",
+                "lineage",
+                "result",
+                "target",
+                "ticket",
+                "transcript",
+                "worker"
+              ],
+              "mac": "a3506d6f507f3fd534881e4f27edeae5ae2ba5f67a30abf208eb0800796d27f9"
+            }
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "status": "open",
+            "separation": {
+              "weakest": "self",
+              "act": "match-check",
+              "apart_or_better": 2,
+              "of": 5
+            }
+          }
+        }
+      }
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "act",
+          "body": {
+            "ticket": "t-1",
+            "kind": "match-check",
+            "target": "sha256:c748ce07ce2ee1e1e638f45eac9597baab2e297dd8419595936333dcd2954eda",
+            "lineage": {
+              "intent": "i1",
+              "criterion": "c3",
+              "kind": "match-check"
+            },
+            "result": "agreed",
+            "actor": {
+              "id": "checker-7",
+              "session": "s-900",
+              "started_by": "harness-1",
+              "make": {
+                "vendor": "vendor-b",
+                "family": "family-y"
+              }
+            },
+            "worker": {
+              "id": "worker-1",
+              "session": "s-100",
+              "make": {
+                "vendor": "vendor-a",
+                "family": "family-x"
+              }
+            },
+            "brief": {
+              "issued_by": "kernel",
+              "content": "sha256:ec3f4a4cd18a80ef0278399034b7262590a4c80ed67cadddb91c6e8769e387b9"
+            },
+            "given": [
+              {
+                "role": "brief",
+                "content": "sha256:ec3f4a4cd18a80ef0278399034b7262590a4c80ed67cadddb91c6e8769e387b9"
+              },
+              {
+                "role": "criteria",
+                "content": "sha256:262d517bffd06484e2341b4a379c7f4fa4be9284a9a82631c03420953d60bd67"
+              },
+              {
+                "role": "known-right",
+                "content": "sha256:0a908abdca8f972ea76a68a8bfe789283dc968a94f3cf49e03bd8718ee6acf03"
+              },
+              {
+                "role": "known-wrong",
+                "content": "sha256:ed93fe9e00c053cad2a33ac06ff9f393b9697861fdb06e79d644503c1a7e9623"
+              },
+              {
+                "role": "work",
+                "content": "sha256:22ac10dee62faec17dca47ff15c4387a0ba49d03382c8d541e2d512a81a82759"
+              }
+            ],
+            "fresh_context": true,
+            "transcript": "sha256:54e6289e14c7b0e7ad9acc2dfc4c1e3d027d0eef7f5c4c3fe7c292761d0e06a6",
+            "known_bad": {
+              "wrong": "sha256:ed93fe9e00c053cad2a33ac06ff9f393b9697861fdb06e79d644503c1a7e9623",
+              "right": "sha256:0a908abdca8f972ea76a68a8bfe789283dc968a94f3cf49e03bd8718ee6acf03",
+              "supplied_by": "owner",
+              "criterion": "c1",
+              "rejected_wrong": true,
+              "accepted_right": true
+            },
+            "attestation": {
+              "harness": "harness-1",
+              "key": "harness-1",
+              "covers": [
+                "actor",
+                "brief",
+                "fresh_context",
+                "given",
+                "kind",
+                "known_bad",
+                "lineage",
+                "result",
+                "target",
+                "ticket",
+                "transcript",
+                "worker"
+              ],
+              "mac": "1b6cd99914ae5fbb16c0908b133df8603f6faf6e1b8cffe1985c8012cc74f9e1"
+            }
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "status": "open",
+            "separation": {
+              "weakest": "self",
+              "act": "match-check",
+              "apart_or_better": 3,
+              "of": 5
+            }
+          }
+        }
+      }
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "act",
+          "body": {
+            "ticket": "t-1",
+            "kind": "match-check",
+            "target": "sha256:209864628d7f3eb99306bf00f985836bb9de3e03b717beb105f6061683337f68",
+            "lineage": {
+              "intent": "i1",
+              "criterion": "c3",
+              "kind": "match-check"
+            },
+            "result": "agreed",
+            "actor": {
+              "id": "checker-7",
+              "session": "s-900",
+              "started_by": "harness-1",
+              "make": {
+                "vendor": "vendor-b",
+                "family": "family-y"
+              }
+            },
+            "worker": {
+              "id": "worker-1",
+              "session": "s-100",
+              "make": {
+                "vendor": "vendor-a",
+                "family": "family-x"
+              }
+            },
+            "brief": {
+              "issued_by": "kernel",
+              "content": "sha256:ec3f4a4cd18a80ef0278399034b7262590a4c80ed67cadddb91c6e8769e387b9"
+            },
+            "given": [
+              {
+                "role": "brief",
+                "content": "sha256:ec3f4a4cd18a80ef0278399034b7262590a4c80ed67cadddb91c6e8769e387b9"
+              },
+              {
+                "role": "criteria",
+                "content": "sha256:262d517bffd06484e2341b4a379c7f4fa4be9284a9a82631c03420953d60bd67"
+              },
+              {
+                "role": "known-right",
+                "content": "sha256:0a908abdca8f972ea76a68a8bfe789283dc968a94f3cf49e03bd8718ee6acf03"
+              },
+              {
+                "role": "known-wrong",
+                "content": "sha256:ed93fe9e00c053cad2a33ac06ff9f393b9697861fdb06e79d644503c1a7e9623"
+              },
+              {
+                "role": "work",
+                "content": "sha256:22ac10dee62faec17dca47ff15c4387a0ba49d03382c8d541e2d512a81a82759"
+              }
+            ],
+            "fresh_context": true,
+            "transcript": "sha256:54e6289e14c7b0e7ad9acc2dfc4c1e3d027d0eef7f5c4c3fe7c292761d0e06a6",
+            "known_bad": {
+              "wrong": "sha256:ed93fe9e00c053cad2a33ac06ff9f393b9697861fdb06e79d644503c1a7e9623",
+              "right": "sha256:0a908abdca8f972ea76a68a8bfe789283dc968a94f3cf49e03bd8718ee6acf03",
+              "supplied_by": "owner",
+              "criterion": "c1",
+              "rejected_wrong": true,
+              "accepted_right": true
+            },
+            "attestation": {
+              "harness": "harness-1",
+              "key": "harness-1",
+              "covers": [
+                "actor",
+                "brief",
+                "fresh_context",
+                "given",
+                "kind",
+                "known_bad",
+                "lineage",
+                "result",
+                "target",
+                "ticket",
+                "transcript",
+                "worker"
+              ],
+              "mac": "7a8e744e54c980268a2dd0b42040487b0e933ba35b5c8cc9233249a6540beb74"
+            }
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "status": "open",
+            "separation": {
+              "weakest": "self",
+              "act": "match-check",
+              "apart_or_better": 3,
+              "of": 5
+            }
+          }
+        }
+      }
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "act",
+          "body": {
+            "ticket": "t-1",
+            "kind": "match-check",
+            "target": "sha256:892cf4c02dc28c41fbb06a288231a839d282ba117728fa4eb922ad2ff42bd367",
+            "lineage": {
+              "intent": "i1",
+              "criterion": "c3",
+              "kind": "match-check"
+            },
+            "result": "agreed",
+            "actor": {
+              "id": "checker-7",
+              "session": "s-900",
+              "started_by": "harness-1",
+              "make": {
+                "vendor": "vendor-b",
+                "family": "family-y"
+              }
+            },
+            "worker": {
+              "id": "worker-1",
+              "session": "s-100",
+              "make": {
+                "vendor": "vendor-a",
+                "family": "family-x"
+              }
+            },
+            "brief": {
+              "issued_by": "kernel",
+              "content": "sha256:ec3f4a4cd18a80ef0278399034b7262590a4c80ed67cadddb91c6e8769e387b9"
+            },
+            "given": [
+              {
+                "role": "brief",
+                "content": "sha256:ec3f4a4cd18a80ef0278399034b7262590a4c80ed67cadddb91c6e8769e387b9"
+              },
+              {
+                "role": "criteria",
+                "content": "sha256:262d517bffd06484e2341b4a379c7f4fa4be9284a9a82631c03420953d60bd67"
+              },
+              {
+                "role": "known-right",
+                "content": "sha256:0a908abdca8f972ea76a68a8bfe789283dc968a94f3cf49e03bd8718ee6acf03"
+              },
+              {
+                "role": "known-wrong",
+                "content": "sha256:ed93fe9e00c053cad2a33ac06ff9f393b9697861fdb06e79d644503c1a7e9623"
+              },
+              {
+                "role": "work",
+                "content": "sha256:22ac10dee62faec17dca47ff15c4387a0ba49d03382c8d541e2d512a81a82759"
+              }
+            ],
+            "fresh_context": true,
+            "transcript": "sha256:54e6289e14c7b0e7ad9acc2dfc4c1e3d027d0eef7f5c4c3fe7c292761d0e06a6",
+            "known_bad": {
+              "wrong": "sha256:ed93fe9e00c053cad2a33ac06ff9f393b9697861fdb06e79d644503c1a7e9623",
+              "right": "sha256:0a908abdca8f972ea76a68a8bfe789283dc968a94f3cf49e03bd8718ee6acf03",
+              "supplied_by": "owner",
+              "criterion": "c1",
+              "rejected_wrong": true,
+              "accepted_right": true
+            },
+            "attestation": {
+              "harness": "harness-1",
+              "key": "harness-1",
+              "covers": [
+                "actor",
+                "brief",
+                "fresh_context",
+                "given",
+                "kind",
+                "known_bad",
+                "lineage",
+                "result",
+                "target",
+                "ticket",
+                "transcript",
+                "worker"
+              ],
+              "mac": "28b9d5b4d52d45d1ffea3cee820e1402b2cfff4c3873d50cee152c8b49cc14f1"
+            }
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "status": "open",
+            "separation": {
               "weakest": "helper",
               "act": "confirm-baseline",
-              "apart_or_better": 2,
-              "of": 3
+              "apart_or_better": 4,
+              "of": 5
             }
           }
         }

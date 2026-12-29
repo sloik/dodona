@@ -614,25 +614,31 @@ def what_a_confirmed_check_is(scenario, policy: dict) -> None:
                  None, [{"::defect:w": ""}, {"::defect:w": None}, {"ob-y::defect:z": None}, {"ob-b::defect:x": None}, {"ob-b::defect:x": None, "ob-y::defect:z": None}], met="open")
 
     # The same for the act that says that a check tests its criterion, for its one check.
-    checks = {"ob-a": None, "ob-b": "ob-a", "ob-b::defect:x": "ob-b"}
-    two = {"owner": "owner-1", "worker": "worker-1", "children": [],
-           "criteria": {"c1": {"gate": "hard", "checked_by": ["ob-a"]}, "c2": {"gate": "hard", "checked_by": ["ob-b::defect:x"]}}}
+    checks = {"ob-a": None, "ob-b": "ob-a", "ob-b::defect:x": "ob-b", "ob-a::defect:y": "ob-a"}
+    three = {"owner": "owner-1", "worker": "worker-1", "children": [],
+             "criteria": {"c1": {"gate": "hard", "checked_by": ["ob-a"]},
+                          "c2": {"gate": "hard", "checked_by": ["ob-b::defect:x"]},
+                          "c3": {"gate": "hard", "checked_by": ["ob-b", "ob-a::defect:y"]}}}
 
     def tests(criterion: str, obligation: str, defects=None) -> dict:
         return {"append": {"kind": "act", "body": attest(act(target=link("i1", criterion, obligation, defects), lineage={"intent": "i1", "criterion": criterion, "kind": "match-check"}))}}
 
     def apart(count: int, weakest: str = "match-check") -> dict:
-        return {"intents": {"i1": {"status": "open", "separation": {"weakest": "helper" if weakest == "confirm-baseline" else "self", "act": weakest, "apart_or_better": count, "of": 3}}}}
+        return {"intents": {"i1": {"status": "open", "separation": {"weakest": "helper" if weakest == "confirm-baseline" else "self", "act": weakest, "apart_or_better": count, "of": 5}}}}
 
     said = {"ob-b": "ob-a"}
-    scenario("a_pairing_says_what_its_check_is", "C36", "Decision 0104 rule 5: the act that says that a check tests its criterion holds what that check is, where its name doesn't say it. For ob-a that is nothing, although the goal has other checks. ob-b::defect:x is what its name says, but the check it is planted in is a planted defect itself.",
-             [({"append": {"kind": "act", "body": confirm("i1", two, defects=said)}}, apart(0)),
+    scenario("a_pairing_says_what_its_check_is", "C36", "Decision 0104 rule 5: the act that says that a check tests its criterion holds what that check is, where its name doesn't say it. For ob-a that is nothing, although the goal has other checks. ob-b::defect:x is what its name says, but the check it is planted in is a planted defect itself. The last criterion names two checks. For ob-b the act must say what it is. For ob-a::defect:y its name says it all, and the old target still counts.",
+             [({"append": {"kind": "act", "body": confirm("i1", three, defects=said)}}, apart(0)),
               (tests("c1", "ob-a", said), apart(0)),
               (tests("c1", "ob-a"), apart(1)),
               (tests("c2", "ob-b::defect:x"), apart(1)),
               (tests("c2", "ob-b::defect:x", {"ob-b": "ob-c"}), apart(1)),
-              (tests("c2", "ob-b::defect:x", said), apart(2, "confirm-baseline"))],
-             intents={"i1": two}, obligations=project(checks))
+              (tests("c2", "ob-b::defect:x", said), apart(2)),
+              (tests("c3", "ob-b"), apart(2)),
+              (tests("c3", "ob-b", said), apart(3)),
+              (tests("c3", "ob-a::defect:y", said), apart(3)),
+              (tests("c3", "ob-a::defect:y"), apart(4, "confirm-baseline"))],
+             intents={"i1": three}, obligations=project(checks))
 
 
 # What the scenarios of decisions 0099 and 0097 are made of. The intent is always i1.
