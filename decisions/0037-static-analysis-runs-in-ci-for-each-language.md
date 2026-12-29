@@ -1,7 +1,7 @@
 ---
 id: "0037"
 title: Static analysis runs in CI for each language and format the repository holds
-status: proposed
+status: accepted
 date: 2026-11-22
 governs:
   - .github/workflows/lint.yml
@@ -74,3 +74,7 @@ Some exceptions are part of the current rules. Four Ruff F821 waivers in `confor
 ## What would show this wrong
 
 A mistake reaches `main` that one of these tools, with the rules here, reports when run on the change; or a lint job fails on a change that does not touch what it checks.
+
+## Acceptance
+
+Accepted as written at `be7655b5f8e21a6eb4ea59c7bb11e261cc6ae72e` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `main` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "passes if any of them succeeded: a job that failed, was skipped or was cancelled does not fail it." The key was sealed on #165 before the reviewer started (comment 8166493573, SHA-256 `1a12f70d63c7fee94f0731726cf4325ae023bf168a3ddb3ff87ecacfa8b59848`) and revealed with the full review after it (comment 8166830735).
