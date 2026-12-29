@@ -73,7 +73,7 @@ formal/Door.steps.json: 3 states, 4 steps
 
 The model has three states, numbered from 0. The door is closed and unlocked in the first one, and `[0, "Lock", 1]` leads from there to the locked door.
 
-The program makes a list only from a complete run without an error, and only if the dump holds as many states and steps as TLC counted. Only a model with `CONSTRAINT` is [different](#your-own-project). Name each file of the model with a `--model` of its own. The program compares them with the files that TLC says it read. It can't see which configuration TLC took, or whether you have changed a file since. So run it right after TLC. Commit the list with the model: the same model gives the same list on every machine, so anybody can make it again and compare.
+The program makes a list only from a complete run without an error, and only if the dump holds as many states and steps as TLC counted. Only a model with a constraint is [different](#your-own-project). Name each file of the model with a `--model` of its own. The program compares them with the files that TLC says it read. It can't see which configuration TLC took, or whether you have changed a file since. So run it right after TLC. Commit the list with the model: the same model gives the same list on every machine, so anybody can make it again and compare.
 
 ## 3. Tie the model's words to the program
 
@@ -251,10 +251,10 @@ The check didn't notice it. The model says that a locked door can't be opened, b
  Lock   == ~open /\ ~locked /\ locked' = TRUE /\ UNCHANGED open
  Unlock == locked /\ locked' = FALSE /\ UNCHANGED open
 +Push   == locked /\ UNCHANGED <<open, locked>>
- 
+
 -Next == Open \/ Close \/ Lock \/ Unlock
 +Next == Open \/ Close \/ Lock \/ Unlock \/ Push
- 
+
  Spec == Init /\ [][Next]_<<open, locked>>
 ```
 
@@ -303,7 +303,7 @@ Now both mistakes are noticed.
 - **Several checks.** Each file that ends in `.replay.json` is one. They may share a list or a mapping.
 - **An action with a parameter.** `Pay(order)` stands in the list as `Pay`, once for each two states that it leads between. `before` and `after` show which order it is, and the mapping has to call the program for that one. If they don't show it, paying either one does the same in the model, and the mapping may take any of them. It's the same with an action that can end in several ways. If the first difference is that the program did another step of that name, the check has no verdict and says `another-step-of-the-model`, because the program may be right. If the choice shows only later, in a variable that you don't compare, the check fails. So let the mapping lead the program at the step where the choice is made.
 - **A model that comes to an end.** TLC calls a state without a next step a deadlock and stops with an error. If your model may end, put `CHECK_DEADLOCK FALSE` into its configuration.
-- **A model with `CONSTRAINT`.** TLC counts what lies outside and doesn't write it down. The list says in `left_out` how much that is. A step that is missing for another reason counts there too, and nobody can tell the two apart. A program that goes there is told as different, although the model may allow it.
+- **A model with a constraint** (`CONSTRAINT` or `ACTION_CONSTRAINT`). TLC counts what lies outside and doesn't write it down. The list says in `left_out` how much that is. A step that is missing for another reason counts there too, and nobody can tell the two apart. A program that goes there is told as different, although the model may allow it.
 - **A model with `SYMMETRY` or `VIEW`.** The program that makes the list refuses it, because TLC then leaves states out that a way needs. Take a configuration without them.
 - **Time.** A check has two minutes for all its ways. If that isn't enough, lower `length`.
 - **No verdict.** The report gives the reason, and [the table of reasons](writing-a-provider.md#reason-and-rejected-codes) says what each one means.

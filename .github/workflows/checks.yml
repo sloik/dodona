@@ -262,7 +262,7 @@ jobs:
       - name: Qualify the Node test provider
         if: ${{ matrix.part != 'kernel' }}
         run: ${{ matrix.python }} providers/node-test/test_provider.py
-      - name: Test the provider that replays a model's steps (decision 0100)
+      - name: Test the provider that replays a model's steps (decision 0106)
         if: ${{ matrix.part != 'kernel' }}
         run: ${{ matrix.python }} providers/replay/test_provider.py
       - name: Test the local Node executor
