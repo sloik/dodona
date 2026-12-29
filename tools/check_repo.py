@@ -11060,6 +11060,9 @@ def gap_site_directory_outputs_are_exercised() -> None:
     if command not in run_blocks(workflow).splitlines():
         problems.append("checks.yml: missing platform test for the directory output reader")
     tests = ROOT / ".github" / "site" / "test_local_executor.py"
+    started = subprocess.run([sys.executable, str(tests), "DirectoryCheck"], cwd=ROOT, capture_output=True, text=True)
+    if started.returncode:
+        problems.append("site directory output check cannot start: " + started.stderr.strip())
     methods = {node.name for node in ast.walk(ast.parse(tests.read_text(encoding="utf-8")))
                if isinstance(node, ast.FunctionDef)}
     for name in ("test_a_declared_directory_is_retained_with_its_complete_listing",
