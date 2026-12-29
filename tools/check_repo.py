@@ -9363,6 +9363,26 @@ def gap_combined_trace_requires_claim_coverage() -> None:
                         "for every claim criterion")
 
 
+def gap_the_trace_counts_each_model_case_once() -> None:
+    """A full list of passing results can still give a criterion too few links, or the same link twice."""
+    site = str(ROOT / ".github/site")
+    sys.path.insert(0, site)
+    try:
+        import trace_counts
+    finally:
+        sys.path.remove(site)
+    if "test_refuses_missing_repeated_or_unlisted_model_credit" not in trace_receipt_tests("ClaimCoverageReceipt"):
+        problems.append("combined intent trace: exercise missing, repeated and unlisted model links for both claim criteria")
+        return
+    inventory = {"a/design", "b/design", "b/mutant_gate"}
+    for names, wanted in ((["b/design", "a/design"], True), (["a/design"], False),
+                          (["a/design", "a/design"], False), (["a/design", "b/design", "b/design"], False),
+                          (["a/design", "b/design", "c/design"], False), (["a/design", "b/design", "b/mutant_gate"], False)):
+        if trace_counts.all_model_cases_once(names, inventory, ("*/design",)) != wanted:
+            problems.append("combined intent trace: a claim criterion must link every selected model case exactly once and no other")
+            return
+
+
 def gap_the_trace_takes_the_model_cases_that_its_goal_binds() -> None:
     """The combined trace's script keeps lists of its own of the model cases that criteria 2 and 3 of intent 0002 may credit. The trace is made
     only on main, so a list that lacks one of the goal's patterns would refuse the goal's own cases there, after the merge."""
@@ -16357,6 +16377,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_combined_trace_publishes_staged_inputs,
                gap_renovate_shadow_requires_exact_receipts,
                gap_combined_trace_requires_current_self_status,
+               gap_the_trace_counts_each_model_case_once,
                gap_combined_trace_requires_claim_coverage, gap_the_trace_takes_the_model_cases_that_its_goal_binds, gap_default_floors_are_the_same_everywhere,
                gap_claim_defects_agree_with_the_model_provider,
                gap_output_trial_is_current_and_bound,

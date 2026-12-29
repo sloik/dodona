@@ -762,12 +762,18 @@ class ClaimCoverageReceipt(unittest.TestCase):
             self.assertEqual((root / trace.CLAIM_ROOT / "spec/kernel/expected.json").read_bytes(),
                              trace.git("show", f"{commit}:spec/kernel/expected.json"))
 
+    planted_cases = ["kernel/mutant_key_omits_tool", "kernel/unreach_reuse"]
+    runs = ["kernel/design", "kernel/reach_reuse", "kernel/assumption_flaky_provider"]
+
+    def require_coverage(self, sample, combined):
+        trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS),
+                                     model_cases={*self.planted_cases, *self.runs})
+
     def reports(self):
         name = trace.CLAIM_CHECK
         defects = trace.CLAIM_DEFECTS
         runs = trace.CLAIM_RUNS
-        planted = ["kernel/mutant_key_omits_tool", "kernel/unreach_reuse"]
-        designs = ["kernel/design", "kernel/reach_reuse", "kernel/assumption_flaky_provider"]
+        planted, designs = self.planted_cases, self.runs
         report = {"judged": {
             "obligations": {name: {"preimage": {"inputs": {"claim-source": "current"}}},
                             defects: {"preimage": {"inputs": {"claim-source": "current"}}},
@@ -786,10 +792,10 @@ class ClaimCoverageReceipt(unittest.TestCase):
     def test_counts_only_the_exact_claim_defects_preimage(self):
         _, sample = self.reports()
         _, combined = self.reports()
-        trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
+        self.require_coverage(sample, combined)
         combined["judged"]["obligations"][trace.CLAIM_DEFECTS]["preimage"]["inputs"]["claim-source"] = "stale"
         with self.assertRaisesRegex(ValueError, "exact claim-coverage sample for criterion 2"):
-            trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
+            self.require_coverage(sample, combined)
 
     def test_refuses_unearned_claim_defects_credit(self):
         for change in ({"status": "failed"}, {"level": "bounded"}, {"case": "failed"}):
@@ -803,7 +809,7 @@ class ClaimCoverageReceipt(unittest.TestCase):
                 if "case" in change:
                     combined["report"]["obligations"]["kernel/mutant_key_omits_tool"]["status"] = change["case"]
                 with self.assertRaisesRegex(ValueError, "criterion 2"):
-                    trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
+                    self.require_coverage(sample, combined)
 
     def test_refuses_claim_defects_credit_shared_with_the_model_binding(self):
         staged_case = f"{trace.CLAIM_ROOT}/kernel/mutant_key_omits_tool"
@@ -821,15 +827,15 @@ class ClaimCoverageReceipt(unittest.TestCase):
                     combined["report"]["obligations"].setdefault(name, {"status": "passed"})
                 combined["judged"]["intents"]["0002"]["criteria"]["2"]["checked_by"] = linked
                 with self.assertRaisesRegex(ValueError, "disjoint planted-defect model cases"):
-                    trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
+                    self.require_coverage(sample, combined)
 
     def test_counts_only_the_exact_claim_runs_preimage(self):
         _, sample = self.reports()
         _, combined = self.reports()
-        trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
+        self.require_coverage(sample, combined)
         combined["judged"]["obligations"][trace.CLAIM_RUNS]["preimage"]["inputs"]["claim-source"] = "stale"
         with self.assertRaisesRegex(ValueError, "exact claim-coverage sample for criterion 3"):
-            trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
+            self.require_coverage(sample, combined)
 
     def test_refuses_unearned_claim_runs_credit(self):
         for change in ({"status": "failed"}, {"level": "bounded"}, {"case": "failed"}):
@@ -843,7 +849,7 @@ class ClaimCoverageReceipt(unittest.TestCase):
                 if "case" in change:
                     combined["report"]["obligations"]["kernel/design"]["status"] = change["case"]
                 with self.assertRaisesRegex(ValueError, "criterion 3"):
-                    trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
+                    self.require_coverage(sample, combined)
 
     def test_refuses_claim_runs_credit_shared_with_the_model_binding(self):
         staged_case = f"{trace.CLAIM_ROOT}/kernel/design"
@@ -861,7 +867,25 @@ class ClaimCoverageReceipt(unittest.TestCase):
                     combined["report"]["obligations"].setdefault(name, {"status": "passed"})
                 combined["judged"]["intents"]["0002"]["criteria"]["3"]["checked_by"] = linked
                 with self.assertRaisesRegex(ValueError, "disjoint model run cases"):
-                    trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
+                    self.require_coverage(sample, combined)
+
+    def test_refuses_missing_repeated_or_unlisted_model_credit(self):
+        for criterion, first, second, foreign in (("2", "kernel/mutant_key_omits_tool", "kernel/unreach_reuse", "other/mutant_gate"),
+                                                   ("3", "kernel/design", "kernel/reach_reuse", "other/design")):
+            for change in ("missing", "repeated", "replaced", "unlisted"):
+                with self.subTest(criterion=criterion, change=change):
+                    _, sample = self.reports()
+                    _, combined = self.reports()
+                    names = combined["judged"]["intents"]["0002"]["criteria"][criterion]["checked_by"]
+                    if change in ("missing", "replaced"):
+                        names.remove(first)
+                    if change in ("repeated", "replaced"):
+                        names.append(second)
+                    if change == "unlisted":
+                        names.append(foreign)
+                        combined["report"]["obligations"][foreign] = {"status": "passed"}
+                    with self.assertRaisesRegex(ValueError, f"criterion {criterion}"):
+                        self.require_coverage(sample, combined)
 
     def test_counts_every_model_case_that_the_goal_binds(self):
         """Which model cases criteria 2 and 3 rest on is the goal's to say, so the trace has to take each case that main brings."""
@@ -880,7 +904,7 @@ class ClaimCoverageReceipt(unittest.TestCase):
             combined["judged"]["intents"]["0002"]["criteria"][criterion]["checked_by"] = [*models, check, f"{check}::defect:d"]
             taken += models
         self.assertEqual(sorted(taken), sorted(cases))
-        trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
+        trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS), model_cases=set(cases))
 
     def test_claim_runs_stage_the_configurations_and_the_intent_they_read(self):
         commit = trace.git("rev-parse", "HEAD").decode().strip()
@@ -896,17 +920,17 @@ class ClaimCoverageReceipt(unittest.TestCase):
     def test_counts_only_the_exact_claim_coverage_preimage(self):
         name, sample = self.reports()
         _, combined = self.reports()
-        trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
+        self.require_coverage(sample, combined)
         combined["judged"]["obligations"][name]["preimage"]["inputs"]["claim-source"] = "stale"
         with self.assertRaisesRegex(ValueError, "exact claim-coverage sample"):
-            trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
+            self.require_coverage(sample, combined)
 
     def test_refuses_unearned_claim_coverage_credit(self):
         name, sample = self.reports()
         _, combined = self.reports()
         combined["report"]["obligations"][name]["status"] = "unknown"
         with self.assertRaisesRegex(ValueError, "exact claim-coverage sample"):
-            trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
+            self.require_coverage(sample, combined)
 
 
 class ReconciledProducers(unittest.TestCase):

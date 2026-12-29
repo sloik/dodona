@@ -8,7 +8,6 @@ from __future__ import annotations
 import argparse
 import calendar
 import copy
-from fnmatch import fnmatchcase
 from io import BytesIO
 import json
 import os
@@ -37,7 +36,7 @@ from mutation_status import (answer, artifact_bytes, checkout_file, identity as 
                              prefix_sidecars, record_sampled_project, require_caught, write)
 from policy_input import NotValid
 from reconcile_trace import check_producers_record
-from trace_counts import counts_exactly
+from trace_counts import all_model_cases_once, counts_exactly
 import canonical
 import host
 import run_status_cases
@@ -293,7 +292,7 @@ def require_mutation_evidence(reference: dict, status: dict, source: bytes, comm
     require_reused_defects(reference, status, MUTATION_CHECKS, defects, "mutation evidence")
 
 
-def require_claim_coverage(reference: dict, status: dict, *, defects: dict[str, list[str]]) -> None:
+def require_claim_coverage(reference: dict, status: dict, *, defects: dict[str, list[str]], model_cases: set[str]) -> None:
     criteria = status["judged"]["intents"]["0002"]["criteria"]
     levels = status["report"]["intents"]["0002"]["criterion_levels"]
     obligations = status["report"]["obligations"]
@@ -308,7 +307,7 @@ def require_claim_coverage(reference: dict, status: dict, *, defects: dict[str, 
     require_reused_defects(reference, status, CLAIM_CHECKS, defects, "claim-coverage sample")
     # Criteria 2 and 3 also link model cases: the planted defects, and the runs. They must come
     # from the model binding, outside the staged claim inputs, and each must have passed. The
-    # claim check and its own planted defects are linked exactly once each.
+    # claim check, its own planted defects and every selected model case are linked exactly once each.
     for criterion, check, cases, detail in (("2", CLAIM_DEFECTS, PLANTED_CASES, "claim-defects sample and only the "
                                              "disjoint planted-defect model cases"),
                                             ("3", CLAIM_RUNS, RUN_CASES, "claim-runs sample and only the "
@@ -316,9 +315,8 @@ def require_claim_coverage(reference: dict, status: dict, *, defects: dict[str, 
         linked_here = criteria[criterion]["checked_by"]
         ours = [check, *defects[check]]
         models = [name for name in linked_here if name not in ours]
-        if (any(linked_here.count(name) != 1 for name in ours) or not models
-                or any(name.startswith(f"{CLAIM_ROOT}/") or not any(fnmatchcase(name, case) for case in cases)
-                       or obligations.get(name, {}).get("status") != "passed" for name in models)):
+        if (any(linked_here.count(name) != 1 for name in ours) or not all_model_cases_once(models, model_cases, cases)
+                or any(name.startswith(f"{CLAIM_ROOT}/") or obligations.get(name, {}).get("status") != "passed" for name in models)):
             raise ValueError(f"the combined trace did not credit criterion {criterion} with the {detail}")
 
 
@@ -590,7 +588,7 @@ match = ["intents/[0-9]*.md"]
         require_model_rows(reference, first, extra=combined_checks)
         require_self_status(self_report, first, defects=self_defects)
         claim = host.strict_load((claim_receipt / "status.json").read_bytes(), limit=None)
-        require_claim_coverage(claim, first, defects=claim_defects)
+        require_claim_coverage(claim, first, defects=claim_defects, model_cases=set(reference["judged"]["obligations"]))
         guide = host.strict_load((guide_receipt / "status.json").read_bytes(), limit=None)
         require_provider_guide(guide, first, (guide_receipt / "source.json").read_bytes(),
                                (guide_receipt / "guide-validation.json").read_bytes(), commit,
