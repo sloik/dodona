@@ -1,0 +1,1 @@
+{"model": "intent", "states": 47466, "kernel": "kernel2", "defect": "a declared claim counted in full", "differences": 2916, "outcome": "caught", "caught": true}

@@ -1,0 +1,31 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Warning: Please run the Java VM which executes TLC with a throughput optimized garbage collector by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 53 and seed 1515534293539676488 with 1 worker on 1 cores with 494MB heap and 64MB offheap memory [pid: 3969259] (Linux 7.0.0-1013-oracle aarch64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /work/intent/MC.tla
+Parsing file /work/intent/IntentGates.tla
+Parsing file /tmp/Naturals.tla
+Parsing file /tmp/FiniteSets.tla
+Parsing file /tmp/TLC.tla
+Parsing file /tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module IntentGates
+Semantic processing of module MC
+Starting... (2026-12-29 18:34:33)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-29 18:34:34.
+Progress(5) at 2026-12-29 18:34:37: 44,276 states generated (44,276 s/min), 3,482 distinct states found (3,482 ds/min), 2,993 states left on queue.
+Progress(8) at 2026-12-29 18:35:37: 1,521,121 states generated (1,476,845 s/min), 46,662 distinct states found (43,180 ds/min), 22,635 states left on queue.
+Progress(9) at 2026-12-29 18:36:37: 3,151,270 states generated (1,630,149 s/min), 65,749 distinct states found (19,087 ds/min), 16,673 states left on queue.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.7E-8
+  based on the actual fingerprints:  val = 1.3E-10
+4390768 states generated, 70551 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 10.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 31 and the 95th percentile is 2).
+Finished in 02min 49s at (2026-12-29 18:37:22)

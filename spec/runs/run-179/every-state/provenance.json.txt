@@ -1,0 +1,49 @@
+{
+  "date": "2026-12-29",
+  "source": {
+    "kernel": {
+      "repository": "sloik/dodona",
+      "run": "49077509117",
+      "commit": "2074b8a6b0f8dba28d03cb24308a907845cbf860",
+      "artifact": "dodona-kept",
+      "workflow": "success",
+      "members": {
+        "dumps/kernel/dump.states.dump": "23a548fe34db4e473a2fa80c1c66100776dde903d18cf3151d20e21cfdaad4b4"
+      },
+      "artifact_id": 16663635306,
+      "archive_digest": "sha256:284548bff5141cac5d015bf0359b9ca6985bba084734220cff8bbd77e7ae5d56"
+    },
+    "intent": {
+      "run": "run-178-intent-dump",
+      "job": "f8e1d02683c2448387487d937c6bd1fd",
+      "queue": "the shared Oracle queue",
+      "members": {
+        "dump.states.dump": "7e337484329bdbfabba7e00904c8f2ed43b2b555f4d3196c7a390098367e70dc"
+      }
+    }
+  },
+  "staging": {
+    "candidate_source": "decision 0107 (an agreement belongs to a wording, and an exception to its agreement): kernel/src/intent.rs, kernel/src/tree.rs, kernel2/intent.js, kernel2/tree.js, tools/check_states.py; unmodified",
+    "kernel_source_hashes": "input-files.sha256.txt",
+    "settings": {
+      "kernel": "spec/kernel/dump-settings.json",
+      "intent": "spec/intent/dump-settings.json"
+    },
+    "planted_defects": {
+      "kernel": "spec/kernel/dump-defects.json",
+      "intent": "spec/intent/dump-defects.json"
+    },
+    "command": "python3 tools/check_states.py --model MODEL --dump DUMP --settings spec/MODEL/dump-settings.json (-- KERNEL | --planted KERNEL:NAME)"
+  },
+  "unchanged_since_source": [
+    "spec/kernel/MCDump.tla",
+    "spec/kernel/MC.tla",
+    "spec/kernel/dump.cfg",
+    "spec/kernel/dump-settings.json"
+  ],
+  "changed_since_source": {
+    "models": "the evidence model: none, the same retained list as in runs 155 to 177, its digest verified against run 177's provenance; the intent model: decision 0107, with the list of states that run 178 wrote",
+    "kernels": "decision 0107 (an agreement belongs to a wording, and an exception to its agreement). The step machines of both kernels changed, which answer scenarios. The comparison asks for the status of one state at a time and hands in whether the intent is confirmed and which gates are in force, so it uses none of what changed there. tools/check_states.py takes both from the model's own report now, because no variable of the model holds them any more. None of the ten listed defects changed"
+  },
+  "separation": "self"
+}

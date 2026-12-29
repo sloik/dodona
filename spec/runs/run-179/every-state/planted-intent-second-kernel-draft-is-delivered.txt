@@ -1,0 +1,1 @@
+{"model": "intent", "states": 47466, "kernel": "kernel2", "defect": "draft is delivered", "differences": 6773, "outcome": "caught", "caught": true}
