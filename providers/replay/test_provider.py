@@ -1,0 +1,653 @@
+"""Tests of the provider that replays a model's steps on the code (decision 0100), and of the program that writes the list of steps.
+
+    python3 providers/replay/test_provider.py
+
+The project is the one that the provider kit judges it with, conformance/provider/replay-fixture.json: a door with a lock, its model and
+a mapping. What the provider lists and what it refuses is tested on that project with one change at a time. Its verdicts are tested on
+what its runner says, and end to end, by running the runner it describes in a temporary folder. The dumps are what TLC 1.7.4 wrote for
+two small models.
+"""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+import pathlib
+import random
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import provider  # noqa: E402
+import steps_from_tlc  # noqa: E402
+
+sys.path.insert(0, str(HERE.parent.parent / "tools"))
+import canonical  # noqa: E402
+import host  # noqa: E402  the host's rules for an obligation's lists and for what a run may ask for
+
+NODE = {"name": "node", "version": "24.23.0", "digest": "sha256:" + "1" * 64}  # as a host names the tool to a check; the tests run the one on the PATH
+PLATFORM = {"os": "linux", "arch": "x86_64"}
+FIXTURE = {path.removeprefix("project/"): text for path, text in
+           json.loads((HERE.parent.parent / "conformance" / "provider" / "replay-fixture.json").read_text(encoding="utf-8"))["files"].items() if path.startswith("project/")}
+DOOR = {path: text for path, text in FIXTURE.items() if "jammed" not in path}
+CHECK, LIST, CODE, MAPPING, DEFECTS = "door.replay.json", "formal/Door.steps.json", "door.js", "door.mapping.js", "door.replay.defects.json"
+
+DOOR_DUMP = r"""strict digraph DiskGraph {
+nodesep=0.35;
+subgraph cluster_graph {
+color="white";
+-4160076303718660980 [label="/\\ open = FALSE\n/\\ locked = FALSE",style = filled]
+-4160076303718660980 -> -6477706613455851722 [label="Open",color="black",fontcolor="black"];
+-6477706613455851722 [label="/\\ open = TRUE\n/\\ locked = FALSE"];
+-4160076303718660980 -> 8268553452077906527 [label="Lock",color="black",fontcolor="black"];
+8268553452077906527 [label="/\\ open = FALSE\n/\\ locked = TRUE"];
+-6477706613455851722 -> -4160076303718660980 [label="Close",color="black",fontcolor="black"];
+8268553452077906527 -> -4160076303718660980 [label="Unlock",color="black",fontcolor="black"];
+{rank = same; -4160076303718660980;}
+{rank = same; 8268553452077906527;-6477706613455851722;}
+}
+}
+"""
+DOOR_LOG = """Finished computing initial states: 1 distinct state generated at 2026-12-29 00:43:16.
+Model checking completed. No error has been found.
+5 states generated, 3 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 2.
+"""
+# One variable for each kind of value, and one whose text goes over two lines.
+VALUES = r"""---------------------------- MODULE Values ----------------------------
+EXTENDS Integers, Sequences
+CONSTANTS a, b
+VARIABLES number, members, list, record, table, who, long
+
+vars == <<number, members, list, record, table, who, long>>
+
+Init == /\ number = -1
+        /\ members = {}
+        /\ list = <<>>
+        /\ record = [name |-> "say \"x\"", on |-> FALSE]
+        /\ table = [x \in {a, b} |-> 0]
+        /\ who \in {a, b}
+        /\ long = {}
+
+Turn == /\ number < 1
+        /\ number' = number + 1
+        /\ members' = members \cup {number}
+        /\ list' = Append(list, <<who, number>>)
+        /\ record' = [record EXCEPT !.on = ~@]
+        /\ table' = [table EXCEPT ![who] = @ + 1]
+        /\ who' = IF who = a THEN b ELSE a
+        /\ long' = long \cup {[from |-> "a text that takes some room", number |-> number]}
+
+Spec == Init /\ [][Turn]_vars
+=======================================================================
+"""
+VALUES_DUMP = r"""strict digraph DiskGraph {
+5553317702737821718 [label="/\\ long = {}\n/\\ number = -1\n/\\ record = [name |-> \"say \\\"x\\\"\", on |-> FALSE]\n/\\ who = a\n/\\ table = (a :> 0 @@ b :> 0)\n/\\ list = <<>>\n/\\ members = {}",style = filled]
+-2153400003822952832 [label="/\\ long = {}\n/\\ number = -1\n/\\ record = [name |-> \"say \\\"x\\\"\", on |-> FALSE]\n/\\ who = b\n/\\ table = (a :> 0 @@ b :> 0)\n/\\ list = <<>>\n/\\ members = {}",style = filled]
+5553317702737821718 -> 1326842562919877467 [label="Turn",color="black",fontcolor="black"];
+1326842562919877467 [label="/\\ long = {[number |-> -1, from |-> \"a text that takes some room\"]}\n/\\ number = 0\n/\\ record = [name |-> \"say \\\"x\\\"\", on |-> TRUE]\n/\\ who = b\n/\\ table = (a :> 1 @@ b :> 0)\n/\\ list = <<<<a, -1>>>>\n/\\ members = {-1}"];
+-2153400003822952832 -> -3638684919545802370 [label="Turn",color="black",fontcolor="black"];
+-3638684919545802370 [label="/\\ long = {[number |-> -1, from |-> \"a text that takes some room\"]}\n/\\ number = 0\n/\\ record = [name |-> \"say \\\"x\\\"\", on |-> TRUE]\n/\\ who = a\n/\\ table = (a :> 0 @@ b :> 1)\n/\\ list = <<<<b, -1>>>>\n/\\ members = {-1}"];
+1326842562919877467 -> -8301207108085421984 [label="Turn",color="black",fontcolor="black"];
+-8301207108085421984 [label="/\\ long = { [number |-> -1, from |-> \"a text that takes some room\"],\n  [number |-> 0, from |-> \"a text that takes some room\"] }\n/\\ number = 1\n/\\ record = [name |-> \"say \\\"x\\\"\", on |-> FALSE]\n/\\ who = a\n/\\ table = (a :> 1 @@ b :> 1)\n/\\ list = <<<<a, -1>>, <<b, 0>>>>\n/\\ members = {-1, 0}"];
+-3638684919545802370 -> -3787805483709842183 [label="Turn",color="black",fontcolor="black"];
+-3787805483709842183 [label="/\\ long = { [number |-> -1, from |-> \"a text that takes some room\"],\n  [number |-> 0, from |-> \"a text that takes some room\"] }\n/\\ number = 1\n/\\ record = [name |-> \"say \\\"x\\\"\", on |-> FALSE]\n/\\ who = b\n/\\ table = (a :> 1 @@ b :> 1)\n/\\ list = <<<<b, -1>>, <<a, 0>>>>\n/\\ members = {-1, 0}"];
+}
+"""
+VALUES_LOG = """Model checking completed. No error has been found.
+6 states generated, 6 distinct states found, 0 states left on queue.
+"""
+
+
+def identity(text: str) -> str:
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def once(text: str, find: str, put: str) -> str:
+    if text.count(find) != 1:
+        raise AssertionError(f"{find!r} stands there {text.count(find)} times")
+    return text.replace(find, put)
+
+
+class Steps(unittest.TestCase):
+    """steps_from_tlc.py: from what TLC wrote to the list that a replay reads."""
+
+    def written(self, *more: str, dump: str = DOOR_DUMP, log: str = DOOR_LOG, config: str = DOOR["formal/Door.cfg"]) -> tuple[int, str, str]:
+        """The command's exit status and what it printed, for the door's model in a folder of its own."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            for path, text in {"p/formal/Door.tla": DOOR["formal/Door.tla"], "p/formal/Door.cfg": config, "d.dot": dump, "d.txt": log}.items():
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_bytes(text.encode("utf-8"))
+            words = ["steps", "--root", str(root / "p"), "--dump", str(root / "d.dot"), "--log", str(root / "d.txt"), "--model", "formal/Door.tla", "--config", "formal/Door.cfg", *more]
+            with patch.object(sys, "argv", words), contextlib.redirect_stdout(io.StringIO()) as told, contextlib.redirect_stderr(io.StringIO()) as refused:
+                return steps_from_tlc.main(), told.getvalue(), refused.getvalue()
+
+    def refused(self, words: str, **change: str) -> None:
+        status, told, why = self.written(**change)
+        self.assertEqual((status, told), (2, ""))
+        self.assertIn(words, why)
+
+    def test_the_list_of_the_fixture_is_what_the_dump_gives(self):
+        self.assertEqual(self.written(), (0, DOOR[LIST], ""))
+
+    def test_the_list_holds_the_steps_that_the_four_actions_have(self):
+        # Worked out here from the model's text, without TLC: when an action can be taken, and what it changes.
+        actions = {"Open": ({"open": False, "locked": False}, {"open": True}), "Close": ({"open": True}, {"open": False}),
+                   "Lock": ({"open": False, "locked": False}, {"locked": True}), "Unlock": ({"locked": True}, {"locked": False})}
+        begun, met, steps = {"open": False, "locked": False}, [], set()
+        waiting = [begun]
+        while waiting:
+            state = waiting.pop()
+            if state in met:
+                continue
+            met.append(state)
+            for name, (when, then) in actions.items():
+                if when.items() <= state.items():
+                    waiting.append({**state, **then})
+                    steps.add((json.dumps(state, sort_keys=True), name, json.dumps({**state, **then}, sort_keys=True)))
+        found = steps_from_tlc.steps_of(DOOR_DUMP, DOOR_LOG)
+        states = [json.dumps(dict(zip(found["variables"], state)), sort_keys=True) for state in found["states"]]
+        self.assertEqual({(states[start], name, states[end]) for start, name, end in found["next"]}, steps)
+        self.assertEqual((sorted(states), [states[n] for n in found["first"]]), (sorted(json.dumps(state, sort_keys=True) for state in met), [json.dumps(begun, sort_keys=True)]))
+
+    def test_every_kind_of_value_is_read(self):
+        a, b = {"model_value": "a"}, {"model_value": "b"}
+        for text, value in {
+                "-1": -1, "TRUE": True, "FALSE": False, r'"say \"x\"\n"': 'say "x"\n', "a": a, "1st": {"model_value": "1st"}, "{}": {"set": []}, "<<>>": {"sequence": []},
+                "{2, 1}": {"set": [1, 2]}, "-1..2": {"set": [-1, 0, 1, 2]}, "2..1": {"set": []}, "<<2, <<a>>, {b}>>": {"sequence": [2, {"sequence": [a]}, {"set": [b]}]},
+                "[on |-> TRUE, at |-> 2]": {"record": {"at": 2, "on": True}}, "(b :> 1 @@ a :> <<>>)": {"function": [[a, {"sequence": []}], [b, 1]]}}.items():
+            with self.subTest(text=text):
+                self.assertEqual(steps_from_tlc.value_of(text), value)
+        for text in ("", "1 2", "{1", "{1 2}", "[on -> TRUE]", "(a :> 1", "<<1, >>", "#", "1..a"):
+            with self.subTest(text=text), self.assertRaises(steps_from_tlc.NotReadable):
+                steps_from_tlc.value_of(text)
+
+    def test_a_long_value_goes_on_in_the_next_line(self):
+        found = steps_from_tlc.steps_of(VALUES_DUMP, VALUES_LOG)
+        at = found["variables"].index("long")
+        entry = {"record": {"from": "a text that takes some room", "number": -1}}
+        self.assertEqual([state[at] for state in found["states"]], [{"set": []}] * 2 + [{"set": [entry]}] * 2 + [{"set": [entry, {"record": {**entry["record"], "number": 0}}]}] * 2)
+        self.assertEqual((found["first"], found["next"]), ([0, 1], [[0, "Turn", 2], [1, "Turn", 3], [2, "Turn", 4], [3, "Turn", 5]]))
+
+    def test_the_same_model_gives_the_same_list_whatever_order_tlc_met_it_in(self):
+        one_action = re.sub(r'label="(Open|Close|Lock|Unlock)"', 'label="Move"', DOOR_DUMP)  # so that two steps from a state differ in their ends alone
+        numbers = random.Random(7)
+        for original, log in ((VALUES_DUMP, VALUES_LOG), (one_action, DOOR_LOG)):
+            lines = [*original.splitlines(), *(line for line in original.splitlines() if " -> " in line)]  # TLC may write a step once for each of its parameters
+            for _ in range(5):
+                numbers.shuffle(lines)
+                other = {ident: str(numbers.randrange(-2**63, 2**63)) for ident in sorted(set(re.findall(r"-?\d{15,}", original)))}
+                dump = re.sub(r"-?\d{15,}", lambda m: other[m.group()], "\n".join(lines))
+                self.assertEqual(steps_from_tlc.steps_of(dump, log), steps_from_tlc.steps_of(original, log))
+
+    def test_only_a_complete_run_gives_a_list(self):
+        state = '-6477706613455851722 [label="/\\\\ open = TRUE\\n/\\\\ locked = FALSE"];\n'
+        self.refused("without an error", log=DOOR_LOG.replace("No error has been found", "Invariant is violated"))
+        self.refused("counts [4] distinct states, and the dump holds 3", log=DOOR_LOG.replace("3 distinct", "4 distinct"))
+        self.refused("the dump holds 2", dump=once(DOOR_DUMP, state, ""))
+        self.refused("counts no distinct states", log="Model checking completed. No error has been found.\n3 distinct states found, 2 states left on queue.\n")
+        self.refused("counts [3, 3] distinct states", log=DOOR_LOG + DOOR_LOG)
+        self.refused("no first state leads to", dump=once(DOOR_DUMP, '-4160076303718660980 -> -6477706613455851722 [label="Open",color="black",fontcolor="black"];\n', ""))
+        self.refused("the same variables", dump=once(DOOR_DUMP, "open = TRUE", "ajar = TRUE"))
+
+    def test_a_dump_without_the_names_of_the_actions_is_told_so(self):
+        self.refused("-dump dot,actionlabels", dump=re.sub(r" \[label=\"(Open|Close|Lock|Unlock)\".*\];", ";", DOOR_DUMP))
+
+    def test_a_model_check_that_leaves_states_out_is_refused(self):
+        for word in ("SYMMETRY Perms", "  VIEW open"):
+            with self.subTest(word=word):
+                self.refused(word.split()[0], config=DOOR["formal/Door.cfg"] + word + "\n")
+        self.assertEqual(self.written(config=DOOR["formal/Door.cfg"] + "\\* no SYMMETRY here\n")[0], 0)
+
+
+class Project(unittest.TestCase):
+    """The door's project in a folder of its own, some of its files changed."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = pathlib.Path(folder.name).resolve()
+        self.root, self.files = self.tmp / "project", dict(DOOR)
+
+    def edit(self, path: str, drop: str | None = None, **fields) -> None:
+        """Change some fields of a JSON file of the project."""
+        value = json.loads(self.files[path]) | fields
+        value.pop(drop, None)
+        self.files[path] = json.dumps(value)
+
+    @contextlib.contextmanager
+    def laid_out(self):
+        """The project as it is now, as the current folder: that is where a host starts a provider."""
+        for path, text in self.files.items():
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
+        with contextlib.chdir(self.root):
+            yield
+
+    def listed(self) -> dict:
+        with self.laid_out():
+            return provider.enumerate_obligations({"files": [{"path": path} for path in self.files]})
+
+    def rejected(self) -> list[tuple[str, str]]:
+        return [(one["name"], one["code"]) for one in self.listed()["rejected"]]
+
+    def start(self, name: str = CHECK, tools: tuple = (NODE,)) -> tuple[dict, dict]:
+        """The check of this name, and what the provider answers when it starts."""
+        check, = [one for one in self.listed()["obligations"] if one["name"] == name]
+        host.fill_lists(check, canonical.sort_set(list(self.files)))
+        self.assertIsNone(host.fault_of_lists(check))
+        inputs = [{"path": path, "identity": identity(self.files[path])} for path in check["inputs"]]
+        with self.laid_out():
+            return check, provider.describe_run({"op": "start", "obligation": check, "inputs": inputs, "tools": list(tools), "platform": PLATFORM})
+
+
+class Listed(Project):
+    """Which checks a project has, and what is refused with which reason."""
+
+    def test_a_replay_is_a_check_with_the_files_of_each_side(self):
+        self.files |= {path: text for path, text in FIXTURE.items() if path not in self.files} | {"lib/hinge.js": ""}
+        found = self.listed()
+        whole = {one["name"]: one for one in found["obligations"]}
+        entries = json.loads(DOOR[DEFECTS])
+        self.assertEqual((list(whole), found["rejected"]), ([CHECK, *(f"{CHECK}::defect:{entry['name']}" for entry in entries), "jammed.replay.json"], []))
+        own = {"kind": "conformance", "specified_by": ["formal/Door.cfg", LIST, "formal/Door.tla"], "targets": [CODE, "jammed.js", "lib/hinge.js"]}
+        self.assertEqual(whole[CHECK], {**own, "name": CHECK, "mapping": [MAPPING, CHECK], "expect": "holds", "config": {"replay": CHECK}})
+        self.assertEqual(whole["jammed.replay.json"]["mapping"], ["jammed.mapping.js", "jammed.replay.json"])
+        for entry in entries:
+            self.assertEqual(whole[f"{CHECK}::defect:{entry['name']}"], {**whole[CHECK], "name": f"{CHECK}::defect:{entry['name']}", "expect": "violated", "defect_of": CHECK,
+                                                                         "config": {"replay": CHECK, "defect": entry}})
+
+    def test_names_are_sorted_as_the_protocol_sorts_them(self):
+        names = ["\ue000.js", "\U00010000.js", "b.js", "a.js", "b.js"]
+        self.assertEqual(provider.by_name(names), canonical.sort_set(names))
+
+    def test_a_description_has_exactly_its_fields(self):
+        for what, change in {
+                "no steps": {"drop": "steps"}, "no mapping": {"drop": "mapping"}, "nothing compared": {"compared": []}, "no word on the rest": {"drop": "not_compared"},
+                "a field too many": {"unless": 1}, "both ways to choose": {"schedules": [["Open"]]}, "no way to choose": {"drop": "length"},
+                "steps that are no path": {"steps": 1}, "a mapping that is no path": {"mapping": None}, "a variable that is no text": {"compared": ["open", 1]},
+                "a list of reasons": {"not_compared": ["open"]}, "an empty reason": {"compared": ["open"], "not_compared": {"locked": " "}},
+                "no steps to take": {"length": 0}, "half a step": {"length": 1.5}, "true for a number": {"length": True}, "a text for a number": {"length": "4"},
+                "no schedule": {"drop": "length", "schedules": []}, "a schedule without a step": {"drop": "length", "schedules": [["Open"], []]},
+                "an action that is no text": {"drop": "length", "schedules": [["Open", 1]]}, "one way and no list of them": {"drop": "length", "schedules": ["Open"]}}.items():
+            with self.subTest(what=what):
+                self.files = dict(DOOR)
+                self.edit(CHECK, **change)
+                self.assertEqual(self.rejected(), [(CHECK, "replay-malformed")])
+
+    def test_what_two_readers_may_take_differently_is_refused(self):
+        for what, text in {"no JSON": "{", "a list": "[]", "a key twice": once(DOOR[CHECK], '"length": 4', '"length": 4, "length": 9'), "a number that JSON lacks": once(DOOR[CHECK], "4", "NaN"),
+                           "bytes that are no text": DOOR[CHECK].encode("utf-8").replace(b"door", b"d\xff\xffr")}.items():
+            with self.subTest(what=what):
+                self.files[CHECK] = text
+                self.assertEqual(self.rejected(), [(CHECK, "replay-malformed")])
+
+    def test_every_file_of_a_replay_is_in_the_binding(self):
+        for path in (LIST, MAPPING, "formal/Door.tla", "formal/Door.cfg"):
+            with self.subTest(path=path):
+                self.files = {other: text for other, text in DOOR.items() if other != path}
+                self.assertEqual(self.rejected(), [(CHECK, "replay-file-outside")])
+
+    def test_each_variable_of_the_model_is_compared_or_has_a_reason(self):
+        for compared, reasons in ((["open"], {}), (["open", "locked", "ajar"], {}), (["open", "locked"], {"open": "seen twice"}), (["open", "open", "locked"], {}), (["open"], {"ajar": "no such"})):
+            with self.subTest(compared=compared, reasons=reasons):
+                self.edit(CHECK, compared=compared, not_compared=reasons)
+                self.assertEqual(self.rejected(), [(CHECK, "variables-not-told")])
+        self.edit(CHECK, compared=["open"], not_compared={"locked": "the lock can't be seen from outside"})
+        self.assertEqual(self.rejected(), [])
+
+    def test_a_list_of_steps_has_the_shape_that_the_converter_gives(self):
+        model = json.loads(DOOR[LIST])
+        for what, change in {
+                "no states": {"drop": "states"}, "a field too many": {"more": []}, "a text for a list": {"next": "none"}, "made from nothing": {"made_from": []},
+                "a file without its identity": {"made_from": [{"path": "formal/Door.tla"}]}, "a variable twice": {"variables": ["open", "open"]},
+                "a state that lacks a value": {"states": [*model["states"][:2], [False]]}, "no first state": {"first": []}, "a first state that isn't there": {"first": [3]},
+                "a step to nowhere": {"next": [*model["next"], [0, "Open", 3]]}, "a step from before the first": {"next": [[-1, "Open", 0]]}, "true for a place": {"next": [[True, "Open", 0]]},
+                "a step without a name": {"next": [[0, None, 1]]}, "a step without its end": {"next": [[0, "Open"]]}}.items():
+            with self.subTest(what=what):
+                self.files = dict(DOOR)
+                self.edit(LIST, **change)
+                self.assertEqual(self.rejected(), [(CHECK, "steps-malformed")])
+
+    def test_a_binding_without_code_has_nothing_to_check(self):
+        del self.files[CODE]
+        self.assertEqual((self.rejected(), self.listed()["obligations"]), ([(CHECK, "no-code")], []))
+
+    def test_planted_defects_stand_in_the_code_and_are_well_formed(self):
+        good = json.loads(DOOR[DEFECTS])
+        for what, entries, refused in [
+                ("no list", {}, [(DEFECTS, "defects-malformed")]), ("a name twice", [good[0], good[1] | {"name": good[0]["name"]}], [(DEFECTS, "defects-malformed")]),
+                ("no text to find", [good[0], good[1] | {"find": ""}], [(DEFECTS + ":2", "defect-malformed")]), ("no name", [good[0] | {"name": ""}], [(DEFECTS + ":1", "defect-malformed")]),
+                ("a name with a colon", [good[0] | {"name": "a::b"}], [(DEFECTS + ":1", "defect-malformed")]), ("a field too many", [good[0] | {"why": "x"}], [(DEFECTS + ":1", "defect-malformed")]),
+                ("no replacement", [{key: good[0][key] for key in ("name", "file", "find")}], [(DEFECTS + ":1", "defect-malformed")]), ("a number", [7], [(DEFECTS + ":1", "defect-malformed")]),
+                ("in the mapping", [good[0] | {"file": MAPPING}], [(DEFECTS + ":1", "defect-outside-the-code")]), ("in the model", [good[0] | {"file": "formal/Door.tla"}], [(DEFECTS + ":1", "defect-outside-the-code")]),
+                ("in a file that isn't there", [good[0] | {"file": "gate.js"}], [(DEFECTS + ":1", "defect-outside-the-code")]), ("nothing in the place", [good[0] | {"replace": ""}], [])]:
+            with self.subTest(what=what):
+                self.files[DEFECTS] = json.dumps(entries)
+                found = self.listed()
+                self.assertEqual([(one["name"], one["code"]) for one in found["rejected"]], refused)
+                self.assertEqual(len(found["obligations"]), 1 + (len(entries) - len(refused) if isinstance(entries, list) and refused != [(DEFECTS, "defects-malformed")] else 0))
+
+    def test_planted_defects_without_their_replay_are_told(self):
+        self.files["gate.replay.defects.json"] = DOOR[DEFECTS]
+        self.assertEqual(self.rejected(), [("gate.replay.defects.json", "defects-without-a-replay")])
+
+
+class Asked(Project):
+    """What the provider asks a host to run, and when it says at once that no run would help."""
+
+    def unsupported(self, reason: str, **how) -> None:
+        final = self.start(**how)[1].get("final", {})
+        self.assertEqual((final.get("verdict"), final.get("reason")), ("unsupported", reason))
+
+    def test_a_run_names_the_check_its_defect_and_its_files_and_the_host_takes_it(self):
+        for name, place in ((CHECK, "none"), *((f"{CHECK}::defect:{entry['name']}", str(at)) for at, entry in enumerate(json.loads(DOOR[DEFECTS])))):
+            with self.subTest(name=name):
+                check, answer = self.start(name)
+                run, paths = answer["next"], canonical.sort_set(list(self.files))
+                self.assertEqual(run["args"], ["--eval", provider.RUNNER, "--", CHECK, place, *paths])
+                host.check_run_description(run, {"tools": [{"name": "node", "constraint": ">=22"}]}, {path: identity(self.files[path]) for path in paths},
+                                           {"node": NODE["digest"]}, PLATFORM, set(host.named_files(check)))
+
+    def test_without_node_there_is_no_run(self):
+        self.unsupported("tool-not-given", tools=())
+        self.unsupported("tool-not-given", tools=({**NODE, "name": "deno"},))
+
+    def test_a_list_made_from_another_model_is_not_replayed(self):
+        for path in ("formal/Door.tla", "formal/Door.cfg"):
+            with self.subTest(path=path):
+                self.files = {**DOOR, path: DOOR[path] + "\n"}
+                self.unsupported("steps-of-another-model")
+
+    def test_a_way_that_the_model_does_not_have_is_told(self):
+        self.edit(CHECK, drop="length", schedules=[["Open", "Close"], ["Open", "Lock"]])
+        self.unsupported("no-such-way")
+
+    def test_a_replay_goes_only_so_many_ways(self):
+        self.edit(CHECK, length=27)  # the door has a choice of two in every other step: 2 ** 13 ways of 26 steps, and 2 ** 14 of 27
+        self.unsupported("too-many-ways")
+        self.edit(CHECK, length=26)
+        self.assertIn("next", self.start()[1])
+        with patch.object(provider, "MOST_WAYS", 2 ** 13 - 1):
+            self.unsupported("too-many-ways")
+        with patch.object(provider, "MOST_WAYS", 2 ** 13):
+            self.assertIn("next", self.start()[1])
+
+
+class Verdicts(unittest.TestCase):
+    """The verdict on what a run said, without a run."""
+
+    COUNTS = {"ways": 4, "steps": 16, "model_steps": 4, "model_steps_replayed": 4, "ways_cut_off": 4}
+
+    def verdict(self, *said: str, planted: bool = False, status: object = 0) -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            printed = pathlib.Path(tmp) / "printed.txt"
+            printed.write_bytes("".join(line + "\n" for line in said).encode("utf-8", errors="surrogateescape"))
+            return provider.interpret({"config": {"replay": CHECK, **({"defect": {}} if planted else {})}}, {"exit_status": status, "captured_output": {"path": str(printed)}})["final"]
+
+    def line(self, clean: str, planted: str | None = None, sampled: bool = False) -> str:
+        return provider.SPEAKS + json.dumps({"sampled": sampled, "clean": {"outcome": clean, **self.COUNTS}, **({"planted": {"outcome": planted, **self.COUNTS}} if planted else {})})
+
+    def test_agreement_passes_and_a_difference_fails(self):
+        for sampled, rank in ((False, "bounded"), (True, "sampled")):
+            for outcome, verdict in (("same", "passed"), ("different", "failed")):
+                with self.subTest(rank=rank, outcome=outcome):
+                    self.assertEqual(self.verdict(self.line(outcome, sampled=sampled)), {
+                        "verdict": verdict, "strength": {"class": "trace-replay", "rank": rank}, "reach": {"finished": True, "stated": self.COUNTS}, "summary": {"outcome": outcome}})
+
+    def test_a_planted_defect_is_noticed_only_by_a_difference(self):
+        for outcome, verdict in (("different", "passed"), ("same", "failed")):
+            with self.subTest(outcome=outcome):
+                self.assertEqual(self.verdict(self.line("same", outcome), planted=True)["verdict"], verdict)
+        for outcome in ("replay-stopped", "replay-cut-short", "stale-defect", "another-step-of-the-model", "mapping-does-not-load"):
+            with self.subTest(outcome=outcome):
+                final = self.verdict(self.line("same", outcome), planted=True)
+                self.assertEqual((final["verdict"], final["reason"]), ("error", outcome))
+
+    def test_a_defect_in_code_that_differs_already_shows_nothing(self):
+        for clean, reason in (("different", "clean-copy-differs"), ("replay-stopped", "replay-stopped"), ("mapping-does-not-load", "mapping-does-not-load")):
+            with self.subTest(clean=clean):
+                final = self.verdict(self.line(clean), planted=True)
+                self.assertEqual((final["verdict"], final["reason"]), ("error", reason))
+
+    def test_a_run_that_did_not_get_to_its_end_says_nothing(self):
+        same = self.line("same")
+        for what, said, status in (("another exit status", [same], 2), ("no exit status", [same], None), ("no word of the runner", ["passed"], 0), ("half a line", [same[:-9]], 0), ("no object", [provider.SPEAKS + "[]"], 0),
+                                   ("the line of the code before the runner's own", [provider.SPEAKS + "{", same], 0)):
+            with self.subTest(what=what):
+                final = self.verdict(*said, status=status)
+                self.assertEqual((final["verdict"], final["reason"], "reach" in final, "strength" in final), ("error", "replay-cut-short", False, False))
+
+    def test_bytes_that_are_no_text_behind_the_runners_line_do_not_matter(self):
+        self.assertEqual(self.verdict(self.line("same"), "\udcff\udcfe")["verdict"], "passed")
+
+
+class Running(Project):
+    """The runner that the provider describes, run for real on the project."""
+
+    def came(self, name: str = CHECK) -> dict:
+        """The final answer. `printed` then holds what the run printed after the runner's first line, line by line."""
+        check, answer = self.start(name)
+        run, temporary, before = answer["next"], self.tmp / "temporary", {path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
+        temporary.mkdir(exist_ok=True)
+        done = subprocess.run(["node", *run["args"]], cwd=self.root, stdin=subprocess.DEVNULL, capture_output=True, timeout=120, check=False,
+                              env={**os.environ, **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(temporary))})
+        self.assertEqual(list(temporary.iterdir()), [])  # every copy is gone, with all that was written there
+        self.assertEqual({path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}, before)  # and the project is as it was
+        captured = self.tmp / "captured.txt"
+        captured.write_bytes(done.stdout + done.stderr)
+        self.said = done.stdout + done.stderr
+        self.printed = self.said.decode("utf-8", errors="replace").split("\n")[1:-1]
+        return provider.interpret(check, {"exit_status": done.returncode, "captured_output": {"path": str(captured)}})["final"]
+
+    def defect(self, find: str, replace: str, file: str = CODE) -> dict:
+        self.files[DEFECTS] = json.dumps([{"name": "other", "file": file, "find": "nowhere", "replace": ""}, {"name": "it", "file": file, "find": find, "replace": replace}])
+        return self.came(f"{CHECK}::defect:it")
+
+    def outcome(self, final: dict) -> tuple[str, str]:
+        return final["verdict"], final["summary"]["outcome"]
+
+
+class Replays(Running):
+    """What comes of a replay, from the start of the runner to the verdict."""
+
+    def test_code_that_follows_its_model_passes(self):
+        final = self.came()
+        self.assertEqual(final, {"verdict": "passed", "strength": {"class": "trace-replay", "rank": "bounded"}, "summary": {"outcome": "same"},
+                                 "reach": {"finished": True, "stated": {"ways": 4, "steps": 16, "model_steps": 4, "model_steps_replayed": 4, "ways_cut_off": 4}}})
+        self.assertEqual(self.printed, ["the clean copy: no difference (ways: 4, steps: 16)"])
+
+    def test_code_that_does_not_fails_and_the_run_says_where(self):
+        self.files[CODE] = FIXTURE["jammed.js"]
+        final = self.came()
+        self.assertEqual(self.outcome(final), ("failed", "different"))
+        self.assertEqual(final["summary"]["found"], {"after": 2, "way": ["Lock", "Unlock"] * 2, "variables": [{"variable": "locked", "model": "FALSE", "code": "TRUE"}], "differs_after": [2, 4]})
+        self.assertEqual(self.printed, ["the clean copy: after step 2 of 4, Unlock, the model says locked = FALSE and the code shows TRUE. The way: Lock, Unlock, Lock, Unlock"])
+
+    def test_a_difference_at_the_start_is_one(self):
+        self.files[CODE] = once(DOOR[CODE], "this.open = false;\n    this.locked = false;", "this.open = true;\n    this.locked = false;")
+        self.assertEqual(self.outcome(self.came()), ("failed", "different"))
+        self.assertIn("at the start, the model says open = FALSE and the code shows TRUE.", self.printed[0])
+
+    def test_the_shortest_way_to_a_difference_is_told(self):
+        # The third way shows it after one step, the first one after two.
+        self.files[CODE] = once(once(DOOR[CODE], "this.locked = !this.locked", "this.locked = true"), "if (!this.locked) this.open = true;", "")
+        self.assertEqual((self.came()["summary"]["found"]["after"], self.printed[0][:36]), (1, "the clean copy: after step 1 of 4, O"))
+
+    def test_a_variable_that_is_not_compared_may_differ(self):
+        self.files[CODE] = FIXTURE["jammed.js"]
+        self.files[MAPPING] = once(DOOR[MAPPING], ", locked: door.locked", "")
+        self.edit(CHECK, compared=["open"], not_compared={"locked": "the lock can't be seen from outside"})
+        self.assertEqual(self.outcome(self.came()), ("failed", "different"))  # the jammed lock keeps the door shut, and that can be seen
+        self.edit(CHECK, compared=["open"], length=2)
+        self.assertEqual(self.outcome(self.came()), ("passed", "same"))
+
+    def test_chosen_ways_are_a_sample(self):
+        self.edit(CHECK, drop="length", schedules=[["Open", "Close"], ["Lock"]])
+        final = self.came()
+        self.assertEqual((final["verdict"], final["strength"]["rank"], final["reach"]["stated"]),
+                         ("passed", "sampled", {"ways": 2, "steps": 3, "model_steps": 4, "model_steps_replayed": 3, "ways_cut_off": 0}))
+
+    def test_a_planted_defect_is_noticed_or_survives(self):
+        self.assertEqual(self.outcome(self.defect("this.locked = !this.locked", "this.locked = true")), ("passed", "different"))
+        self.assertEqual([line.split(",")[0] for line in self.printed], ["the clean copy: no difference (ways: 4", "the planted copy: after step 2 of 4"])
+        self.assertEqual(self.outcome(self.defect("if (!this.locked) this.open = true;", "this.open = true;")), ("failed", "same"))
+
+    def test_a_planted_defect_that_shows_nothing(self):
+        for find, replace, outcome in (("no such text", "x", "stale-defect"), ("this.", "that.", "stale-defect"), ("this.locked = !this.locked", "throw new Error('gone')", "replay-stopped"),
+                                       ("class Door {", "class Door { {", "mapping-does-not-load"), ("this.locked = !this.locked", "process.exit(0)", "replay-cut-short")):
+            with self.subTest(replace=replace):
+                self.assertEqual(self.outcome(self.defect(find, replace)), ("error", outcome))
+        self.files[CODE] = FIXTURE["jammed.js"]
+        self.assertEqual(self.outcome(self.defect("this.open = false;\n  }\n\n  turnKey", "this.open = true;\n  }\n\n  turnKey")), ("error", "clean-copy-differs"))
+
+    def test_a_replacement_is_taken_literally(self):
+        self.assertEqual(self.outcome(self.defect("this.locked = !this.locked", "this.locked = '$&' === ''")), ("passed", "different"))
+
+    def test_the_copy_with_the_defect_sees_nothing_that_the_clean_one_left(self):
+        self.files[CODE] = "const fs = require('fs'), left = require('os').tmpdir() + '/left';\nif (fs.existsSync('left') || fs.existsSync(left)) throw new Error('not alone');\n" \
+                           "fs.writeFileSync('left', ''); fs.writeFileSync(left, '');\n" + once(DOOR[CODE], "'use strict';", "")
+        self.assertEqual(self.outcome(self.defect("this.locked = !this.locked", "this.locked = true")), ("passed", "different"))
+
+    def test_a_replay_that_stops_has_no_verdict(self):
+        self.files[CODE] = once(DOOR[CODE], "this.open = false;\n  }\n\n  turnKey", "throw new Error('stuck');\n  }\n\n  turnKey")
+        final = self.came()
+        self.assertEqual((self.outcome(final), final["reason"], final["summary"]["found"]["step"], final["summary"]["found"]["way"]), (("error", "replay-stopped"), "replay-stopped", 4, ["Lock", "Unlock", "Open", "Close"]))
+        self.assertIn("the clean copy: replay-stopped, step 4, threw Error: stuck", self.printed[0])
+        for what, put in {"it ends the program": "process.exit(0);", "it ends the program with an error": "process.exit(3);", "it never comes back": "return new Promise(() => {});"}.items():
+            with self.subTest(what=what):
+                self.files = {**DOOR, CODE: once(DOOR[CODE], "    if (!this.open) this.locked = !this.locked;", "    " + put)}
+                self.assertEqual(self.outcome(self.came()), ("error", "replay-cut-short"))
+
+    def test_a_mapping_that_does_not_fit_the_model(self):
+        for what, find, put, outcome in (
+                ("it does not load", "exports.start", "exports..start", "mapping-does-not-load"), ("its code is not there", "'./door.js'", "'./gate.js'", "mapping-does-not-load"),
+                ("it has no actions", "exports.actions", "exports.others", "mapping-does-not-load"), ("an action is missing", "  Lock: (door) => door.turnKey(),\n", "", "action-not-mapped"),
+                ("an action too many", "  Lock:", "  Kick: () => {},\n  Lock:", "action-not-in-the-model"), ("a variable is missing", "open: door.open, ", "", "mapping-shows-other-variables"),
+                ("a variable too many", "open: door.open, ", "open: door.open, ajar: false, ", "mapping-shows-other-variables"), ("no value of a model", "open: door.open, ", "open: undefined, ", "replay-stopped"),
+                ("half a number", "open: door.open, ", "open: 0.5, ", "replay-stopped"), ("a function", "open: door.open, ", "open: () => door.open, ", "replay-stopped")):
+            with self.subTest(what=what):
+                self.files[MAPPING] = once(DOOR[MAPPING], find, put)
+                self.assertEqual(self.outcome(self.came()), ("error", outcome))
+
+    def test_each_way_starts_anew_and_is_ended(self):
+        self.files[MAPPING] = once(DOOR[MAPPING], "exports.start = () => new Door();", "exports.start = () => { console.log('start'); return new Door(); };\nexports.stop = () => console.log('stop');")
+        self.assertEqual((self.came()["verdict"], self.printed[1:]), ("passed", ["start", "stop"] * 4))
+        self.files[CODE] = once(DOOR[CODE], "constructor() {\n", "constructor() {\n    if (Door.only) return Door.only;\n    Door.only = this;\n")
+        self.edit(CHECK, length=1)  # the second way finds the door as the first one left it
+        self.assertEqual(self.outcome(self.came()), ("failed", "different"))
+        self.assertIn("at the start, the model says locked = FALSE and the code shows TRUE. The way: Open", self.printed[0])
+
+    def test_a_mapping_may_be_a_module_and_wait(self):
+        self.files["door.mapping.mjs"] = re.sub(r"exports\.(\w+) =", r"export const \1 =", once(once(self.files.pop(MAPPING), "'use strict';\n", ""), "const { Door } = require('./door.js');", "import door from './door.js';"))
+        self.files["door.mapping.mjs"] = self.files["door.mapping.mjs"].replace("() => new Door()", "async () => new door.Door()").replace("(door) =>", "async (door) =>")
+        self.edit(CHECK, mapping="door.mapping.mjs")
+        self.assertEqual(self.came()["verdict"], "passed")
+        self.files[CODE] = FIXTURE["jammed.js"]
+        self.assertEqual(self.came()["verdict"], "failed")
+
+    def test_what_the_code_prints_stands_behind_the_runners_words_and_is_no_verdict(self):
+        self.files[CODE] = "console.log(" + json.dumps(Verdicts().line("same")) + ");\nconsole.error('x'.repeat(2 * 1024 * 1024));\n" + FIXTURE["jammed.js"]
+        self.assertEqual(self.outcome(self.came()), ("failed", "different"))
+        self.assertTrue(self.printed[1].startswith(provider.SPEAKS))
+        self.assertLess(len(self.said), provider.TEXT_BYTES + 4096)
+
+    def test_a_run_that_prints_too_much_is_cut_short(self):
+        self.files[CODE] = f"require('fs').writeSync(1, 'x'.repeat({provider.OUTPUT_BYTES + 1}));\n" + DOOR[CODE]
+        self.assertEqual(self.outcome(self.came()), ("error", "replay-cut-short"))
+
+    def test_code_that_takes_another_step_of_the_model_was_not_followed(self):
+        # A coin that falls on either side: one action, two next states. The code always shows the same side.
+        states, steps = [["none"], ["heads"], ["tails"]], [[0, "Toss", 1], [0, "Toss", 2]]
+        self.edit(LIST, variables=["side"], states=states, next=steps)
+        self.edit(CHECK, compared=["side"])
+        self.files[MAPPING] = "exports.start = () => ({ side: 'none' });\nexports.actions = { Toss: (coin) => { coin.side = 'heads'; } };\nexports.seen = (coin) => coin;\n"
+        self.assertEqual(self.outcome(self.came()), ("error", "another-step-of-the-model"))
+        self.assertIn("the code shows \"heads\", which is what the model says after another step of this name. The way: Toss", self.printed[0])
+        self.files[MAPPING] = self.files[MAPPING].replace("(coin) => { coin.side = 'heads'; }", "(coin, before, after) => { coin.side = after.side; }")  # it steers the code to the step of this way
+        self.assertEqual(self.outcome(self.came()), ("passed", "same"))
+        self.files[MAPPING] = self.files[MAPPING].replace("after.side", "'edge'")
+        self.assertEqual(self.outcome(self.came()), ("failed", "different"))
+
+    def test_as_many_ways_are_replayed_as_were_counted_before(self):
+        values = {"formal/Values.tla": VALUES, LIST: json.dumps(steps_from_tlc.steps_of(VALUES_DUMP, VALUES_LOG) | {"made_from": [{"path": "formal/Values.tla", "identity": identity(VALUES)}]})}
+        coin = {LIST: json.dumps(json.loads(DOOR[LIST]) | {"variables": ["n"], "first": [0, 1], "states": [[n] for n in range(4)], "next": [[0, "On", 1], [0, "On", 2], [1, "On", 3], [2, "On", 3], [2, "Off", 0]]})}
+        # For each: how many ways there are, and how many of them could go on.
+        for files, choices in (({}, [({"length": 1}, 2, 2), ({"length": 2}, 2, 2), ({"length": 5}, 8, 8)]), (values, [({"length": 1}, 2, 2), ({"length": 2}, 2, 0), ({"length": 9}, 2, 0)]),
+                               (coin, [({"length": 1}, 3, 2), ({"length": 4}, 6, 1), ({"schedules": [["On"], ["On", "On"], ["On", "Off", "On"]]}, 7, 0)])):
+            for choice, ways, cut in choices:
+                with self.subTest(files=sorted(files), choice=choice):
+                    self.files = DOOR | files
+                    model = json.loads(self.files[LIST])
+                    self.edit(CHECK, drop="length" if "schedules" in choice else None, compared=model["variables"], **choice)
+                    names = sorted({step[1] for step in model["next"]})
+                    self.files[MAPPING] = f"const take = (run, before, after) => {{ run.now = after; }};\nmodule.exports = {{ start: (now) => ({{ now }}), actions: {{ {', '.join(name + ': take' for name in names)} }}, seen: (run) => run.now }};\n"
+                    final = self.came()
+                    self.assertEqual((final["verdict"], provider.ways_through(model, json.loads(self.files[CHECK]))), ("passed", ways))
+                    self.assertEqual((final["reach"]["stated"]["ways"], final["reach"]["stated"]["ways_cut_off"]), (ways, cut))
+
+
+class Values(Running):
+    """Each kind of value on its way to the mapping and back, on a model with one variable for each kind."""
+
+    SEEN = "exports.seen = (run) => run.now;"
+
+    def setUp(self):
+        super().setUp()
+        model = steps_from_tlc.steps_of(VALUES_DUMP, VALUES_LOG)
+        self.files = {"formal/Values.tla": VALUES, CODE: "", LIST: json.dumps({"made_from": [{"path": "formal/Values.tla", "identity": identity(VALUES)}], **model}),
+                      CHECK: json.dumps({"steps": LIST, "mapping": MAPPING, "compared": model["variables"], "not_compared": {}, "length": 9}),
+                      MAPPING: "const assert = require('assert');\nexports.start = (now) => ({ now });\n"
+                               "exports.actions = { Turn: (run, before, after) => { assert.deepStrictEqual(run.now, before); run.now = after; } };\n" + self.SEEN + "\n"}
+        self.mapping = self.files[MAPPING]
+
+    def shown(self, name: str, value: str) -> tuple[str, str]:
+        """What comes of a mapping that shows `value`, made from `now`, for the variable `name`."""
+        self.files[MAPPING] = once(self.mapping, self.SEEN, f"exports.seen = ({{ now }}) => ({{ ...now, {name}: {value} }});")
+        return self.outcome(self.came())
+
+    def test_the_mapping_gets_a_value_in_the_form_that_javascript_has_for_it(self):
+        self.files[MAPPING] = once(self.mapping, "exports.start = (now) => ({ now });", """exports.start = (now) => {
+  assert.deepStrictEqual(now, { list: [], long: new Set(), members: new Set(), number: -1, record: { name: 'say "x"', on: false },
+    table: new Map([[Symbol.for('a'), 0], [Symbol.for('b'), 0]]), who: now.who });
+  assert(now.who === Symbol.for('a') || now.who === Symbol.for('b'));
+  return { now };
+};""")
+        final = self.came()
+        self.assertEqual((final["verdict"], final["reach"]["stated"]), ("passed", {"ways": 2, "steps": 4, "model_steps": 4, "model_steps_replayed": 4, "ways_cut_off": 0}))
+
+    def test_another_value_of_any_kind_is_a_difference(self):
+        for name, value in {"number": "now.number + 1", "members": "new Set([...now.members, 7])", "list": "now.list.slice().reverse()", "record": "({ ...now.record, on: !now.record.on })",
+                            "table": "new Map([...now.table].map(([key, n]) => [key, n + 1]))", "who": "Symbol.for('c')", "long": "new Set([...now.long].slice(1))"}.items():
+            with self.subTest(name=name):
+                self.assertEqual(self.shown(name, value), ("failed", "different"))
+                self.assertIn(f"the model says {name} = ", self.printed[0])
+        for name, value in {"who": "now.who.description", "number": "String(now.number)", "members": "[...now.members]"}.items():  # alike when they are printed, and of another kind
+            with self.subTest(name=name, value=value):
+                self.assertEqual(self.shown(name, value), ("failed", "different"))
+
+    def test_the_same_value_in_another_form_is_none(self):
+        # In TLA+ a sequence is a function from 1 on, a record is a function on texts, and a set holds each member once, in no order.
+        for name, value in {"list": "new Map(now.list.map((one, at) => [at + 1, one]))", "record": "new Map(Object.entries(now.record).reverse())", "members": "new Set([...now.members].reverse())",
+                            "table": "new Map([...now.table].reverse())", "long": "new Set([...now.long, ...[...now.long].map((one) => ({ ...one }))])"}.items():
+            with self.subTest(name=name):
+                self.assertEqual(self.shown(name, value), ("passed", "same"))
+
+    def test_the_run_writes_values_as_the_model_does(self):
+        for name, value, words in (("table", "new Map([[Symbol.for('a'), 2]])", "table = (a :> 0, b :> 0) and the code shows (a :> 2)"), ("record", "({ on: true })", 'record = [name |-> "say \\"x\\"", on |-> FALSE] and the code shows [on |-> TRUE]'),
+                                   ("list", "[[Symbol.for('b')]]", "list = <<>> and the code shows <<<<b>>>>"), ("members", "new Set([1, 'x'])", 'members = {} and the code shows {1, "x"}')):
+            with self.subTest(name=name):
+                self.shown(name, value)
+                self.assertIn("the clean copy: at the start, the model says " + words, self.printed[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

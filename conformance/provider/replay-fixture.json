@@ -1,0 +1,87 @@
+{
+  "about": "The fixture of the shipped replay provider, dodona.replay, for part 3 of the provider kit (decisions 0072 and 0105): `fixture` is its fixture.json and `files` the files beside it. .github/site/judge_provider_answers.py writes them out and judges the provider with them. A door with a lock follows its model on every way of up to four steps. A second door, whose key never turns back, doesn't. Of two defects planted in the first one is noticed, and one survives: a locked door that opens differs only where somebody pushes a locked door, and the model has no such step. The model checker gave the list of steps. For each of the three lists of a replay one change makes it fail. This project wrote both the provider and the fixture, so a pass is its author's claim.",
+  "fixture": {
+    "format": "0.1",
+    "project": "project",
+    "binding": "replays",
+    "files": [
+      "door.js",
+      "door.mapping.js",
+      "door.replay.defects.json",
+      "door.replay.json",
+      "formal/Door.cfg",
+      "formal/Door.steps.json",
+      "formal/Door.tla",
+      "jammed.js",
+      "jammed.mapping.js",
+      "jammed.replay.json"
+    ],
+    "tools": [
+      "node"
+    ],
+    "obligations": [
+      {
+        "name": "door.replay.json",
+        "verdict": "passed"
+      },
+      {
+        "name": "door.replay.json::defect:a locked door opens",
+        "verdict": "failed",
+        "defect_of": "door.replay.json"
+      },
+      {
+        "name": "door.replay.json::defect:the key never turns back",
+        "verdict": "passed",
+        "defect_of": "door.replay.json"
+      },
+      {
+        "name": "jammed.replay.json",
+        "verdict": "failed"
+      }
+    ],
+    "change": {
+      "input": "jammed.js",
+      "becomes": "changed/jammed.js",
+      "obligation": "jammed.replay.json",
+      "verdict": "passed"
+    },
+    "unanswered": {
+      "input": "door.js",
+      "becomes": "changed/gone.js",
+      "obligation": "door.replay.json",
+      "verdict": "error"
+    },
+    "conformance": {
+      "obligation": "door.replay.json",
+      "specified_by": {
+        "input": "formal/Door.steps.json",
+        "becomes": "changed/Door.steps.json"
+      },
+      "mapping": {
+        "input": "door.mapping.js",
+        "becomes": "changed/door.mapping.js"
+      },
+      "targets": {
+        "input": "door.js",
+        "becomes": "changed/door.js"
+      }
+    }
+  },
+  "files": {
+    "changed/Door.steps.json": "{\n \"made_from\": [\n  {\"path\": \"formal/Door.cfg\", \"identity\": \"sha256:14fbccfb7d515958752b05110acac2e0ebd088eab639c58fc2ec90588aea4e20\"},\n  {\"path\": \"formal/Door.tla\", \"identity\": \"sha256:afce32fca9b36165627bca8b6a0bdeb6b96d412d164c10babcae6cef7baf2cee\"}\n ],\n \"variables\": [\"locked\", \"open\"],\n \"first\": [0],\n \"states\": [\n  [false, false],\n  [true, true],\n  [false, true]\n ],\n \"next\": [\n  [0, \"Lock\", 1],\n  [0, \"Open\", 2],\n  [1, \"Unlock\", 0],\n  [2, \"Close\", 0]\n ]\n}\n",
+    "changed/door.js": "'use strict';\n// A door with a lock. Its key turns only while the door is closed.\nclass Door {\n  constructor() {\n    this.open = false;\n    this.locked = false;\n  }\n\n  push() {\n    this.open = this.locked;\n  }\n\n  pull() {\n    this.open = false;\n  }\n\n  turnKey() {\n    if (!this.open) this.locked = !this.locked;\n  }\n}\n\nmodule.exports = { Door };\n",
+    "changed/door.mapping.js": "'use strict';\n// Which call of the door each action of formal/Door.tla is, and what the door shows of the model's variables.\nconst { Door } = require('./door.js');\n\nexports.start = () => new Door();\nexports.actions = {\n  Open: (door) => door.push(),\n  Close: (door) => door.pull(),\n  Lock: (door) => door.turnKey(),\n  Unlock: (door) => door.turnKey(),\n};\nexports.seen = (door) => ({ open: door.open, locked: !door.locked });\n",
+    "changed/gone.js": "'use strict';\n// A door with a lock. Its key turns only while the door is closed.\nclass Door {\n  constructor() {\n    this.open = false;\n    this.locked = false;\n  }\n\n  push() {\n    if (!this.locked) this.open = true;\n  }\n\n  pull() {\n    this.open = false;\n  }\n\n  turnKey() {\n    process.exit(0);\n  }\n}\n\nmodule.exports = { Door };\n",
+    "changed/jammed.js": "'use strict';\n// A door with a lock. Its key turns only while the door is closed.\nclass Door {\n  constructor() {\n    this.open = false;\n    this.locked = false;\n  }\n\n  push() {\n    if (!this.locked) this.open = true;\n  }\n\n  pull() {\n    this.open = false;\n  }\n\n  turnKey() {\n    if (!this.open) this.locked = !this.locked;\n  }\n}\n\nmodule.exports = { Door };\n",
+    "project/door.js": "'use strict';\n// A door with a lock. Its key turns only while the door is closed.\nclass Door {\n  constructor() {\n    this.open = false;\n    this.locked = false;\n  }\n\n  push() {\n    if (!this.locked) this.open = true;\n  }\n\n  pull() {\n    this.open = false;\n  }\n\n  turnKey() {\n    if (!this.open) this.locked = !this.locked;\n  }\n}\n\nmodule.exports = { Door };\n",
+    "project/door.mapping.js": "'use strict';\n// Which call of the door each action of formal/Door.tla is, and what the door shows of the model's variables.\nconst { Door } = require('./door.js');\n\nexports.start = () => new Door();\nexports.actions = {\n  Open: (door) => door.push(),\n  Close: (door) => door.pull(),\n  Lock: (door) => door.turnKey(),\n  Unlock: (door) => door.turnKey(),\n};\nexports.seen = (door) => ({ open: door.open, locked: door.locked });\n",
+    "project/door.replay.defects.json": "[\n {\n  \"name\": \"the key never turns back\",\n  \"file\": \"door.js\",\n  \"find\": \"this.locked = !this.locked\",\n  \"replace\": \"this.locked = true\"\n },\n {\n  \"name\": \"a locked door opens\",\n  \"file\": \"door.js\",\n  \"find\": \"if (!this.locked) this.open = true;\",\n  \"replace\": \"this.open = true;\"\n }\n]\n",
+    "project/door.replay.json": "{\n \"steps\": \"formal/Door.steps.json\",\n \"mapping\": \"door.mapping.js\",\n \"compared\": [\n  \"locked\",\n  \"open\"\n ],\n \"not_compared\": {},\n \"length\": 4\n}\n",
+    "project/formal/Door.cfg": "SPECIFICATION Spec\nINVARIANT NeverLockedOpen\n",
+    "project/formal/Door.steps.json": "{\n \"made_from\": [\n  {\"path\": \"formal/Door.cfg\", \"identity\": \"sha256:14fbccfb7d515958752b05110acac2e0ebd088eab639c58fc2ec90588aea4e20\"},\n  {\"path\": \"formal/Door.tla\", \"identity\": \"sha256:afce32fca9b36165627bca8b6a0bdeb6b96d412d164c10babcae6cef7baf2cee\"}\n ],\n \"variables\": [\"locked\", \"open\"],\n \"first\": [0],\n \"states\": [\n  [false, false],\n  [true, false],\n  [false, true]\n ],\n \"next\": [\n  [0, \"Lock\", 1],\n  [0, \"Open\", 2],\n  [1, \"Unlock\", 0],\n  [2, \"Close\", 0]\n ]\n}\n",
+    "project/formal/Door.tla": "---------------------------- MODULE Door ----------------------------\n(* A door with a lock. It can be locked only while it is closed, and opened only while it is not locked. *)\nVARIABLES open, locked\n\nInit == open = FALSE /\\ locked = FALSE\n\nOpen   == ~open /\\ ~locked /\\ open' = TRUE /\\ UNCHANGED locked\nClose  == open /\\ open' = FALSE /\\ UNCHANGED locked\nLock   == ~open /\\ ~locked /\\ locked' = TRUE /\\ UNCHANGED open\nUnlock == locked /\\ locked' = FALSE /\\ UNCHANGED open\n\nNext == Open \\/ Close \\/ Lock \\/ Unlock\n\nSpec == Init /\\ [][Next]_<<open, locked>>\n\nNeverLockedOpen == ~(open /\\ locked)\n=====================================================================\n",
+    "project/jammed.js": "'use strict';\n// A door with a lock. Its key turns only while the door is closed.\nclass Door {\n  constructor() {\n    this.open = false;\n    this.locked = false;\n  }\n\n  push() {\n    if (!this.locked) this.open = true;\n  }\n\n  pull() {\n    this.open = false;\n  }\n\n  turnKey() {\n    if (!this.open) this.locked = true;\n  }\n}\n\nmodule.exports = { Door };\n",
+    "project/jammed.mapping.js": "'use strict';\n// Which call of the door each action of formal/Door.tla is, and what the door shows of the model's variables.\nconst { Door } = require('./jammed.js');\n\nexports.start = () => new Door();\nexports.actions = {\n  Open: (door) => door.push(),\n  Close: (door) => door.pull(),\n  Lock: (door) => door.turnKey(),\n  Unlock: (door) => door.turnKey(),\n};\nexports.seen = (door) => ({ open: door.open, locked: door.locked });\n",
+    "project/jammed.replay.json": "{\n \"steps\": \"formal/Door.steps.json\",\n \"mapping\": \"jammed.mapping.js\",\n \"compared\": [\n  \"locked\",\n  \"open\"\n ],\n \"not_compared\": {},\n \"length\": 4\n}\n"
+  }
+}

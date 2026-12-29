@@ -1,10 +1,10 @@
 """Write a model's steps, as TLC dumped them, into the list that the replay provider reads.
 
-    python steps_from_tlc.py --dump steps.dot --log tlc.txt --model Checkout.tla --config design.cfg > design.steps.json
+    python steps_from_tlc.py --root . --dump steps.dot --log tlc.txt --model Checkout.tla --config design.cfg > design.steps.json
 
 TLC writes the dump with `-dump dot,actionlabels steps.dot`, and its log is what it printed in the same run. The list is made only from
 a complete run without an error, whose count of distinct states is that of the dump. SYMMETRY and VIEW are refused: with them TLC leaves
-states out, and a way through the dump needn't be one that the model can go.
+states out, and a way through the dump needn't be one that the model can go. With a CONSTRAINT the ways end where TLC stopped looking.
 
 The states are numbered in the order in which they are met from the first ones, step by step in the order of the texts. So the same
 model gives the same list on every machine.
@@ -22,7 +22,7 @@ STATE = re.compile(r'(-?[0-9]+) \[label="((?:[^"\\]|\\.)*)"(,style = filled)?\];
 STEP = re.compile(r'(-?[0-9]+) -> (-?[0-9]+) \[label="((?:[^"\\]|\\.)*)".*\];?')
 COMPLETE = "Model checking completed. No error has been found."
 DISTINCT = re.compile(r"([0-9]+) distinct states found, 0 states left on queue\.")
-TOKEN = re.compile(r'\s*(<<|>>|\|->|:>|@@|\.\.|[{}\[\](),]|-?[0-9]+|"(?:[^"\\]|\\.)*"|[A-Za-z_0-9]+)')
+TOKEN = re.compile(r'\s*(<<|>>|\|->|:>|@@|\.\.|[{}\[\](),]|[0-9]*[A-Za-z_][A-Za-z_0-9]*|-?[0-9]+|"(?:[^"\\]|\\.)*")')
 LEFT_OUT = re.compile(r"^\s*(SYMMETRY|VIEW)\b", re.M)
 
 
@@ -99,7 +99,7 @@ def read(tokens: list[str], at: int):
             if tokens[at:at + 1] != ["@@"]:
                 break
         return {"function": sorted(pairs, key=written)}, expect(tokens, at, ")")
-    if re.fullmatch(r"[A-Za-z_0-9]+", word):
+    if re.fullmatch(r"[A-Za-z_0-9]+", word):  # a number has been taken above
         return {"model_value": word}, at + 1
     raise NotReadable(f"{word!r} starts no value")
 
@@ -129,6 +129,8 @@ def steps_of(dump: str, log: str) -> dict:
     for line in dump.splitlines():
         if m := STEP.fullmatch(line.strip()):
             steps.add((m.group(1), unescaped(m.group(3)), m.group(2)))
+        elif re.match(r"\s*-?[0-9]+ -> ", line):
+            raise NotReadable("a step of the dump doesn't name its action; TLC writes the names with -dump dot,actionlabels")
         elif m := STATE.fullmatch(line.strip()):
             states[m.group(1)] = state_of(m.group(2))
             if m.group(3):

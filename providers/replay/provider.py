@@ -16,13 +16,15 @@ those are replayed, and the result is a sample.
 
 The mapping is a module that exports `start(state)`, which starts the code and gives back whatever stands for that run,
 `actions`, an object with one function `(run, before, after)` for each action of the model, and `seen(run)`, which gives back
-an object with the compared variables as the code shows them now. It may export `stop(run)`, which is called at the end of a way. The states are objects of the model's variables. A set of
-the model is a `Set`, a sequence an array, a record an object, a function a `Map` and a model value `Symbol.for(NAME)`.
+an object with the compared variables as the code shows them now. It may export `stop(run)`, which is called at the end of a way.
+The states are objects of the model's variables. A set of the model is a `Set`, a sequence an array, a record an object, a
+function a `Map` and a model value `Symbol.for(NAME)`.
 
-A replay starts the code anew for each way, does the way's actions one after the other, and compares what the code shows at the
-start and after each action with what the model says there. The code passes if there is no difference, and only if every
-planned way was replayed to its end. What the code does when nobody asks it to, and what it does on ways that the model doesn't
-have, no replay shows.
+A replay calls `start` for each way, does the way's actions one after the other, and compares what the code shows at the start
+and after each action with what the model says there. All ways run in one process, so `start` has to undo what a module keeps for
+itself. The code passes if there is no difference, and only if every planned way was replayed to its end. What the code does when
+nobody asks it to, and what it does on ways that the model doesn't have, no replay shows. Nor does it judge whether the model
+asks for the right thing.
 
 Planted defects: beside `X.replay.json` there may be `X.replay.defects.json`, a JSON array of entries `{name, file, find, replace}`.
 Each is a further obligation that expects `violated`. Its run replays an unchanged copy first, which must agree with the model,
@@ -142,6 +144,21 @@ const stage = (name, defect) => {
   }
   return dir;
 };
+const word = (v) => {
+  if (v === null || typeof v !== 'object') return typeof v === 'boolean' ? String(v).toUpperCase() : JSON.stringify(v);
+  if ('model_value' in v) return v.model_value;
+  if ('set' in v) return '{' + v.set.map(word).join(', ') + '}';
+  if ('sequence' in v) return '<<' + v.sequence.map(word).join(', ') + '>>';
+  if ('record' in v) return '[' + Object.entries(v.record).map(([key, one]) => key + ' |-> ' + word(one)).join(', ') + ']';
+  return '(' + v.function.map(([from, to]) => word(from) + ' :> ' + word(to)).join(', ') + ')';
+};
+const sentence = (one) => {
+  if (one.outcome === 'same') return 'no difference (ways: ' + one.ways + ', steps: ' + one.steps + ')';
+  if (one.variables === undefined) return one.outcome + ['action', 'step', 'threw'].filter((key) => one[key] !== undefined).map((key) => ', ' + key + ' ' + one[key]).join('');
+  return (one.after === 0 ? 'at the start' : 'after step ' + one.after + ' of ' + one.way.length + ', ' + one.way[one.after - 1]) +
+    one.variables.map((it) => ', the model says ' + it.variable + ' = ' + it.model + ' and the code shows ' + it.code).join('') +
+    (one.outcome === 'different' ? '' : ', which is what the model says after another step of this name') + '. The way: ' + one.way.join(', ');
+};
 const printed = [];
 const replay = (name, defect) => {
   const dir = stage(name, defect);
@@ -162,7 +179,7 @@ const judge = (lines) => {
   const {actions} = lines[0], unknown = actions.find((name) => !names.has(name)), missing = Array.from(names).find((name) => !actions.includes(name));
   if (missing !== undefined) return {outcome: 'action-not-mapped', action: missing};
   if (unknown !== undefined) return {outcome: 'action-not-in-the-model', action: unknown};
-  if (threw) return {outcome: 'replay-stopped', threw: threw.threw, way: ways[threw.way].steps.slice(0, threw.step).map((n) => model.next[n][1])};
+  if (threw) return {outcome: 'replay-stopped', threw: threw.threw, step: threw.step, way: ways[threw.way].steps.map((n) => model.next[n][1])};
   const shown = lines.filter((line) => line.seen !== undefined).map((line) => line.seen);
   if (shown.length !== ways.length || lines[lines.length - 1].ended !== true || shown.some((seen, n) => seen.length !== ways[n].steps.length + 1)) return {outcome: 'replay-cut-short', ways: shown.length};
   const places = told.compared.map((name) => [name, model.variables.indexOf(name)]);
@@ -177,7 +194,7 @@ const judge = (lines) => {
   if (first === null) return Object.assign({outcome: 'same'}, counts);
   const {n, at, states, seen} = first, actionsOf = ways[n].steps.map((step) => model.next[step][1]);
   const other = at > 0 && following(states[at - 1]).some((step) => model.next[step][1] === actionsOf[at - 1] && differs(seen[at], model.next[step][2]).length === 0);
-  const cutText = (value) => JSON.stringify(value).slice(0, 2000);
+  const cutText = (value) => word(value).slice(0, 2000);
   return Object.assign({outcome: other ? 'another-step-of-the-model' : 'different', after: at, way: actionsOf, variables: differs(seen[at], states[at]).map(([name, place]) =>
     ({variable: name, model: cutText(model.states[states[at]][place]), code: cutText(seen[at].record[name])})),
     differs_after: seen.map((one, k) => k).filter((k) => differs(seen[k], states[k]).length > 0)}, counts);
@@ -189,6 +206,7 @@ try {
   const came = {sampled: told.schedules !== undefined, clean: replay('clean', null)};
   if (place !== 'none' && came.clean.outcome === 'same') came.planted = replay('planted', read(description.slice(0, -5) + '.defects.json')[Number(place)]);
   fs.writeSync(1, '""" + SPEAKS + """' + JSON.stringify(came) + nl);
+  ['clean', 'planted'].filter((name) => came[name]).forEach((name) => fs.writeSync(1, 'the ' + name + ' copy: ' + sentence(came[name]) + nl));
   printed.forEach((text) => { if (text) fs.writeSync(2, text.subarray(0, """ + str(TEXT_BYTES) + """)); });
   status = 0;
 } finally {
@@ -263,7 +281,7 @@ def texts(value) -> bool:
 
 def description_in(path: str, files: list[str]) -> dict:
     told = strict_json(path, "replay-malformed")
-    if not isinstance(told, dict) or not FIELDS < set(told) or len(set(told) - FIELDS) != 1 or not set(told) - FIELDS < EITHER:
+    if not isinstance(told, dict) or not FIELDS < set(told) or not set(told) - FIELDS < EITHER:  # one of the two, and nothing else
         raise Unusable("replay-malformed", "a replay has the fields steps, mapping, compared, not_compared and one of length and schedules")
     if not isinstance(told["steps"], str) or not isinstance(told["mapping"], str):
         raise Unusable("replay-malformed", "steps and mapping are paths")
@@ -318,6 +336,8 @@ def defects_beside(path: str, code: list[str], files: list[str]) -> tuple[list[t
 def enumerate_obligations(body: dict) -> dict:
     files = by_name(file["path"] for file in body["files"])
     replays, rejected, roles = [], [], {path for path in files if path.endswith(".replay.defects.json")}
+    rejected.extend({"name": path, "code": "defects-without-a-replay", "detail": f"there is no {of} among the binding's files"}
+                    for path in files if path in roles and (of := path.removesuffix(".defects.json") + ".json") not in files)
     for path in files:
         if not DESCRIPTION.fullmatch(path):
             continue
@@ -432,7 +452,7 @@ def interpret(obligation: dict, report: dict) -> dict:
     judged = came.get("planted", {"outcome": "clean-copy-differs" if clean["outcome"] == "different" else clean["outcome"]}) if planted else clean
     verdict = {"same": "failed" if planted else "passed", "different": "passed" if planted else "failed"}.get(judged["outcome"], "error")
     stated = {name: judged[name] for name in ("ways", "steps", "model_steps", "model_steps_replayed", "ways_cut_off") if name in judged}
-    found = {name: judged[name] for name in ("after", "way", "variables", "differs_after", "threw", "action") if name in judged}
+    found = {name: judged[name] for name in ("after", "way", "variables", "differs_after", "threw", "step", "action") if name in judged}
     return {"final": {"verdict": verdict, "summary": {"outcome": judged["outcome"], **({"found": found} if found else {})},
                       **({"reason": judged["outcome"]} if verdict == "error" else
                          {"strength": {"class": CLASS, "rank": "sampled" if came["sampled"] else "bounded"}, "reach": {"finished": True, "stated": stated}})}}
@@ -450,6 +470,7 @@ def main() -> int:
                          {"capability": CAPABILITY, "determinism": "deterministic", "strength": {"class": CLASS, "rank": "bounded"}}],
         "tools": [{"name": "node", "constraint": ">=22"}],
         "trusted_base": ["the list of a model's steps is what the model checker gave for the files that the list names",
+                         "the model asks for what the project's goals ask for",
                          "the mapping calls the code as each action of the model says, and shows what the code holds",
                          "the Node runtime runs the code and the comparison correctly"]}})
     started: dict[str, dict] = {}
