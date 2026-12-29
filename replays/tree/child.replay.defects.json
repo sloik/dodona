@@ -1,0 +1,44 @@
+[
+  {
+    "name": "add_keeps_confirmation",
+    "file": "kernel2/status.js",
+    "find": "children: sortedCopy(intent.children), criteria,",
+    "replace": "children: [], criteria,"
+  },
+  {
+    "name": "last_agreement_only",
+    "file": "kernel2/status.js",
+    "find": ".filter((act) => act.kind === CONFIRM && act.target === baseline",
+    "replace": ".filter((act) => act.kind === CONFIRM && act.target === baseline && acts.findLast(({ kind }) => kind === CONFIRM).target === baseline"
+  },
+  {
+    "name": "delivered_kid_never_passes",
+    "file": "kernel2/status.js",
+    "find": "const passing = states.length > 0 && states",
+    "replace": "const passing = id !== 'kid' && states.length > 0 && states"
+  },
+  {
+    "name": "delivered_ignores_child",
+    "file": "kernel2/status.js",
+    "find": "for (const flag of ['uncovered', 'open', 'unguarded', 'failed', 'overdue']) parent[flag] ||= child[flag];",
+    "replace": ""
+  },
+  {
+    "name": "ignores_floor",
+    "file": "kernel2/status.js",
+    "find": "if (intent.unguarded || intent.gates.hard < minimum) return 'unguarded';",
+    "replace": "if (intent.unguarded) return 'unguarded';"
+  },
+  {
+    "name": "floor_counts_root_only",
+    "file": "kernel2/status.js",
+    "find": "for (const count of ['hard', 'soft', 'deferred', 'deferred_open'])",
+    "replace": "for (const count of ['soft', 'deferred', 'deferred_open'])"
+  },
+  {
+    "name": "floor_applied_to_each_child",
+    "file": "kernel2/status.js",
+    "find": "judged.unguarded ||= judged.gates.hard === 0;",
+    "replace": "judged.unguarded ||= judged.gates.hard < hardGateFloor(state.policy);"
+  }
+]

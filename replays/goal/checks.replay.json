@@ -1,0 +1,21 @@
+{
+  "steps": "replays/goal/checks.steps.json",
+  "mapping": "replays/goal/goal.mapping.js",
+  "compared": [
+    "chk",
+    "report"
+  ],
+  "not_compared": {
+    "agreed": "a ledger holds the identity of each wording that was agreed to, and not its gates",
+    "amendments": "`report` says the same about each exception, and whether it counts now",
+    "gate": "it is the wording itself, which the mapping writes into the project",
+    "kept": "it is how the model of a kernel keeps the agreements, and the code works them out from the ledger each time",
+    "policy": "the mapping hands it to the code, and no step changes it",
+    "since": "it is the order of the ledger's entries, and `report` shows what follows from it, whether an exception waits"
+  },
+  "not_replayed": {
+    "ExceptionIsAskedFor": "agreements and checks are about goals without exceptions, and the other lists replay it",
+    "GateIsEdited": "agreements, uncounted and wordings replay it"
+  },
+  "length": 4
+}

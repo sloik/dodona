@@ -1,0 +1,8 @@
+[
+  {
+    "name": "worker_can_amend",
+    "file": "kernel2/status.js",
+    "find": "act.actor.id !== intent.owner || act.worker.id !== intent.worker) continue;",
+    "replace": "act.worker.id !== intent.worker) continue;"
+  }
+]

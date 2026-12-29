@@ -1,0 +1,17 @@
+{
+  "steps": "replays/tree/child.steps.json",
+  "mapping": "replays/tree/tree.mapping.js",
+  "compared": [
+    "report"
+  ],
+  "not_compared": {
+    "agreed": "a ledger holds the identity of each wording that was agreed to, and not its gates",
+    "chk": "the replays of a goal compare it, and the model still knows the checks of a child that has left the tree",
+    "gate": "it is the wording itself, which the mapping writes into the project",
+    "kcount": "it is a count that the model of a kernel keeps, and `report` has the one that the code makes",
+    "kept": "it is how the model of a kernel keeps the agreements, and the code works them out from the ledger each time",
+    "policy": "the mapping hands it to the code, and no step changes it",
+    "present": "it is part of the wording, which the mapping writes into the project"
+  },
+  "length": 6
+}

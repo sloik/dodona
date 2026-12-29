@@ -1,0 +1,14 @@
+[
+  {
+    "name": "one_exception_at_a_time",
+    "file": "kernel2/status.js",
+    "find": "effects.criteria.set(id, criterion);",
+    "replace": "effects.criteria.clear(); effects.criteria.set(id, criterion);"
+  },
+  {
+    "name": "one_that_does_not_count_ends_the_search",
+    "file": "kernel2/status.js",
+    "find": "act.actor.id !== intent.owner || act.worker.id !== intent.worker) continue;",
+    "replace": "act.actor.id !== intent.owner || act.worker.id !== intent.worker) break;"
+  }
+]

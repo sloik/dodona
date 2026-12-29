@@ -1,0 +1,387 @@
+{
+  "intent": {
+    "edit_keeps_confirmation": {
+      "replay": "replays/goal/agreements.replay.json",
+      "after": "GateIsEdited",
+      "report": [
+        "confirmed"
+      ]
+    },
+    "last_agreement_only": {
+      "replay": "replays/goal/agreements.replay.json",
+      "after": "GateIsEdited",
+      "report": [
+        "confirmed",
+        "delivered",
+        "fulfilled"
+      ]
+    },
+    "draft_delivers": {
+      "replay": "replays/goal/agreements.replay.json",
+      "after": "the start",
+      "report": [
+        "confirmed",
+        "delivered"
+      ],
+      "note": "This code has one word for a goal. A goal that nobody has agreed to and that it calls delivered is no draft to it any more, so `confirmed` is wrong too."
+    },
+    "unguarded_delivers": {
+      "replay": "replays/goal/agreements.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "delivered",
+        "fulfilled"
+      ]
+    },
+    "delivered_ignores_unknown": {
+      "replay": "replays/goal/agreements.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "delivered"
+      ]
+    },
+    "deferred_as_passed": {
+      "replay": "replays/goal/agreements.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "fulfilled"
+      ]
+    },
+    "delivered_hard_pass_never_seen": {
+      "replay": "replays/goal/agreements.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "delivered",
+        "fulfilled"
+      ]
+    },
+    "fulfilled_deferred_pass_never_seen": {
+      "replay": "replays/goal/agreements.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "fulfilled"
+      ]
+    },
+    "worker_keeps_level": {
+      "replay": "replays/goal/grants_apart.replay.json",
+      "after": "ExceptionIsAskedFor",
+      "report": [
+        "exceptions"
+      ]
+    },
+    "below_floor_counts": {
+      "replay": "replays/goal/grants_apart.replay.json",
+      "after": "ExceptionIsAskedFor",
+      "report": [
+        "exceptions",
+        "gates",
+        "hard"
+      ]
+    },
+    "missing_is_apart": {
+      "replay": "replays/goal/grants_apart.replay.json",
+      "after": "ExceptionIsAskedFor",
+      "report": [
+        "exceptions",
+        "gates",
+        "hard"
+      ]
+    },
+    "declared_counts_in_full": {
+      "replay": "replays/goal/grants_apart.replay.json",
+      "after": "ExceptionIsAskedFor",
+      "report": [
+        "exceptions",
+        "gates",
+        "hard"
+      ]
+    },
+    "hide_level": {
+      "replay": "replays/goal/grants_apart.replay.json",
+      "after": "ExceptionIsAskedFor",
+      "report": [
+        "exceptions"
+      ]
+    },
+    "delivered_by_amendment_never_applies": {
+      "replay": "replays/goal/grants_apart.replay.json",
+      "after": "ExceptionIsAskedFor",
+      "report": [
+        "gates",
+        "hard"
+      ]
+    },
+    "worker_can_amend": {
+      "replay": "replays/goal/grants_self.replay.json",
+      "after": "ExceptionIsAskedFor",
+      "report": [
+        "exceptions",
+        "gates",
+        "hard",
+        "waits"
+      ]
+    },
+    "agreeing_again_ends_amendments": {
+      "replay": "replays/goal/wordings.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "exceptions",
+        "gates",
+        "hard",
+        "waits"
+      ]
+    },
+    "other_agreement_ends_amendments": {
+      "replay": "replays/goal/wordings.replay.json",
+      "after": "GateIsEdited",
+      "report": [
+        "exceptions",
+        "gates",
+        "hard",
+        "waits"
+      ]
+    },
+    "amendment_outlives_its_wording": {
+      "replay": "replays/goal/wordings.replay.json",
+      "after": "GateIsEdited",
+      "report": [
+        "exceptions",
+        "gates",
+        "hard",
+        "waits"
+      ]
+    },
+    "edit_ends_agreement": {
+      "not_planted": "An edit that is undone leaves no trace in what a kernel sees: the project says again what it said, and nobody wrote the edit into the ledger. So no mistake in this code can end the agreement or the exception then."
+    },
+    "edit_ends_amendments": {
+      "not_planted": "An edit that is undone leaves no trace in what a kernel sees: the project says again what it said, and nobody wrote the edit into the ledger. So no mistake in this code can end the agreement or the exception then."
+    }
+  },
+  "tree": {
+    "add_keeps_confirmation": {
+      "replay": "replays/tree/child.replay.json",
+      "after": "ChildComesOrGoes",
+      "report": [
+        "confirmed"
+      ]
+    },
+    "remove_keeps_confirmation": {
+      "replay": "replays/tree/child.replay.json",
+      "after": "ChildComesOrGoes",
+      "report": [
+        "confirmed"
+      ],
+      "same_mistake_as": "add_keeps_confirmation"
+    },
+    "last_agreement_only": {
+      "replay": "replays/tree/child.replay.json",
+      "after": "ChildComesOrGoes",
+      "report": [
+        "confirmed"
+      ]
+    },
+    "delivered_kid_never_passes": {
+      "replay": "replays/tree/child.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "delivered"
+      ]
+    },
+    "delivered_floor_two_kid_never_passes": {
+      "replay": "replays/tree/child.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "delivered"
+      ],
+      "same_mistake_as": "delivered_kid_never_passes"
+    },
+    "delivered_ignores_child": {
+      "replay": "replays/tree/child.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "delivered"
+      ]
+    },
+    "ignores_floor": {
+      "replay": "replays/tree/child.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "delivered"
+      ]
+    },
+    "floor_counts_root_only": {
+      "replay": "replays/tree/child.replay.json",
+      "after": "the start",
+      "report": [
+        "hard"
+      ]
+    },
+    "floor_applied_to_each_child": {
+      "replay": "replays/tree/child.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "delivered"
+      ]
+    },
+    "edit_keeps_confirmation": {
+      "replay": "replays/tree/gates.replay.json",
+      "after": "GateIsEdited",
+      "report": [
+        "confirmed",
+        "delivered"
+      ]
+    },
+    "agreed_only_as_a_whole": {
+      "replay": "replays/tree/gates.replay.json",
+      "after": "GateIsEdited",
+      "report": [
+        "confirmed"
+      ]
+    },
+    "unconfirmed_delivered": {
+      "replay": "replays/tree/gates.replay.json",
+      "after": "GateIsEdited",
+      "report": [
+        "delivered"
+      ]
+    },
+    "soft_child_is_delivered": {
+      "replay": "replays/tree/gates.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "delivered"
+      ]
+    },
+    "edit_ends_agreement": {
+      "not_planted": "An edit that is undone leaves no trace in what a kernel sees: the project says again what it said, and nobody wrote the edit into the ledger. So no mistake in this code can end the agreement or the exception then."
+    },
+    "removal_ends_agreement": {
+      "not_planted": "An edit that is undone leaves no trace in what a kernel sees: the project says again what it said, and nobody wrote the edit into the ledger. So no mistake in this code can end the agreement or the exception then."
+    },
+    "count_kept_on_remove": {
+      "not_planted": "This code counts the gates of the goals that are there, each time anew. It keeps no count that an edit or a removal could leave behind."
+    },
+    "count_misses_child_edit": {
+      "not_planted": "This code counts the gates of the goals that are there, each time anew. It keeps no count that an edit or a removal could leave behind."
+    }
+  },
+  "waits": {
+    "waits_for_nobody": {
+      "replay": "replays/goal/wordings.replay.json",
+      "after": "GateIsEdited",
+      "report": [
+        "waits"
+      ]
+    },
+    "an_earlier_agreement_is_enough": {
+      "replay": "replays/goal/wordings.replay.json",
+      "after": "GateIsEdited",
+      "report": [
+        "waits"
+      ]
+    },
+    "waits_for_ever": {
+      "replay": "replays/goal/wordings.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "waits"
+      ]
+    },
+    "an_older_one_must_have_counted": {
+      "replay": "replays/goal/uncounted.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "waits"
+      ]
+    },
+    "below_the_floor_it_waits": {
+      "replay": "replays/goal/uncounted.replay.json",
+      "after": "ExceptionIsAskedFor",
+      "report": [
+        "waits"
+      ]
+    }
+  },
+  "others": {
+    "only_the_first_hard_gate_counts": {
+      "replay": "replays/goal/checks.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "delivered",
+        "fulfilled"
+      ]
+    },
+    "only_the_last_deferred_gate_counts": {
+      "replay": "replays/goal/checks.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "fulfilled"
+      ]
+    },
+    "counts_no_further_than_one": {
+      "replay": "replays/goal/checks.replay.json",
+      "after": "the start",
+      "report": [
+        "hard"
+      ]
+    },
+    "a_deferred_gate_holds_back": {
+      "replay": "replays/goal/checks.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "delivered",
+        "fulfilled"
+      ]
+    },
+    "shown_higher_after_a_later_agreement": {
+      "replay": "replays/goal/grants_apart.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "exceptions"
+      ]
+    },
+    "self_counts_as_helper": {
+      "replay": "replays/goal/grants_helper.replay.json",
+      "after": "ExceptionIsAskedFor",
+      "report": [
+        "exceptions",
+        "gates",
+        "hard"
+      ]
+    },
+    "one_exception_at_a_time": {
+      "replay": "replays/goal/exceptions.replay.json",
+      "after": "ExceptionIsAskedFor",
+      "report": [
+        "delivered",
+        "fulfilled",
+        "gates",
+        "hard"
+      ]
+    },
+    "one_that_does_not_count_ends_the_search": {
+      "replay": "replays/goal/exceptions.replay.json",
+      "after": "ExceptionIsAskedFor",
+      "report": [
+        "exceptions",
+        "gates",
+        "hard"
+      ]
+    },
+    "a_parents_own_gates_are_forgotten": {
+      "replay": "replays/tree/checks.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "delivered"
+      ]
+    },
+    "a_soft_gate_holds_back": {
+      "replay": "replays/tree/checks.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "delivered"
+      ]
+    }
+  }
+}

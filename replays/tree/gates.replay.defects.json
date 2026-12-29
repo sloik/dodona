@@ -1,0 +1,26 @@
+[
+  {
+    "name": "edit_keeps_confirmation",
+    "file": "kernel2/status.js",
+    "find": "put(criteria, name, criterionView(criterion));",
+    "replace": "put(criteria, name, { ...criterionView(criterion), gate: 'any' });"
+  },
+  {
+    "name": "agreed_only_as_a_whole",
+    "file": "kernel2/status.js",
+    "find": "act.target === baseline && (act.actor || {}).id === intent.owner);",
+    "replace": "act.target === baseline && (act.actor || {}).id === intent.owner\n      && intent.children.every((child) => agreed[agreed.indexOf(act) + 1]?.target === baselineOf(state.intents[child], state.obligations)));"
+  },
+  {
+    "name": "unconfirmed_delivered",
+    "file": "kernel2/status.js",
+    "find": "const open = !confirmed || all.some(",
+    "replace": "const open = all.some("
+  },
+  {
+    "name": "soft_child_is_delivered",
+    "file": "kernel2/status.js",
+    "find": "judged.unguarded ||= judged.gates.hard === 0;",
+    "replace": "judged.unguarded ||= judged.gates.hard === 0 && !parents.has(id);"
+  }
+]

@@ -1,0 +1,26 @@
+[
+  {
+    "name": "only_the_first_hard_gate_counts",
+    "file": "kernel2/status.js",
+    "find": "const open = !confirmed || all.some((c) => c.gate === 'hard' && !c.met);",
+    "replace": "const open = !confirmed || all.find((c) => c.gate === 'hard')?.met === false;"
+  },
+  {
+    "name": "only_the_last_deferred_gate_counts",
+    "file": "kernel2/status.js",
+    "find": "deferred_open: all.filter((c) => c.gate === 'deferred' && !c.passing).length,",
+    "replace": "deferred_open: Number(all.findLast((c) => c.gate === 'deferred')?.passing === false),"
+  },
+  {
+    "name": "counts_no_further_than_one",
+    "file": "kernel2/status.js",
+    "find": "hard: all.filter((c) => c.gate === 'hard').length,",
+    "replace": "hard: Number(all.some((c) => c.gate === 'hard')),"
+  },
+  {
+    "name": "a_deferred_gate_holds_back",
+    "file": "kernel2/status.js",
+    "find": "const open = !confirmed || all.some((c) => c.gate === 'hard' && !c.met);",
+    "replace": "const open = !confirmed || all.some((c) => c.gate !== 'soft' && !c.met);"
+  }
+]

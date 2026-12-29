@@ -1,0 +1,50 @@
+[
+  {
+    "name": "edit_keeps_confirmation",
+    "file": "kernel2/status.js",
+    "find": "put(criteria, name, criterionView(criterion));",
+    "replace": "put(criteria, name, { ...criterionView(criterion), gate: 'any' });"
+  },
+  {
+    "name": "last_agreement_only",
+    "file": "kernel2/status.js",
+    "find": ".filter((act) => act.kind === CONFIRM && act.target === baseline",
+    "replace": ".filter((act) => act.kind === CONFIRM && act.target === baseline && acts.findLast(({ kind }) => kind === CONFIRM).target === baseline"
+  },
+  {
+    "name": "draft_delivers",
+    "file": "kernel2/status.js",
+    "find": "const confirmed = confirmation !== undefined;",
+    "replace": "const confirmed = true;"
+  },
+  {
+    "name": "unguarded_delivers",
+    "file": "kernel2/status.js",
+    "find": "if (intent.unguarded || intent.gates.hard < minimum) return 'unguarded';",
+    "replace": ""
+  },
+  {
+    "name": "delivered_ignores_unknown",
+    "file": "kernel2/status.js",
+    "find": "states.every((state) => state === 'passed');",
+    "replace": "states.every((state) => state === 'passed' || (state === 'unknown' && !liveSchedule));"
+  },
+  {
+    "name": "deferred_as_passed",
+    "file": "kernel2/status.js",
+    "find": "deferred_open: all.filter((c) => c.gate === 'deferred' && !c.passing).length,",
+    "replace": "deferred_open: 0,"
+  },
+  {
+    "name": "delivered_hard_pass_never_seen",
+    "file": "kernel2/status.js",
+    "find": "const passing = states.length > 0 && states",
+    "replace": "const passing = criterion.gate !== 'hard' && states"
+  },
+  {
+    "name": "fulfilled_deferred_pass_never_seen",
+    "file": "kernel2/status.js",
+    "find": "if (observation !== null) {",
+    "replace": "if (false) {"
+  }
+]
