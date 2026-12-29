@@ -10189,7 +10189,7 @@ REPLAY_PLANTS = {
             "test_code_that_takes_another_step_of_the_model_was_not_followed", "('failed', 'different') != ('error', 'another-step-of-the-model')"),
         "a way is never ended": ("if (mapping.stop !== undefined) await mapping.stop(run);", "",
             "test_each_way_starts_anew_and_is_ended", "['start', 'start', 'start', 'start']) != ('passed', ['start', 'stop'"),
-        "the copies stay behind": ("dirs.forEach((dir) => fs.rmSync(dir, {recursive: true, force: true}));", "",
+        "the copies stay behind": ("dirs.forEach((dir) => fs.rmSync(dir, {recursive: true, force: true, maxRetries: 10}));", "",
             "test_code_that_follows_its_model_passes", "First list contains 1 additional elements"),
         "a way that ends of itself counts as cut off": ("if (stop && open.length > 0) cut += 1;", "if (stop) cut += 1;",
             "test_as_many_ways_are_replayed_as_were_counted_before", "(2, 2) != (2, 0)"),

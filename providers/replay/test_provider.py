@@ -804,9 +804,9 @@ class Replays(Running):
         much = f"require('fs').writeSync(1, 'x'.repeat({provider.OUTPUT_BYTES + 1}))"
         # It waits after that, so it is ended before it has shown anything. Otherwise the machine's load would decide how far it gets.
         waits = f"{much};\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n"
-        # It shows everything and ends well. Only then a program prints that it left behind.
+        # It shows everything and ends well. Only then a program prints that it left behind. Windows would end that one together with the run if it weren't detached.
         leaves = ("const left = require('child_process').spawn(process.execPath, ['--eval', \"process.stdin.resume().on('end', () => " + much
-                  + ")\"], {stdio: ['pipe', 'inherit', 'inherit']});\nleft.unref();\nleft.stdin.unref();\n")
+                  + ")\"], {detached: true, windowsHide: true, stdio: ['pipe', 'inherit', 'inherit']});\nleft.unref();\nleft.stdin.unref();\n")
         for what, code in (("the run prints", waits), ("a program that it left behind prints", leaves)):
             with self.subTest(what):
                 self.files[CODE] = code + DOOR[CODE]

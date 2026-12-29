@@ -112,8 +112,9 @@ DRIVE = """async (argv) => {
 
 # The runner, passed to `node --eval`. Its arguments: the description, the place of a planted defect in its list or the word `none`,
 # then every file of the binding. It prints one line that starts with SPEAKS and holds what came of each replay, then what the code
-# printed, and exits with 0. It exits with 2 if it can't get that far. Like the host asks of an argument, it is one line of printable
-# ASCII without / \ ~ @ $ % or two dots.
+# printed, and exits with 0. It exits with 2 if it can't get that far. On Windows a folder can't be removed while a program that the
+# code left behind still works in it, so the runner tries again for a few seconds. Like the host asks of an argument, it is one line of
+# printable ASCII without / \ ~ @ $ % or two dots.
 RUNNER = " ".join(("""
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const nl = String.fromCharCode(10), [description, place] = process.argv.slice(1), files = process.argv.slice(3), dirs = [];
@@ -222,7 +223,7 @@ try {
   printed.forEach((text) => { if (text) fs.writeSync(2, text.subarray(0, """ + str(TEXT_BYTES) + """)); });
   status = 0;
 } finally {
-  dirs.forEach((dir) => fs.rmSync(dir, {recursive: true, force: true}));
+  dirs.forEach((dir) => fs.rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
   process.exitCode = status;
 }
 """).split())
