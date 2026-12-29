@@ -8338,9 +8338,9 @@ def gap_node_provider_controls_run() -> None:
 
 def gap_full_qualification_job_limit() -> None:
     """Issue 493: the full job ran out of time with several checks left to run."""
-    def has_hour(job: dict) -> bool:
+    def has_limit(job: dict) -> bool:
         minutes = job.get("timeout-minutes")
-        return isinstance(minutes, int) and minutes == 60
+        return isinstance(minutes, int) and minutes == 90
 
     def states_limit(row: str, minutes: int) -> bool:
         # A second limit here went stale when the Windows jobs changed. They have their own row.
@@ -8352,16 +8352,16 @@ def gap_full_qualification_job_limit() -> None:
     name = gap_full_qualification_job_limit.__name__
     guide = (ROOT / "docs/gap-checks.md").read_text(encoding="utf-8")
     rows = [line for line in guide.splitlines() if re.match(rf"\s*\|\s*`{name}`\s*\|", line)]
-    if not has_hour(full):
-        problems.append("checks.yml: full qualification must set a 60-minute job limit")
+    if not has_limit(full):
+        problems.append("checks.yml: full qualification must set a 90-minute job limit")
     elif len(rows) != 1 or not states_limit(rows[0], full["timeout-minutes"]):
         problems.append(f"docs/gap-checks.md: {name} must give one limit, {full['timeout-minutes']} minutes as in checks.yml")
-    if has_hour({}) or any(has_hour({"timeout-minutes": value}) for value in (30, 61, "60", 60.0)):
+    if has_limit({}) or any(has_limit({"timeout-minutes": value}) for value in (60, 91, "90", 90.0)):
         problems.append("the full qualification check accepted a missing or changed job limit")
-    good = "Each full job has 60 minutes."
+    good = "Each full job has 90 minutes."
     stale = good + " Each Windows component keeps its 30 minutes."
-    wrong = (stale, good + " " + good, "", "1.60 minutes", "-60 minutes")
-    if not states_limit(good, 60) or states_limit(good, 30) or any(states_limit(row, 60) for row in wrong):
+    wrong = (stale, good + " " + good, "", "1.90 minutes", "-90 minutes")
+    if not states_limit(good, 90) or states_limit(good, 30) or any(states_limit(row, 90) for row in wrong):
         problems.append("the full qualification check misread the limit in the guide")
 
 
@@ -8394,7 +8394,7 @@ def windows_qualification_problems(jobs: dict) -> list[str]:
         rows = matrix.get("include", [])
         if (set(matrix) != {"include"} or len(rows) != 1
                 or (rows[0].get("system"), rows[0].get("part")) != ("windows", part)
-                or job.get("steps") != full["steps"] or job.get("timeout-minutes") != 60
+                or job.get("steps") != full["steps"] or job.get("timeout-minutes") != full.get("timeout-minutes")
                 or job.get("runs-on") != "${{ matrix.os }}" or job.get("if") != FULL_ROUTE or job.get("needs") != "scope"
                 or "continue-on-error" in job
                 or job.get("outputs") != {"qualified": "${{ steps.qualification.outputs.qualified }}"}):

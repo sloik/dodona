@@ -685,9 +685,9 @@
   {
    "check": "gap_full_qualification_job_limit",
    "file": ".github/workflows/checks.yml",
-   "find": "    timeout-minutes: 60\n    steps: &platform_steps\n",
-   "replace": "    timeout-minutes: 61\n    steps: &platform_steps\n",
-   "says": "checks.yml: full qualification must set a 60-minute job limit"
+   "find": "    timeout-minutes: 90\n    steps: &platform_steps\n",
+   "replace": "    timeout-minutes: 91\n    steps: &platform_steps\n",
+   "says": "checks.yml: full qualification must set a 90-minute job limit"
   },
   {
    "check": "gap_gate_diagnostics_are_actionable",
