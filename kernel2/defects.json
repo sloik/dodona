@@ -8547,7 +8547,7 @@
       "witness": "run_kit: status/an_exception_changes_the_level_that_a_criterion_is_asked_for",
       "file": "status.js",
       "find": "    item.met = item.passing && !isBelow(level, asked);\n",
-      "replace": "    item.met = item.passing && !isBelow(effects.criteria.has(name) && item.gate !== 'deferred' ? weakestOf(reachedBy.get(name)) : level, asked);\n"
+      "replace": "    item.met = item.passing && !isBelow(effects.criteria.has(name) && item.gate !== 'deferred' ? weakestOf(Object.values(checkLevels[name])) : level, asked);\n"
     },
     {
       "name": "level asked: compared before a match below the floor lowers the level",
@@ -8555,7 +8555,7 @@
       "witness": "run_kit: status/a_match_below_the_policys_floor_keeps_a_criterion_below_its_minimum",
       "file": "status.js",
       "find": "    item.met = item.passing && !isBelow(level, asked);\n",
-      "replace": "    item.met = item.passing && !isBelow(belowMatchFloor(name) && item.gate !== 'deferred' ? weakestOf(reachedBy.get(name)) : level, asked);\n"
+      "replace": "    item.met = item.passing && !isBelow(belowMatchFloor(name) && item.gate !== 'deferred' ? weakestOf(Object.values(checkLevels[name])) : level, asked);\n"
     },
     {
       "name": "level asked: compared before a criterion that nobody looked at code for loses its level",
@@ -8563,7 +8563,7 @@
       "witness": "run_kit: status/a_model_alone_is_below_every_minimum_until_its_owner_has_confirmed_it",
       "file": "status.js",
       "find": "    item.met = item.passing && !isBelow(level, asked);\n",
-      "replace": "    item.met = item.passing && !isBelow(Object.hasOwn(noCodeChecked, name) ? weakestOf(reachedBy.get(name)) : level, asked);\n"
+      "replace": "    item.met = item.passing && !isBelow(Object.hasOwn(noCodeChecked, name) ? weakestOf(Object.values(checkLevels[name])) : level, asked);\n"
     },
     {
       "name": "level asked: a result below it counts for nothing",
@@ -8635,47 +8635,47 @@
       "witness": "run_kit: status/an_exception_changes_the_level_that_a_criterion_is_asked_for",
       "file": "status.js",
       "find": "    put(belowMinimum, name, { level, asked, checks,\n",
-      "replace": "    put(belowMinimum, name, { level: closed ? level : weakestOf(reachedBy.get(name)), asked, checks,\n"
+      "replace": "    put(belowMinimum, name, { level: closed ? level : weakestOf(Object.values(checkLevels[name])), asked, checks,\n"
     },
     {
       "name": "below its minimum: a check that is strong enough is named",
       "model_case": null,
       "witness": "run_kit: status/an_exception_changes_the_level_that_a_criterion_is_asked_for",
       "file": "status.js",
-      "find": "      if (!closed && isBelow(reachedBy.get(name)[i], asked)) put(checks, obligation, reachedBy.get(name)[i]);\n",
-      "replace": "      if (!closed) put(checks, obligation, reachedBy.get(name)[i]);\n"
+      "find": "      if (isBelow(reached, asked)) put(checks, obligation, reached);\n",
+      "replace": "      put(checks, obligation, reached);\n"
     },
     {
       "name": "below its minimum: a check behind a deferred criterion is named",
       "model_case": null,
       "witness": "run_kit: status/a_minimum_for_deferred_criteria_keeps_none_of_them_open",
       "file": "status.js",
-      "find": "      if (!closed && isBelow(reachedBy.get(name)[i], asked)) put(checks, obligation, reachedBy.get(name)[i]);\n",
-      "replace": "      if (isBelow(reachedBy.get(name)[i], asked)) put(checks, obligation, reachedBy.get(name)[i]);\n"
+      "find": "    for (const [obligation, reached] of closed ? [] : Object.entries(checkLevels[name])) {\n",
+      "replace": "    for (const [obligation, reached] of Object.entries(checkLevels[name] ?? Object.fromEntries(criterion.checked_by.map((each) => [each, 'none'])))) {\n"
     },
     {
       "name": "below its minimum: a sampled check is given with the level of its ordinary results",
       "model_case": null,
       "witness": "run_kit: status/a_sample_never_reaches_more_than_sampled",
       "file": "status.js",
-      "find": "      if (!closed && isBelow(reachedBy.get(name)[i], asked)) put(checks, obligation, reachedBy.get(name)[i]);\n",
-      "replace": "      if (!closed && isBelow(reachedBy.get(name)[i], asked)) put(checks, obligation, levels[obligation]);\n"
+      "find": "      if (isBelow(reached, asked)) put(checks, obligation, reached);\n",
+      "replace": "      if (isBelow(reached, asked)) put(checks, obligation, levels[obligation]);\n"
     },
     {
       "name": "below its minimum: only the weakest check is named",
       "model_case": null,
       "witness": "run_kit: status/a_sample_never_reaches_more_than_sampled",
       "file": "status.js",
-      "find": "      if (!closed && isBelow(reachedBy.get(name)[i], asked)) put(checks, obligation, reachedBy.get(name)[i]);\n",
-      "replace": "      if (!closed && isBelow(reachedBy.get(name)[i], asked) && reachedBy.get(name)[i] === weakestOf(reachedBy.get(name))) put(checks, obligation, reachedBy.get(name)[i]);\n"
+      "find": "      if (isBelow(reached, asked)) put(checks, obligation, reached);\n",
+      "replace": "      if (isBelow(reached, asked) && reached === weakestOf(Object.values(checkLevels[name]))) put(checks, obligation, reached);\n"
     },
     {
       "name": "below its minimum: a check named like a word of the language is left out",
       "model_case": null,
       "witness": "run_kit: status/the_scale_decides_which_levels_are_below_the_one_asked_for",
       "file": "status.js",
-      "find": "      if (!closed && isBelow(reachedBy.get(name)[i], asked)) put(checks, obligation, reachedBy.get(name)[i]);\n",
-      "replace": "      if (!closed && isBelow(reachedBy.get(name)[i], asked)) checks[obligation] = reachedBy.get(name)[i];\n"
+      "find": "      if (isBelow(reached, asked)) put(checks, obligation, reached);\n",
+      "replace": "      if (isBelow(reached, asked)) checks[obligation] = reached;\n"
     },
     {
       "name": "below its minimum: an exception isn't named",
@@ -8788,6 +8788,86 @@
       "file": "status.js",
       "find": "      ['no-code-checked', 'none', Object.hasOwn(noCodeChecked, name) && !noCodeChecked[name].declared],\n",
       "replace": "      ['no-code-checked', 'none', Object.hasOwn(noCodeChecked, name)],\n"
+    },
+    {
+      "name": "what its checks reach: the report leaves it out",
+      "model_case": null,
+      "witness": "run_kit: status/each_check_is_given_with_the_level_that_it_reaches",
+      "file": "status.js",
+      "find": "      check_levels: judged.checkLevels,\n",
+      "replace": ""
+    },
+    {
+      "name": "what its checks reach: only the weakest check is given",
+      "model_case": null,
+      "witness": "run_kit: status/each_check_is_given_with_the_level_that_it_reaches",
+      "file": "status.js",
+      "find": "    if (!deferred(criterion)) put(checkLevels, name, Object.fromEntries(criterion.checked_by.map((obligation, i) => [obligation, own[i]])));\n",
+      "replace": "    if (!deferred(criterion)) put(checkLevels, name, Object.fromEntries(criterion.checked_by.map((obligation, i) => [obligation, own[i]]).filter(([, reached]) => reached === weakestOf(own))));\n"
+    },
+    {
+      "name": "what its checks reach: a criterion without a check is left out",
+      "model_case": null,
+      "witness": "run_kit: status/each_check_is_given_with_the_level_that_it_reaches",
+      "file": "status.js",
+      "find": "    if (!deferred(criterion)) put(checkLevels, name, Object.fromEntries(criterion.checked_by.map((obligation, i) => [obligation, own[i]])));\n",
+      "replace": "    if (!deferred(criterion) && own.length > 0) put(checkLevels, name, Object.fromEntries(criterion.checked_by.map((obligation, i) => [obligation, own[i]])));\n"
+    },
+    {
+      "name": "what its checks reach: a criterion named like a word of the language is left out",
+      "model_case": null,
+      "witness": "run_kit: status/each_check_is_given_with_the_level_that_it_reaches",
+      "file": "status.js",
+      "find": "    if (!deferred(criterion)) put(checkLevels, name, Object.fromEntries(criterion.checked_by.map((obligation, i) => [obligation, own[i]])));\n",
+      "replace": "    if (!deferred(criterion)) checkLevels[name] = Object.fromEntries(criterion.checked_by.map((obligation, i) => [obligation, own[i]]));\n"
+    },
+    {
+      "name": "what its checks reach: a check named like a word of the language is left out",
+      "model_case": null,
+      "witness": "run_kit: status/each_check_is_given_with_the_level_that_it_reaches",
+      "file": "status.js",
+      "find": "    if (!deferred(criterion)) put(checkLevels, name, Object.fromEntries(criterion.checked_by.map((obligation, i) => [obligation, own[i]])));\n",
+      "replace": "    if (!deferred(criterion)) put(checkLevels, name, criterion.checked_by.reduce((all, obligation, i) => { all[obligation] = own[i]; return all; }, {}));\n"
+    },
+    {
+      "name": "what its checks reach: one that does not count has the level of its results",
+      "model_case": null,
+      "witness": "run_kit: status/a_check_that_counts_for_nothing_reaches_nothing",
+      "file": "status.js",
+      "find": "    if (!deferred(criterion)) put(checkLevels, name, Object.fromEntries(criterion.checked_by.map((obligation, i) => [obligation, own[i]])));\n",
+      "replace": "    if (!deferred(criterion)) put(checkLevels, name, Object.fromEntries(criterion.checked_by.map((obligation, i) => [obligation, Object.hasOwn(levels, obligation) ? levels[obligation] : 'none'])));\n"
+    },
+    {
+      "name": "what its checks reach: a sampled check has the level of its ordinary results",
+      "model_case": null,
+      "witness": "run_kit: status/a_sampled_check_reaches_what_its_samples_show",
+      "file": "status.js",
+      "find": "    if (!deferred(criterion)) put(checkLevels, name, Object.fromEntries(criterion.checked_by.map((obligation, i) => [obligation, own[i]])));\n",
+      "replace": "    if (!deferred(criterion)) put(checkLevels, name, Object.fromEntries(criterion.checked_by.map((obligation, i) => [obligation, needsSample(criterion, obligation) && Object.hasOwn(levels, obligation) ? levels[obligation] : own[i]])));\n"
+    },
+    {
+      "name": "what its checks reach: a rule that allows the criterion less lowers them",
+      "model_case": null,
+      "witness": "run_kit: status/a_rule_that_allows_a_criterion_less_takes_nothing_from_its_checks",
+      "file": "status.js",
+      "find": "    if (!deferred(criterion)) put(checkLevels, name, Object.fromEntries(criterion.checked_by.map((obligation, i) => [obligation, own[i]])));\n",
+      "replace": "    if (!deferred(criterion)) put(checkLevels, name, Object.fromEntries(criterion.checked_by.map((obligation, i) => [obligation, effects.criteria.has(name) || belowMatchFloor(name) ? weakestOf([own[i], 'asserted']) : own[i]])));\n"
+    },
+    {
+      "name": "what its checks reach: a deferred criterion stands there too",
+      "model_case": null,
+      "witness": "run_kit: status/no_check_gives_a_deferred_criterion_its_level",
+      "file": "status.js",
+      "find": "    if (!deferred(criterion)) put(checkLevels, name, Object.fromEntries(criterion.checked_by.map((obligation, i) => [obligation, own[i]])));\n",
+      "replace": "    put(checkLevels, name, Object.fromEntries(criterion.checked_by.map((obligation, i) => [obligation, own[i]])));\n"
+    },
+    {
+      "name": "what its checks reach: the declared gate decides and not the one in force",
+      "model_case": null,
+      "witness": "run_kit: status/no_check_gives_a_deferred_criterion_its_level",
+      "file": "status.js",
+      "find": "    if (!deferred(criterion)) put(checkLevels, name, Object.fromEntries(criterion.checked_by.map((obligation, i) => [obligation, own[i]])));\n",
+      "replace": "    if (!deferred(intent.criteria[name])) put(checkLevels, name, Object.fromEntries(criterion.checked_by.map((obligation, i) => [obligation, own[i]])));\n"
     },
     {
       "name": "level asked: a minimum that nobody can read asks for nothing",

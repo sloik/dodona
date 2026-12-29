@@ -8258,32 +8258,32 @@
       "model_case": null,
       "witness": "status/an_exception_changes_the_level_that_a_criterion_is_asked_for",
       "file": "src/status.rs",
-      "find": "                        .filter(|(_, reached)| !live_schedule && *reached < asked)\n",
-      "replace": "                        .filter(|_| !live_schedule)\n"
+      "find": "                    let weaker = reaches.iter().filter(|(_, reached)| !live_schedule && **reached < asked);\n",
+      "replace": "                    let weaker = reaches.iter().filter(|_| !live_schedule);\n"
     },
     {
       "name": "below its minimum: a check behind a deferred criterion is named",
       "model_case": null,
       "witness": "status/a_minimum_for_deferred_criteria_keeps_none_of_them_open",
       "file": "src/status.rs",
-      "find": "                        .filter(|(_, reached)| !live_schedule && *reached < asked)\n",
-      "replace": "                        .filter(|(_, reached)| *reached < asked)\n"
+      "find": "                    let weaker = reaches.iter().filter(|(_, reached)| !live_schedule && **reached < asked);\n",
+      "replace": "                    let weaker = reaches.iter().filter(|(_, reached)| **reached < asked);\n"
     },
     {
       "name": "below its minimum: a sampled check is given with the level of its ordinary results",
       "model_case": null,
       "witness": "status/a_sample_never_reaches_more_than_sampled",
       "file": "src/status.rs",
-      "find": "(name, json::string(assurance::SCALE[reached]))",
-      "replace": "(name, json::string(assurance::SCALE[statuses.get(name).map_or(reached, |(_, level)| *level)]))"
+      "find": "                            .map(|(name, reached)| (*name, json::string(assurance::SCALE[*reached])))\n",
+      "replace": "                            .map(|(name, reached)| (*name, json::string(assurance::SCALE[statuses.get(*name).map_or(*reached, |(_, level)| *level)])))\n"
     },
     {
       "name": "below its minimum: only the weakest check is named",
       "model_case": null,
       "witness": "status/a_sample_never_reaches_more_than_sampled",
       "file": "src/status.rs",
-      "find": "                        .filter(|(_, reached)| !live_schedule && *reached < asked)\n",
-      "replace": "                        .filter(|(_, reached)| !live_schedule && *reached < asked && Some(*reached) == reaches.iter().map(|(_, level)| *level).min())\n"
+      "find": "                    let weaker = reaches.iter().filter(|(_, reached)| !live_schedule && **reached < asked);\n",
+      "replace": "                    let weaker = reaches.iter().filter(|(_, reached)| !live_schedule && **reached < asked && Some(**reached) == reaches.values().copied().min());\n"
     },
     {
       "name": "below its minimum: an exception isn't named",
@@ -8396,6 +8396,70 @@
       "file": "src/status.rs",
       "find": "                        (\"no-code-checked\", \"none\", no_code && !declared),\n",
       "replace": "                        (\"no-code-checked\", \"none\", no_code),\n"
+    },
+    {
+      "name": "what its checks reach: the report leaves it out",
+      "model_case": null,
+      "witness": "status/each_check_is_given_with_the_level_that_it_reaches",
+      "file": "src/status.rs",
+      "find": "                    (\"check_levels\", Value::Object(check_levels)),\n",
+      "replace": ""
+    },
+    {
+      "name": "what its checks reach: only the weakest check is given",
+      "model_case": null,
+      "witness": "status/each_check_is_given_with_the_level_that_it_reaches",
+      "file": "src/status.rs",
+      "find": "                if !live_schedule {\n                    check_levels.push((cn.clone(), json::object(reaches.iter()\n",
+      "replace": "                if !live_schedule {\n                    check_levels.push((cn.clone(), json::object(reaches.iter().filter(|(_, reached)| Some(**reached) == reaches.values().copied().min())\n"
+    },
+    {
+      "name": "what its checks reach: a criterion without a check is left out",
+      "model_case": null,
+      "witness": "status/each_check_is_given_with_the_level_that_it_reaches",
+      "file": "src/status.rs",
+      "find": "                if !live_schedule {\n                    check_levels.push((cn.clone(), json::object(reaches.iter()\n",
+      "replace": "                if !live_schedule && !reaches.is_empty() {\n                    check_levels.push((cn.clone(), json::object(reaches.iter()\n"
+    },
+    {
+      "name": "what its checks reach: one that does not count has the level of its results",
+      "model_case": null,
+      "witness": "status/a_check_that_counts_for_nothing_reaches_nothing",
+      "file": "src/status.rs",
+      "find": "                        .map(|(name, reached)| (*name, json::string(assurance::SCALE[*reached])))\n                        .collect())));\n",
+      "replace": "                        .map(|(name, reached)| (*name, json::string(assurance::SCALE[statuses.get(*name).map_or(*reached, |(_, level)| *level)])))\n                        .collect())));\n"
+    },
+    {
+      "name": "what its checks reach: a sampled check has the level of its ordinary results",
+      "model_case": null,
+      "witness": "status/a_sampled_check_reaches_what_its_samples_show",
+      "file": "src/status.rs",
+      "find": "                        .map(|(name, reached)| (*name, json::string(assurance::SCALE[*reached])))\n                        .collect())));\n",
+      "replace": "                        .map(|(name, reached)| (*name, json::string(assurance::SCALE[if needs_sample(c, name) { statuses.get(*name).map_or(*reached, |(_, level)| *level) } else { *reached }])))\n                        .collect())));\n"
+    },
+    {
+      "name": "what its checks reach: a rule that allows the criterion less lowers them",
+      "model_case": null,
+      "witness": "status/a_rule_that_allows_a_criterion_less_takes_nothing_from_its_checks",
+      "file": "src/status.rs",
+      "find": "                        .map(|(name, reached)| (*name, json::string(assurance::SCALE[*reached])))\n                        .collect())));\n",
+      "replace": "                        .map(|(name, reached)| (*name, json::string(assurance::SCALE[if changed.is_some() || match_below { (*reached).min(1) } else { *reached }])))\n                        .collect())));\n"
+    },
+    {
+      "name": "what its checks reach: a deferred criterion stands there too",
+      "model_case": null,
+      "witness": "status/no_check_gives_a_deferred_criterion_its_level",
+      "file": "src/status.rs",
+      "find": "                if !live_schedule {\n                    check_levels.push((cn.clone(), json::object(reaches.iter()\n",
+      "replace": "                if true {\n                    check_levels.push((cn.clone(), json::object(reaches.iter()\n"
+    },
+    {
+      "name": "what its checks reach: the declared gate decides and not the one in force",
+      "model_case": null,
+      "witness": "status/no_check_gives_a_deferred_criterion_its_level",
+      "file": "src/status.rs",
+      "find": "                if !live_schedule {\n                    check_levels.push((cn.clone(), json::object(reaches.iter()\n",
+      "replace": "                if text(original, \"gate\") != Some(\"deferred\") {\n                    check_levels.push((cn.clone(), json::object(reaches.iter()\n"
     },
     {
       "name": "level asked: a minimum that nobody can read asks for nothing",

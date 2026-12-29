@@ -971,6 +971,13 @@ def native_status_problems(validator) -> list[str]:
     ):
         if intent_status.is_valid(dict(intent, criterion_levels=levels)) != valid:
             problems.append(f"native status schema disagrees on {name}")
+    for name, reached, valid in (  # what each check reaches for its criterion (decision 0100)
+        ("a criterion with a check and one without", {"1": {"unit": "bounded"}, "2": {}}, True), ("no criterion that a check could give a level", {}, True),
+        ("a check with an invented level", {"1": {"unit": "unknown"}}, False), ("checks without their levels", {"1": ["unit"]}, False),
+        ("a level without its check", {"1": "bounded"}, False), ("checks without their criteria", [{"unit": "bounded"}], False),
+    ):
+        if intent_status.is_valid(dict(intent, check_levels=reached)) != valid:
+            problems.append(f"native status: {name} is {'refused' if valid else 'accepted'} by project-status.schema.json")
     held = {"level": "sampled", "asked": "bounded", "checks": {"unit": "sampled"}, "capped_by": ["varying"]}
     for name, below, valid in (  # what keeps a criterion below the level that policy asks for (decision 0097)
         ("a criterion below its minimum", {"1": held}, True), ("no criterion below its minimum", {}, False),

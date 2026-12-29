@@ -1,0 +1,481 @@
+{
+  "kind": "status",
+  "name": "no_check_gives_a_deferred_criterion_its_level",
+  "claim": "C24",
+  "covers": [],
+  "why": "Decision 0100 rule 9: a deferred criterion has its level from an observation, whatever its checks reach. So none of them stands in the report for c2, before the observation and after it. Then the owner makes an exception: c1 waits for an observation now, and c2 no longer. The gate in force decides, so the report names the check of c2 and not that of c1.",
+  "self": {
+    "writer": "kernel-a",
+    "platform": "p1"
+  },
+  "as_of": 1000,
+  "policy": {
+    "min_hard_gates": 1,
+    "required": [
+      "i1"
+    ],
+    "trusted_writers": [],
+    "floors": {
+      "confirm-baseline": "helper",
+      "match-check": "self"
+    },
+    "attestors": {
+      "harness-1": "6b65792d666f722d7468652d6b69742d6f6e6c792d6e6f742d612d736563726574"
+    },
+    "makes": [
+      [
+        "vendor-a/family-x",
+        "vendor-a/family-x-small"
+      ],
+      [
+        "vendor-b/family-y"
+      ]
+    ]
+  },
+  "obligations": {
+    "unit": {
+      "preimage": {
+        "obligation": "sha256:d7c95de092606f4633d030a1f24c6642a5c45ffa959197c1721974baa251f669",
+        "kind": "check",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5"
+          ],
+          "closure": [
+            "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5",
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      }
+    },
+    "lint": {
+      "preimage": {
+        "obligation": "sha256:3ce65ca43565c6b75fca74383ae46beca6e26692bbb992b9ad1ee5e95f92f1be",
+        "kind": "check",
+        "inputs": {
+          "specified_by": [
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "targets": [
+            "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54"
+          ],
+          "closure": [
+            "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54",
+            "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+          ],
+          "tools": [
+            {
+              "name": "checker",
+              "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+            }
+          ],
+          "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+          "expect": "holds"
+        },
+        "provider": {
+          "name": "example.checker",
+          "version": "1.0.0",
+          "protocol": "0.2"
+        }
+      }
+    }
+  },
+  "intents": {
+    "i1": {
+      "owner": "owner-1",
+      "worker": "worker-1",
+      "children": [],
+      "criteria": {
+        "c1": {
+          "gate": "hard",
+          "checked_by": [
+            "unit"
+          ]
+        },
+        "c2": {
+          "gate": "deferred",
+          "checked_by": [
+            "lint"
+          ],
+          "condition": "See the live result.",
+          "limit_days": 2
+        },
+        "c3": {
+          "gate": "hard",
+          "checked_by": [
+            "unit"
+          ]
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "do": {
+        "append": {
+          "kind": "act",
+          "body": {
+            "ticket": "t-1",
+            "kind": "confirm-baseline",
+            "target": "sha256:33b2b6000b89adee1e1cbe60a5425d36168bed6c805ee00bb1fd3f65ffe02698",
+            "lineage": {
+              "intent": "i1",
+              "kind": "confirm-baseline"
+            },
+            "result": "agreed",
+            "actor": {
+              "id": "owner-1",
+              "session": "s-owner",
+              "started_by": "harness-1"
+            },
+            "worker": {
+              "id": "worker-1",
+              "session": "s-100"
+            },
+            "brief": {
+              "issued_by": "kernel",
+              "content": "sha256:ec3f4a4cd18a80ef0278399034b7262590a4c80ed67cadddb91c6e8769e387b9"
+            },
+            "given": [
+              {
+                "role": "criteria",
+                "content": "sha256:262d517bffd06484e2341b4a379c7f4fa4be9284a9a82631c03420953d60bd67"
+              }
+            ],
+            "fresh_context": true,
+            "transcript": "sha256:54e6289e14c7b0e7ad9acc2dfc4c1e3d027d0eef7f5c4c3fe7c292761d0e06a6"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "unit",
+            "preimage": {
+              "obligation": "sha256:d7c95de092606f4633d030a1f24c6642a5c45ffa959197c1721974baa251f669",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5"
+                ],
+                "closure": [
+                  "sha256:54020c96622d971d719ea8182ef7306ac107d8bfa1726915b884feb6d3d7cbf5",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:e050d811b40bc4ec687ece8357f1e22d01877e20529384546a1c7f348e77cf0f",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "bounded"
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "lint",
+            "preimage": {
+              "obligation": "sha256:3ce65ca43565c6b75fca74383ae46beca6e26692bbb992b9ad1ee5e95f92f1be",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54"
+                ],
+                "closure": [
+                  "sha256:08a270af656398c9cc78ef824bfb59b2ebb884ed80542ad67b7c4f6582f9ca54",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:d9052a747b0a5a800d7735ad8cfe78e8420a499b32d11220a82bb29e7e543500",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a",
+            "level": "proven"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "criterion_levels": {
+              "c1": "bounded",
+              "c2": "none",
+              "c3": "bounded"
+            },
+            "check_levels": {
+              "c1": {
+                "unit": "bounded"
+              },
+              "c3": {
+                "unit": "bounded"
+              }
+            }
+          }
+        }
+      },
+      "whole": [
+        [
+          "intents",
+          "i1",
+          "criterion_levels"
+        ],
+        [
+          "intents",
+          "i1",
+          "check_levels"
+        ]
+      ]
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "delivery",
+          "body": {
+            "intent": "i1",
+            "baseline": "sha256:33b2b6000b89adee1e1cbe60a5425d36168bed6c805ee00bb1fd3f65ffe02698",
+            "confirmation": "sha256:27062e21e1071fd9a1102f6266669ec91e06c8c713859d900865903110e35e10",
+            "delivered_at": 100
+          }
+        }
+      },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "act",
+          "body": {
+            "ticket": "t-1",
+            "kind": "close-deferred",
+            "target": "sha256:0dab831740f47cabd8259cde530c6806a6cbac3ad7f177fb449d91d445eb4715",
+            "lineage": {
+              "intent": "i1",
+              "kind": "close-deferred"
+            },
+            "result": "agreed",
+            "actor": {
+              "id": "owner-1",
+              "session": "s-owner",
+              "started_by": "harness-1"
+            },
+            "worker": {
+              "id": "worker-1",
+              "session": "s-100"
+            },
+            "brief": {
+              "issued_by": "kernel",
+              "content": "sha256:ec3f4a4cd18a80ef0278399034b7262590a4c80ed67cadddb91c6e8769e387b9"
+            },
+            "given": [
+              {
+                "role": "criteria",
+                "content": "sha256:262d517bffd06484e2341b4a379c7f4fa4be9284a9a82631c03420953d60bd67"
+              }
+            ],
+            "fresh_context": true,
+            "transcript": "sha256:54e6289e14c7b0e7ad9acc2dfc4c1e3d027d0eef7f5c4c3fe7c292761d0e06a6",
+            "observed_at": 500
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "criterion_levels": {
+              "c1": "bounded",
+              "c2": "asserted",
+              "c3": "bounded"
+            },
+            "check_levels": {
+              "c1": {
+                "unit": "bounded"
+              },
+              "c3": {
+                "unit": "bounded"
+              }
+            }
+          }
+        }
+      },
+      "whole": [
+        [
+          "intents",
+          "i1",
+          "criterion_levels"
+        ],
+        [
+          "intents",
+          "i1",
+          "check_levels"
+        ]
+      ]
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "act",
+          "body": {
+            "ticket": "gate-1",
+            "kind": "grant-amendment",
+            "target": "sha256:6a38bd957275b0d40721bbefdb90b1deec0a9c28a1199a01e265f1768659ecbf",
+            "lineage": {
+              "intent": "i1",
+              "kind": "grant-amendment"
+            },
+            "result": "agreed",
+            "actor": {
+              "id": "owner-1",
+              "session": "s-owner",
+              "started_by": "harness-1"
+            },
+            "worker": {
+              "id": "worker-1",
+              "session": "s-100"
+            },
+            "brief": {
+              "issued_by": "kernel",
+              "content": "sha256:ec3f4a4cd18a80ef0278399034b7262590a4c80ed67cadddb91c6e8769e387b9"
+            },
+            "given": [
+              {
+                "role": "criteria",
+                "content": "sha256:262d517bffd06484e2341b4a379c7f4fa4be9284a9a82631c03420953d60bd67"
+              }
+            ],
+            "fresh_context": true,
+            "transcript": "sha256:54e6289e14c7b0e7ad9acc2dfc4c1e3d027d0eef7f5c4c3fe7c292761d0e06a6",
+            "amendment": {
+              "name": "regate",
+              "intent": "i1",
+              "ticket": "gate-1",
+              "granted_by": "owner-1",
+              "reason": "What the release needs has changed.",
+              "changes": [
+                {
+                  "what": "criteria/c1/gate",
+                  "from": "hard",
+                  "to": "deferred"
+                },
+                {
+                  "what": "criteria/c1/condition",
+                  "from": "null",
+                  "to": "\"See the live result.\""
+                },
+                {
+                  "what": "criteria/c1/limit_days",
+                  "from": "null",
+                  "to": "2"
+                },
+                {
+                  "what": "criteria/c2/gate",
+                  "from": "deferred",
+                  "to": "hard"
+                },
+                {
+                  "what": "criteria/c2/condition",
+                  "to": "null",
+                  "from": "\"See the live result.\""
+                },
+                {
+                  "what": "criteria/c2/limit_days",
+                  "to": "null",
+                  "from": "2"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "criterion_levels": {
+              "c1": "none",
+              "c2": "asserted",
+              "c3": "bounded"
+            },
+            "check_levels": {
+              "c2": {
+                "lint": "proven"
+              },
+              "c3": {
+                "unit": "bounded"
+              }
+            }
+          }
+        }
+      },
+      "whole": [
+        [
+          "intents",
+          "i1",
+          "criterion_levels"
+        ],
+        [
+          "intents",
+          "i1",
+          "check_levels"
+        ]
+      ]
+    }
+  ]
+}

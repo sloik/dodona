@@ -15,6 +15,7 @@ governs:
   - protocol/evidence-record.schema.json
   - protocol/messages.schema.json
   - protocol/project-evidence.schema.json
+  - protocol/project-status.schema.json
   - records/confirmation-brief.md
   - tools/status.py
   - tools/use.py
@@ -55,7 +56,16 @@ So a project with a model and code can show that the model is right and that the
 
 **8. In a report it is a check of code.** Its kind stands in the key of what was judged, so "the model was checked" and "the code conforms to it" stay two results. A criterion with both shows the weaker level. Beside that key, in `judged`, stand `specified_by`, `mapping` and `targets` with the names of the files: which code was compared with which specification, and through what. The key gives only their digests. No rule reads these names. Whoever confirms that such a check fits its criterion has to.
 
-**9. Whoever shows a level that such a check gave names its method and its specification beside it.** The headline of a goal then says `bounded (criterion 1, conformance: trace-replay against m.cfg, m.tla)`. The sentence on a level below the policy's does the same, and the summary of `tools/status.py --from-native-report` names the conformance checks of each criterion. Decision 0012 says that "specification verified" and "implementation conforms" are never merged into one green result. A bare `bounded` does that: it doesn't say that the code was compared with one specification only, nor how. The credit goes only to a check that reaches just that level. If a weaker test decides, or a rule that allows no more, such as an exception, the headline names no conformance check. A result can state its level and no method. Then the words say that the report doesn't name the method, and never give the one of a weaker result beside it. A planted mistake that was noticed is no code that conforms: where only its check stands behind a level, the words say so. A kernel's own report needs nothing new. It gives the method and the rank of each passed check, and the names of rule 8.
+**9. Whoever shows a level that such a check gave names the check, its method and its specification beside it.** The headline of a goal then says `bounded (criterion 1, check replay, conformance: trace-replay against m.cfg, m.tla)`. Decision 0012 says that "specification verified" and "implementation conforms" are never merged into one green result. A bare `bounded` does that: it doesn't say that the code was compared with one specification only, nor how, nor by which check. The same words stand in the sentence on a level below the policy's, and in the one on a criterion whose checks looked at no code. The summary of `tools/status.py --from-native-report` gives them for each criterion as data.
+
+- **The credit goes only to a check that reaches just that level.** If a weaker test decides, or a rule that allows no more, such as an exception, the headline names no conformance check.
+- **A result can state its level and no method.** Then the words say that the report doesn't name the method. They never give the one of a weaker result beside it.
+- **Each check speaks for itself.** With the files of two checks in one list, each would seem to be held against all of them.
+- **A planted mistake that was noticed is no code that conforms.** Where its check stands behind a level, the words say so, unless its own check stands there and tells the same.
+
+For this a kernel's report says what each check reaches. `check_levels` gives, for each criterion that isn't deferred, the level that each of its checks reaches for it, before any rule allows the criterion less. A check that doesn't count for the criterion reaches `none`, and one whose samples agree reaches `sampled`. A deferred criterion gets its level from an observation, so its checks don't stand there.
+
+Two places print a level alone, both about dodona's own goals: the table that `tools/status.py` writes without that option, and the last line of the site's combined trace. They may, as long as dodona's own project binds no conformance check, because then none can stand behind such a level. `tools/check_repo.py` stops a change that binds one and leaves either place as it is.
 
 ### The start of such a check
 
@@ -89,6 +99,7 @@ The rules on planted defects ([decision 0102](0102-a-planted-defect-is-of-a-chec
 
 - **A provider that sends an unsorted list, or a file twice, gets no report** until it sorts the list. The refusal names the obligation, the list and the first file out of place.
 - **An obligation of the kind `conformance` without a `mapping` is refused,** and so is a mapping on any other kind. I know of no provider that gives either.
+- **Each report has one more field,** `check_levels`. A program that refuses a report with a field it doesn't know has to learn this one.
 
 No result goes stale: the keys of all other kinds stay as they are.
 
@@ -111,7 +122,7 @@ No result goes stale: the keys of all other kinds stay as they are.
 
 ## What it costs
 
-- The contract, the schemas of the messages and of the evidence, both kernels, the reference and the provider kit change. Asking, reading the answer and the limit on the rank are fixed to `obligation.check` in all of them. Claim C37 binds some of these files, so it needs a recorded run.
+- The contract, the schemas of the messages, of the evidence and of a report, both kernels, the reference and the provider kit change. Asking, reading the answer and the limit on the rank are fixed to `obligation.check` in all of them. Claim C37 binds some of these files, so it needs a recorded run.
 - The kit's one key of this kind changes. Its `mapping` is a list there, from before decision 0086.
 - **A first provider comes with it, in a pull request of its own.** It replays the checkout example, so that these rules are tried on something real before anybody accepts them.
 
@@ -125,6 +136,7 @@ No result goes stale: the keys of all other kinds stay as they are.
 - **Such a check gives a criterion no level until a check of its specification stands beside it,** as a check of a model gives none without one of code. But a specification can be the very thing that the criterion asks for, such as the contract of a function, and then there is nothing more to check about it. A kernel can't tell the two cases apart, nor whether the other check is about the same specification.
 - **A confirmation covers the mapping.** If the baseline held the names of its files, a confirmation would end when a file is renamed, and stay when its text changes, which is what matters. If it held their content, it would end with every function that gets another name. The files of a test aren't covered either, for the same reason: they change with the code. So a changed mapping ends results and no confirmation. If a baseline ever holds the files that say what a check asks, the mapping belongs among them by its content, so that a new name keeps the confirmation and a new text ends it. To add it later would end the confirmation of each goal that has such a check, and today there is none.
 - **The headline shows the level alone, and the specification stands at the check.** That was the first version of this record. Then the first lines of a report call the code `proven`, and what it was held against stands far below, the method nowhere.
+- **The reader works out by itself which check gave the level.** That was the second version. A report gave the level of each criterion, and the methods and ranks of each check. But a result can state a level and no method, a minimum can keep a check from counting, and samples follow a rule of their own. So the reader had to guess, and in two sorts of report it named the wrong check: one that reaches more than the level shown, and one check with the files of another. The kernel knows, so now it says.
 
 ## Cases and planted defects
 
@@ -134,8 +146,9 @@ No result goes stale: the keys of all other kinds stay as they are.
 - **The report:** a criterion with a model check and a conformance check; one with a conformance check alone; one that rests on `documented`; two criteria, one with the model check alone and one with the conformance check: the first still shows nothing; the names of the files in all three lists beside the key, also when the targets were left out.
 - **`dodona check`:** the same exchange for one obligation, with a mapping that is missing, empty, given for another kind, not among the inputs, or left out of a run; each list unsorted and with a file twice; a side without a file; a file on two sides.
 - **The provider kit:** a provider for each rule on the lists that a host would refuse, and a verifier that also compares code with a specification, once right and once calling all code conforming.
-- **The readers of a report:** a level that a conformance check gave, alone, beside a test that reaches as much, by two methods, by a result that names none, by a planted mistake alone, and over several runs; and a level that something else gave: a weaker test, an exception, a match below the floor, also where a weaker method of the same check would reach just as much, and an observation. Twenty mistakes are planted in the reader.
-- **Planted defects in both kernels:** `obligation.check` is asked instead; the key leaves the mapping out, says `check`, or holds only the content; the limit of the other capability counts; a mapping file becomes a target; a side without a file is taken, and so is a file on two sides; a list that isn't sorted is taken; a mapping that isn't an input is taken; a run without the mapping is taken; the report leaves one of the three lists out; a conformance check in one criterion counts for the model check in another; the refusal of a list names its last file out of place, or the file before the first one.
+- **What each check reaches:** a criterion with several checks, one without any, and one with a check that the project doesn't have; checks that a minimum keeps from counting; a check over several runs beside the same check with ordinary results; a criterion that an exception, a match below the floor or the lack of a look at code allows less; a deferred criterion, before and after its observation, and one that an exception has made so.
+- **The readers of a report:** a level that a conformance check gave, alone, beside a test that reaches as much, by two methods, by a result that names none, by a planted mistake alone, and over several runs; two checks with different specifications; a crowd of them; and a level that something else gave: a weaker test, an exception, a match below the floor, also where a weaker method of the same check would reach just as much, and an observation. Twenty mistakes are planted in `tools/status.py` and four in `tools/use.py`.
+- **Planted defects in both kernels:** `obligation.check` is asked instead; the key leaves the mapping out, says `check`, or holds only the content; the limit of the other capability counts; a mapping file becomes a target; a side without a file is taken, and so is a file on two sides; a list that isn't sorted is taken; a mapping that isn't an input is taken; a run without the mapping is taken; the report leaves one of the three lists out; a conformance check in one criterion counts for the model check in another; the refusal of a list names its last file out of place, or the file before the first one; the report leaves out what the checks reach, or gives only the weakest; a check that doesn't count has the level of its results; a sampled check has the level of its ordinary results; a rule for the criterion lowers its checks; a deferred criterion's checks stand there too.
 
 ## What would show this wrong
 

@@ -31,9 +31,9 @@
   {
    "check": "gap_a_conformance_level_is_never_shown_bare",
    "file": "tools/check_repo.py",
-   "find": "(\"beside a weaker test\", \"sampled\", {\"r\": bounded, \"unit\": sampled}, \"sampled\"), ",
+   "find": "        self.assertEqual(crowd, f\"bounded (criterion 1, {'; '.join([by(), *(by(f's{number}', files='n.tla') for number in range(4))])}; and 3 more)\")\n",
    "replace": "",
-   "says": "does not notice that a stronger conformance check gets the credit"
+   "says": "does not notice that a headline is cut without a word"
   },
   {
    "check": "gap_a_defect_guards_something_whatever_its_name",

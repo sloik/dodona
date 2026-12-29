@@ -321,66 +321,54 @@ def some_of(names: list[str]) -> str:
     return ", ".join(names[:NAMED]) + (f" and {len(names) - NAMED} more" if len(names) > NAMED else "")
 
 
-def conformance_checks(report: dict, criterion: dict) -> dict[str, dict]:
-    """Those checks of a criterion that compare code with a specification, each with the files of that specification, the methods and ranks
-    of its pass, and the check that it is planted in, if it is (decision 0100, rule 9). A deferred criterion gets its level from an
-    observation, so none of its checks stands behind that."""
+def conformance_checks(report: dict, intent: str, ident: str) -> dict[str, dict]:
+    """The checks of a criterion that compare code with a specification (decision 0100, rule 9). Each has the level that it reaches for this
+    criterion by the report's own word, the methods by which it got there, the files of its specification, and the check that it is planted in,
+    if it is. There are no methods where the report names none for that level: a result can state a level alone, and the method of a weaker one
+    beside it isn't how the check got there. A check over several runs has its level from a rule, whatever its methods reach. A deferred
+    criterion gets its level from an observation, so none of its checks stands behind that."""
     judged, found = report["judged"].get("obligations", {}), report["report"].get("obligations", {})
-    compared = {}
-    for link in [] if gate_in_force(criterion) == "deferred" else criterion["checked_by"]:
+    sampled, compared = report["judged"]["intents"][intent]["criteria"][ident].get("varying", {}), {}
+    for link, level in report["report"]["intents"][intent].get("check_levels", {}).get(ident, {}).items():
         if "mapping" in judged.get(link, {}):
-            compared[link] = {"specified_by": judged[link]["specified_by"], **{field: found[link][field] for field in ("strength",) if field in found.get(link, {})},
-                              **{field: judged[link][field] for field in ("defect_of",) if field in judged[link]}}
+            ways = found.get(link, {}).get("strength", [])
+            explained = level != "none" and (link in sampled or [host.LEVEL_OF_RANK[way["rank"]] for way in ways[:1]] == [level])
+            compared[link] = {"level": level, "methods": [way["class"] for way in ways if way["rank"] == ways[0]["rank"]] if explained else [],
+                              "specified_by": judged[link]["specified_by"], **{field: judged[link][field] for field in ("defect_of",) if field in judged[link]}}
     return compared
 
 
-def by_conformance(checks: list[dict]) -> str:
-    """What such checks say together: by which method, and against which specification. A planted mistake that was noticed is no code that
-    conforms. Of a check that passed by several methods the strongest ones count, because its level comes from them."""
-    methods: dict[str, set[str]] = {}
-    for told in checks:
-        ways = told.get("strength", [])
-        method = " and ".join(way["class"] for way in ways if way["rank"] == ways[0]["rank"]) or "a method that the report does not name"
-        methods.setdefault(method, set()).update(told["specified_by"])
-    says = "a planted mistake noticed by" if all("defect_of" in told for told in checks) else "conformance:"
-    return f"{says} " + "; ".join(f"{method} against {some_of(sorted(files))}" for method, files in sorted(methods.items()))
+def by_conformance(compared: dict[str, dict]) -> dict[str, str]:
+    """The words of each of these checks for its level: by which methods, and against which specification. Each speaks for itself, because the
+    files of two checks in one list would say that each was held against all of them. A planted mistake that was noticed is no code that conforms.
+    It says nothing where its own check is among them and tells the same."""
+    says = {}
+    for name, told in compared.items():
+        parent = told.get("defect_of")
+        if parent is None or {**compared.get(parent, {}), "defect_of": parent} != told:
+            methods = " and ".join(told["methods"]) or "a method that the report does not name"
+            says[name] = f"{'conformance:' if parent is None else 'a planted mistake noticed by'} {methods} against {some_of(told['specified_by'])}"
+    return says
 
 
-def as_it_got_there(told: dict, level: str, sampled: bool) -> dict:
-    """A conformance check without its methods, if they don't explain this level of it. A result can state a level and no method, and the method
-    of a weaker one beside it isn't how the check got there. A check over several runs has its level from a rule, whatever its methods reach."""
-    explained = sampled or [host.LEVEL_OF_RANK[way["rank"]] for way in told.get("strength", [])[:1]] == [level]
-    return told if explained else {field: value for field, value in told.items() if field != "strength"}
-
-
-def given_by(report: dict, intent: str) -> str:
-    """What follows the level in the headline of an intent, if a conformance check gave it that level: the criterion, the method and the
-    specification. Nothing, if no such check reaches just that level. Then something else gave it: a weaker test, or a rule that allows no more."""
-    result = report["report"]["intents"][intent]
-    level, ident = result["shown"]["level"], result["shown"]["weakest_criterion"]
+def given_by(report: dict, intent: str, ident: str | None, level: str) -> str:
+    """Which conformance checks gave a criterion this level: those that reach just as much, each with its words. The check of the code stands before
+    the mistakes planted in it. Nothing, if there is none: then something else gave the level, a weaker test or a rule that allows no more."""
     if level == "none" or ident is None:
         return ""
-    criterion = result.get("amended_criteria", {}).get(ident) or report["judged"]["intents"][intent]["criteria"][ident]
-    compared, sampled = conformance_checks(report, criterion), criterion.get("varying", {})
-
-    def reaches(link: str) -> str:
-        """The level of a check. None reaches less than its criterion shows, so one whose methods explain less has a result that names none."""
-        by_methods = [host.LEVEL_OF_RANK[way["rank"]] for way in compared[link].get("strength", [])]
-        return "sampled" if link in sampled else max([level, *by_methods], key=project_status.SCALE.index)
-    checks = [as_it_got_there(told, level, link in sampled) for link, told in compared.items() if reaches(link) == level]
-    return f" (criterion {ident}, {by_conformance(checks)})" if checks else ""
+    compared = {name: told for name, told in conformance_checks(report, intent, ident).items() if told["level"] == level}
+    says = [f"check {name}, {words}" for name, words in sorted(by_conformance(compared).items(), key=lambda item: ("defect_of" in compared[item[0]], item[0]))]
+    return "; ".join(says[:NAMED]) + (f"; and {len(says) - NAMED} more" if len(says) > NAMED else "")
 
 
-def too_low(told: dict, policy: str, compared: dict[str, dict] | None = None, sampled: dict | None = None) -> str:
+def too_low(told: dict, policy: str, compared: dict[str, dict] | None = None) -> str:
     """The level a criterion shows, the one that the policy, by the name given here, asks for, and what lies behind the difference: the weakest
-    checks by name, how many more there are, and each rule. A conformance check, of which `compared` tells, says how it reached its level, unless
-    it is a planted mistake beside its own check, which has said so. Among equals it stands first, so that no number of other checks hides it.
-    `sampled` names the checks that are judged over several runs."""
+    checks by name, how many more there are, and each rule. A conformance check, of which `compared` tells, says how it reached its level.
+    Among equals it stands first, so that no number of other checks hides it."""
     compared = compared or {}
     checks = sorted(told["checks"].items(), key=lambda item: (project_status.SCALE.index(item[1]), item[0] not in compared, item[0]))
     named, more = dict(checks[:NAMED]), len(checks) - NAMED
-    says = {name: by_conformance([as_it_got_there(compared[name], level, name in (sampled or {}))])
-            for name, level in named.items() if name in compared and compared[name].get("defect_of") not in named}
+    says = by_conformance({name: compared[name] for name in named if name in compared})
     behind = [f"check {name} reaches {level}" + (f" ({says[name]})" if name in says else "") for name, level in named.items()]
     if more > 0:
         behind.append(f"{more} more {'check reaches' if more == 1 else 'checks reach'} less than {told['asked']}")
@@ -415,7 +403,7 @@ def not_passed_because(report: dict, criteria: dict[str, dict]) -> list[str]:
         for ident, criterion in sorted(criteria[name].items()):
             told = intents[name].get("below_minimum", {}).get(ident)
             if told and criterion["gate"] not in ("soft", "deferred"):  # those two hold no intent back
-                why.append(f"criterion {ident} of intent {name} {too_low(told, 'the policy', conformance_checks(report, criterion), criterion.get('varying', {}))}")
+                why.append(f"criterion {ident} of intent {name} {too_low(told, 'the policy', conformance_checks(report, name, ident))}")
             samples = intents[name].get("varying_samples", {}).get(ident, {})
             for link in [] if criterion["gate"] == "soft" else criterion["checked_by"]:
                 found = obligations.get(link, {})
@@ -443,60 +431,63 @@ def gate_in_force(criterion: dict) -> str:
     return criterion["gate"] if criterion.get("gate") in project_status.GATES else "hard"
 
 
+def counts_for(report: dict, intent: str, ident: str, criterion: dict, link: str, loose: dict[str, str]) -> bool:
+    """Whether a check counts as passed for a criterion. Its samples have to agree, if it is judged over several runs, and otherwise its results
+    have to pass, with the isolation that the policy asks for. If the policy asks that a mistake planted for it was noticed, both need that too."""
+    found, asks = report["report"]["obligations"].get(link, {}), report["judged"]["policy"].get("non_vacuity") is True
+    if asks and found.get("non_vacuous", "shown") != "shown":
+        return False
+    if link in criterion.get("varying", {}):
+        return report["report"]["intents"][intent].get("varying_samples", {}).get(ident, {}).get(link, {}).get("verdict") == "passed"
+    return found.get("status") == "passed" and link not in loose
+
+
 def lacks_only_a_level(report: dict, intent: str, ident: str, criterion: dict, loose: dict[str, str]) -> bool:
     """Whether a criterion has what its gate calls for, whatever level it shows (decision 0097, rule 1): an observation has closed a
     deferred one, and any other has a check, and each of its checks counts as passed for it."""
-    result, asks = report["report"]["intents"][intent], report["judged"]["policy"].get("non_vacuity") is True
     if gate_in_force(criterion) == "deferred":
-        return result.get("deferred_schedule", {}).get(ident, {}).get("state") == "observed"
-    samples = result.get("varying_samples", {}).get(ident, {})
-    for link in criterion["checked_by"]:
-        found, sampled = report["report"]["obligations"].get(link, {}), link in criterion.get("varying", {})
-        if (samples.get(link, {}).get("verdict") if sampled else found.get("status")) != "passed":
-            return False
-        if asks and found.get("non_vacuous", "shown") != "shown" or link in loose and not sampled:
-            return False
-    return bool(criterion["checked_by"])
+        return report["report"]["intents"][intent].get("deferred_schedule", {}).get(ident, {}).get("state") == "observed"
+    return bool(criterion["checked_by"]) and all(counts_for(report, intent, ident, criterion, link, loose) for link in criterion["checked_by"])
 
 
 def level_follows(report: dict, intent: str, ident: str, criterion: dict, loose: dict[str, str]) -> bool:
-    """Whether the level of a criterion, and what `below_minimum` says of it, follow from the policy and the rest of the report
-    (decision 0097). One that lacks more than a level shows none, and no other shows more than a rule allows that holds for it.
-    `below_minimum` says nothing, unless the criterion lacks only the level that the policy asks of its gate. Then it gives both
-    levels and everything that allows less than the one asked. Two of these things stand nowhere else in a report: the level of an
-    ordinary check, and which match is below the policy's floor, unless too few acts are apart for all of the criterion's to reach
-    it. For them its word is taken, if the level shown follows from it."""
+    """Whether all that a report says about the level of a criterion fits together (decisions 0097 and 0100). A check that doesn't count for it
+    reaches nothing, and one over several runs what samples can show. From the levels of the checks and the rules this works out what the criterion
+    shows, what it would show if somebody had looked at code, and what `below_minimum` says, and compares. One thing stands nowhere else in a report:
+    whether a match of the criterion is below the policy's floor. Where too few acts are apart for all of its matches, one is. Where it stays open,
+    either answer may fit. An earlier kernel's report doesn't say what the checks reach, so there a level is only held against the most that the
+    rules allow."""
     result, policy, scale = report["report"]["intents"][intent], report["judged"]["policy"], project_status.SCALE
-    shown, asked = result.get("criterion_levels", {}).get(ident), policy.get("min_shown", {}).get(gate_in_force(criterion), "none")
-    less, observed, whole = scale[:scale.index(asked)], gate_in_force(criterion) == "deferred", lacks_only_a_level(report, intent, ident, criterion, loose)
-    links = [] if observed else criterion["checked_by"]
-    varying, no_code = [link for link in links if link in criterion.get("varying", {})], result.get("no_code_checked", {}).get(ident, {"declared": True})
-    grades, matches, apart = project_status.LEVELS, len(criterion["checked_by"]), result.get("separation", {})
-    floor = grades.index(policy.get("floors", {}).get("match-check", "self"))
-    maybe_low = matches > 0 and apart.get("weakest") in grades[:floor]
-    too_few = maybe_low and floor >= grades.index("apart") and apart.get("apart_or_better", matches) < matches
-    holds = {"exception": ident in result.get("amended_criteria", {}), "match-check": too_few, "observation": observed, "varying": bool(varying),
-             "no-code-checked": not no_code["declared"]}
-    allowed = [CAPS[word][0] for word in holds if holds[word]] if whole else ["none"]
-    if shown is not None and any(scale.index(shown) > scale.index(level) for level in allowed):
+    shown, told, no_code = result.get("criterion_levels", {}).get(ident), result.get("below_minimum", {}), result.get("no_code_checked", {}).get(ident)
+    if shown is None:
+        return ident not in told
+    closed, whole = gate_in_force(criterion) == "deferred", lacks_only_a_level(report, intent, ident, criterion, loose)
+    links, varying, says_each = criterion["checked_by"], criterion.get("varying", {}), "check_levels" in result
+    most = {link: "none" if not counts_for(report, intent, ident, criterion, link, loose) else "sampled" if link in varying else scale[-1]
+            for link in ([] if closed else links)}
+    each = result["check_levels"].get(ident, {}) if says_each else most
+    if (not isinstance(each, dict) or each.keys() != most.keys() or closed and no_code is not None
+            or any(level not in scale or most[link] not in (level, scale[-1]) for link, level in each.items())):
         return False
-    if shown not in less or not whole:
-        return ident not in result.get("below_minimum", {})
-    told = result.get("below_minimum", {}).get(ident)
-    if not isinstance(told, dict) or told.keys() != {"level", "asked", "checks", "capped_by"} or (told["level"], told["asked"]) != (shown, asked):
-        return False
-    checks, rules = told["checks"], told["capped_by"]
-    if not isinstance(checks, dict) or not isinstance(rules, list) or not all(level in less for level in checks.values()):
-        return False
-    holds["match-check"] = too_few or maybe_low and "match-check" in rules
-    if rules != [word for word, (allows, _) in CAPS.items() if holds[word] and allows in less]:
-        return False
-    if not checks.keys() <= set(links) or any(checks.get(link) != ("sampled" if "sampled" in less else None) for link in varying):
-        return False
-    # Without the last rule a criterion that nobody looked at code for reaches another level, and the report gives that one too.
-    reached = shown if no_code["declared"] else no_code["level"]
-    causes = [*checks.values(), *(CAPS[word][0] for word in rules if word != "no-code-checked")]
-    return min(causes, key=scale.index, default=None) == (reached if reached in less else None)
+    grades, apart, asked = project_status.LEVELS, result.get("separation", {}), policy.get("min_shown", {}).get(gate_in_force(criterion), "none")
+    floor, less = grades.index(policy.get("floors", {}).get("match-check", "self")), scale[:scale.index(asked)]
+    maybe_low = bool(links) and apart.get("weakest") in grades[:floor]
+    too_few = maybe_low and floor >= grades.index("apart") and apart.get("apart_or_better", len(links)) < len(links)
+    for low in [True] if too_few else [False, True] if maybe_low else [False]:
+        holds = {"exception": ident in result.get("amended_criteria", {}), "match-check": low, "observation": closed,
+                 "varying": any(link in varying for link in each), "no-code-checked": no_code is not None and not no_code["declared"]}
+        reaches = "asserted" if closed and whole else min(each.values(), key=scale.index, default="none")
+        reaches = min([reaches, *(CAPS[word][0] for word in ("exception", "match-check") if holds[word])], key=scale.index)
+        shows = "none" if holds["no-code-checked"] else reaches
+        below = {"level": shows, "asked": asked, "checks": {link: level for link, level in each.items() if level in less},
+                 "capped_by": [word for word, (allows, _) in CAPS.items() if holds[word] and allows in less]} if whole and shows in less else None
+        if not says_each:
+            fits = scale.index(shown) <= scale.index(shows) and ident not in told
+        else:
+            fits = shown == shows and (no_code is None or no_code["level"] == reaches) and (ident in told) == (below is not None) and told.get(ident) == below
+        if fits:
+            return True
+    return False
 
 
 def counts_what_is_met(report: dict, intent: str, criteria: dict[str, dict], loose: dict[str, str]) -> bool:
@@ -521,6 +512,7 @@ def native_criteria(report: dict) -> dict:
     if judged["kind"] != "status" or judged["intents"].keys() != native["intents"].keys():
         raise ValueError("the judged and reported intent inventories differ")
     verdicts, loose, asked = {"passed", "failed", "unknown", "conflict"}, too_loose(report), judged["policy"].get("min_shown")
+    compares = any("mapping" in item for item in judged.get("obligations", {}).values())
     intents, effective = [], {}
     for ident, intent in sorted(judged["intents"].items()):
         result = native["intents"][ident]
@@ -530,9 +522,20 @@ def native_criteria(report: dict) -> dict:
             raise ValueError(f"{ident} has an amendment for an unknown criterion")
         criteria = effective[ident] = {**original, **amended}
         levels = result.get("criterion_levels", {})
-        if ("criterion_levels" in result or asked) and (
+        if ("criterion_levels" in result or "check_levels" in result or asked) and (
                 levels.keys() != criteria.keys() or not set(levels.values()) <= set(project_status.SCALE)):
             raise ValueError(f"{ident} has an incomplete or invalid criterion level map")
+        # What each check reaches says whose level it is. So it has to be there where the policy asks for levels, and where a check compares code with
+        # a specification (decision 0100, rule 9). A deferred criterion doesn't stand there: it gets its level from an observation.
+        reached = result.get("check_levels")
+        if ("check_levels" in result or asked or compares) and (
+                not isinstance(reached, dict) or reached.keys() != {name for name, criterion in criteria.items() if gate_in_force(criterion) != "deferred"}):
+            raise ValueError(f"{ident} has an incomplete or invalid map of what its checks reach")
+        if "shown" in result and "criterion_levels" in result:
+            weakest = min(levels.values(), key=project_status.SCALE.index, default="none")
+            first = min((name for name, level in levels.items() if level == weakest), key=lambda name: name.encode("utf-16-be"), default=None)
+            if result["shown"] != {"level": weakest, "weakest_criterion": first}:
+                raise ValueError(f"{ident} shows another criterion or level in its headline than its weakest one")
         no_code = result.get("no_code_checked", {})
         if not isinstance(no_code, dict) or not all(says_no_code(told, levels.get(name)) for name, told in no_code.items()):
             raise ValueError(f"{ident} says of a criterion that no check of code stands behind it, and its levels say something else")
@@ -570,7 +573,7 @@ def native_criteria(report: dict) -> dict:
                     raise ValueError(f"{ident} criterion {name} has an invalid verdict")
             if not level_follows(report, ident, name, criterion, loose):
                 raise ValueError(f"{ident} criterion {name}: what the report says about its level doesn't follow from the rest of it")
-            if compared := conformance_checks(report, criterion):
+            if compared := conformance_checks(report, ident, name):
                 conformance[name] = compared
             if not lacks_only_a_level(report, ident, name, criterion, loose) or levels.get(name) == "none" or name in below:
                 unshown.append(name)

@@ -7908,10 +7908,13 @@ def gap_native_status_lists_unshown_criteria() -> None:
         # Decision 0097: a criterion can have all that its gate calls for and still show less than the policy asks of it. The readout
         # counts it among those not shown and says why. A soft or a deferred one keeps no intent from passing.
         def low(told: object, shown: str | None = "sampled", asks: str = "bounded", gate: str = "hard", good: dict | None = None, policy: dict | None = None,
-                criterion: dict | None = None, **more: object) -> subprocess.CompletedProcess:
-            """The readout of a project with one criterion that shows this level, under a policy that asks so much of its gate and less of the others."""
+                criterion: dict | None = None, reaches: str | None = "sampled", **more: object) -> subprocess.CompletedProcess:
+            """The readout of a project with one criterion that shows this level, under a policy that asks so much of its gate and less of the others.
+            The check `good` reaches what `reaches` says, and every other one what the policy asks. Without a word there, the report doesn't say what its checks reach."""
             levels_asked = dict.fromkeys(("hard", "soft", "deferred"), "asserted") | {gate if gate in ("soft", "deferred") else "hard": asks}
-            intent = {"status": "open", **({} if shown is None else {"criterion_levels": {"2": shown}}), **({} if told is None else {"below_minimum": told}), **more}
+            each = {} if gate == "deferred" else {"2": {link: reaches if link == "good" else asks for link in (criterion or {}).get("checked_by", ["good"])}}
+            intent = {"status": "open", **({} if shown is None else {"criterion_levels": {"2": shown}}), **({} if reaches is None else {"check_levels": each}),
+                      **({} if told is None else {"below_minimum": told}), **more}
             passed = {"good": {"status": "passed", **(good or {})}, "more": {"status": "passed"}}
             return invoke({**report, "project_doubts": [], "report": {**native, "intents": {"i": intent}, "obligations": passed},
                            "judged": {**judged, "policy": {"required": ["i"], "min_shown": levels_asked, **(policy or {})},
@@ -7940,7 +7943,7 @@ def gap_native_status_lists_unshown_criteria() -> None:
                 ({**weak, "capped_by": ["varying"]}, loose, less + ", a check on something that varies allows sampled at most"),
                 (granted, {**without, "asks": "sampled"}, "asserted, and the policy asks for sampled: an accepted exception allows asserted at most, "
                                                           "a match below the policy's floor allows asserted at most"),
-                (unseen, {"shown": "none", "no_code_checked": {"2": {"level": "bounded", "declared": False}}}, "none, and the policy asks for bounded: none of its checks looked at code")):
+                (unseen, {"shown": "none", "reaches": "bounded", "no_code_checked": {"2": {"level": "bounded", "declared": False}}}, "none, and the policy asks for bounded: none of its checks looked at code")):
             said = low({"2": named}, **given)
             readout = json.loads(said.stdout) if said.returncode == 0 else {"intents": [{}]}
             wanted = (["intent i is open", *([f"criterion 2 of intent i shows {words}"] if words else [])], [{"intent": "i", "criterion": "2"}], {"2": named})
@@ -7950,10 +7953,10 @@ def gap_native_status_lists_unshown_criteria() -> None:
         for given in ({"good": {"status": "failed"}}, {"good": {"isolation": "none"}, "policy": {"min_isolation": "enforced"}},
                       {"good": {"non_vacuous": "not-shown"}, "policy": {"non_vacuity": True}}, {"criterion": {"checked_by": []}},
                       {"criterion": vary, "varying_samples": {"2": {"good": {"verdict": "pending"}}}}, {"gate": "deferred", "deferred_schedule": {"2": {"state": "overdue"}}}):
-            silent, spoken = low(None, "none", **given), low({"2": {**weak, "level": "none", "checks": {"good": "none"}}}, "none", **given)
+            silent, spoken = low(None, "none", reaches="none", **given), low({"2": {**weak, "level": "none", "checks": {"good": "none"}}}, "none", reaches="none", **given)
             if silent.returncode != 0 or json.loads(silent.stdout)["criteria_not_shown"] != [{"intent": "i", "criterion": "2"}] or spoken.returncode != 1:
                 problems.append(f"tools/status.py must take a word about the level only for a criterion that lacks nothing else: {given} {silent.stderr}{spoken.stdout}")
-        high = low(None, "bounded")
+        high = low(None, "bounded", reaches="bounded")
         if high.returncode != 0 or json.loads(high.stdout)["criteria_not_shown"] != []:
             problems.append(f"tools/status.py must count a criterion as shown that reaches what the policy asks for: {high.stdout}{high.stderr}")
         for what, told, given in (
@@ -7987,13 +7990,47 @@ def gap_native_status_lists_unshown_criteria() -> None:
                 problems.append(f"tools/status.py took a report whose below_minimum holds {what}: {said.stderr}")
         for what, given in (("fails", {"good": {"status": "failed"}}), ("has nothing behind it", {"criterion": {"checked_by": []}}), ("waits for an observation", {"gate": "deferred"}),
                             ("has an exception", {"shown": "observed", "amended_criteria": {"2": ordinary}}), ("an observation has closed", {**observed, "shown": "observed"}),
-                            ("rests on a check that varies", {"shown": "bounded", "criterion": vary, "varying_samples": behind["varying_samples"]}),
+                            ("rests on a check that varies", {"shown": "bounded", "reaches": "bounded", "criterion": vary, "varying_samples": behind["varying_samples"]}),
+                            ("rests on a check that isn't shown able to fail", {"good": {"non_vacuous": "not-shown"}, "policy": {"non_vacuity": True}}),
+                            ("rests on a check with too little isolation", {"good": {"isolation": "none"}, "policy": {"min_isolation": "enforced"}}),
+                            ("waits for the samples of its check", {"criterion": vary}),
                             ("rests on one that varies, under an exception", {"shown": "sampled", "varying_samples": behind["varying_samples"], "amended_criteria": behind["amended_criteria"]}),
                             ("has more matches than acts that are apart", {**enough, "separation": {"weakest": "helper", "apart_or_better": 0}})):
-            for asks in ("none", "asserted", "observed"):
-                said = low(None, asks=asks, **given)
+            earlier = {"asks": "none", **given, "reaches": None, "policy": {**given.get("policy", {}), "min_shown": {}}}  # a kernel that doesn't say yet what the checks reach
+            for asks, said in ((earlier, low(None, **earlier)), *((asks, low(None, asks=asks, **given)) for asks in ("none", "asserted", "observed"))):
                 if said.returncode != 1 or said.stdout or "native status report refused: i criterion 2: what the report says about its level doesn't follow" not in said.stderr:
                     problems.append(f"tools/status.py took a report with too high a level for a criterion that {what}, where the policy asks for {asks}: {said.stdout}{said.stderr}")
+        # Decision 0100: a report says what each check reaches, and the level of a criterion follows from that. Whoever reads the one learns from the other
+        # which check gave it, so a report in which they don't fit is refused.
+        for what, given in (("more than its weakest check", {"shown": "proven", "reaches": "bounded"}), ("less than its weakest check, and nothing allows less", {"shown": "asserted", "asks": "none"}),
+                            ("a level, and a check that isn't linked has one too", {"check_levels": {"2": {"good": "sampled", "other": "sampled"}}, "asks": "none"}),
+                            ("a level, and nothing is said of its check", {"check_levels": {"2": {}}, "shown": "none", "asks": "none"}), ("a level, and that of its check is no word of the scale", {"check_levels": {"2": {"good": "certain"}}, "asks": "none"}),
+                            ("a level, and its checks stand there without theirs", {"check_levels": {"2": ["good"]}, "asks": "none"}),
+                            ("less than a complete sample gives", {"shown": "asserted", "reaches": "asserted", "asks": "none", "criterion": vary, "varying_samples": behind["varying_samples"]}),
+                            ("no level for want of a look at code, and another one is said to be behind that", {"shown": "none", "asks": "none", "no_code_checked": {"2": {"level": "bounded", "declared": False}}}),
+                            ("what an observation gives, and a word about who looked at code", {**observed, "asks": "none", "no_code_checked": {"2": {"level": "asserted", "declared": True}}})):
+            said = low(None, **given)
+            if said.returncode != 1 or said.stdout or "native status report refused: i criterion 2: what the report says about its level doesn't follow" not in said.stderr:
+                problems.append(f"tools/status.py took a report whose criterion shows {what}: {said.stdout}{said.stderr}")
+        mapped = {"judged": {**fully_shown["judged"], "obligations": {"good": {"preimage": {}, "specified_by": ["m.tla"], "mapping": ["map.js"], "targets": ["app.js"]}}}}
+        for what, said in (("nothing, and the policy asks for levels", low({"2": weak}, reaches=None)), ("nothing, and one compares code with a specification", invoke({**fully_shown, **mapped})),
+                           ("a list", low({"2": weak}, check_levels=["2"])), ("no word about a criterion", low({"2": weak}, check_levels={})),
+                           ("a criterion that is not there", low({"2": weak}, check_levels={"2": {"good": "sampled"}, "3": {}})), ("a deferred criterion", low({"2": closed}, **observed, check_levels={"2": {"good": "none"}}))):
+            if said.returncode != 1 or said.stdout or "native status report refused: i has an incomplete or invalid map of what its checks reach" not in said.stderr:
+                problems.append(f"tools/status.py took a report whose check_levels holds {what}: {said.stdout}{said.stderr}")
+        bare = low(None, None, policy={"min_shown": {}})
+        if bare.returncode != 1 or bare.stdout or "native status report refused: i has an incomplete or invalid criterion level map" not in bare.stderr:
+            problems.append(f"tools/status.py took a report that says what its checks reach and not what its criterion shows: {bare.stdout}{bare.stderr}")
+        # The headline of a goal names its weakest criterion, and the readers take from there which check to name.
+        def headed(levels: dict, level: str, ident: str | None) -> subprocess.CompletedProcess:
+            intent = {"status": "draft", "criterion_levels": levels, "shown": {"level": level, "weakest_criterion": ident}}
+            return invoke({**fully_shown, "judged": {**judged, "intents": {"i": {"criteria": dict.fromkeys(levels, ordinary)}}}, "report": {**native, "intents": {"i": intent}}})
+        for good, what, said in ((True, "the first of two weakest criteria", headed({"1": "sampled", "2": "sampled"}, "sampled", "1")), (True, "the weakest criterion", headed({"1": "bounded", "2": "sampled"}, "sampled", "2")),
+                                 (True, "no criterion where there is none", headed({}, "none", None)), (True, "the first name as the protocol sorts them", headed({"\ue000": "sampled", "\U00010000": "sampled"}, "sampled", "\U00010000")),
+                                 (False, "the second of two weakest criteria", headed({"1": "sampled", "2": "sampled"}, "sampled", "2")), (False, "a stronger criterion", headed({"1": "bounded", "2": "sampled"}, "bounded", "1")),
+                                 (False, "another level than that of its weakest criterion", headed({"1": "sampled"}, "bounded", "1"))):
+            if (said.returncode, "refused: i shows another criterion or level in its headline than its weakest one" in said.stderr) != ((0, False) if good else (1, True)):
+                problems.append(f"tools/status.py must {'take' if good else 'refuse'} a headline that names {what}: {said.stdout}{said.stderr}")
         # A criterion that isn't met is missing in the score. A hard one keeps the intent from being delivered, and one without its observation from being fulfilled.
         waiting, soft = {"gate": "deferred", "deferred_schedule": {"2": {"state": "waiting"}}}, {"gate": "soft"}
         def tree(own: bool, met: int) -> subprocess.CompletedProcess:
@@ -8006,9 +8043,9 @@ def gap_native_status_lists_unshown_criteria() -> None:
         for good, what, said in (
                 (True, "a score without it", low({"2": weak}, score={"met": 0, "of": 1})), (False, "it in the score", low({"2": weak}, score={"met": 1, "of": 1})),
                 (False, "it in a score with one criterion too many", low({"2": weak}, score={"met": 1, "of": 2})),
-                (True, "a score with one that is met", low(None, "bounded", score={"met": 1, "of": 1})), (False, "a score without one that is met", low(None, "bounded", score={"met": 0, "of": 1})),
+                (True, "a score with one that is met", low(None, "bounded", reaches="bounded", score={"met": 1, "of": 1})), (False, "a score without one that is met", low(None, "bounded", reaches="bounded", score={"met": 0, "of": 1})),
                 (False, "a delivered intent", low({"2": weak}, status="delivered")), (False, "a fulfilled intent", low({"2": weak}, status="fulfilled")),
-                (False, "a delivered intent with a failed check", low(None, "none", good={"status": "failed"}, status="delivered")),
+                (False, "a delivered intent with a failed check", low(None, "none", reaches="none", good={"status": "failed"}, status="delivered")),
                 (True, "a fulfilled intent with a soft one", low({"2": weak}, status="fulfilled", score={"met": 0, "of": 1}, **soft)), (False, "a soft one in the score", low({"2": weak}, score={"met": 1, "of": 1}, **soft)),
                 (True, "a fulfilled intent whose observation shows too little", low({"2": closed}, status="fulfilled", score={"met": 0, "of": 1}, **observed)),
                 (True, "a delivered intent that waits for an observation", low(None, "none", status="delivered", score={"met": 0, "of": 1}, **waiting)),
@@ -10072,40 +10109,73 @@ def gap_the_policys_reader_loses_no_minimum() -> None:
 
 
 # What a report's reader says of a level that a conformance check gave (decision 0100, rule 9), written like PACKAGE_PLANTS.
-HEADLINE, SUMMARY, TOO_LOW = ("test_a_level_that_a_conformance_check_gave_names_its_method_and_its_specification",
-                              "test_the_summary_names_the_conformance_checks_behind_each_level", "test_a_level_below_the_policys_names_the_conformance_check_that_reached_it")
+HEADLINE, SUMMARY, TOO_LOW, UNSEEN = (
+    "test_a_level_that_a_conformance_check_gave_names_the_check_its_method_and_its_specification", "test_the_summary_names_the_conformance_checks_behind_each_level",
+    "test_a_level_below_the_policys_names_the_conformance_check_that_reached_it", "test_a_criterion_that_no_check_of_code_stands_behind_says_so")
 CONFORMANCE_LEVEL_PLANTS = {
-    "a stronger conformance check gets the credit": ("if reaches(link) == level]", "]", HEADLINE, "'sampled (criterion 1, conformance"),
-    "a sample over several runs shows the rank of one": ('return "sampled" if link in sampled else', "return", HEADLINE, "'sampled' != 'sampled (criterion 1, conformance"),
-    "a check that doesn't say how strong it is stays unnamed": ("max([level, *by_methods]", 'max(["none", *by_methods]', HEADLINE, "'bounded' != 'bounded (criterion 1, conformance"),
-    "a weaker method gets the credit for a level that a rule gave": ('for way in compared[link].get("strength", [])]', 'for way in compared[link].get("strength", [])[-1:]]', HEADLINE, "'asserted (criterion 1, conformance"),
-    "a result without a method borrows one from a weaker result": ("[as_it_got_there(told, level, link in sampled) for link", "[told for link", HEADLINE, "a method that the report does not name"),
-    "a method that says less about one run is lost over several": ("explained = sampled or", "explained =", HEADLINE, "a method that the report does not name"),
-    "a weaker method of the same check shares the credit": ('if way["rank"] == ways[0]["rank"]', "", HEADLINE, "trace-replay and type-map against"),
-    "a planted mistake counts as code that conforms": ('all("defect_of" in told for told in checks)', "False", HEADLINE, "a planted mistake noticed by"),
-    "one planted mistake is enough to call them all planted": ('all("defect_of" in told for told in checks)', 'any("defect_of" in told for told in checks)', HEADLINE, "a planted mistake noticed by"),
-    "the files of a second specification are lost": (".update(told[\"specified_by\"])", ".update(told[\"specified_by\"] if not methods[method] else [])", HEADLINE, "a.tla"),
-    "a planted mistake stays out of the summary": ('if "mapping" in judged.get(link, {}):', 'if "mapping" in judged.get(link, {}) and "defect_of" not in judged[link]:', SUMMARY, "r::defect:x"),
-    "the summary leaves the method out": ('for field in ("strength",) if field in found.get(link, {})', "for field in ()", SUMMARY, "'strength'"),
-    "the summary doesn't tell a planted mistake": ('for field in ("defect_of",) if field in judged[link]', "for field in ()", SUMMARY, "'defect_of'"),
-    "an observation's level counts as the check's": ('[] if gate_in_force(criterion) == "deferred" else criterion["checked_by"]', 'criterion["checked_by"]', SUMMARY, "unexpectedly found"),
-    "a level that is too low doesn't name what reached it": ("if name in says else", "if False else", TOO_LOW, "(conformance: trace-replay against m.cfg, m.tla)"),
-    "a planted mistake repeats what its check has said": (' and compared[name].get("defect_of") not in named', "", TOO_LOW, "check r::defect:x reaches sampled (a planted mistake"),
-    "one whose check has no room stays without a word": ('.get("defect_of") not in named', '.get("defect_of") is None', TOO_LOW, "a planted mistake noticed by"),
-    "a check borrows the method of its weaker result": ("[as_it_got_there(compared[name], level, name in (sampled or {}))]", "[compared[name]]", TOO_LOW, "a method that the report does not name"),
-    "a check over several runs loses its method": ("level, name in (sampled or {}))", "level, False)", TOO_LOW, "a method that the report does not name"),
-    "tests can crowd it out": (", item[0] not in compared, item[0])", ", item[0])", TOO_LOW, "check unit4 reaches sampled"),
+    "tools/status.py": {
+        "a stronger conformance check gets the credit": ('.items() if told["level"] == level}', ".items()}", HEADLINE, "'sampled (criterion 1, check r, conformance"),
+        "a level that is none gets a name": ('if level == "none" or ident is None:', "if ident is None:", HEADLINE, "'none (criterion 1, check r"),
+        "a weaker method of the same check shares the credit": (' if way["rank"] == ways[0]["rank"]]', "]", HEADLINE, "trace-replay and type-map against"),
+        "a result without a method borrows one from a weaker result": ('[host.LEVEL_OF_RANK[way["rank"]] for way in ways[:1]] == [level]', "ways", HEADLINE, "a method that the report does not name"),
+        "a method that says less about one run is lost over several": ("(link in sampled or [", "([", HEADLINE, "a method that the report does not name"),
+        "a check that reaches nothing keeps its method": ('explained = level != "none" and (', "explained = (", SUMMARY, "'level': 'none'"),
+        "a planted mistake counts as code that conforms": ("'conformance:' if parent is None else 'a planted mistake noticed by'", "'conformance:'", HEADLINE, "a planted mistake noticed by"),
+        "a planted mistake repeats what its check has said": ('if parent is None or {**compared.get(parent, {}), "defect_of": parent} != told:', "if True:", TOO_LOW, "check r::defect:x reaches sampled (a planted mistake"),
+        "a planted mistake that was noticed in another way says nothing": ('if parent is None or {**compared.get(parent, {}), "defect_of": parent} != told:', "if parent not in compared:", HEADLINE, "noticed by type-map"),
+        "a method that nobody named is passed over": (' or "a method that the report does not name"', "", HEADLINE, "conformance:  against"),
+        "a planted mistake stands before the check of the code": ('("defect_of" in compared[item[0]], item[0])', "item[0]", HEADLINE, "(criterion 1, check r::defect:x, a planted mistake noticed by trace-replay against m.cfg, m.tla; check s"),
+        "a headline names a whole crowd": ('"; ".join(says[:NAMED])', '"; ".join(says)', HEADLINE, "check s4, conformance"),
+        "a headline is cut without a word": ('if len(says) > NAMED else ""', 'if False else ""', HEADLINE, "and 3 more"),
+        "a planted mistake stays out of the summary": ('if "mapping" in judged.get(link, {}):', 'if "mapping" in judged.get(link, {}) and "defect_of" not in judged[link]:', SUMMARY, "r::defect:x"),
+        "the summary doesn't tell a planted mistake": ('for field in ("defect_of",) if field in judged[link]', "for field in ()", SUMMARY, "'defect_of'"),
+        "the summary gives a check the level of its criterion": ('{"level": level, "methods"', '{"level": report["report"]["intents"][intent]["criterion_levels"][ident], "methods"', SUMMARY, "'level': 'sampled'"),
+        "a level that is too low doesn't name what reached it": ("if name in says else", "if False else", TOO_LOW, "(conformance: trace-replay against m.cfg, m.tla)"),
+        "one whose check has no room stays without a word": ("by_conformance({name: compared[name] for name in named if name in compared})", "by_conformance(compared)", TOO_LOW, "(0, 0) != (5, 0)"),
+        "tests can crowd it out": (", item[0] not in compared, item[0])", ", item[0])", TOO_LOW, "check unit4 reaches sampled"),
+        "the summary's reason leaves out how the check got there": (", conformance_checks(report, name, ident))", ")", TOO_LOW, "(conformance: trace-replay against m.cfg, m.tla)")},
+    "tools/use.py": {
+        "its headline shows a bare level": ("credit = status.given_by(answer, name, weakest, level)", 'credit = ""', HEADLINE, "'bounded' != 'bounded (criterion 1, check r, conformance"),
+        "a name in its headline can write a line of the report": ("{clean(f' (criterion {weakest}, {credit})') if credit else ''}", "{f' (criterion {weakest}, {credit})' if credit else ''}", HEADLINE, "project passed against a"),
+        "its sentence on a level that is too low leaves out how the check got there": (", status.conformance_checks(answer, name, each))", ")", TOO_LOW, "(conformance: trace-replay against m.cfg, m.tla)"),
+        "it doesn't say which mistake was noticed where nobody looked at code": ('clean(status.given_by(answer, name, each, told["level"]))', '""', UNSEEN, "a planted mistake noticed by trace-replay")},
 }
+
+
+# The places that print a level alone, and how. Both speak of dodona's own goals.
+BARE_LEVELS = {"tools/status.py": "shown: {shown.get('level', '?')}", ".github/site/intent_trace_status.py": '"levels": result["criterion_levels"]'}
+
+
+def bare_level_problems(read=lambda path: (ROOT / path).read_text(encoding="utf-8")) -> list[str]:
+    """Whether a check that compares code with a specification can stand behind a level that is printed alone (decision 0100, rule 9): dodona's
+    project file binds one, or what the site adds to that for the combined trace, or the one provider that the table of tools/status.py asks
+    offers it."""
+    places = ["dodona.toml", "providers/tlc/provider.py", *(f".github/site/{path.name}" for path in sorted((ROOT / ".github" / "site").glob("*.py")))]
+    binds, found = [place for place in places if "conformance.check" in read(place)], []
+    for path, prints in BARE_LEVELS.items():
+        if read(path).count(prints) != 1:
+            found.append(f"{path}: the level that it prints alone is no longer where it was; if it names the check now, take it out of BARE_LEVELS")
+        elif binds:
+            found.append(f"{path} prints a level alone, and {binds[0]} names conformance.check: the check, its method and its specification belong beside the level")
+    return found
 
 
 def gap_a_conformance_level_is_never_shown_bare() -> None:
     """Decision 0012 says that "specification verified" and "implementation conforms" are never merged into one green result. A report did
     that in its headline: for a level that a conformance check had given it showed a bare `bounded`, named the specification only
-    further down, and the method nowhere (issue 552). Each planted copy of the reader must make an assertion of the test named beside
-    it fail, with the words given."""
+    further down, and the method nowhere (issue 552). Its readers then guessed which check had given the level, and in some reports named
+    the wrong one. Each planted copy of a reader must make an assertion of the test named beside it fail, with the words given."""
     import use
 
-    unnoticed_plants("tools/status.py", CONFORMANCE_LEVEL_PLANTS, [UseTests], lambda planted: patch.object(use, "status", planted))
+    unnoticed_plants("tools/status.py", CONFORMANCE_LEVEL_PLANTS["tools/status.py"], [UseTests], lambda planted: patch.object(use, "status", planted))
+    unnoticed_plants("tools/use.py", CONFORMANCE_LEVEL_PLANTS["tools/use.py"], [UseTests], lambda planted: patch.dict(sys.modules, {"use": planted}))
+    problems.extend(bare_level_problems())
+    held = {path: (ROOT / path).read_text(encoding="utf-8") for path in BARE_LEVELS}
+    for place in ("dodona.toml", "providers/tlc/provider.py", ".github/site/intent_trace_status.py"):
+        if len(bare_level_problems(lambda path, place=place: held.get(path, "") + ('["conformance.check"]' if path == place else ""))) != 2:
+            problems.append(f"bare level control: a conformance check named in {place} is not noticed")
+    if len(bare_level_problems(lambda path: "")) != 2:
+        problems.append("bare level control: a level that is printed in another way is not noticed")
 
 
 def gap_a_test_file_is_judged_as_a_whole() -> None:
@@ -20831,6 +20901,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         judged["policy"] |= {"required": [bad + "lost"], "min_shown": {"hard": "proven"}}
         judged["intents"] = {bad: {"criteria": {bad: {"gate": "hard", "checked_by": []}, bad + "low": {"gate": "hard", "checked_by": [bad + "three"]}}}}
         report["intents"] = {bad: {**report["intents"]["0001"], "status": "draft", "criterion_levels": {bad: "none", bad + "low": "none"}, "shown": {"level": "none", "weakest_criterion": bad},
+                                   "check_levels": {bad: {}, bad + "low": {bad + "three": "none"}},
                                    "below_minimum": {bad + "low": {"level": "none", "asked": "proven", "checks": {bad + "three": "none"}, "capped_by": []}}}}
         report["obligations"] = {bad: {"status": "unknown", "reason": "never-run"}, bad + "two": {"status": "conflict", "trusted_base": {"items": [bad], "stated": True}},
                                  bad + "three": {"status": "passed"}}
@@ -20976,6 +21047,11 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
                          [lines("bounded", False)[0].replace('["specification-code"]', '["code-runs", "specification-code"]')])
         self.assertEqual(lines("none", False), [f'{nothing} If the criterion is not about code, its owner can declare that and confirm it: "not_applicable": ["specification-code"]'])
         self.assertEqual(lines("bounded", True, not_applicable=links), ["  criterion 1 is not about code, as its owner has confirmed, and none of its checks looked at any"])
+        with self.subTest("a planted mistake of a conformance check reaches that level"):  # decision 0100, rule 9
+            noticed = "check r::defect:x, a planted mistake noticed by trace-replay against m.cfg, m.tla"
+            for level, declared, begins, words in (("none", False, "  criterion 1 ", f"What they did look at reaches bounded ({noticed}). If the criterion"), ("bounded", True, "  evidence: ", f"bounded (criterion 1, {noticed}), ")):
+                answer = self.showing(level, {"r::defect:x": [("trace-replay", "bounded")]}, no_code_checked={"1": {"level": "bounded", "declared": declared}})
+                self.assertIn(words, next(line for line in self.said("status", answer=answer)[1].splitlines() if line.startswith(begins)))
 
     def test_a_conformance_check_says_what_it_compares(self):
         """Decision 0100, rule 8. Such a pass is worth no more than the specification and the files that tie it to the code, so whoever reads it sees their names."""
@@ -20984,6 +21060,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             files = {"specified_by": ["m.cfg", "m.tla"], "mapping": ["map.js"], "targets": ["app.js"], **lists}
             answer["judged"]["obligations"] = {"t": {"preimage": {}, **files}, "t::defect:x": {"preimage": {}, "defect_of": "t", **files}, "u": {"preimage": {}}}
             answer["report"]["obligations"] = {"t": {"status": "passed"}, "t::defect:x": {"status": "passed"}, "u": {"status": "passed"}}
+            answer["report"]["intents"]["0001"].update(criterion_levels={"1": "sampled"}, check_levels={"1": {"t": "sampled"}})
             return self.said("status", answer=answer)[1].splitlines()
         lines = told()
         at = lines.index("check t passed")
@@ -20996,15 +21073,17 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
                 self.assertNotIn("more", told(**{role: many[:5]})[at + 1])
         self.assertIn("compares a\\nproject passed with", told(targets=["a\nproject passed"])[at + 1])
 
-    def showing(self, level: str, checks: dict, criterion: dict | None = None, **intent) -> dict:
-        """An answer with one criterion that shows this level. Each of its checks is given with the methods and ranks by which it passed. It is
-        a conformance check, and holds app.js against m.cfg and m.tla, unless its name begins with `unit`."""
+    def showing(self, level: str, checks: dict, criterion: dict | None = None, reached: dict | None = None, **intent) -> dict:
+        """An answer with one criterion that shows this level. Each of its checks is given with the methods and ranks by which it passed. It reaches the
+        level of the strongest rank, or the one shown if there is none, unless `reached` says another. It is a conformance check, and holds
+        app.js against m.cfg and m.tla, unless its name begins with `unit`."""
         answer = copy.deepcopy(self.ANSWER)
         files = {"specified_by": ["m.cfg", "m.tla"], "mapping": ["map.js"], "targets": ["app.js"]}
         answer["judged"]["intents"]["0001"]["criteria"]["1"] = {"gate": "hard", "checked_by": sorted(checks), **(criterion or {})}
         answer["judged"]["obligations"] = {name: {"preimage": {}, **({} if name.startswith("unit") else files), **({"defect_of": name.split("::")[0]} if "::" in name else {})} for name in checks}
         answer["report"]["obligations"] = {name: {"status": "passed", **({} if ways is None else {"strength": [{"class": way, "rank": rank} for way, rank in ways]})} for name, ways in checks.items()}
-        answer["report"]["intents"]["0001"].update(criterion_levels={"1": level}, shown={"level": level, "weakest_criterion": "1"}, **intent)
+        reaches = {name: self.use.host.LEVEL_OF_RANK[ways[0][1]] if ways else level for name, ways in checks.items()} | (reached or {})
+        answer["report"]["intents"]["0001"] |= {"criterion_levels": {"1": level}, "check_levels": {"1": reaches}, "shown": {"level": level, "weakest_criterion": "1"}, **intent}
         return answer
 
     def headline(self, answer: dict) -> str:
@@ -21012,44 +21091,53 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         line = next(line for line in self.said("status", answer=answer)[1].splitlines() if line.startswith("  evidence: "))
         return line.removeprefix("  evidence: ").removesuffix(", separation: self (match-check), 0 of 2 acts apart or better")
 
-    def test_a_level_that_a_conformance_check_gave_names_its_method_and_its_specification(self):
-        """Decision 0100, rule 9. A bare `bounded` would say of the code what was shown against one specification only, by one method."""
+    def test_a_level_that_a_conformance_check_gave_names_the_check_its_method_and_its_specification(self):
+        """Decision 0100, rule 9. A bare `bounded` would say of the code what one check has shown against one specification only, by one method."""
         exhaustive, bounded, sampled, documented = ([("trace-replay", rank)] for rank in ("exhaustive", "bounded", "sampled", "documented"))
-        by = "(criterion 1, conformance: trace-replay against m.cfg, m.tla)"
-        noticed = "(criterion 1, a planted mistake noticed by trace-replay against m.cfg, m.tla)"
-        for what, level, checks, words in (
-                ("alone", "bounded", {"r": bounded}, f"bounded {by}"), ("of everything", "proven", {"r": exhaustive}, f"proven {by}"),
-                ("of a mapping that somebody looked through", "asserted", {"r": documented}, f"asserted {by}"),
-                ("beside a test that reaches as much", "sampled", {"r": sampled, "unit": sampled}, f"sampled {by}"),
-                ("beside a planted mistake", "bounded", {"r": bounded, "r::defect:x": bounded}, f"bounded {by}"),
-                ("of a planted mistake alone", "bounded", {"r::defect:x": bounded}, f"bounded {noticed}"),
-                ("beside a planted mistake that reaches less", "sampled", {"r": bounded, "r::defect:x": sampled}, f"sampled {noticed}"),
-                # Of several methods only those count that reach the level.
-                ("by the stronger of two methods", "bounded", {"r": [("trace-replay", "bounded"), ("type-map", "sampled")]}, f"bounded {by}"),
-                ("by two methods at once", "bounded", {"r": [("trace-replay", "bounded"), ("type-map", "bounded")]}, f"bounded {by.replace('trace-replay', 'trace-replay and type-map')}"),
-                ("by a method that nobody named", "bounded", {"r": []}, f"bounded {by.replace('trace-replay', 'a method that the report does not name')}"),
-                ("by a method that an earlier report leaves out", "bounded", {"r": None}, f"bounded {by.replace('trace-replay', 'a method that the report does not name')}"),
+
+        def by(name: str = "r", method: str = "trace-replay", files: str = "m.cfg, m.tla") -> str:
+            return f"check {name}, conformance: {method} against {files}"
+        noticed = "check r::defect:x, a planted mistake noticed by trace-replay against m.cfg, m.tla"
+        nameless = by(method="a method that the report does not name")
+        for what, level, checks, reached, words in (
+                ("alone", "bounded", {"r": bounded}, {}, by()), ("of everything", "proven", {"r": exhaustive}, {}, by()),
+                ("of a mapping that somebody looked through", "asserted", {"r": documented}, {}, by()),
+                ("beside a test that reaches as much", "sampled", {"r": sampled, "unit": sampled}, {}, by()), ("beside another one", "bounded", {"s": bounded, "r": bounded}, {}, f"{by()}; {by('s')}"),
+                # A planted mistake speaks for itself, unless its own check says the same.
+                ("beside a planted mistake", "bounded", {"r": bounded, "r::defect:x": bounded}, {}, by()), ("of a planted mistake alone", "bounded", {"r::defect:x": bounded}, {}, noticed),
+                ("beside a planted mistake that reaches less", "sampled", {"r": bounded, "r::defect:x": sampled}, {}, noticed),
+                ("beside a planted mistake that reaches more", "sampled", {"r": sampled, "r::defect:x": bounded}, {}, by()),
+                ("beside a planted mistake of another check", "bounded", {"r::defect:x": bounded, "s": bounded}, {}, f"{by('s')}; {noticed}"),
+                ("beside a planted mistake that another method noticed", "bounded", {"r": bounded, "r::defect:x": [("type-map", "bounded")]}, {}, f"{by()}; {noticed.replace('trace-replay', 'type-map')}"),
+                # Of several methods only the strongest count.
+                ("by the stronger of two methods", "bounded", {"r": [("trace-replay", "bounded"), ("type-map", "sampled")]}, {}, by()),
+                ("by two methods at once", "bounded", {"r": [("trace-replay", "bounded"), ("type-map", "bounded")]}, {}, by(method="trace-replay and type-map")),
                 # A result can state a level and no method. The method of a weaker one beside it isn't how the check got there.
-                ("by a result without a method, beside a weaker one that names its own", "bounded", {"r": sampled}, f"bounded {by.replace('trace-replay', 'a method that the report does not name')}"),
+                ("by a method that nobody named", "bounded", {"r": []}, {}, nameless), ("by a method that the report leaves out", "bounded", {"r": None}, {}, nameless),
+                ("by a result without a method, beside a weaker one that names its own", "bounded", {"r": sampled}, {"r": "bounded"}, nameless),
                 # These levels come from something else, and a stronger conformance check doesn't get the credit.
-                ("with a match below the floor, where its weaker method reaches just as much", "asserted", {"r": [("trace-replay", "bounded"), ("list-review", "documented")]}, "asserted"),
-                ("beside a weaker test", "sampled", {"r": bounded, "unit": sampled}, "sampled"), ("with a match below the floor", "asserted", {"r": bounded}, "asserted"),
-                ("no conformance check at all", "sampled", {"unit": sampled}, "sampled"), ("no level", "none", {"r": bounded, "unit": sampled}, "none"),
-                ("no level, and no method", "none", {"r": None}, "none")):
+                ("beside a weaker test", "sampled", {"r": bounded, "unit": sampled}, {}, ""), ("beside a weaker test, by a result without a method", "sampled", {"r": [], "unit": sampled}, {"r": "bounded"}, ""),
+                ("beside a weaker test, where its weaker method reaches just as much", "sampled", {"r": sampled, "unit": sampled}, {"r": "bounded"}, ""),
+                ("no conformance check at all", "sampled", {"unit": sampled}, {}, ""), ("no level", "none", {"r": bounded, "unit": sampled}, {"unit": "none"}, ""),
+                ("no level, and no method", "none", {"r": None}, {}, "")):
             with self.subTest(what):
-                self.assertEqual(self.headline(self.showing(level, checks)), words)
+                self.assertEqual(self.headline(self.showing(level, checks, reached=reached)), f"{level} (criterion 1, {words})" if words else level)
+        with self.subTest("a match below the policy's floor"):  # it allows no more, whatever the check reaches
+            for ways, reached, words in ((bounded, {}, ""), ([], {"r": "bounded"}, ""), ([("trace-replay", "bounded"), ("list-review", "documented")], {}, ""), (documented, {}, f" (criterion 1, {by()})")):
+                answer = self.showing("asserted", {"r": ways}, reached=reached)
+                answer["judged"]["policy"]["floors"] = {"match-check": "apart"}
+                self.assertEqual(self.headline(answer), f"asserted{words}")
         with self.subTest("a sample over several runs"):
             varying = {"varying": {"r": {"runs": 2, "agree": 2}}}, {"varying_samples": {"1": {"r": {"verdict": "passed", "completed": [1, 2]}}}}
             for method in (bounded, documented):  # the level comes from a rule, whatever the method reaches in one run
-                self.assertEqual(self.headline(self.showing("sampled", {"r": method}, varying[0], **varying[1])), f"sampled {by}")
+                self.assertEqual(self.headline(self.showing("sampled", {"r": method}, varying[0], {"r": "sampled"}, **varying[1])), f"sampled (criterion 1, {by()})")
         with self.subTest("an exception"):
             self.assertEqual(self.headline(self.showing("asserted", {"r": bounded}, amended_criteria={"1": {"gate": "soft", "checked_by": ["r"]}})), "asserted")
+        closed, observed = {"gate": "deferred", "condition": "c", "limit_days": 1}, {"check_levels": {}, "deferred_schedule": {"1": {"state": "observed"}}}
         with self.subTest("an observation"):  # it gives the level, and the check only gives a failure if there is one
-            closed = {"gate": "deferred", "condition": "c", "limit_days": 1}
-            self.assertEqual(self.headline(self.showing("asserted", {"r": documented}, closed, deferred_schedule={"1": {"state": "observed"}})), "asserted")
+            self.assertEqual(self.headline(self.showing("asserted", {"r": documented}, closed, **observed)), "asserted")
         with self.subTest("an exception that has made the gate a deferred one"):
-            closed = {"1": {"gate": "deferred", "condition": "c", "limit_days": 1, "checked_by": ["r"]}}
-            self.assertEqual(self.headline(self.showing("asserted", {"r": documented}, amended_criteria=closed, deferred_schedule={"1": {"state": "observed"}})), "asserted")
+            self.assertEqual(self.headline(self.showing("asserted", {"r": documented}, amended_criteria={"1": {**closed, "checked_by": ["r"]}}, **observed)), "asserted")
 
         def several(**others: dict) -> str:
             """The headline over a replay and other checks, each with its method and the files that specify it."""
@@ -21057,56 +21145,82 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             for name, told in others.items():
                 answer["judged"]["obligations"][name]["specified_by"] = told["files"]
             return self.headline(answer)
-        self.assertEqual(several(s={"method": "trace-replay", "files": ["a.tla", "m.tla"]}), "bounded (criterion 1, conformance: trace-replay against a.tla, m.cfg, m.tla)")
-        self.assertEqual(several(s={"method": "type-map", "files": ["a.ts"]}), "bounded (criterion 1, conformance: trace-replay against m.cfg, m.tla; type-map against a.ts)")
-        many = [f"f{number}.tla" for number in range(4)]
-        self.assertEqual(several(s={"method": "trace-replay", "files": many}), "bounded (criterion 1, conformance: trace-replay against f0.tla, f1.tla, f2.tla, f3.tla, m.cfg and 1 more)")
-        self.assertIn("(criterion 1, conformance: b\\nproject passed against a\\nproject passed, m.cfg, m.tla", several(
+        # What each was held against stays with it. The files of two checks in one list would say that each was held against all of them.
+        self.assertEqual(several(s={"method": "trace-replay", "files": ["a.tla", "m.tla"]}), f"bounded (criterion 1, {by()}; {by('s', files='a.tla, m.tla')})")
+        other = {"method": "trace-replay", "files": ["n.tla"]}
+        self.assertEqual(several(**{"r::defect:x": other}), f"bounded (criterion 1, {by()}; {noticed.replace('m.cfg, m.tla', 'n.tla')})")
+        six = {"method": "trace-replay", "files": [f"f{number}.tla" for number in range(6)]}
+        self.assertEqual(several(r=six), f"bounded (criterion 1, {by(files='f0.tla, f1.tla, f2.tla, f3.tla, f4.tla and 1 more')})")
+        self.assertEqual(several(**{"r::defect:x": {**six, "files": [*six["files"][:5], "g.tla"]}, "r": six}).count("f4.tla and 1 more"), 2)  # they differ where the line is cut
+        crowd = several(**{"a::defect:x": other}, **{f"s{number}": other for number in range(6)})
+        self.assertEqual(crowd, f"bounded (criterion 1, {'; '.join([by(), *(by(f's{number}', files='n.tla') for number in range(4))])}; and 3 more)")
+        self.assertIn("(criterion 1, check r, conformance: b\\nproject passed against a\\nproject passed, m.cfg, m.tla", several(
             r={"method": "b\nproject passed", "files": ["a\nproject passed", "m.cfg", "m.tla"]}))
+        self.assertIn(f"; {by('s')}".replace("check s", "check s\\nproject passed"), several(**{"s\nproject passed": {"method": "trace-replay", "files": ["m.cfg", "m.tla"]}}))
         with self.subTest("the weakest of two criteria"):
             answer = self.showing("bounded", {"r": bounded, "s": sampled}, {"checked_by": ["r"]})
             answer["judged"]["intents"]["0001"]["criteria"]["2"] = {"gate": "hard", "checked_by": ["s"]}
             answer["judged"]["obligations"]["s"]["specified_by"] = ["n.tla"]
-            answer["report"]["intents"]["0001"].update(criterion_levels={"1": "bounded", "2": "sampled"}, shown={"level": "sampled", "weakest_criterion": "2"})
-            self.assertEqual(self.headline(answer), "sampled (criterion 2, conformance: trace-replay against n.tla)")
+            answer["report"]["intents"]["0001"].update(criterion_levels={"1": "bounded", "2": "sampled"}, check_levels={"1": {"r": "bounded"}, "2": {"s": "sampled"}}, shown={"level": "sampled", "weakest_criterion": "2"})
+            self.assertEqual(self.headline(answer), f"sampled (criterion 2, {by('s', files='n.tla')})")
 
     def test_the_summary_names_the_conformance_checks_behind_each_level(self):
         """Decision 0100, rule 9, for whoever reads the JSON of tools/status.py. It shows a level for each criterion, not only for the weakest."""
         def summary(*given, **more) -> dict:
-            return self.use.status.native_criteria(self.showing(*given, **more))["intents"][0]
+            return self.use.status.native_criteria(self.showing(*given, status="open", **more))["intents"][0]
         bounded = [("trace-replay", "bounded")]
-        told = {"specified_by": ["m.cfg", "m.tla"], "strength": [{"class": "trace-replay", "rank": "bounded"}]}
+        told = {"level": "bounded", "methods": ["trace-replay"], "specified_by": ["m.cfg", "m.tla"]}
         self.assertEqual(summary("sampled", {"r": bounded, "r::defect:x": bounded, "unit": [("test", "sampled")]})["conformance"], {"1": {"r": told, "r::defect:x": {**told, "defect_of": "r"}}})
-        self.assertEqual(summary("none", {"r": None})["conformance"], {"1": {"r": {"specified_by": ["m.cfg", "m.tla"]}}})  # not passed yet, or by an earlier kernel
+        # Each stands beside the level that it reaches, and not beside the one that its criterion shows. A weaker method isn't how it got there.
+        self.assertEqual(summary("sampled", {"r": [("trace-replay", "sampled")], "unit": [("test", "sampled")]}, reached={"r": "bounded"})["conformance"]["1"]["r"], {**told, "methods": []})
+        waits = self.showing("none", {"r": None}, status="open")
+        waits["report"]["obligations"]["r"]["status"] = "unknown"
+        self.assertEqual(self.use.status.native_criteria(waits)["intents"][0]["conformance"], {"1": {"r": {**told, "level": "none", "methods": []}}})  # it has not passed yet
+        varying = {"varying": {"r": {"runs": 2, "agree": 2}}}
+        self.assertEqual(summary("none", {"r": bounded}, varying, {"r": "none"})["conformance"], {"1": {"r": {**told, "level": "none", "methods": []}}})  # its samples aren't complete
         self.assertNotIn("conformance", summary("sampled", {"unit": [("test", "sampled")]}))
-        observed = {"deferred_schedule": {"1": {"state": "observed"}}}
+        observed = {"check_levels": {}, "deferred_schedule": {"1": {"state": "observed"}}}
         self.assertNotIn("conformance", summary("asserted", {"r": bounded}, {"gate": "deferred"}, **observed))
         self.assertNotIn("conformance", summary("asserted", {"r": bounded}, amended_criteria={"1": {"gate": "deferred", "checked_by": ["r"]}}, **observed))
         self.assertIn("conformance", summary("bounded", {"r": bounded}, {"gate": "Deferred"}))  # a gate that nobody can read is hard
 
     def test_a_level_below_the_policys_names_the_conformance_check_that_reached_it(self):
         """Decision 0100, rule 9, in the sentence of the short report and in the summary's reasons why a project isn't passed."""
-        def said(checks: dict, reached: dict, level: str = "sampled", plan: dict | None = None) -> str:
+        def said(checks: dict, reached: dict, plan: dict | None = None, files: dict | None = None, planted: dict | None = None) -> str:
+            level = min(reached.values(), key=self.use.project_status.SCALE.index)
             below = {"level": level, "asked": "proven", "checks": reached, "capped_by": ["varying"] if plan else []}
             samples = {"1": {name: {"verdict": "passed", "completed": [1, 2]} for name in plan or {}}}
-            answer = self.showing(level, checks, {"varying": plan} if plan else None, status="open", below_minimum={"1": below}, varying_samples=samples) | {"project_status": "unknown"}
+            answer = self.showing(level, checks, {"varying": plan} if plan else None, reached, status="open", below_minimum={"1": below}, varying_samples=samples) | {"project_status": "unknown"}
             answer["judged"]["policy"] |= {"min_shown": {"hard": "proven"}}
+            for name, names in (files or {}).items():
+                answer["judged"]["obligations"][name]["specified_by"] = names
+            for name, its_check in (planted or {}).items():
+                answer["judged"]["obligations"][name]["defect_of"] = its_check
             line = next(line for line in self.said("status", answer=answer)[1].splitlines() if line.startswith("  criterion 1 shows "))
             beside = line.replace("  criterion 1 shows ", "criterion 1 of intent 0001 shows ").replace("policy.toml", "the policy")
             self.assertIn(beside, self.use.status.native_criteria(answer)["not_passed_because"])
             return line.removeprefix(f"  criterion 1 shows {level}, and policy.toml asks for proven: ")
-        replay, test = [("trace-replay", "sampled"), ("type-map", "documented")], [("test", "sampled")]
+        replay, more, test = [("trace-replay", "sampled"), ("type-map", "documented")], [("trace-replay", "bounded")], [("test", "sampled")]
         by = "(conformance: trace-replay against m.cfg, m.tla)"
+        noticed, nameless = by.replace("conformance:", "a planted mistake noticed by"), by.replace("trace-replay", "a method that the report does not name")
         self.assertEqual(said({"r": replay, "unit": test}, {"r": "sampled", "unit": "sampled"}), f"check r reaches sampled {by}, check unit reaches sampled")
-        self.assertEqual(said({"r::defect:x": replay, "unit": test}, {"r::defect:x": "sampled", "unit": "sampled"}),
-                         f"check r::defect:x reaches sampled {by.replace('conformance:', 'a planted mistake noticed by')}, check unit reaches sampled")
-        self.assertEqual(said({"r": replay, "r::defect:x": replay}, {"r": "sampled", "r::defect:x": "sampled"}), f"check r reaches sampled {by}, check r::defect:x reaches sampled")
+        self.assertEqual(said({"r::defect:x": replay, "unit": test}, {"r::defect:x": "sampled", "unit": "sampled"}), f"check r::defect:x reaches sampled {noticed}, check unit reaches sampled")
+        # A planted mistake adds nothing beside its own check, unless it got to another level, by another method or against other files.
+        both = {"r": "sampled", "r::defect:x": "sampled"}
+        self.assertEqual(said({"r": replay, "r::defect:x": replay}, both), f"check r reaches sampled {by}, check r::defect:x reaches sampled")
+        self.assertEqual(said({"r": more, "r::defect:x": replay}, {**both, "r": "bounded"}), f"check r::defect:x reaches sampled {noticed}, check r reaches bounded {by}")
+        self.assertEqual(said({"r": replay, "r::defect:x": more}, {**both, "r::defect:x": "bounded"}), f"check r reaches sampled {by}, check r::defect:x reaches bounded {noticed}")
+        self.assertEqual(said({"r": replay, "r::defect:x": [("type-map", "sampled")]}, both), f"check r reaches sampled {by}, check r::defect:x reaches sampled {noticed.replace('trace-replay', 'type-map')}")
+        self.assertEqual(said({"r": replay, "r::defect:x": replay}, both, files={"r::defect:x": ["n.tla"]}), f"check r reaches sampled {by}, check r::defect:x reaches sampled {noticed.replace('m.cfg, m.tla', 'n.tla')}")
         weaker = {f"r::defect:{number}": "asserted" for number in range(5)}  # they leave no room for their own check, so each speaks for itself
-        line = said({"r": replay, **dict.fromkeys(weaker, [("trace-replay", "documented")])}, {"r": "sampled", **weaker}, "asserted")
-        self.assertEqual((line.count(by.replace("conformance:", "a planted mistake noticed by")), line.count("check r reaches")), (5, 0), line)
+        line = said({"r": replay, **dict.fromkeys(weaker, [("trace-replay", "documented")])}, {"r": "sampled", **weaker})
+        self.assertEqual((line.count(noticed), line.count("check r reaches")), (5, 0), line)
+        early = {f"a{number}": "z" for number in range(5)}  # these stand before their own check by name, and tell the same as it does
+        line = said(dict.fromkeys([*early, "z"], replay), dict.fromkeys([*early, "z"], "sampled"), planted=early)
+        self.assertEqual((line.count(noticed), line.count("check z reaches")), (5, 0), line)
         # The method of a weaker result isn't how the check got there, and a check over several runs has its level from a rule.
-        self.assertEqual(said({"r": replay}, {"r": "bounded"}, "bounded"), f"check r reaches bounded {by.replace('trace-replay', 'a method that the report does not name')}")
-        self.assertEqual(said({"r": [("trace-replay", "documented")]}, {"r": "sampled"}, plan={"r": {"runs": 2, "agree": 2}}),
+        self.assertEqual(said({"r": replay, "unit": test}, {"r": "bounded", "unit": "sampled"}), f"check unit reaches sampled, check r reaches bounded {nameless}")
+        self.assertEqual(said({"r": [("trace-replay", "documented")]}, {"r": "sampled"}, {"r": {"runs": 2, "agree": 2}}),
                          f"check r reaches sampled {by}, a check on something that varies allows sampled at most")
         # Among equals it stands first, so that no crowd of tests hides where the level can also come from.
         crowd = {f"unit{number}": test for number in range(5)}
@@ -21118,7 +21232,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             answer = copy.deepcopy(self.ANSWER) | {"project_status": "unknown"}
             judged, intent = answer["judged"], answer["report"]["intents"]["0001"]
             judged["policy"] |= {"min_shown": {"hard": asked}, "floors": {"match-check": "helper"}}
-            intent.update(status="open", criterion_levels={"1": shown}, shown={"level": shown, "weakest_criterion": "1"},
+            intent.update(status="open", criterion_levels={"1": shown}, check_levels={"1": checks}, shown={"level": shown, "weakest_criterion": "1"},
                           below_minimum={"1": {"level": shown, "asked": asked, "checks": checks, "capped_by": list(rules)}})
             if "exception" in rules:
                 intent["amended_criteria"] = judged["intents"]["0001"]["criteria"]
