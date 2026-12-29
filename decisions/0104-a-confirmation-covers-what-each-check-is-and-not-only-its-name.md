@@ -1,7 +1,7 @@
 ---
 id: "0104"
 title: A confirmation covers what each check is, and not only its name
-status: proposed
+status: accepted
 date: 2026-12-28
 governs:
   - MODEL.md
@@ -80,3 +80,7 @@ That can turn a project from `unknown` to `passed`. Say a policy asks that each 
 ## What would show this wrong
 
 A goal counts as met by a check that has become something else since the owner confirmed it. Or owners have to confirm again and again because a provider changes the names of its planted defects: then a name is the wrong thing to hold on to.
+
+## Acceptance
+
+Accepted as written at `a6c0284ba264d834a4e777ede6108e7f49b1b826` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/539-roles` at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "It matters only when an ordinary check becomes a planted defect, not when a planted defect becomes an ordinary check." The key was sealed on #165 before the reviewer started (comment 8180857014, SHA-256 `5e5aca672b9052f9241e3cb757254b85d652869b3a5b3025e9515cc39d4d75d9`) and revealed with the full review after it.

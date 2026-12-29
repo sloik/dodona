@@ -136,4 +136,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0101](0101-two-bindings-may-check-the-same-file.md) | Two bindings may check the same file | accepted |
 | [0102](0102-a-planted-defect-is-of-a-check-in-its-own-providers-answer.md) | A planted defect is of a check in its own provider's answer | accepted |
 | [0103](0103-a-field-that-nobody-knows-in-a-providers-message-is-refused.md) | A field that nobody knows in a provider's message is refused | proposed |
-| [0104](0104-a-confirmation-covers-what-each-check-is-and-not-only-its-name.md) | A confirmation covers what each check is, and not only its name | proposed |
+| [0104](0104-a-confirmation-covers-what-each-check-is-and-not-only-its-name.md) | A confirmation covers what each check is, and not only its name | accepted |
