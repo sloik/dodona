@@ -23,7 +23,8 @@ jobs:
   scope:
     name: Classify changes (checks)
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    # Drafts and documentation changes run the whole repository check here. On #565 the job ran out of time after 600 seconds.
+    timeout-minutes: 30
     outputs:
       route: ${{ steps.classify.outputs.route }}
     steps:
