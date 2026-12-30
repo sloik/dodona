@@ -28,6 +28,10 @@ answer says how a project stands. `site`, and `ask` with any other answer, exit 
 
 Where a check failed, the report names the file with what its run printed. After a `run` it does so for the checks without an
 answer too, as long as the executor is the one that `site` names.
+
+`status` and `run` refuse a project in which two of the files that dodona.toml claims have one name where case doesn't count:
+a run could read one for the other, and pass. A file whose name breaks another rule for paths stops each check that reads it,
+so the report names it and the rule.
 """
 from __future__ import annotations
 
@@ -77,6 +81,7 @@ WHY = {  # what the host's code for a refused provider means, where a provider t
 NO_WORDS = "an empty text"  # how a constraint that holds nothing is told
 IN_WORDS = {"never-run": "never-run: no result yet for these exact files, tools and provider"}  # it may have run often, with others
 A_DAY = 86_400_000  # ms, the longest a kernel can be asked to wait for one batch (decision 0038)
+NAMED_AT_MOST = 5  # of the names that no run takes; how many more there are is said
 # A policy that differs and has neither of these doubts was let in by an approval (decision 0055 rules 1 and 2).
 NOT_COMPARED, NOT_APPROVED = "the policy was not compared with the reference it names", "the policy differs from its reference and no change of policy counts"
 # The most that an act can show today: nothing here can vouch for its writer's words (conformance/README.md, project status scenarios).
@@ -338,6 +343,43 @@ def request(project: pathlib.Path, site: dict) -> tuple[dict, str]:
                                    for name, each in site["providers"].items()}}}, where
 
 
+def claimed(project: pathlib.Path) -> dict[str, bool]:
+    """Every file that a binding of dodona.toml claims, with whether a check can read it. None where that file or a folder can't
+    be read: what is wrong with it is the kernel's to say, and this comes before the kernel."""
+    try:
+        bindings = [each for each in project_status.read_project((project / "dodona.toml").read_bytes())["binding"]
+                    if any(served in each["capabilities"] for served in project_status.SERVED)]
+        files = sorted(host.regular_files(project))
+    except (project_status.Stop, host.Unreadable, OSError):
+        return {}
+    by = {name: [each for each in bindings if any(host.path_matches(pattern, name) for pattern in each.get("match", []))] for name in files}
+    return {name: any("obligation.enumerate" in each["capabilities"] for each in its) for name, its in by.items() if its}
+
+
+def refuse_one_name_for_two(names: list[str]) -> None:
+    """Ask no kernel about a project in which one file can be read for another: a result from such a run counts for its key for good."""
+    for first, second in pathcheck.collisions(names):
+        raise Refused(f"{first} and {second} are one name where case doesn't count, as on the usual disks of a Mac and of Windows. "
+                      "A run there could read one for the other. Rename one of them, or leave it out of `match` in dodona.toml")
+
+
+def stops_checks(names: list[str]) -> list[str]:
+    """What is said of the files whose names no run takes. Without it a project's checks are all refused and nothing says which
+    file did it. The part to change is named, once, which can be a folder with many files."""
+    def broken(path: str) -> str | None:
+        return pathcheck.check(path.encode("utf-8", "surrogatepass"))
+
+    parts = {}
+    for name in filter(broken, names):
+        above = [name[:end] for end, char in enumerate(name) if char == "/"]
+        part = next(filter(broken, above), name)
+        parts[part] = "it" if part == name else "a file in it"
+    said = [one_line(f"{part} is not a name that a run takes ({broken(part)}), so no check that reads {what} can run. Rename it, or leave it out "
+                     f"of `match` in dodona.toml. The rules are in {ROOT / 'protocol' / 'path-check.md'}") for part, what in parts.items()]
+    more = len(said) - NAMED_AT_MOST
+    return said[:NAMED_AT_MOST] + ([f"more names like these: {more}"] if more > 0 else [])
+
+
 def ask(site: dict, verb: str, asked: bytes, project: pathlib.Path) -> dict:
     """The kernel's answer. No time limit: a run takes as long as its checks, and the kernel has limits of its own."""
     done = subprocess.run([*site["kernel"], verb], input=asked, capture_output=True, cwd=project)
@@ -587,13 +629,16 @@ def main() -> int:
             print(json.dumps(answer))
             return ended(answer)
         asked, where = request(project, site)
+        files = claimed(project)
+        refuse_one_name_for_two([*files])
         before = kept(project)
         if args.verb == "run":  # the executor does a batch one run after another, and a kernel would wait only for the longest of them
             asked |= {"ledger": "out/dodona.ledger", "executor": site["executor"], "batch_wait_floor_ms": A_DAY}
         answer = ask(site, args.verb, json.dumps(asked).encode("utf-8"), project)
         if "refused" in answer:
             raise Refused(f"the kernel refuses this project: {answer['refused']}: {answer['detail']}")
-        notes = [*arrived(project, site), *unreached(asked["policy"]), compared(answer, where, asked.get("reference_policy"))]
+        notes = [*arrived(project, site), *stops_checks([name for name, read in files.items() if read]), *unreached(asked["policy"]),
+                 compared(answer, where, asked.get("reference_policy"))]
         if args.json:
             print(json.dumps(answer))
             print("\n".join(notes), file=sys.stderr)
