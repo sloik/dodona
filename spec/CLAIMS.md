@@ -2074,3 +2074,35 @@ Both unchanged kernels agreed with the model on every state of both models: 71,7
 - **second kernel:** 34,064, 6,773, 260, 20,412 and 2,916.
 
 It binds what decision 0058 computes: the 56 files the `states` path depends on, and the ten listed defects by content in `listed_defects`. Of those 56, these differ from run 177: `kernel/src/intent.rs`, `kernel/src/tree.rs`, `kernel2/intent.js`, `kernel2/tree.js`, `tools/check_states.py`. The first kernel was built with the CI-pinned Rust 1.100.0, the second ran on Node v24.23.0, and the checker on Python 3.12.3. The record is in [`runs/run-179`](runs/run-179/every-state/complete.txt).
+
+### Run 180 — the steps of the intent and tree models
+
+2026-12-30. One job with every case of both modules of steps, sent by `tools/check_models.py --batch --only goal-steps --only tree-steps` from branch `argo/0108-replays`. It ran on aarch64, as the job measured and the checker's own output says. It completed and listed every case sent, and every case matched: 17 cases.
+
+[`GoalSteps.tla`](../replays/goal-steps/GoalSteps.tla) and [`TreeSteps.tla`](../replays/tree-steps/TreeSteps.tla) take the two models as they stand. They give each kind of step a name and work out what a report has to say in each state ([decision 0108](../decisions/0108-the-code-that-judges-a-project-is-replayed-against-our-own-models.md)). The checker wrote each list of steps beside its result.
+
+- **Eleven lists,** each searched to its end. In each the module adds no step to its model (`NoneAdded`) and leaves none out within its bounds (`NoneMissing`), and the model's own properties hold.
+- **Six slips** that are planted in the modules. The checker found each of them: a kind of step that is forgotten or never taken, a step that no model has, and a tree judged by its root alone.
+- **No claim rests on this run.** The lists in [`replays/`](../replays/README.md) are made from it, and with these the second kernel's rules for projects are replayed. What the replays compare, and what they leave out, stands in the decision.
+
+The modules, this run and this record are Argo's (`self`).
+
+| Case | Expected | Result | States generated / distinct |
+|---|---|---|---|
+| `goal-steps/agreements` | no-violation | no-violation | 1,514 / 216 |
+| `goal-steps/checks` | no-violation | no-violation | 1,459 / 162 |
+| `goal-steps/exceptions` | no-violation | no-violation | 447 / 166 |
+| `goal-steps/grants_apart` | no-violation | no-violation | 871 / 198 |
+| `goal-steps/grants_helper` | no-violation | no-violation | 835 / 198 |
+| `goal-steps/grants_self` | no-violation | no-violation | 787 / 198 |
+| `goal-steps/uncounted` | no-violation | no-violation | 273 / 104 |
+| `goal-steps/wordings` | no-violation | no-violation | 1,145 / 456 |
+| `goal-steps/slip_forgets_the_edits` | violation | violation of NoneMissing | stopped at a first state |
+| `goal-steps/slip_loses_the_edits` | violation | violation of NoneMissing | stopped at a first state |
+| `goal-steps/slip_makes_a_step_up` | violation | violation of NoneAdded | stopped at a first state |
+| `tree-steps/checks` | no-violation | no-violation | 1,459 / 162 |
+| `tree-steps/child` | no-violation | no-violation | 481 / 150 |
+| `tree-steps/gates` | no-violation | no-violation | 625 / 132 |
+| `tree-steps/slip_forgets_the_child` | violation | violation of NoneMissing | stopped at a first state |
+| `tree-steps/slip_forgets_what_is_below` | violation | violation of RootIsTheTree | 9 / 7 |
+| `tree-steps/slip_makes_a_step_up` | violation | violation of NoneAdded | stopped at a first state |

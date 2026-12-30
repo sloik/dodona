@@ -1,0 +1,38 @@
+[
+  {
+    "name": "agreeing_again_ends_amendments",
+    "file": "kernel2/status.js",
+    "find": "if (!hadConfirmation) continue;",
+    "replace": "if (!hadConfirmation || ledger.slice(index + 1).some(({ body }) => body?.kind === CONFIRM && body.target === baseline)) continue;"
+  },
+  {
+    "name": "other_agreement_ends_amendments",
+    "file": "kernel2/status.js",
+    "find": "if (!hadConfirmation) continue;",
+    "replace": "if (!hadConfirmation || ledger.slice(index + 1).some(({ body }) => body?.kind === CONFIRM && body.target !== baseline)) continue;"
+  },
+  {
+    "name": "amendment_outlives_its_wording",
+    "file": "kernel2/status.js",
+    "find": "if (later && earlier && criterionChanges(delta, null, null)) effects.resolved += 1;",
+    "replace": "if (later && earlier && criterionChanges(delta, null, null)) {\n        effects.resolved += 1;\n        for (const [name, criterion] of criterionChanges(delta, intent, effects.criteria) ?? []) effects.criteria.set(name, criterion);\n      }"
+  },
+  {
+    "name": "waits_for_nobody",
+    "file": "kernel2/status.js",
+    "find": "if (later && earlier && criterionChanges(delta, null, null)) effects.resolved += 1;",
+    "replace": "if (earlier && criterionChanges(delta, null, null)) effects.resolved += 1;"
+  },
+  {
+    "name": "an_earlier_agreement_is_enough",
+    "file": "kernel2/status.js",
+    "find": "const later = ledger.slice(index + 1).some(",
+    "replace": "const later = ledger.some("
+  },
+  {
+    "name": "waits_for_ever",
+    "file": "kernel2/status.js",
+    "find": "if (later && earlier && criterionChanges(delta, null, null)) effects.resolved += 1;",
+    "replace": ""
+  }
+]

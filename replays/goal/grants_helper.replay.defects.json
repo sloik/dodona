@@ -1,0 +1,8 @@
+[
+  {
+    "name": "self_counts_as_helper",
+    "file": "kernel2/status.js",
+    "find": "if (act.result === 'agreed' && rank(grade) >= rank(grantFloor)) {",
+    "replace": "if (act.result === 'agreed' && Math.max(rank(grade), rank('helper')) >= rank(grantFloor)) {"
+  }
+]

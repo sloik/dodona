@@ -12564,6 +12564,102 @@
     "tool-versions.txt": "85864e66aadd32ea83df0e183eeab8314087d1618275ee0b851cc3f0690e2321"
    },
    "note": "After decision 0107 (an agreement belongs to a wording, and an exception to its agreement), with the intent model's new list of states: both kernels agreed on every state, and each of the ten defects listed in spec/kernel/dump-defects.json and spec/intent/dump-defects.json, planted alone in a fresh kernel copy, made at least one state disagree (tools/check_states.py --planted), in the evidence model with the same counts as runs 142 to 177. None of the ten changed. It binds what decision 0058 computes: the files the states path depends on in other_files, each named with the same hash in the run's own list input-files.sha256.txt, and the ten listed defects by content in listed_defects. The evidence model's list is the model checker's from Model checks run 49077509117, its digest verified against run 177's provenance; the intent model's is from run 178 (job f8e1d02683c2448387487d937c6bd1fd). Rerun by Argo (self), with Rust 1.100.0, Node v24.23.0 and Python 3.12.3."
+  },
+  {
+   "id": "run-180-goal-steps",
+   "date": "2026-12-30",
+   "folder": "replays/goal-steps",
+   "outputs": "run-180/goal-steps",
+   "files": {
+    "GoalSteps.tla": "9ce78fe429525a3b3d6f29a3b9557766be42922088f17a55521f39df36b0c281",
+    "agreements.cfg": "b4676728eb861ff5a2b5246dab1ce1c62b66a686a42598a5f9dedd6dd4203b6b",
+    "checks.cfg": "e079e62720296b8014d2f94ef224ef788d02e7b75a0d0dcd5777be30b5b6c625",
+    "exceptions.cfg": "d7de049b049bdfd9248c4ea0cd4da0cabc59b04aea86565d96afdfd783c3ef70",
+    "expected.json": "c63ff34ec106c268d757eecbbb0083c0887ed9e4c866bf3755f9c181d158e557",
+    "grants_apart.cfg": "7c0dc0e73bd6515c55a4c69ae4cd52a308523a478564419e6b29da86b038863d",
+    "grants_helper.cfg": "276d0c042fdde8f099e94848c7880073cb21932c4c699d882be0cb7b107e6b27",
+    "grants_self.cfg": "3fc741a93dd754f49021c78177d338adc4a61f11183a0fdd97ea476c39fb0132",
+    "slip_forgets_the_edits.cfg": "24b46aba47ac68259ce2d79d7758d85e9ea2417cc364c9b1580a937ae65149de",
+    "slip_loses_the_edits.cfg": "6080dd3da8c4d8599840484620f32139c650f9b06aabc8c8cce03833b9115bd1",
+    "slip_makes_a_step_up.cfg": "686618fbe8bd45c54313b2808d45b58ffe812d70876aa10a6c8e1e196264debd",
+    "uncounted.cfg": "9e54cfa7f3f43b9d27eebef55a787813655d94c2fd1321b119c0f61ceb81155d",
+    "wordings.cfg": "4c3998f22c2e4a5746d53eff7740fbb3029cd720f6f71a09bdc9804145515afc"
+   },
+   "other_files": {
+    "spec/intent/IntentGates.tla": "e68ffd4ca2c5e4f640558c93ba8dbb06f3babb2b95a4cbabf3ae51dfec34764e"
+   },
+   "outputs_sha256": {
+    "agreements.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "agreements.steps.dot.gz": "63b2b81d94bc42f1cf7506627d4bb4b7d3f8ad502f6fc7cfa438dd0b7f12cf49",
+    "agreements.txt": "ee553fd94f8ab5d718c183266ad52aead03a33f583f8b242ff88f2bfd385ce55",
+    "checks.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "checks.steps.dot.gz": "13c6213c06dfe96b01d12b392ea7668df1ef125cace7f9ddfa29e3938a2b289a",
+    "checks.txt": "392b989708874230d4da01ec1d39bf3a6a098ce0dc46d746384e394b18666984",
+    "exceptions.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "exceptions.steps.dot.gz": "678e8787153d4acd568000b0875db7ba50fb7ac0b075cfb5f7501e96baac2905",
+    "exceptions.txt": "eca0a09e2ea02dbc8a114c100467449db8d27d6ef0e710ced33cfa8377442d31",
+    "grants_apart.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "grants_apart.steps.dot.gz": "edf5dbf3dc2d51af55f134c33b42f263530f30c1dafc994c983927a29764a39b",
+    "grants_apart.txt": "f3bce4e1a3b860bbf0399ec79100dba873d945bb0c6cfa313ef05b543990b08c",
+    "grants_helper.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "grants_helper.steps.dot.gz": "6642f1f83c270750b4163736297384bf5eea0d7ea4d029202c1bb5d96aaf580e",
+    "grants_helper.txt": "65c57f58712dfa4a57b9211046fb6ca16f5054c185adfde11e7d1a151f1144b6",
+    "grants_self.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "grants_self.steps.dot.gz": "f330e34b487cb24cd1b2031d7c04ebeb310b6ec9bda70239c77f0833acb0bf72",
+    "grants_self.txt": "e7c85e3090e30e250d29f9ad72f85bcf64554207b00b5b0cf2ce5349a32a659c",
+    "slip_forgets_the_edits.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "slip_forgets_the_edits.txt": "6dd42cd36fc771f2391d2bbc459528b449ce4e9f9c901d5a2f3d18f0a6f2c5f9",
+    "slip_loses_the_edits.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "slip_loses_the_edits.txt": "c97d506ae98eae10f1dedd153fd043e648c460c62e3fda12fd753a2770ac86ab",
+    "slip_makes_a_step_up.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "slip_makes_a_step_up.txt": "07a0d9f1c57d83e3b2b483480b80ff0da005245f965fe794dbf178f58eb8ed7c",
+    "uncounted.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "uncounted.steps.dot.gz": "537e579b0f8e6adbcd1a042eb7673d6e0ffa80019d7da47b3b9dd0e2bc6687f5",
+    "uncounted.txt": "784a7edca1403e6254ba306b69cd14b53e4c8c1ca041e84a4c6339a2c83994c7",
+    "wordings.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "wordings.steps.dot.gz": "d87a237af67602c6a75e96b2845981c00fd5eee1020d445e1e4daf8abcdffd19",
+    "wordings.txt": "0e3d125a7298081aed2dd22716e2354dc652fc49e767ff0c54171710687c0166"
+   },
+   "claims": [],
+   "note": "Every case of both modules of steps in one job (a71fc36a694f49c0818949d62d3b7c6d, from branch argo/0108-replays), which completed and listed every case sent. 17 cases, every one matched, for decision 0108. The lists of steps in replays/goal and replays/tree are made from it."
+  },
+  {
+   "id": "run-180-tree-steps",
+   "date": "2026-12-30",
+   "folder": "replays/tree-steps",
+   "outputs": "run-180/tree-steps",
+   "files": {
+    "TreeSteps.tla": "012bd518944ca4114969169e07b5175942694dafcb26f5423c43e2a6f0b420f0",
+    "checks.cfg": "075c9ead8e3246c3b0e077826b964c209c2e8fff6fce1f8220d0109c299d19fc",
+    "child.cfg": "f98c07d81ecfd666dee98c81c3908f8106e0a73e5e442fc4868bd2e09a4c0d88",
+    "expected.json": "27ff582b8fedb2710a1ebdc2cf5401349c415eeeeede5cad64985f276b7ede8d",
+    "gates.cfg": "8ca7bd155ad8203d7cb44574f1ed9da43723735f13dec460e0383055e285899a",
+    "slip_forgets_the_child.cfg": "e158428266683143cb6e8c9a934a0a9744bcba31b8051f95527eb533acf3143f",
+    "slip_forgets_what_is_below.cfg": "72955777f0ba5d12ea39098ca8f33ec2871b10f8761f3ea410791f587dbe4eb5",
+    "slip_makes_a_step_up.cfg": "d4ee64a46b3daaf15e4d30a21b47d161cfbb062f09684d6609fbfd32ceea289c"
+   },
+   "other_files": {
+    "spec/tree/IntentTree.tla": "b6edfb128ba654b542a811b2073531e9f10572e138125e8259f73581137dd743"
+   },
+   "outputs_sha256": {
+    "checks.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "checks.steps.dot.gz": "d8639640ab04fd0779038f9603a4ef1b713f72192b8cf8ff42b316ff6c9bc717",
+    "checks.txt": "3c62222ba83f5769da71de9cafda47d786eb701c676070c7836a2855b1d48d0a",
+    "child.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "child.steps.dot.gz": "692c9e541a29b4ad968f9b1e81c34e28a6663f5c4931a89ca76821ca91ffc458",
+    "child.txt": "0262a39e091e6fd56c7851b3c297e985414d4ce333a3dc7ee6e81b1947b085bc",
+    "gates.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "gates.steps.dot.gz": "8f5160bc55ec476ae4e52f78263f5d175923f71c42c93a47b00e2b9da5fe2c9e",
+    "gates.txt": "2151347b9cabcfb1e7f49a5156441a885d60ee2281b55a055af147191bf4a43f",
+    "slip_forgets_the_child.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "slip_forgets_the_child.txt": "dfda2a4630d005781ed23dfd54c2e9439cf7fe01c75a989e673d1e364aec085c",
+    "slip_forgets_what_is_below.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "slip_forgets_what_is_below.txt": "068327b0309d1ae9c876bef475d42962bba427c32d8b94545cee583aab4d81b2",
+    "slip_makes_a_step_up.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "slip_makes_a_step_up.txt": "3478b50fb054801d5a9cf8bb002c72b9a38af331a2d46451bda83550f0092676"
+   },
+   "claims": [],
+   "note": "Every case of both modules of steps in one job (a71fc36a694f49c0818949d62d3b7c6d, from branch argo/0108-replays), which completed and listed every case sent. 17 cases, every one matched, for decision 0108. The lists of steps in replays/goal and replays/tree are made from it."
   }
  ]
 }

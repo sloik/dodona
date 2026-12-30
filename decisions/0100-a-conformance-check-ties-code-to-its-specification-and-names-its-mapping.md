@@ -67,6 +67,8 @@ For this a kernel's report says what each check reaches. `check_levels` gives, f
 
 Two places print a level alone, both about dodona's own goals: the table that `tools/status.py` writes without that option, and the last line of the site's combined trace. They may, as long as dodona's own project binds no conformance check, because then none can stand behind such a level. `tools/check_repo.py` stops a change that binds one and leaves either place as it is.
 
+[Amended by 0108](0108-the-code-that-judges-a-project-is-replayed-against-our-own-models.md), once that record is accepted and built: dodona's own trace binds such checks, and both places name the check, its method and its specification beside the level, as every other reader does.
+
 ### The start of such a check
 
 ```json

@@ -99,6 +99,13 @@
    "says": "a pairing takes file names from a check with a different key"
   },
   {
+   "check": "gap_a_planted_mistake_of_a_replay_shows_where_its_row_says",
+   "file": "tools/check_repo.py",
+   "find": "        self.assertEqual(place(0, \"1\", \"2\"), (\"the start\", [\"report\"]))\n",
+   "replace": "",
+   "says": "test_the_place_is_the_step_before_the_first_difference_and_the_parts_that_differ does not notice that a report that is wrong from the start is wrong after the last step"
+  },
+  {
    "check": "gap_a_planted_model_case_is_covered_by_a_scenario",
    "file": "conformance/kernel/decisions/a_definition_that_disappears.json",
    "find": "  \"covers\": [\n",
@@ -153,6 +160,13 @@
    "find": "\"text\": \"{\\\"n\\\":1.5}\",\n      \"reason\": \"not-an-integer\"",
    "replace": "\"text\": \"{\\\"n\\\":1.5}\",\n      \"reason\": \"not-json\"",
    "says": "canonical.json: a fraction: the reference answers {'refused': 'not-an-integer'}"
+  },
+  {
+   "check": "gap_a_replay_counts_only_as_it_ended",
+   "file": ".github/site/test_replay_status.py",
+   "find": "(\"a soft gate\", {\"gate\": \"soft\"}, links), ",
+   "replace": "",
+   "says": "test_the_criterion_rests_on_exactly_the_replays_at_their_level does not notice that a soft criterion will do"
   },
   {
    "check": "gap_a_replay_passes_only_on_what_it_saw",
@@ -251,6 +265,13 @@
    "find": "subprocess.run(case",
    "replace": "subprocess.run(casq",
    "says": ".github/site/batch_driver.py must measure its tools before the first case and write its marker after the last"
+  },
+  {
+   "check": "gap_another_kernel_gets_every_question_of_the_replays",
+   "file": "tools/check_repo.py",
+   "find": "        self.assertEqual(list(self.tool.different([asked, asked], set())), self.ASKED)\n",
+   "replace": "        self.assertEqual(len(list(self.tool.different([asked, asked], set()))), 3)\n",
+   "says": "test_every_question_goes_out_once_as_it_was_asked_with_the_last_answer_to_it does not notice that the first answer is written down for the last"
   },
   {
    "check": "gap_authored_schedules_have_named_witnesses",
@@ -398,6 +419,13 @@
    "find": "test_requires_the_current_source_and_both_exact_samples",
    "replace": "test_requires_the_current_source_and_both_exact_sampleq",
    "says": "combined intent trace: exercise the exact provider guide receipt, its deferred criterion, a criterion with only models behind it, stale source and malformed preimage controls"
+  },
+  {
+   "check": "gap_combined_trace_requires_the_replays",
+   "file": ".github/site/intent_trace_status.py",
+   "find": "        require_replays(replayed, first, replays)\n",
+   "replace": "",
+   "says": "combined intent trace: stage, run and judge the replays; nobody calls require_replays"
   },
   {
    "check": "gap_confirmation_counts_follow_the_table",
@@ -608,6 +636,13 @@
    "says": "kernel2/defects.json: 1 planted defects name no case that rejects them"
   },
   {
+   "check": "gap_every_planted_defect_of_a_replayed_model_is_tried_on_the_code",
+   "file": "replays/planted.json",
+   "find": "\"hide_level\": {",
+   "replace": "\"hide_levels\": {",
+   "says": "no row says what hide_level, planted in spec/intent, is in the code"
+  },
+  {
    "check": "gap_every_property_has_a_defect",
    "file": "spec/assurance/design.cfg",
    "find": "TypeOK",
@@ -620,6 +655,13 @@
    "find": "raw HTML blocks can hide worked examples",
    "replace": "raw HTML blocks can hide worked exampleq",
    "says": "the provider guide check accepted an example hidden by a raw HTML block"
+  },
+  {
+   "check": "gap_every_reader_of_a_level_is_listed",
+   "file": ".github/site/intent_trace_status.py",
+   "find": "\"levels\": levels_told(first, INTENT), ",
+   "replace": "\"levels\": result[\"criterion_levels\"], ",
+   "says": ".github/site/intent_trace_status.py: collect shows a level, and never asks which conformance checks gave it"
   },
   {
    "check": "gap_every_status_request_names_its_reference_line",
@@ -751,6 +793,13 @@
    "find": "if inside := sorted(tool for tool in {*named, *stated} if wanted[tool] is not None):",
    "replace": "if inside := []:",
    "says": "the planted mistake no longer applies"
+  },
+  {
+   "check": "gap_intent_0006_names_every_replay",
+   "file": "tools/replay_lists.py",
+   "find": "sorted(root.glob(\"replays/*/*.replay.json\"))}",
+   "replace": "sorted(root.glob(\"replays/goal/*.replay.json\"))}",
+   "says": "intent 0006 criterion 4 must be hard and name every replay in replays/, sorted, each with a * behind it"
   },
   {
    "check": "gap_intent_claim_counts",
@@ -1776,6 +1825,13 @@
    "says": "must start Python once, in a step that can fail, and follow the committed page"
   },
   {
+   "check": "gap_the_lists_of_steps_are_what_a_recorded_run_gives",
+   "file": "replays/goal-steps/wordings.cfg",
+   "find": "MostAsked = 2",
+   "replace": "MostAsked = 3",
+   "says": "replays/goal-steps/wordings.cfg has changed since run-180-goal-steps, so its cases have to run again"
+  },
+  {
    "check": "gap_the_many_star_case_has_a_time_bound_and_two_slow_matchers",
    "file": "conformance/project/cases.json",
    "find": "\"answer_within_seconds\": 30",
@@ -1816,6 +1872,13 @@
    "find": "and three more where a system can set them up",
    "replace": "and two more where a system can set them up",
    "says": "README.md says two more ledger checks run on some systems, and the judge can skip 3"
+  },
+  {
+   "check": "gap_the_replays_are_counted_in_a_job_of_their_own",
+   "file": ".github/workflows/checks.yml",
+   "find": "run: python3 tools/replay_questions.py -- kernel/target/release/dodona-kernel",
+   "replace": "run: echo nothing asked",
+   "says": "checks.yml: the replays must put their questions to the first kernel"
   },
   {
    "check": "gap_the_roadmap_calls_nothing_built_missing",

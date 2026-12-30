@@ -1,0 +1,35 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Warning: Please run the Java VM which executes TLC with a throughput optimized garbage collector by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 34 and seed -1895475648611649144 with 1 worker on 1 cores with 494MB heap and 64MB offheap memory [pid: 776293] (Linux 7.0.0-1013-oracle aarch64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /work/tree-steps/TreeSteps.tla
+Parsing file /work/tree-steps/IntentTree.tla
+Parsing file /tmp/Integers.tla
+Parsing file /tmp/FiniteSets.tla
+Parsing file /tmp/Naturals.tla
+Parsing file /tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module IntentTree
+Semantic processing of module TreeSteps
+Starting... (2026-12-29 23:50:54)
+Computing initial states...
+Error: Invariant NoneAdded is violated by the initial state:
+/\ kcount = [root |-> 2, kid |-> 1]
+/\ chk = ( <<"root", "a">> :> "passed" @@
+  <<"root", "b">> :> "passed" @@
+  <<"kid", "a">> :> "passed" @@
+  <<"kid", "b">> :> "passed" )
+/\ agreed = {}
+/\ present = TRUE
+/\ kept = {}
+/\ gate = ( <<"root", "a">> :> "hard" @@
+  <<"root", "b">> :> "soft" @@
+  <<"kid", "a">> :> "hard" @@
+  <<"kid", "b">> :> "soft" )
+/\ policy = [min_hard_gates |-> 2]
+/\ report = [wording |-> [root |-> [a |-> "hard", b |-> "soft"], kid |-> [a |-> "hard", b |-> "soft"]], confirmed |-> [root |-> FALSE, kid |-> FALSE], checks |-> [root |-> [a |-> "passed", b |-> "passed"], kid |-> [a |-> "passed", b |-> "passed"]], gates |-> [root |-> [hard |-> 2, soft |-> 2, deferred |-> 0, deferred_open |-> 0], kid |-> [hard |-> 1, soft |-> 1, deferred |-> 0, deferred_open |-> 0]], score |-> [root |-> [met |-> 4, of |-> 4], kid |-> [met |-> 2, of |-> 2]], delivered |-> [root |-> FALSE, kid |-> FALSE], project |-> "unknown"]
+
+Finished in 01s at (2026-12-29 23:50:55)

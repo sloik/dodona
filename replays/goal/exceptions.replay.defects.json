@@ -1,0 +1,50 @@
+[
+  {
+    "name": "one_exception_at_a_time",
+    "file": "kernel2/status.js",
+    "find": "effects.criteria.set(id, criterion);",
+    "replace": "effects.criteria.clear(); effects.criteria.set(id, criterion);"
+  },
+  {
+    "name": "one_that_does_not_count_ends_the_search",
+    "file": "kernel2/status.js",
+    "find": "act.actor.id !== intent.owner || act.worker.id !== intent.worker) continue;",
+    "replace": "act.actor.id !== intent.owner || act.worker.id !== intent.worker) break;"
+  },
+  {
+    "name": "an_observation_names_no_exception",
+    "file": "kernel2/status.js",
+    "find": "identityOf(selected),\n          grant: amendedAt === undefined ? null : identityOf(ledger[amendedAt].body),",
+    "replace": "identityOf(selected),\n          grant: null,"
+  },
+  {
+    "name": "an_observation_is_about_the_criterion_as_written",
+    "file": "kernel2/status.js",
+    "find": "criterion_identity: identityOf(criterionView(criterion)),\n          delivery:",
+    "replace": "criterion_identity: identityOf(criterionView(original)),\n          delivery:"
+  },
+  {
+    "name": "every_record_names_the_owner",
+    "file": "kernel2/status.js",
+    "find": "const actor = label((act.actor || {}).id);",
+    "replace": "const actor = intent.owner;"
+  },
+  {
+    "name": "a_record_has_no_target",
+    "file": "kernel2/status.js",
+    "find": "target: label(act.target),",
+    "replace": "target: '',"
+  },
+  {
+    "name": "nothing_is_below_the_floor",
+    "file": "kernel2/status.js",
+    "find": "below_floor: grants.length - counted,",
+    "replace": "below_floor: 0,"
+  },
+  {
+    "name": "a_fulfilled_goal_does_not_pass",
+    "file": "kernel2/status.js",
+    "find": "['delivered', 'fulfilled'].includes(reports[id].status)",
+    "replace": "reports[id].status === 'delivered'"
+  }
+]

@@ -11,7 +11,7 @@ Stage-0 helpers ([decision 0023](../decisions/0023-stage-0-checks-run-in-ci-with
 | [check_examples.py](check_examples.py) | Validates the schemas, provider guide examples, policy, project intent criteria and draft lock fixtures. It checks an actual generated lock and requires each draft lock entry to pin each platform at most once |
 | [check_first_run.py](check_first_run.py) | Follows [a first run](../docs/first-run.md) and [Check code against its model](../docs/replaying-a-model.md), each in an empty folder, and compares what is printed with what the page shows |
 | [check_intents_provider.py](check_intents_provider.py) | Checks how the Markdown intents provider reports criteria and the obligations that check them |
-| [check_models.py](check_models.py) | Judges every model-check case listed in `spec/*/expected.json` |
+| [check_models.py](check_models.py) | Judges every model-check case listed in `spec/*/expected.json` and `replays/*/expected.json` |
 | [check_repo.py](check_repo.py) | The repository checks that need no model checker; must pass before a push ([gap checks](../docs/gap-checks.md)) |
 | [check_gap_controls.py](check_gap_controls.py) | Shows that each gap check of `check_repo.py` can still fail: it makes the change that [gap-controls.json](gap-controls.json) names for the check in a copy, and the check has to report it ([gap checks](../docs/gap-checks.md)) |
 | [check_states.py](check_states.py) | Requires a kernel to give the model's own answer on every state a model reached; with `--planted KERNEL:NAME`, requires a copy with one planted defect to differ on at least one |
@@ -27,6 +27,8 @@ Stage-0 helpers ([decision 0023](../decisions/0023-stage-0-checks-run-in-ci-with
 | [kernel_differential.py](kernel_differential.py) | Compares two kernels on inputs the conformance kit does not contain, and how they read a text with the reference as well |
 | [kit_adequacy.py](kit_adequacy.py) | Plants each listed defect in the first kernel and requires the kit to reject it; its `unit_defects` are planted for the unit test each names and counted separately |
 | [recover_plant_batches.py](recover_plant_batches.py) | Recovers owned workspaces left by stopped mutation batches |
+| [replay_lists.py](replay_lists.py) | Records a run of the modules that write out the steps of dodona's own models, and makes the lists for [their replays](../replays/README.md) from it. Without a word behind it, says whether they still fit |
+| [replay_questions.py](replay_questions.py) | Puts every question that [the replays](../replays/README.md) of dodona's own models ask to another kernel as well, and compares the whole answers |
 | [ledger.py](ledger.py) | Reads and writes the reference ledger format |
 | [message_schemas.py](message_schemas.py) | Reads the protocol's schemas: what is wrong with a message, and which fields each object in it may hold. The provider kit, the reference host and the repository check use it |
 | [path_differential.py](path_differential.py) | Compares a kernel's path check with the reference on random paths |
@@ -45,6 +47,7 @@ Stage-0 helpers ([decision 0023](../decisions/0023-stage-0-checks-run-in-ci-with
 | [run_ledger_cases.py](run_ledger_cases.py) | Judges a kernel's ledger, with damage at every byte and two writers at once |
 | [run_path_vectors.py](run_path_vectors.py) | Judges a kernel against the path-check vectors |
 | [run_provider_cases.py](run_provider_cases.py) | Judges a host against the misbehaving provider |
+| [run_replays.py](run_replays.py) | Runs [the replays](../replays/README.md) of dodona's own models here, and looks whether each planted mistake shows where it has to |
 | [run_run_cases.py](run_run_cases.py) | Judges a project's run against scripted providers and a batch executor |
 | [run_status_cases.py](run_status_cases.py) | Judges a project's status against scripted providers and the reference report |
 | [run_vectors.py](run_vectors.py) | Judges a kernel against the canonical-encoding vectors |

@@ -1,0 +1,104 @@
+{
+  "model": "GoalSteps.tla",
+  "beside": [
+    "spec/intent/IntentGates.tla"
+  ],
+  "tool": {
+    "name": "tla2tools",
+    "version": "1.7.4",
+    "requires": [
+      "a Java runtime"
+    ],
+    "digest": "not yet pinned; no lock exists"
+  },
+  "arguments": [
+    "-workers",
+    "1",
+    "-dump",
+    "dot,actionlabels",
+    "steps.dot",
+    "-config",
+    "<config>",
+    "GoalSteps.tla"
+  ],
+  "keep": [
+    "steps.dot"
+  ],
+  "exit_codes": {
+    "0": "completed, no violation",
+    "12": "safety violation found",
+    "other": "did not complete; counts as neither outcome"
+  },
+  "bounds": "a goal with two criteria or four, edits of one gate, at most two different exceptions for one or two criteria, and three separation levels",
+  "cases": [
+    {
+      "config": "agreements.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Checks end, the owner agrees, and one gate is edited to every other one and back."
+    },
+    {
+      "config": "checks.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Two criteria are hard and two are deferred, and the check of each ends in every way."
+    },
+    {
+      "config": "exceptions.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "The owner and the worker ask for exceptions for both criteria."
+    },
+    {
+      "config": "grants_apart.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Anybody asks for an exception, with everything that can stand on record, where the policy asks for a grantor apart from the work."
+    },
+    {
+      "config": "grants_helper.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "The same where the policy asks for a helper."
+    },
+    {
+      "config": "grants_self.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "The same where the policy asks for no separation."
+    },
+    {
+      "config": "uncounted.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Exceptions that never count, while a gate is edited and the owner agrees."
+    },
+    {
+      "config": "wordings.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Two exceptions that count, while a gate is edited and the owner agrees."
+    },
+    {
+      "config": "slip_forgets_the_edits.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted slip: the edits are missing from the kinds of steps. This module names no such step, so its list would lack them.",
+      "of": "NoneMissing"
+    },
+    {
+      "config": "slip_loses_the_edits.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted slip: the edits are among the kinds, and no step takes them. This module names no such step, so its list would lack them.",
+      "of": "NoneMissing"
+    },
+    {
+      "config": "slip_makes_a_step_up.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted slip: a goal is confirmed and nobody has agreed to it, which the model never does.",
+      "of": "NoneAdded"
+    }
+  ]
+}

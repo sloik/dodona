@@ -39,6 +39,12 @@ docs = ["docs/replaying-a-model.md", "decisions/0106-a-provider-replays-a-models
 why = "The page leads through the example and says what the provider asks of a project, and the decision gives its rules."
 
 [[rule]]
+id = "replays"
+code = ["replays/**", "spec/runs/**/*.gz", "tools/replay_lists.py", "tools/replay_questions.py", "tools/run_replays.py"]
+docs = ["replays/README.md", "decisions/0108-the-code-that-judges-a-project-is-replayed-against-our-own-models.md"]
+why = "The page says what each file here is for and how the lists are made again from the steps that TLC wrote, and the decision what the replays show."
+
+[[rule]]
 id = "site"
 code = [".github/site/*.py", ".github/site/*.json", ".github/workflows/renovate-shadow.yml", ".github/workflows/trace-reconciliation.yml",
         ".github/workflows/rerun-abandoned-jobs.yml"]

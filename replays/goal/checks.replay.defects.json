@@ -1,0 +1,38 @@
+[
+  {
+    "name": "only_the_first_hard_gate_counts",
+    "file": "kernel2/status.js",
+    "find": "const open = !confirmed || all.some((c) => c.gate === 'hard' && !c.met);",
+    "replace": "const open = !confirmed || all.find((c) => c.gate === 'hard')?.met === false;"
+  },
+  {
+    "name": "one_open_gate_is_no_matter",
+    "file": "kernel2/status.js",
+    "find": "intent.gates.deferred_open > 0 ?",
+    "replace": "intent.gates.deferred_open > 1 ?"
+  },
+  {
+    "name": "counts_no_further_than_one",
+    "file": "kernel2/status.js",
+    "find": "hard: all.filter((c) => c.gate === 'hard').length,",
+    "replace": "hard: Number(all.some((c) => c.gate === 'hard')),"
+  },
+  {
+    "name": "a_deferred_gate_holds_back",
+    "file": "kernel2/status.js",
+    "find": "const open = !confirmed || all.some((c) => c.gate === 'hard' && !c.met);",
+    "replace": "const open = !confirmed || all.some((c) => c.gate !== 'soft' && !c.met);"
+  },
+  {
+    "name": "a_failure_behind_a_deferred_gate_is_none",
+    "file": "kernel2/status.js",
+    "find": "(c.gate === 'hard' || c.gate === 'deferred') && c.failing",
+    "replace": "c.gate === 'hard' && c.failing"
+  },
+  {
+    "name": "an_open_gate_counts_as_met",
+    "file": "kernel2/status.js",
+    "find": "met: all.filter((c) => c.met).length",
+    "replace": "met: all.filter((c) => c.met || c.gate === 'deferred').length"
+  }
+]

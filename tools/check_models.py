@@ -1,4 +1,4 @@
-"""Run every model-check case listed in spec/*/expected.json and judge it.
+"""Run every model-check case listed in spec/*/expected.json and replays/*/expected.json and judge it.
 
 Stage-0 helper (decision 0023): disposable, to be replaced by dodona itself.
 
@@ -42,30 +42,41 @@ def state_counts(output: str) -> str:
     return lines[-1].strip() if lines else ""
 
 
+def inventories() -> list[pathlib.Path]:
+    """The lists of cases: those of the models, and those of the modules that write out a model's steps for a replay (decision 0108)."""
+    return [*sorted(ROOT.glob("spec/*/expected.json")), *sorted(ROOT.glob("replays/*/expected.json"))]
+
+
 def run_batch(site: dict, only: list[str], dumps: bool) -> pathlib.Path | None:
     """Send every selected case to the executor as one job; return where the outputs came back.
 
     The job goes through tools/host.py, the one place jobs are sent from, and
     nothing is returned unless it ended well, its tools were measured and they
     are the pinned ones.
+
+    `beside` in a list of cases names files of other models that its module reads, and `keep` the files that a
+    case leaves behind for us. A case that ends at a violation leaves them unfinished, so they stay there.
     """
     import host
     where = site["tool_files"]
     tool = [where["java/bin/java"], "-cp", where["tla2tools/tla2tools.jar"], "tlc2.TLC"]
     bundle = pathlib.Path(tempfile.mkdtemp(prefix="dodona-batch-")) / "bundle"
     cases = []
-    for expected in sorted(ROOT.glob("spec/*/expected.json")):
+    for expected in inventories():
         model_dir = expected.parent
         if only and model_dir.name not in only:
             continue
         spec = json.loads(expected.read_text(encoding="utf-8"))
         shutil.copytree(model_dir, bundle / model_dir.name, ignore=shutil.ignore_patterns("expected.json"))
+        for path in spec.get("beside", []):
+            shutil.copy(ROOT / path, bundle / model_dir.name)
         for case in spec["cases"]:
             root_module = case.get("model", spec["model"])
             args = [a.replace("<config>", case["config"]) for a in spec["arguments"]]
             args = [root_module if a == spec["model"] else a for a in args]
+            kept = {"keep": spec["keep"]} if "keep" in spec and case["expect"] == "no-violation" else {}
             cases.append({"name": f"{model_dir.name}/{case['config'].removesuffix('.cfg')}",
-                          "cwd": model_dir.name, "argv": tool + args})
+                          "cwd": model_dir.name, **kept, "argv": tool + args})
         if dumps and (model_dir / "dump.cfg").exists():
             cases.append({"name": f"{model_dir.name}/dump", "cwd": model_dir.name, "keep": ["states.dump"],
                           "argv": tool + ["-workers", "1", "-config", "dump.cfg", "-dump", "states", "MCDump.tla"]})
@@ -100,7 +111,7 @@ def main() -> int:
                       help="judge what tools/host.py collected, and only if that job ended well with the pinned tools")
     ap.add_argument("--report", type=pathlib.Path, help="write the JSON report here")
     ap.add_argument("--only", action="append", default=[], metavar="MODEL",
-                    help="run only this model directory under spec/ (may be repeated)")
+                    help="run only this folder under spec/ or replays/ (may be repeated)")
     ap.add_argument("--save", type=pathlib.Path, help="keep each case's raw output under this directory")
     ap.add_argument("--batch", action="store_true", help="send all cases to the executor as one job")
     ap.add_argument("--dumps", action="store_true",
@@ -144,7 +155,7 @@ def main() -> int:
         if args.save:
             shutil.copytree(fetched, args.save, dirs_exist_ok=True)
     report = []
-    for expected in sorted(ROOT.glob("spec/*/expected.json")):
+    for expected in inventories():
         model_dir = expected.parent
         if args.only and model_dir.name not in args.only:
             continue

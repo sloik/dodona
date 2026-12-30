@@ -1,0 +1,74 @@
+[
+  {
+    "name": "add_keeps_confirmation",
+    "file": "kernel2/status.js",
+    "find": "act.target === baseline && (act.actor || {}).id === intent.owner);",
+    "replace": "(act.target === baseline || (intent.children.length > 0 && act.target === baselineOf({ ...intent, children: [] }, state.obligations)))\n      && (act.actor || {}).id === intent.owner);"
+  },
+  {
+    "name": "remove_keeps_confirmation",
+    "file": "kernel2/status.js",
+    "find": "act.target === baseline && (act.actor || {}).id === intent.owner);",
+    "replace": "(act.target === baseline || (intent.children.length === 0 && act.target === baselineOf({ ...intent, children: ['kid'] }, state.obligations)))\n      && (act.actor || {}).id === intent.owner);"
+  },
+  {
+    "name": "last_agreement_only",
+    "file": "kernel2/status.js",
+    "find": ".filter((act) => act.kind === CONFIRM && act.target === baseline",
+    "replace": ".filter((act) => act.kind === CONFIRM && act.target === baseline && acts.findLast(({ kind }) => kind === CONFIRM).target === baseline"
+  },
+  {
+    "name": "delivered_kid_never_passes",
+    "file": "kernel2/status.js",
+    "find": "const open = !confirmed || all.some((c) => c.gate === 'hard' && !c.met);",
+    "replace": "const open = !confirmed || id === 'kid' || all.some((c) => c.gate === 'hard' && !c.met);"
+  },
+  {
+    "name": "delivered_ignores_child",
+    "file": "kernel2/status.js",
+    "find": "for (const flag of ['uncovered', 'open', 'unguarded', 'failed', 'overdue']) parent[flag] ||= child[flag];",
+    "replace": "parent.failed ||= child.failed;"
+  },
+  {
+    "name": "ignores_floor",
+    "file": "kernel2/status.js",
+    "find": "if (intent.unguarded || intent.gates.hard < minimum) return 'unguarded';",
+    "replace": "if (intent.unguarded) return 'unguarded';"
+  },
+  {
+    "name": "floor_counts_root_only",
+    "file": "kernel2/status.js",
+    "find": "const minimum = parents.has(id) ? 1 : hardGateFloor(state.policy);",
+    "replace": "const minimum = parents.has(id) ? 1 : hardGateFloor(state.policy) + state.intents[id].children.reduce((sum, child) => sum + reports[child].gates.hard, 0);"
+  },
+  {
+    "name": "floor_applied_to_each_child",
+    "file": "kernel2/status.js",
+    "find": "judged.unguarded ||= judged.gates.hard === 0;",
+    "replace": "judged.unguarded ||= judged.gates.hard < hardGateFloor(state.policy);"
+  },
+  {
+    "name": "a_child_is_asked_for_the_roots_floor",
+    "file": "kernel2/status.js",
+    "find": "const minimum = parents.has(id) ? 1 : hardGateFloor(state.policy);",
+    "replace": "const minimum = hardGateFloor(state.policy);"
+  },
+  {
+    "name": "a_failure_below_is_not_heard",
+    "file": "kernel2/status.js",
+    "find": "'unguarded', 'failed', 'overdue'",
+    "replace": "'unguarded', 'overdue'"
+  },
+  {
+    "name": "the_gates_below_are_left_out",
+    "file": "kernel2/status.js",
+    "find": "for (const count of ['hard', 'soft', 'deferred', 'deferred_open'])",
+    "replace": "for (const count of ['soft', 'deferred', 'deferred_open'])"
+  },
+  {
+    "name": "the_score_below_is_left_out",
+    "file": "kernel2/status.js",
+    "find": "parent.score.met += child.score.met;",
+    "replace": ""
+  }
+]

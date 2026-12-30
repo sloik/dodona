@@ -1,0 +1,74 @@
+{
+  "model": "TreeSteps.tla",
+  "beside": [
+    "spec/tree/IntentTree.tla"
+  ],
+  "tool": {
+    "name": "tla2tools",
+    "version": "1.7.4",
+    "requires": [
+      "a Java runtime"
+    ],
+    "digest": "not yet pinned; no lock exists"
+  },
+  "arguments": [
+    "-workers",
+    "1",
+    "-dump",
+    "dot,actionlabels",
+    "steps.dot",
+    "-config",
+    "<config>",
+    "TreeSteps.tla"
+  ],
+  "keep": [
+    "steps.dot"
+  ],
+  "exit_codes": {
+    "0": "completed, no violation",
+    "12": "safety violation found",
+    "other": "did not complete; counts as neither outcome"
+  },
+  "bounds": "a root and one child with two criteria each, hard or soft, at most two different trees agreed to, and floors of one and two hard gates",
+  "cases": [
+    {
+      "config": "checks.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "The check of each criterion ends in every way, in the root and in its child."
+    },
+    {
+      "config": "child.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "The child leaves the tree and comes back, while its gate is edited and the owner agrees."
+    },
+    {
+      "config": "gates.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "A gate of the root and one of the child are edited, while the owner agrees."
+    },
+    {
+      "config": "slip_forgets_the_child.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted slip: the child never comes or goes. This module names no such step, so its list would lack them.",
+      "of": "NoneMissing"
+    },
+    {
+      "config": "slip_forgets_what_is_below.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted slip: the root is delivered whatever its child says, so its verdict is not the model's.",
+      "of": "RootIsTheTree"
+    },
+    {
+      "config": "slip_makes_a_step_up.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted slip: the owner agrees to a tree without its child, which the model never does.",
+      "of": "NoneAdded"
+    }
+  ]
+}

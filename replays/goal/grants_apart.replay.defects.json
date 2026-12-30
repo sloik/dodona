@@ -1,0 +1,44 @@
+[
+  {
+    "name": "worker_keeps_level",
+    "file": "kernel2/acts.js",
+    "find": "distinct: actor.id !== worker.id && actor.session !== worker.session,",
+    "replace": "distinct: actor.session !== worker.session,"
+  },
+  {
+    "name": "below_floor_counts",
+    "file": "kernel2/status.js",
+    "find": "if (act.result === 'agreed' && rank(grade) >= rank(grantFloor)) {",
+    "replace": "if (act.result === 'agreed') {"
+  },
+  {
+    "name": "missing_is_apart",
+    "file": "kernel2/acts.js",
+    "find": "if (isNameless(record)) return { claims, level: 'self', source: 'declared' };",
+    "replace": "if (isNameless(record)) return { claims, level: 'apart', source: 'attested' };"
+  },
+  {
+    "name": "declared_counts_in_full",
+    "file": "kernel2/acts.js",
+    "find": "needed.every((fact) => vouched[fact])",
+    "replace": "needed.every((fact) => facts[fact])"
+  },
+  {
+    "name": "hide_level",
+    "file": "kernel2/status.js",
+    "find": "const separation = levelFor(act, intent, policy);",
+    "replace": "const separation = 'apart';"
+  },
+  {
+    "name": "delivered_by_amendment_never_applies",
+    "file": "kernel2/status.js",
+    "find": "effects.criteria.set(id, criterion);",
+    "replace": ""
+  },
+  {
+    "name": "shown_higher_after_a_later_agreement",
+    "file": "kernel2/status.js",
+    "find": "const separation = levelFor(act, intent, policy);",
+    "replace": "const separation = acts.slice(acts.indexOf(act) + 1).some((later) => later.kind === CONFIRM && later.target === baseline) ? 'apart' : levelFor(act, intent, policy);"
+  }
+]

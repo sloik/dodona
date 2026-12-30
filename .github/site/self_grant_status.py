@@ -27,7 +27,7 @@ CASES = "conformance/project/cases.json"
 SOURCE = "evidence/self-grant-source.json"
 OBSERVATION = "evidence/self-grant-observation.json"
 OBLIGATIONS = {"2": TEST + "::self-grants stay visible and below-floor grants do not count"}
-GATES = {"hard": 3, "soft": 0, "deferred": 0, "deferred_open": 0}
+GATES = {"hard": 4, "soft": 0, "deferred": 0, "deferred_open": 0}
 JUDGES = (".github/site/self_grant_status.py", ".github/site/mutation_status.py",
           "tools/run_kit.py", "tools/run_status_cases.py")
 
