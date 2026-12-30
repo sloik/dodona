@@ -36,6 +36,7 @@ from mutation_status import (answer, artifact_bytes, checkout_file, identity as 
                              prefix_sidecars, record_sampled_project, require_caught, write)
 from policy_input import NotValid
 from reconcile_trace import check_producers_record
+from status import levels_told
 from trace_counts import all_model_cases_once, counts_exactly
 import canonical
 import host
@@ -621,7 +622,7 @@ match = ["intents/[0-9]*.md"]
         publish_trace_inputs(receipt, commit, ledgers, files, producers_record, status)
         receipt.rename(output)
     return {"commit": commit, "intent": INTENT, "score": result["score"], "status": result["status"],
-            "levels": result["criterion_levels"], "no_code_checked": result["no_code_checked"], "model_ledger": raw_identity(ledger)}
+            "levels": levels_told(first, INTENT), "no_code_checked": result["no_code_checked"], "model_ledger": raw_identity(ledger)}
 
 
 def main() -> int:

@@ -1377,7 +1377,8 @@ def gap_thin_coverage_is_shown() -> None:
               "intents": {i: {"status": "delivered", "gates": {"hard": 1, "soft": 0, "deferred": 0, "deferred_open": 0},
                               "score": {"met": 1, "of": 1}, "shown": {"level": "sampled", "weakest_criterion": f"{i}1"}, "exceptions": {},
                               "separation": {"weakest": "self", "act": "x", "apart_or_better": 0, "of": 0}} for i in tree}}
-    text = status.render(report, False, 0, "")
+    judged = {"obligations": {}, "intents": {i: {"criteria": {f"{i}1": hard}} for i in tree}}
+    text = status.render(judged, report, False, 0, "")
     if missing := [i for i in tree if f"shown: sampled (weakest: criterion {i}1)" not in text]:
         problems.append(f"the status report does not name the weakest criterion of intent {missing[0]}")
     if "thinnest in tree r: intent a" not in text or "met only over tree r" not in text:
@@ -10226,6 +10227,7 @@ def gap_the_policys_reader_loses_no_minimum() -> None:
 
 
 # What a report's reader says of a level that a conformance check gave (decision 0100, rule 9), written like PACKAGE_PLANTS.
+LEDGER_VIEW = "test_the_ledger_view_names_the_conformance_checks_behind_a_level"
 HEADLINE, SUMMARY, TOO_LOW, UNSEEN, BY_RESULTS = (
     "test_a_level_that_a_conformance_check_gave_names_the_check_its_method_and_its_specification", "test_the_summary_names_the_conformance_checks_behind_each_level",
     "test_a_level_below_the_policys_names_the_conformance_check_that_reached_it", "test_a_criterion_that_no_check_of_code_stands_behind_says_so",
@@ -10264,31 +10266,19 @@ CONFORMANCE_LEVEL_PLANTS = {
         "a tool that stopped early gives a level": (' and looked.get("finished") is True', "", BY_RESULTS, "+ [True, False] : {'reach': {'finished': False}}"),
         "the policy's isolation minimum is passed over": ('rank(row.get("isolation")) >= rank(judged["policy"].get("min_isolation"))', "True", BY_RESULTS, "+ [True, False] : the minimum"),
         "a result without a level states nothing": ('row["level"] if row.get("level") in scale else "asserted"', 'row["level"] if row.get("level") in scale else "none"', BY_RESULTS, "+ [False, True] : {'level': None}"),
-        "the last result gives the level": ('max(best.get(row["obligation"], (False, 0)), (enough', "max((False, 0), (enough", BY_RESULTS, "+ [False, True] : the order")},
+        "the last result gives the level": ('max(best.get(row["obligation"], (False, 0)), (enough', "max((False, 0), (enough", BY_RESULTS, "+ [False, True] : the order"),
+        "the table shows a bare level": ("credit = given_by(", "credit = None and given_by(", LEDGER_VIEW, "(weakest: criterion 1, check r, conformance: trace-replay against m.cfg, m.tla)"),
+        "a name in the table can write a line of it": ("{printable_label(f', {credit}') if credit else ''}", "{f', {credit}' if credit else ''}", LEDGER_VIEW, "check s\\nproject: passed"),
+        "the view's JSON leaves out how a check got there": ('item["conformance"] = compared', "pass", LEDGER_VIEW, "None != {'1':"),
+        "a line of levels shows them bare": ('{name: level + (f" ({credit})"', '{name: level + ("" and f" ({credit})"', LEDGER_VIEW, "'1': 'bounded (check r, conformance"),
+        "the view forgets what a check compares": ('**({role: o[role] for role in host.ROLES} if "mapping" in o else {})', "**{}", LEDGER_VIEW, "'mapping': ['map.js']"),
+        "a kernel that doesn't say what each check reaches is believed": ('and not all("check_levels" in item for item in report["intents"].values())', "and False", LEDGER_VIEW, "SystemExit not raised")},
     "tools/use.py": {
         "its headline shows a bare level": ("credit = status.given_by(answer, name, weakest, level)", 'credit = ""', HEADLINE, "'bounded' != 'bounded (criterion 1, check r, conformance"),
         "a name in its headline can write a line of the report": ("{clean(f' (criterion {weakest}, {credit})') if credit else ''}", "{f' (criterion {weakest}, {credit})' if credit else ''}", HEADLINE, "project passed against a"),
         "its sentence on a level that is too low leaves out how the check got there": (", status.conformance_checks(answer, name, each))", ")", TOO_LOW, "(conformance: trace-replay against m.cfg, m.tla)"),
         "it doesn't say which mistake was noticed where nobody looked at code": ('clean(status.given_by(answer, name, each, told["level"]))', '""', UNSEEN, "a planted mistake noticed by trace-replay")},
 }
-
-
-# The places that print a level alone, and how. Both speak of dodona's own goals.
-BARE_LEVELS = {"tools/status.py": "shown: {shown.get('level', '?')}", ".github/site/intent_trace_status.py": '"levels": result["criterion_levels"]'}
-
-
-def bare_level_problems(read=lambda path: (ROOT / path).read_text(encoding="utf-8")) -> list[str]:
-    """Whether a check that compares code with a specification can stand behind a level that is printed alone (decision 0100, rule 9): dodona's
-    project file binds one, or what the site adds to that for the combined trace, or the one provider that the table of tools/status.py asks
-    offers it."""
-    places = ["dodona.toml", "providers/tlc/provider.py", *(f".github/site/{path.name}" for path in sorted((ROOT / ".github" / "site").glob("*.py")))]
-    binds, found = [place for place in places if "conformance.check" in read(place)], []
-    for path, prints in BARE_LEVELS.items():
-        if read(path).count(prints) != 1:
-            found.append(f"{path}: the level that it prints alone is no longer where it was; if it names the check now, take it out of BARE_LEVELS")
-        elif binds:
-            found.append(f"{path} prints a level alone, and {binds[0]} names conformance.check: the check, its method and its specification belong beside the level")
-    return found
 
 
 def gap_a_conformance_level_is_never_shown_bare() -> None:
@@ -10300,13 +10290,54 @@ def gap_a_conformance_level_is_never_shown_bare() -> None:
 
     unnoticed_plants("tools/status.py", CONFORMANCE_LEVEL_PLANTS["tools/status.py"], [UseTests], lambda planted: patch.object(use, "status", planted))
     unnoticed_plants("tools/use.py", CONFORMANCE_LEVEL_PLANTS["tools/use.py"], [UseTests], lambda planted: patch.dict(sys.modules, {"use": planted}))
-    problems.extend(bare_level_problems())
-    held = {path: (ROOT / path).read_text(encoding="utf-8") for path in BARE_LEVELS}
-    for place in ("dodona.toml", "providers/tlc/provider.py", ".github/site/intent_trace_status.py"):
-        if len(bare_level_problems(lambda path, place=place: held.get(path, "") + ('["conformance.check"]' if path == place else ""))) != 2:
-            problems.append(f"bare level control: a conformance check named in {place} is not noticed")
-    if len(bare_level_problems(lambda path: "")) != 2:
-        problems.append("bare level control: a level that is printed in another way is not noticed")
+
+
+# The functions that take a level out of a report, by file. Those in the first list show it to somebody. The others compare it, or ask whether it is
+# there, or mean something else by `shown`: the policy's field, or an example of a report.
+SHOW_A_LEVEL = {".github/site/intent_trace_status.py": ["collect"], "tools/status.py": ["levels_told", "native_criteria", "not_passed_because", "render"], "tools/use.py": ["short"]}
+READ_A_LEVEL = {".github/site/intent_trace_status.py": ["require_claim_coverage", "require_output_trial", "require_self_status"], ".github/site/model_results.py": ["require_trace_model_criterion"],
+                ".github/site/self_status.py": ["require_counted"], ".github/site/trace_counts.py": ["counts_exactly", "shown_for_models"],
+                "tools/check_examples.py": ["native_status_problems", "status_absence_problems"], "tools/policy_input.py": ["APPLIED", "reduce", "self_test"], "tools/project_status.py": ["any_unread"],
+                "tools/status.py": ["conformance_checks", "counts_what_is_met", "level_follows", "main", "scenario"]}
+
+
+def level_reader_problems(texts: dict[str, str]) -> list[str]:
+    """What is wrong with the two lists above, given the text of each program. A function reads a level if it holds one of the words under which a
+    report gives one, or `shown` together with `level`. One that shows it has to ask tools/status.py for the checks behind it."""
+    words, asks, found = {"criterion_levels", "weakest_criterion", "check_levels", "below_minimum", "no_code_checked"}, {"given_by", "conformance_checks", "levels_told"}, []
+    for path, text in sorted(texts.items()):
+        shows, there = SHOW_A_LEVEL.get(path, []), {}
+        for node in ast.parse(text).body:
+            parts = list(ast.walk(node))
+            held = {part.value for part in parts if isinstance(part, ast.Constant) and isinstance(part.value, str)}
+            if held & words or {"shown", "level"} <= held:
+                name = getattr(node, "name", None) or next((part.id for part in parts if isinstance(part, ast.Name)), f"line {node.lineno}")
+                there[name] = bool(asks & {part.id if isinstance(part, ast.Name) else getattr(part, "attr", "") for part in parts})
+        listed = {*shows, *READ_A_LEVEL.get(path, [])}
+        found += [f"{path}: {name} takes a level out of a report, and is in neither list of those that do: if it shows the level, it has to name the conformance checks behind it"
+                  for name in sorted(there.keys() - listed)]
+        found += [f"{path}: {name} is listed as reading a level, and does not" for name in sorted(listed - there.keys())]
+        found += [f"{path}: {name} shows a level, and never asks which conformance checks gave it" for name in shows if there.get(name) is False]
+    return found
+
+
+def gap_every_reader_of_a_level_is_listed() -> None:
+    """A level that a conformance check gave belongs beside the check, its method and its specification (decision 0100, rule 9). Tests hold the readers to that
+    which are there. A new program that prints a level alone would go unnoticed, as two did until dodona's own goals got such checks. So each
+    function that takes a level out of a report stands in one of two lists, and one that shows it has to ask which conformance checks gave it. That it
+    says what it got is left to its tests, and a report that is printed whole isn't looked at: it holds all of this itself."""
+    texts = {path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8") for path in repo_files("**/*.py") if not path.name.startswith("test_")}
+    for path in ("tools/check_repo.py", "tools/gen_kit_vectors.py"):  # these two write reports, to see what somebody makes of them
+        del texts[path]
+    problems.extend(level_reader_problems(texts))
+    problems.extend(f"{path.name} takes a level out of a report, and only programs in Python are held to naming the conformance checks behind one" for path in repo_files(".github/workflows/*")
+                    if re.search("criterion_levels|weakest_criterion|check_levels", path.read_text(encoding="utf-8")))
+    for what, path, more in (("a level taken by its criterion", "tools/keep.py", '["criterion_levels"]'), ("a level taken from the headline", "tools/keep.py", '["shown"]["level"]'),
+                             ("a new function in a file that has others", "tools/use.py", '["criterion_levels"]')):
+        if len(level_reader_problems({path: texts[path] + f"\n\ndef tells(report):\n    print(report{more})\n"})) != 1:
+            problems.append(f"level reader control: {what} is not noticed")
+    if len(level_reader_problems({"tools/use.py": ""})) != 1:
+        problems.append("level reader control: a function that is gone may stay listed")
 
 
 def gap_a_test_file_is_judged_as_a_whole() -> None:
@@ -16729,7 +16760,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_dodonas_own_checks_get_their_tools,
               gap_a_model_check_gets_only_the_variables_its_driver_names,
               gap_an_executor_keeps_the_word_it_gives,
-              gap_the_policys_reader_loses_no_minimum, gap_a_conformance_level_is_never_shown_bare,
+              gap_the_policys_reader_loses_no_minimum, gap_a_conformance_level_is_never_shown_bare, gap_every_reader_of_a_level_is_listed,
               gap_the_lists_of_steps_are_what_a_recorded_run_gives, gap_every_planted_defect_of_a_replayed_model_is_tried_on_the_code,
               gap_a_planted_mistake_of_a_replay_shows_where_its_row_says, gap_another_kernel_gets_every_question_of_the_replays]
 
@@ -17461,14 +17492,15 @@ class KitAdequacyTests(unittest.TestCase):
                 "exceptions": grants[2]["exceptions"], "separation": independence[0]["separation"],
             }},
         }
-        rendered = status.render(case, False, 3, "fixture policy")
+        judged = {"obligations": {}, "intents": {"i1": {"criteria": {"c1": {"gate": "hard", "checked_by": []}}}}}
+        rendered = status.render(judged, case, False, 3, "fixture policy")
         self.assertIn("independence: unverified", rendered)
         self.assertLess(rendered.index("grant grant-3"), rendered.index("grant grant-2"))
         self.assertIn("self · recorded only", rendered)
         self.assertIn("helper · counts", rendered)
         record = case["intents"]["i1"]["exceptions"]["records"][0]
         record.update(ticket="note\nsecond line", actor="Viśla\x1b")
-        escaped = status.render(case, False, 3, "fixture policy")
+        escaped = status.render(judged, case, False, 3, "fixture policy")
         self.assertIn(r"grant note\nsecond line · actor: Viśla\x1b · separation: self", escaped)
         self.assertEqual(len(escaped.splitlines()), len(rendered.splitlines()))
 
@@ -22194,6 +22226,49 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertNotIn("conformance", summary("asserted", {"r": bounded}, {"gate": "deferred"}, **observed))
         self.assertNotIn("conformance", summary("asserted", {"r": bounded}, amended_criteria={"1": {"gate": "deferred", "checked_by": ["r"]}}, **observed))
         self.assertIn("conformance", summary("bounded", {"r": bounded}, {"gate": "Deferred"}))  # a gate that nobody can read is hard
+
+    def test_the_ledger_view_names_the_conformance_checks_behind_a_level(self):
+        """Decision 0100, rule 9, for the view of tools/status.py that asks a kernel itself, as a table and as JSON, and for a line that shows every level of an intent."""
+        status, bounded, sampled = self.use.status, [("trace-replay", "bounded")], [("test", "sampled")]
+        told = {"level": "bounded", "methods": ["trace-replay"], "specified_by": ["m.cfg", "m.tla"]}
+
+        def view(answer: dict, *words: str) -> str:
+            """What the view prints when this is what it asks a kernel, and what it gets."""
+            answer["report"]["project"] = {"status": "unknown"}
+            answer["report"]["intents"]["0001"] |= {"gates": {"hard": 1, "soft": 0, "deferred": 0, "deferred_open": 0}, "score": {"met": 1, "of": 1}}
+            printed = io.StringIO()
+            with (patch.object(status, "read_ledgers", return_value=[]), patch.object(status, "policy_selection", return_value=({}, "policy.toml", None)), patch.object(status, "read_intents", return_value={}),
+                  patch.object(status, "scenario", return_value=answer["judged"]), patch.object(status.host, "kernel", return_value={"results": [answer["report"]]}),
+                  patch.object(sys, "argv", ["status.py", "--writer", "local", *words, "--kernel", "k"]), contextlib.redirect_stdout(printed)):
+                self.assertEqual(status.main(), 0)
+            return printed.getvalue()
+        replayed, tested = self.showing("bounded", {"r": bounded, "r::defect:x": bounded}), self.showing("sampled", {"unit": sampled})
+        by = "check r, conformance: trace-replay against m.cfg, m.tla"
+        self.assertIn(f" · shown: bounded (weakest: criterion 1, {by}) · exceptions: ", view(replayed))
+        self.assertIn(" · shown: sampled (weakest: criterion 1) · exceptions: ", view(tested))
+        odd = "s\nproject: passed"  # a name that would write a line of the table
+        self.assertIn(f"(weakest: criterion 1, {by.replace('check r', 'check s' + chr(92) + 'nproject: passed')})", view(self.showing("bounded", {odd: bounded})))
+        self.assertEqual(json.loads(view(replayed, "--json"))["intents"]["0001"].get("conformance"), {"1": {"r": told, "r::defect:x": {**told, "defect_of": "r"}}})
+        self.assertNotIn("conformance", json.loads(view(tested, "--json"))["intents"]["0001"])
+        for words in ((), ("--json",)):  # a kernel from before `check_levels`
+            silent = self.showing("bounded", {"r": bounded})
+            del silent["report"]["intents"]["0001"]["check_levels"]
+            with self.subTest(words), self.assertRaises(SystemExit) as refused:
+                view(silent, *words)
+            self.assertIn("no status is reported", str(refused.exception))
+        del tested["report"]["intents"]["0001"]["check_levels"]
+        self.assertIn("shown: sampled (weakest: criterion 1)", view(tested))  # nothing there compares code with a specification
+        both = self.showing("bounded", {"r": bounded, "unit": sampled}, {"checked_by": ["r"]})
+        both["judged"]["intents"]["0001"]["criteria"]["2"] = {"gate": "hard", "checked_by": ["unit"]}
+        both["report"]["intents"]["0001"] |= {"criterion_levels": {"1": "bounded", "2": "sampled"}, "check_levels": {"1": {"r": "bounded"}, "2": {"unit": "sampled"}}}
+        self.assertEqual(status.levels_told(both, "0001"), {"1": f"bounded ({by})", "2": "sampled"})
+        # What the view asks a kernel holds the lists of such a check, and of no other.
+        lists = {"specified_by": ["m.tla"], "mapping": ["map.js"], "targets": ["app.js"]}
+        given = [{"name": "r", "binding": "b", **lists}, {"name": "unit", "binding": "b", "specified_by": [], "targets": ["app.js"]}]
+        with (patch.object(status.host, "lock_tools", return_value=({}, None)), patch.object(status.host, "Session"), patch.object(status.project_status, "tools_given", return_value=({}, [])),
+              patch.object(status.host, "list_project", return_value=(given, {})), patch.object(status.host, "inputs_of"), patch.object(status.host, "preimage", return_value={}),
+              patch.object(status, "read_intents", return_value={})):
+            self.assertEqual(status.scenario([], "local", {})["obligations"], {"r": {"preimage": {}, **lists}, "unit": {"preimage": {}}})
 
     def test_a_report_gives_each_check_the_level_that_its_results_give_it(self):
         """The readers name the check behind a level by what the report says that each one reaches (decision 0100, rule 9). So they work that out from the

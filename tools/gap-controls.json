@@ -636,6 +636,13 @@
    "says": "the provider guide check accepted an example hidden by a raw HTML block"
   },
   {
+   "check": "gap_every_reader_of_a_level_is_listed",
+   "file": ".github/site/intent_trace_status.py",
+   "find": "\"levels\": levels_told(first, INTENT), ",
+   "replace": "\"levels\": result[\"criterion_levels\"], ",
+   "says": ".github/site/intent_trace_status.py: collect shows a level, and never asks which conformance checks gave it"
+  },
+  {
    "check": "gap_every_status_request_names_its_reference_line",
    "file": "tools/run_status_cases.py",
    "find": "reference_line",

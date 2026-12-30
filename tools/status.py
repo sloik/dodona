@@ -175,7 +175,9 @@ def scenario(ledger_entries: list[dict], writer: str, policy: dict) -> dict:
         found, files = host.list_project(session, ROOT)
         # Decision 0055 rule 4: a planted defect names the obligation it guards.
         obligations = {o["name"]: {"preimage": host.preimage(o, host.inputs_of(o, files), tools, session.manifest),
-                                   **({"defect_of": o["defect_of"]} if isinstance(o.get("defect_of"), str) else {})}
+                                   **({"defect_of": o["defect_of"]} if isinstance(o.get("defect_of"), str) else {}),
+                                   # What a conformance check compares with what, for whoever shows a level that it gave (decision 0100, rule 9).
+                                   **({role: o[role] for role in host.ROLES} if "mapping" in o else {})}
                        for o in found}
     finally:
         session.close()
@@ -245,7 +247,8 @@ def printable_label(label: str) -> str:
     return "".join(char if char.isprintable() and char != "\\" else repr(char)[1:-1] for char in label)
 
 
-def render(report: dict, torn: bool, entries: int, note: str) -> str:
+def render(judged: dict, report: dict, torn: bool, entries: int, note: str) -> str:
+    """The report as a table. `judged` is what the kernel was asked: only there stands what a conformance check compares with what."""
     lines = [f"project: {report['project']['status']}", note,
              f"ledger: {entries} entries" + (", ending in an entry that was cut short" if torn else "")
              + (f", {report['rejected']} rejected" if report.get("rejected") else "")]
@@ -259,10 +262,11 @@ def render(report: dict, torn: bool, entries: int, note: str) -> str:
     for ident, item in sorted(report["intents"].items()):
         gates, score, apart = item["gates"], item["score"], item["separation"]
         shown, asked = item.get("shown", {}), item.get("exceptions", {})
+        credit = given_by({"judged": judged, "report": report}, ident, shown.get("weakest_criterion"), shown.get("level", "none"))
         below = f" and {asked['below_floor']} below the floor" if asked.get("below_floor") else ""
         lines.append(f"{ident}  {item['status']} · gates: {gates['hard']} hard, {gates['soft']} soft, {gates['deferred']} deferred"
                      f" ({gates['deferred_open']} open) · met: {score['met']} of {score['of']}"
-                     f" · shown: {shown.get('level', '?')} (weakest: criterion {shown.get('weakest_criterion', '?')})"
+                     f" · shown: {shown.get('level', '?')} (weakest: criterion {shown.get('weakest_criterion', '?')}{printable_label(f', {credit}') if credit else ''})"
                      f" · exceptions: {asked.get('counted', '?')}{below}"
                      f" · separation: {apart['weakest']} ({apart['act']}), {apart['apart_or_better']} of {apart['of']} acts apart or better")
         if "independence_verified" in apart:
@@ -360,6 +364,12 @@ def given_by(report: dict, intent: str, ident: str | None, level: str) -> str:
     compared = {name: told for name, told in conformance_checks(report, intent, ident).items() if told["level"] == level}
     says = [f"check {name}, {words}" for name, words in sorted(by_conformance(compared).items(), key=lambda item: ("defect_of" in compared[item[0]], item[0]))]
     return "; ".join(says[:NAMED]) + (f"; and {len(says) - NAMED} more" if len(says) > NAMED else "")
+
+
+def levels_told(report: dict, intent: str) -> dict[str, str]:
+    """The level that each criterion of an intent shows, for a line about all of them. The conformance checks that gave a level stand behind it."""
+    return {name: level + (f" ({credit})" if (credit := given_by(report, intent, name, level)) else "")
+            for name, level in report["report"]["intents"][intent]["criterion_levels"].items()}
 
 
 def too_low(told: dict, policy: str, compared: dict[str, dict] | None = None) -> str:
@@ -678,7 +688,15 @@ def main() -> int:
     report["policy_source"] = note
     report["policy_comparison"] = comparison
     report["coverage"] = coverage(read_intents(None), policy.get("gates", {}).get("min_hard", 1))
-    print(json.dumps(report, indent=1, sort_keys=True) if args.json else render(report, False, len(entries), note))
+    if any("mapping" in item for item in asked.get("obligations", {}).values()) and not all("check_levels" in item for item in report["intents"].values()):
+        raise SystemExit("this kernel does not say what each check reaches, so nobody can tell which level a conformance check gave; no status is reported")
+    if not args.json:
+        print(render(asked, report, False, len(entries), note))
+        return 0
+    for ident, item in report["intents"].items():
+        if compared := {name: told for name in asked["intents"][ident]["criteria"] if (told := conformance_checks({"judged": asked, "report": report}, ident, name))}:
+            item["conformance"] = compared
+    print(json.dumps(report, indent=1, sort_keys=True))
     return 0
 
 
