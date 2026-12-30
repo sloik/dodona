@@ -200,8 +200,9 @@ tools/              disposable helpers: the checks, the judges
 decisions/          decision records, in the default decision format
 protocol/           provider protocol: message and record schemas
 spec/               formal models of the kernel, and the claims table
+replays/            our own models' steps, replayed on the code that judges a project
 conformance/        scenarios, vectors and planted defects for kernels and providers
-providers/          reference providers: model checks, a test runner, intents
+providers/          reference providers: model checks, replays of a model, a test runner, intents
 examples/           a worked example project with its recorded evidence
 records/            the owner's ledger of confirmations, once there is one
 docs/               configuration, provider guide, gap checks, metrics, static checks
