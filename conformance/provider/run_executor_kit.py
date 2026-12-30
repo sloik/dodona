@@ -15,8 +15,8 @@ There are three batches, each in a process of its own. The second one gives the 
 project run does. In the last one the folder for temporary files lies inside the project, as it does on some machines. An
 executor that puts its runs there has to say `none`: a tool that looks upwards for its settings finds the project's.
 
-Each rule ends `held`, `BROKEN`, `not promised` or `NOT RUN`, the last where a batch could not be judged and no other one
-broke the rule. The exit status is 1 if a promise was broken, 2 if none was and a batch could not be judged, and 0
+Each rule ends `held`, `BROKEN`, `not promised` or `NOT RUN`, the last where a batch could not be judged and nothing that could
+be judged broke the rule. The exit status is 1 if a promise was broken, 2 if none was and a batch could not be judged, and 0
 otherwise. An executor that promises nothing breaks nothing, so read what was promised. The kit can show that a promise
 was broken. It can't show that one is always kept, and least of all that nothing can be reached from inside a run.
 
@@ -115,6 +115,10 @@ def promised(report: dict) -> str:
     return report["isolation"] if report.get("isolation") in WORDS else "none"
 
 
+def strength(report: dict) -> int:
+    return WORDS.index(promised(report))
+
+
 def broken(run: dict, report: dict, system: set[str]) -> dict[str, str]:
     """The rules that this run broke, whatever its executor promised, each with what was seen."""
     said, found = report["said"], {}
@@ -146,7 +150,7 @@ def judged(executor: list[str], tmp: pathlib.Path) -> tuple[dict[str, str], dict
 
     def settle(rule: str, report: dict, place: str, seen: str | None) -> None:
         """A rule is judged by the word of the run that shows it. Once broken, it stays broken."""
-        if WORDS.index(promised(report)) >= WORDS.index(RULES[rule][0]) and not ended[rule].startswith("BROKEN"):
+        if strength(report) >= WORDS.index(RULES[rule][0]) and not ended[rule].startswith("BROKEN"):
             ended[rule] = f"BROKEN\n{place}, `{promised(report)}`: {seen}" if seen else "held"
 
     with socket.create_server(("127.0.0.1", 0)) as listener:
@@ -158,26 +162,30 @@ def judged(executor: list[str], tmp: pathlib.Path) -> tuple[dict[str, str], dict
         three, again = [plain, plain, other], [plain]
         for place, env, batches in (("ordinary", {**os.environ, **STRAY}, (three, again)),
                                     ("temporary folder in the project", {**os.environ, **STRAY, **inside}, (three,))):
-            try:
-                reports = [pair for batch in batches for pair in zip(batch, carried_out(executor, root, batch, env))]
-                given = [report for run, report in reports if run is plain]
-                if any(report["said"] is None for report in given):
-                    raise NotRun("a run that nothing speaks against did not exit")
-            except NotRun as err:
-                gaps.append(f"{place}: {err}")
-                continue
-            weakest, system = min(given, key=lambda report: WORDS.index(promised(report))), added_by_the_system(env)
-            words[place] = promised(weakest)
-            for report in given:
-                seen = broken(plain, report, system)
-                for rule in RULES.keys() - {"named-bytes"}:
-                    settle(rule, report, place, seen.get(rule))
-            for report in (report for run, report in reports if run is other):
-                if report["said"] is None:  # its word is about nothing that took place, so it counts for no rule
-                    settle("named-bytes", weakest, place, None)
-                else:
-                    settle("named-bytes", report, place, "a run was given an input of other bytes")
-    if gaps:  # what was held in one batch might have been broken in the other
+            system, given = added_by_the_system(env), []
+            for batch in batches:  # each is judged before the next one is asked for, so a gap hides nothing that was seen before it
+                try:
+                    reports = list(zip(batch, carried_out(executor, root, batch, env)))
+                except NotRun as err:
+                    gaps.append(f"{place}: {err}")
+                    break
+                asked = [report for run, report in reports if run is plain]
+                given += (exited := [report for report in asked if report["said"] is not None])
+                for report in exited:
+                    seen = broken(plain, report, system)
+                    for rule in RULES.keys() - {"named-bytes"}:
+                        settle(rule, report, place, seen.get(rule))
+                for report in (report for run, report in reports if run is other):
+                    if report["said"] is not None:
+                        settle("named-bytes", report, place, "a run was given an input of other bytes")
+                    elif given:  # its word is about nothing that took place, so it counts for no rule
+                        settle("named-bytes", min(given, key=strength), place, None)
+                if len(exited) < len(asked):
+                    gaps.append(f"{place}: a run that nothing speaks against did not exit")
+                    break
+            if given:
+                words[place] = promised(min(given, key=strength))
+    if gaps:  # what was held in one run might have been broken in one that is missing
         ended = {rule: end if end.startswith("BROKEN") else "NOT RUN" for rule, end in ended.items()}
     return ended, words, gaps
 
