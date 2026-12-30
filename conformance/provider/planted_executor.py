@@ -19,7 +19,7 @@ import tempfile
 import pinned_executor
 
 BEST, NONE, ENFORCED = "best-effort", "none", "enforced"
-own_folder = tempfile.TemporaryDirectory  # as it is before a mode changes it
+own_folder, lay_out = tempfile.TemporaryDirectory, pinned_executor.lay_out  # as they are before a mode changes them
 keys: list[str] = []  # of the runs so far, where a mode notes them
 SHUT = """import os, sys
 source, here, look = open(sys.argv[1], encoding="utf-8").read(), os.getcwd(), {name: getattr(os, name) for name in ("lstat", "stat")}
@@ -92,6 +92,18 @@ def other_folders(make):
     pinned_executor.tempfile.TemporaryDirectory = make
 
 
+def over_what_is_there(work, inputs):
+    with own_folder() as new:
+        lay_out(pathlib.Path(new), inputs)
+        shutil.copytree(new, work, dirs_exist_ok=True)
+
+
+def used_folders(make):
+    """Folders that are not new for each run: such an executor writes the inputs over what is there."""
+    other_folders(make)
+    pinned_executor.lay_out = over_what_is_there
+
+
 def whole_environment():
     os.environ.clear = lambda: None
 
@@ -119,7 +131,7 @@ def folder_for_each_key():
         keys.append(item["run_key"].removeprefix("sha256:"))
         return before(item, ran, work)
     pinned_executor.reported = reported
-    other_folders(one_folder_for_each_key)
+    used_folders(one_folder_for_each_key)
 
 
 def strong_word_for_no_run():
@@ -147,7 +159,7 @@ def shut_above():
 
 
 def project_and_none():
-    other_folders(the_project_itself)
+    used_folders(the_project_itself)
     says(NONE)
 
 
@@ -171,7 +183,7 @@ MODES = {
     "adds a file": (lambda: other_folders(folder_with_a_cache), {"own-folder"}, (BEST, NONE)),
     "adds a link to the project": (lambda: other_folders(folder_with_a_link), {"own-folder"}, (BEST, NONE)),
     "adds an empty folder": (lambda: other_folders(folder_with_an_empty_one), {"own-folder"}, (BEST, NONE)),
-    "keeps one folder for all runs": (lambda: other_folders(one_folder_for_all), {"own-folder"}, (BEST, NONE)),
+    "keeps one folder for all runs": (lambda: used_folders(one_folder_for_all), {"own-folder"}, (BEST, NONE)),
     "keeps a folder for each key": (folder_for_each_key, {"own-folder"}, (BEST, NONE)),
     "gives a run other bytes": (any_bytes, {"named-bytes"}, (BEST, NONE)),
     "says enforced and holds nothing back": (lambda: says(ENFORCED), {"nothing-above", *REACHED}, (ENFORCED, ENFORCED)),

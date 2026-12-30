@@ -57,6 +57,13 @@
    "says": "tools/host.py: send_job cannot fill a site command's"
   },
   {
+   "check": "gap_a_file_name_that_stops_checks_is_named",
+   "file": "tools/use.py",
+   "find": "        refuse_one_name_for_two([*files])\n",
+   "replace": "",
+   "says": "the planted mistake no longer applies: a project with two files of one name is judged"
+  },
+  {
    "check": "gap_a_job_says_where_it_ran",
    "file": "tools/host.py",
    "find": "        return \"platform-mismatch\"",

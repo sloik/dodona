@@ -18,7 +18,8 @@ standard input. It answers on one line `{"ended": true, "reports": [{"run_key", 
   the last part of PATH must be its name; `.exe` may be left out. Nothing is searched for and no shell is used. A file that
   this platform cannot start by itself needs its runtime as the program.
 - The run gets a folder of its own that holds its inputs and nothing else, each compared with the identity the run gives.
-  An input that is not there is never taken for an empty file.
+  An input that is not there is never taken for an empty file, nor is one ever written over another: the usual disks of a
+  Mac and of Windows have one name for A.txt and a.txt, so a run with both of them does not take place there.
 - At its time limit, or when it prints more than its output limit, the run and everything it started is ended. So it is
   when a host ends this executor. A process that deliberately leaves the run's process group (on Unix) or job (on Windows)
   is not reached. A run is over when its program ends: what that has started and left running is ended then, and a file
@@ -28,10 +29,10 @@ standard input. It answers on one line `{"ended": true, "reports": [{"run_key", 
   Nor is one, optional or not, where something else is there, such as a link or a folder, or that cannot be read. Left out
   without a word, it would read as if the run had written nothing.
 
-A run that did not take place has the reason in its captured output. A run that keeps a folder, sets a memory limit or is
-for another platform ends `unavailable`, because this cannot do it. It is no sandbox and reports `best-effort`: a tool can
-still read other files and reach the network. It inherits few variables of the environment, `PATH` and `HOME` among them.
-Where the folder for temporary files lies inside the project, it reports `none` (decision 0094).
+A run that did not take place has the reason in its captured output. A run that keeps a folder, sets a memory limit, is for
+another platform or has two inputs with one name here ends `unavailable`, because this cannot do it. It is no sandbox and
+reports `best-effort`: a tool can still read other files and reach the network. It inherits few variables of the environment,
+`PATH` and `HOME` among them. Where the folder for temporary files lies inside the project, it reports `none` (decision 0094).
 """
 from __future__ import annotations
 
@@ -178,6 +179,30 @@ def input_bytes(root: pathlib.Path, each: dict) -> bytes | None:
     return data if data is not None and identity(data) == each["identity"] else None
 
 
+def lay_out(work: pathlib.Path, inputs: list[dict]) -> None:
+    """Put a run's inputs into its folder. Each file and each folder has to be new there, or the later of two that the disk has
+    one name for would take the place of the other, and the result would be kept for the bytes of both (issue 574)."""
+    made: set[str] = set()
+    for each in inputs:
+        data = input_bytes(pathlib.Path.cwd(), each)
+        if data is None:
+            raise NotRun("cancelled", f"{each['path']} does not hold the bytes the run is about")
+        parts = each["path"].split("/")
+        for place in ("/".join(parts[:end]) for end in range(1, len(parts) + 1)):
+            if place in made:  # by its exact name: a folder of several inputs, or an input that the run names twice
+                continue
+            try:
+                if place != each["path"]:
+                    (work / place).mkdir()
+                else:
+                    with open(work / place, "xb") as file:
+                        file.write(data)
+            except FileExistsError:
+                beside = next((name for name in made if os.path.samefile(work / name, work / place)), "what is there")
+                raise NotRun("unavailable", f"{place} cannot be put beside {beside}: the disk where runs take place has one name for both") from None
+            made.add(place)
+
+
 def nothing_at(place: pathlib.Path) -> bool:
     """Whether nothing is there, not even a link. Where nobody may look, there may be something."""
     try:
@@ -280,12 +305,7 @@ def perform(run: dict, tools: Tools, ran: list[dict], kept: pathlib.Path) -> tup
     command = [file_of(run, tools.here, run["program"]["tool"], run["program"]["path"]), *[argument(run, tools.here, word) for word in run["args"]]]
     with tempfile.TemporaryDirectory(prefix="dodona-pinned-run-", ignore_cleanup_errors=True) as folder:
         work = pathlib.Path(folder).resolve()
-        for each in run["inputs"]:
-            data = input_bytes(pathlib.Path.cwd(), each)
-            if data is None:
-                raise NotRun("cancelled", f"{each['path']} does not hold the bytes the run is about")
-            (work / each["path"]).parent.mkdir(parents=True, exist_ok=True)
-            (work / each["path"]).write_bytes(data)
+        lay_out(work, run["inputs"])
         start = work / run.get("cwd", ".")
         if not start.is_dir():
             raise NotRun("cancelled", f"no input is in the folder {run['cwd']}, so the run cannot start there")
