@@ -22325,7 +22325,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
                                   f"Rename it, or leave it out of `match` in dodona.toml. The rules are in {rules}"])
         (self.project / "tests" / long).unlink()
         settings = self.project / "dodona.toml"
-        settings.write_text(settings.read_text(encoding="utf-8").replace('"tests/*.js"', '"tests/**/*.js"'), encoding="utf-8")
+        settings.write_text(settings.read_text(encoding="utf-8").replace('"tests/*.js"', '"tests/**/*.js"'), encoding="utf-8", newline="\n")
         for number in range(7):
             folder = self.project / "tests" / f"{number}{'b' * 100}"
             folder.mkdir()
