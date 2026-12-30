@@ -1,7 +1,7 @@
 ---
 id: "0105"
 title: The provider kit judges checks that tie code to a specification
-status: proposed
+status: accepted
 date: 2026-12-29
 governs:
   - conformance/provider/
@@ -85,3 +85,7 @@ A provider that offers `conformance.check` needs this field, and another one may
 
 - A provider that never looks at its specification, or at its mapping, passes the kit.
 - An honest provider can't pass, because one of its lists has no change after which its check fails and keeps its three lists.
+
+## Acceptance
+
+Accepted as written at `00ed46538665d916f276ac4fd2bc3f9001e19b4a` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "It may still be `passed` after one of the three changes, as long as it is `failed` after the other two." The key was sealed on #165 before the reviewer started (comment 8217001484, SHA-256 `a50a9cf94bcf9f96dcfb6662ff8e1586479e70f237d62cf7695b7c42fe529e7f`) and revealed with the full review after it.

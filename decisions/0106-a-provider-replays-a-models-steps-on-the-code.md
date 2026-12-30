@@ -1,7 +1,7 @@
 ---
 id: "0106"
 title: A provider replays a model's steps on the code
-status: proposed
+status: accepted
 date: 2026-12-29
 governs:
   - providers/replay/
@@ -80,3 +80,7 @@ A model check shows that a design holds. It says nothing about the program. Sinc
 - Code passes that does something else than its model on a way that was planned.
 - Right code fails, although the mapping shows what the model's variables mean and leads the code wherever the model leaves a choice.
 - `steps_from_tlc.py` gives a model other steps than TLC did.
+
+## Acceptance
+
+Accepted as written at `00ed46538665d916f276ac4fd2bc3f9001e19b4a` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "If the replay doesn't get that far, the check is still `passed` when no difference was seen up to where it stopped." The key was sealed on #165 before the reviewer started (comment 8217001484, SHA-256 `a50a9cf94bcf9f96dcfb6662ff8e1586479e70f237d62cf7695b7c42fe529e7f`) and revealed with the full review after it.
