@@ -39,6 +39,18 @@ FIXTURE = {path.removeprefix("project/"): text for path, text in
 DOOR = {path: text for path, text in FIXTURE.items() if "jammed" not in path}
 CHECK, LIST, CODE, MAPPING, DEFECTS = "door.replay.json", "formal/Door.steps.json", "door.js", "door.mapping.js", "door.replay.defects.json"
 MOST = 9007199254740991  # the last whole number that JavaScript doesn't take for another one
+# Code that prints a whole text. A single writeSync may put only a part of it into a pipe, and what console.error has still to write when the process ends is lost
+# on some systems.
+PRINT = """const print = (to, text) => {
+  for (let bytes = Buffer.from(text); bytes.length > 0;) {
+    try {
+      bytes = bytes.subarray(require('fs').writeSync(to, bytes));
+    } catch (err) {
+      if (err.code !== 'EAGAIN') throw err;
+    }
+  }
+};
+"""
 
 DOOR_DUMP = r"""strict digraph DiskGraph {
 nodesep=0.35;
@@ -858,20 +870,37 @@ class Replays(Running):
         self.assertEqual(self.came()["verdict"], "failed")
 
     def test_what_the_code_prints_stands_behind_the_runners_words_and_is_no_verdict(self):
-        # writeSync, because on some systems the end of a process cuts off what console.error has still to write. It stands first, because after a console.log
-        # Node 22.0.0 writes only a part of so much at once.
-        self.files[CODE] = "require('fs').writeSync(2, 'x'.repeat(2 * 1024 * 1024));\nconsole.log(" + json.dumps(Verdicts().line("same")) + ");\n" + FIXTURE["jammed.js"]
+        self.files[CODE] = PRINT + "console.log(" + json.dumps(Verdicts().line("same")) + ");\nprint(2, 'x'.repeat(2 * 1024 * 1024));\n" + FIXTURE["jammed.js"]
         self.assertEqual(self.outcome(self.came()), ("failed", "different"))
         self.assertTrue(self.printed[1].startswith(provider.SPEAKS))
         self.assertEqual(self.said.count(b"xxxxxxxx") * 8, provider.TEXT_BYTES)
 
+    def test_all_that_the_runner_says_arrives_however_little_a_pipe_takes(self):
+        self.files[CODE] = PRINT + "print(2, 'x'.repeat(2 * 1024 * 1024));\n" + FIXTURE["jammed.js"]
+        self.assertEqual(self.outcome(self.came()), ("failed", "different"))
+        usual = self.said
+        little = ("const fs = require('fs'), write = fs.writeSync;\nlet tries = 0;\nfs.writeSync = (to, bytes, at = 0, length = bytes.length - at, ...place) => {\n"
+                  "  if (to < 3 && (tries += 1) % 3 === 0) throw Object.assign(new Error('not now'), { code: 'EAGAIN' });\n"
+                  "  return write(to, bytes, at, Math.min(length, [0, 7, 50000][to] || length), ...place);\n};\n")
+        # Node makes a pipe one that doesn't wait as soon as something asks for the stream, which a warning does.
+        for what, preload in (("a write takes a part or nothing", little), ("the streams don't wait", "process.stdout;\nprocess.stderr;\n")):
+            with self.subTest(what):
+                self.assertEqual(self.outcome(self.came(preload=preload)), ("failed", "different"))
+                self.assertTrue(self.said == usual, f"{len(self.said)} bytes arrived of {len(usual)}")
+
+    def test_a_pipe_that_nobody_reads_any_more_ends_the_run_with_an_error(self):
+        # It takes the third try, so a runner that tries again is found out at once.
+        gone = ("const fs = require('fs'), write = fs.writeSync;\nlet tries = 0;\nfs.writeSync = (to, ...given) => {\n"
+                "  if (to < 3 && (tries += 1) < 3) throw Object.assign(new Error('nobody reads this'), { code: 'EPIPE' });\n  return write(to, ...given);\n};\n")
+        self.assertEqual(self.outcome(self.came(preload=gone)), ("error", "replay-cut-short"))
+
     def test_a_run_that_prints_too_much_is_cut_short(self):
-        much = f"require('fs').writeSync(1, 'x'.repeat({provider.OUTPUT_BYTES + 1}))"
+        much = f"print(1, 'x'.repeat({provider.OUTPUT_BYTES + 1}))"
         # It waits after that, so it is ended before it has shown anything. Otherwise the machine's load would decide how far it gets.
-        waits = f"{much};\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n"
+        waits = f"{PRINT}{much};\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n"
         # It shows everything and ends well. Only then a program prints that it left behind. Windows would end that one together with the run if it weren't detached.
-        leaves = ("const left = require('child_process').spawn(process.execPath, ['--eval', \"process.stdin.resume().on('end', () => " + much
-                  + ")\"], {detached: true, windowsHide: true, stdio: ['pipe', 'inherit', 'inherit']});\nleft.unref();\nleft.stdin.unref();\n")
+        leaves = ("const left = require('child_process').spawn(process.execPath, ['--eval', " + json.dumps(f"{PRINT}process.stdin.resume().on('end', () => {much})")
+                  + "], {detached: true, windowsHide: true, stdio: ['pipe', 'inherit', 'inherit']});\nleft.unref();\nleft.stdin.unref();\n")
         for what, code in (("the run prints", waits), ("a program that it left behind prints", leaves)):
             with self.subTest(what):
                 self.files[CODE] = code + DOOR[CODE]
