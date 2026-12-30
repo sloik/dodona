@@ -112,6 +112,8 @@ Each of them may be `async`. The mapping only calls the program and shows what i
 
 If `seen` gives back anything else, such as `undefined`, a promise inside its object or an object of a class, the check stops there and says so.
 
+A number has to be whole and at most 9007199254740991 away from 0. JavaScript takes a larger one for another number, so a list of steps that holds one is refused, whether you compare that variable or not. TLC never writes one, because it counts with 32 bits.
+
 ## 4. Say what to replay
 
 ```json door.replay.json

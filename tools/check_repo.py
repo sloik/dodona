@@ -8419,6 +8419,21 @@ def gap_node_provider_controls_run() -> None:
             problems.append(f"checks.yml: missing platform test for {command}")
 
 
+def gap_light_route_job_limit() -> None:
+    """On a draft or a documentation change the classifier runs the whole repository check (#565)."""
+    text = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+    jobs = workflow_jobs(pinned_workflow_reader()().load(text))
+    # gap_pull_request_scope checks when this command runs. Find its jobs by the command, even after a rename.
+    runners = {name: job for name, job in jobs.items()
+               if any(step.get("run") == "python3 tools/check_repo.py" for step in job.get("steps") or [])}
+    if not runners:
+        problems.append("checks.yml: no job runs the repository check on the light route")
+    for name, job in runners.items():
+        minutes = job.get("timeout-minutes")
+        if not isinstance(minutes, int) or minutes < 30:
+            problems.append(f"checks.yml: {name} must allow at least 30 minutes for the repository check on the light route")
+
+
 def gap_full_qualification_job_limit() -> None:
     """Issue 493: the full job ran out of time with several checks left to run."""
     def has_limit(job: dict) -> bool:
@@ -10421,8 +10436,6 @@ REPLAY_PLANTS = {
             "test_a_description_has_exactly_its_fields", "[] != [('door.replay.json', 'replay-malformed')]"),
         "a repeated key is taken": ("if len({key for key, _ in items}) != len(items):", "if False:",
             "test_what_two_readers_may_take_differently_is_refused", "[] != [('door.replay.json', 'replay-malformed')]"),
-        "a number that JSON lacks is taken": (", parse_constant=constant)", ")",
-            "test_what_two_readers_may_take_differently_is_refused", "[] != [('door.replay.json', 'steps-malformed')]"),
         "a mapping outside the binding is taken": ('for named in (told["steps"], told["mapping"]) if named not in files]', 'for named in (told["steps"],) if named not in files]',
             "test_every_file_of_a_replay_is_in_the_binding", "[] != [('door.replay.json', 'replay-file-outside')]"),
         "a model outside the binding is taken": ("if lacking := [named for named in made_from if named not in files]:", "if lacking := []:",
@@ -10475,6 +10488,8 @@ REPLAY_PLANTS = {
             "test_a_mapping_that_does_not_fit_the_model", "('passed', 'same') != ('error', 'mapping-shows-other-variables')"),
         "any value may be shown": ("    throw new Error('the mapping shows a value that no model has: ' + (made ? made.constructor.name : String(v)));\n", "    return null;\n",
             "test_a_mapping_that_does_not_fit_the_model", "('failed', 'different') != ('error', 'replay-stopped')"),
+        "the code may show a number that JavaScript rounds": ("Number.isSafeInteger(v)", "Number.isInteger(v)",
+            "test_a_number_is_compared_exactly_or_not_at_all", "('failed', 'different') != ('error', 'replay-stopped')"),
         "a promise is an empty record": ("(made === Object.prototype || made === null) && own", "made !== undefined && own",
             "test_what_is_in_no_form_of_a_model_stops_the_replay", "('failed', 'different') != ('error', 'replay-stopped')"),
         "a field that no list of the fields has is passed over": (" && own === Object.keys(v).length) return {record", ") return {record",
@@ -10501,8 +10516,14 @@ REPLAY_PLANTS = {
             "test_code_that_takes_another_step_of_the_model_was_not_followed", "('failed', 'different') != ('error', 'another-step-of-the-model')"),
         "a way is never ended": ("if (mapping.stop !== undefined) await mapping.stop(run);", "",
             "test_each_way_starts_anew_and_is_ended", "['start', 'start', 'start', 'start']) != ('passed', ['start', 'stop'"),
-        "the copies stay behind": ("dirs.forEach((dir) => fs.rmSync(dir, {recursive: true, force: true, maxRetries: 10}));", "",
+        "the copies stay behind": ("dirs.forEach(remove);", "",
             "test_code_that_follows_its_model_passes", "First list contains 1 additional elements"),
+        "a removal that fails isn't tried again": ("if (performance.now() > end) throw why;", "throw why;",
+            "test_a_folder_that_is_still_in_use_is_removed_a_little_later", "First list contains 1 additional elements"),
+        "a removal that did nothing is believed": ("if (fs.lstatSync(dir, {throwIfNoEntry: false}) === undefined) return;", "return;",
+            "test_a_folder_that_is_still_in_use_is_removed_a_little_later", "First list contains 1 additional elements"),
+        "a folder that stays behind is no error": ("throw why;", "return;",
+            "test_a_folder_that_stays_behind_ends_the_run_with_an_error", "(('passed', 'same'), 1) != (('error', 'replay-cut-short'), 1)"),
         "a way that ends of itself counts as cut off": ("if (stop && open.length > 0) cut += 1;", "if (stop) cut += 1;",
             "test_as_many_ways_are_replayed_as_were_counted_before", "(2, 2) != (2, 0)"),
         "every step of the model counts as replayed": ("model_steps_replayed: new Set(ways.flatMap((way) => way.steps)).size", "model_steps_replayed: model.next.length",
@@ -10623,7 +10644,7 @@ REPLAY_PLANTS = {
             "test_every_kind_of_value_is_read", "NotReadable not raised"),
         "a name that starts with a digit is a number": ("[0-9]*[A-Za-z_][A-Za-z_0-9]*|-?[0-9]+|", "-?[0-9]+|[A-Za-z_0-9]+|",
             "test_every_kind_of_value_is_read", "\"refused: more than one value: '1st'\" != {'model_value': '1st'}"),
-        "a state may lack a value": (" and len(state) == len(names) for state", " for state",
+        "a state may lack a value": (" and len(state) == len(names) and all(", " and all(",
             "test_a_list_of_steps_has_the_shape_that_the_converter_gives", "[] != [('door.replay.json', 'steps-malformed')]"),
         "a step may lead nowhere": ("type(n) is int and 0 <= n < end", "type(n) is int and 0 <= n",
             "test_a_list_of_steps_has_the_shape_that_the_converter_gives", "[] != [('door.replay.json', 'steps-malformed')]"),
@@ -10635,8 +10656,62 @@ REPLAY_PLANTS = {
             "test_a_list_of_steps_has_the_shape_that_the_converter_gives", "[] != [('door.replay.json', 'steps-malformed')]"),
         "a model without a step is replayed": ('and model["next"] != [] and', "and",
             "test_a_list_of_steps_has_the_shape_that_the_converter_gives", "[] != [('door.replay.json', 'steps-malformed')]"),
-        "less than nothing was left out": ('whole(model["left_out"], float("inf")) and ', "",
+        "less than nothing was left out": ('whole(model["left_out"], EXACT + 1) and ', "",
             "test_a_list_of_steps_has_the_shape_that_the_converter_gives", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "more may be left out than JavaScript can count": ('whole(model["left_out"], EXACT + 1)', 'whole(model["left_out"], float("inf"))',
+            "test_a_list_of_steps_has_the_shape_that_the_converter_gives", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "the first number that JavaScript lacks is exact": ("EXACT = 2**53 - 1", "EXACT = 2**53",
+            "test_a_number_that_javascript_does_not_have_is_refused", "'refused: JavaScript has no exact number for ' not found in '9007199254740992'"),
+        "a number that JavaScript rounds goes into the list": ("        if abs(int(word)) > EXACT:\n", "        if False:\n",
+            "test_a_number_that_javascript_does_not_have_is_refused", "'refused: JavaScript has no exact number for ' not found in '9007199254740992'"),
+        "such a number goes into the list if it is below 0": ("        if abs(int(word)) > EXACT:\n", "        if int(word) > EXACT:\n",
+            "test_a_number_that_javascript_does_not_have_is_refused", "'refused: JavaScript has no exact number for ' not found in '-9007199254740992'"),
+        "a state may hold anything": (" and all(map(is_a_value, state)) for state", " for state",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a list may hold a number that JavaScript rounds": ("type(value) is int and abs(value) <= EXACT", "type(value) is int",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a list may hold such a number below 0": ("type(value) is int and abs(value) <= EXACT", "type(value) is int and value <= EXACT",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a list may hold a number with a point": ("type(value) is int and abs(value) <= EXACT", "isinstance(value, (int, float)) and abs(value) <= EXACT",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a value may have two forms": ("if len(value) == 1 else (None, None)", "if value else (None, None)",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a value may have any form": ('return form in ("set", "sequence") and isinstance(held, list)', "return isinstance(held, list)",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a set may be a record": ('return form in ("set", "sequence") and isinstance(held, list)', 'return form in ("set", "sequence")',
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a model value needs no name": (' and held != ""', "",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a model value may be a number": ('isinstance(held, str) and held != ""', 'held != ""',
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a record may be a list": ("isinstance(held, dict) and all(map(is_a_value, held.values()))", "all(map(is_a_value, dict(held).values()))",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "nobody looks into a record": ("isinstance(held, dict) and all(map(is_a_value, held.values()))", "isinstance(held, dict)",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "nobody looks into a set or a sequence": ("isinstance(held, list) and all(map(is_a_value, held)) and (form", "isinstance(held, list) and (form",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "nobody looks into a function": (" and len(pair) == 2 and all(map(is_a_value, pair)) for pair", " and len(pair) == 2 for pair",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a function may be a record": ("isinstance(held, list) and all(isinstance(pair, list)", "all(isinstance(pair, list)",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a pair may be a text": ("all(isinstance(pair, list) and len(pair) == 2", "all(len(pair) == 2",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a key may have no value, or two": ("isinstance(pair, list) and len(pair) == 2 and", "isinstance(pair, list) and",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a function may have a key twice": ("\n                and once([pair[0] for pair in held]))", ")",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a set may have a member twice": (' and (form == "sequence" or once(held))', "",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a sequence may hold each value only once": ('(form == "sequence" or once(held))', "once(held)",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[('door.replay.json', 'steps-malformed')] != []"),
+        "a number and its text are one member": ("{written(one) for one in found}", "{str(one) for one in found}",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[('door.replay.json', 'steps-malformed')] != []"),
+        "a step may lead to a state that the dump lacks": ("for start, _, end in steps for ident in (start, end)}", "for start, _, end in steps for ident in (start,)}",
+            "test_a_dump_that_tlc_never_wrote_is_refused_with_words", "nothing was refused, the program ended with KeyError('7')"),
+        "a step may come from a state that the dump lacks": ("for start, _, end in steps for ident in (start, end)}", "for start, _, end in steps for ident in (end,)}",
+            "test_a_dump_that_tlc_never_wrote_is_refused_with_words", "nothing was refused, the program ended with KeyError('7')"),
+        "a text that nobody can read ends the program": ("except (NotReadable, OSError, ValueError) as err:", "except (NotReadable, OSError, UnicodeDecodeError) as err:",
+            "test_a_dump_that_tlc_never_wrote_is_refused_with_words", "nothing was refused, the program ended with JSONDecodeError('Invalid \\\\escape: line 1 column 2 (char 1)')"),
         "a refusal empties the old list": ("    try:\n        made_from = {path:", '    out.write_bytes(b"")\n    try:\n        made_from = {path:',
             "test_only_a_complete_run_gives_a_list", "(2, '', '') != (2, 'an old list', '')"),
         "nobody hears that the list was not written": ("        put(as_text(found), out)\n", "        out.parent.is_dir() and put(as_text(found), out)\n",
@@ -16745,6 +16820,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_provider_kit_notices_unlisted_files, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
               gap_native_executor_rejects_mismatched_finished_reports,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
+              gap_light_route_job_limit,
               gap_full_qualification_job_limit,
                gap_provider_receipts_stay_with_their_producers, gap_counted_evidence_shares_node_pin,
                gap_intent_model_evidence_is_bound,

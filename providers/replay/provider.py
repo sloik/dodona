@@ -21,9 +21,10 @@ The mapping is a module that exports `start(state)`, which starts the code and g
 which gives back an object with the compared variables as the code shows them now. It may export `stop(run)`, which is called at
 the end of a way.
 The states are objects of the model's variables. A set of the model is a `Set`, a sequence an array, a record an object, a
-function a `Map` and a model value `Symbol.for(NAME)`. `seen` gives its values in these forms and in no other: at a promise, an object
-of a class, or a field that a list of the fields lacks, the replay stops, because what it passed over nobody would know. Two equal
-objects in a `Set` are two members, and no set of a model has the same member twice.
+function a `Map` and a model value `Symbol.for(NAME)`. A number is a whole one and at most 9007199254740991 away from 0.
+JavaScript takes a larger one for another number, so a list that holds one is refused. `seen` gives its values in these forms and in no
+other: at a promise, an object of a class, or a field that a list of the fields lacks, the replay stops, because what it passed over
+nobody would know. Two equal objects in a `Set` are two members, and no set of a model has the same member twice.
 
 A replay calls `start` for each way, does the way's actions one after the other, and compares what the code shows at the start
 and after each action with what the model says there. All ways run in one process, so `start` has to undo what a module keeps for
@@ -115,8 +116,9 @@ DRIVE = """async (argv) => {
 # The runner, passed to `node --eval`. Its arguments: the description, the place of a planted defect in its list or the word `none`,
 # then every file of the binding. It prints one line that starts with SPEAKS and holds what came of each replay, then what the code
 # printed, and exits with 0. It exits with 2 if it can't get that far. On Windows a folder can't be removed while a program that the
-# code left behind still works in it, so the runner tries again for a few seconds. Like the host asks of an argument, it is one line of
-# printable ASCII without / \ ~ @ $ % or two dots.
+# code left behind still works in it, so the runner tries again for ten seconds and then ends with an error. It does that by itself,
+# because Node 22 and Node 24.0 give up at the first try there, whatever `maxRetries` says. Like the host asks of an argument, the
+# runner is one line of printable ASCII without / \ ~ @ $ % or two dots.
 RUNNER = " ".join(("""
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const nl = String.fromCharCode(10), [description, place] = process.argv.slice(1), files = process.argv.slice(3), dirs = [];
@@ -215,6 +217,18 @@ const judge = (lines) => {
     differs_after: seen.map((one, k) => k).filter((k) => differs(seen[k], states[k]).length > 0)}, counts);
 };
 const drive = """ + DRIVE + """;
+const remove = (dir) => {
+  const end = performance.now() + 10000;
+  for (;;) {
+    let why = new Error('the folder ' + dir + ' is still there');
+    try {
+      fs.rmSync(dir, {recursive: true, force: true});
+      if (fs.lstatSync(dir, {throwIfNoEntry: false}) === undefined) return;
+    } catch (err) { why = err; }
+    if (performance.now() > end) throw why;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+};
 let status = 2;
 try {
   dirs.push(fs.mkdtempSync(path.join(os.tmpdir(), 'dodona-replay-')));
@@ -225,7 +239,7 @@ try {
   printed.forEach((text) => { if (text) fs.writeSync(2, text.subarray(0, """ + str(TEXT_BYTES) + """)); });
   status = 0;
 } finally {
-  dirs.forEach((dir) => fs.rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  dirs.forEach(remove);
   process.exitCode = status;
 }
 """).split())
@@ -276,16 +290,13 @@ def by_name(paths) -> list[str]:
 
 
 def strict_json(path: str, code: str):
-    """The JSON in a file, with no repeated key and no NaN or Infinity: what a later reader might take differently is refused."""
+    """The JSON in a file. One that repeats a key is refused, because a later reader might take the other one of the two."""
     def pairs(items):
         if len({key for key, _ in items}) != len(items):
             raise ValueError("a key is repeated")
         return dict(items)
-
-    def constant(word):
-        raise ValueError(f"{word} is not JSON")
     try:
-        return json.loads(pathlib.Path(path).read_text(encoding="utf-8"), object_pairs_hook=pairs, parse_constant=constant)
+        return json.loads(pathlib.Path(path).read_text(encoding="utf-8"), object_pairs_hook=pairs)
     except (OSError, ValueError) as err:
         raise Unusable(code, f"{path}: {err}") from err
 

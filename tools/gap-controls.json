@@ -928,6 +928,13 @@
    "says": "ledger judge: did not record the expected held lock result when"
   },
   {
+   "check": "gap_light_route_job_limit",
+   "file": ".github/workflows/checks.yml",
+   "find": "    timeout-minutes: 30\n    outputs:\n      route: ${{ steps.classify.outputs.route }}\n",
+   "replace": "    timeout-minutes: 29\n    outputs:\n      route: ${{ steps.classify.outputs.route }}\n",
+   "says": "must allow at least 30 minutes for the repository check on the light route"
+  },
+  {
    "check": "gap_lint_aggregate_needs_every_job",
    "file": ".github/workflows/lint.yml",
    "find": "  javascript:\n",

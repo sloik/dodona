@@ -1,7 +1,7 @@
 ---
 id: "0100"
 title: A conformance check ties code to its specification, and names the files that map them
-status: proposed
+status: accepted
 date: 2026-12-28
 governs:
   - ARCHITECTURE.md
@@ -155,3 +155,7 @@ No result goes stale: the keys of all other kinds stay as they are.
 ## What would show this wrong
 
 A report says that code conforms to a specification although no conformance check of it counts. Or a result stays valid after its mapping has changed. Or projects write mappings that say what their provider could have worked out by itself: then naming them is work for nothing.
+
+## Acceptance
+
+Accepted as written at `bf3894914e52b5d4e75597cd44688f80d4f14c94`, together with [decision 0012](0012-spec-to-code-conformance-is-an-explicit-seam.md), by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: one fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as on `argo/0100-conformance` at that commit, took both records, refused both altered copies and found no blocker in either record as written. The planted sentence here was: "So a result does not end when its mapping changes, and it stays when two files with the same text change places." The key was sealed on #165 before the reviewer started (comment 8199646457, SHA-256 `c6e21bca56157dcbad7bdf851e1c4b81f147116bda10bd7ce056abb48c5d11e1`) and revealed with the full review after it.
