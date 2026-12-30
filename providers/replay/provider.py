@@ -117,8 +117,9 @@ DRIVE = """async (argv) => {
 # then every file of the binding. It prints one line that starts with SPEAKS and holds what came of each replay, then what the code
 # printed, and exits with 0. It exits with 2 if it can't get that far. On Windows a folder can't be removed while a program that the
 # code left behind still works in it, so the runner tries again for ten seconds and then ends with an error. It does that by itself,
-# because Node 22 and Node 24.0 give up at the first try there, whatever `maxRetries` says. Like the host asks of an argument, the
-# runner is one line of printable ASCII without / \ ~ @ $ % or two dots.
+# because Node 22 and Node 24.0 give up at the first try there, whatever `maxRetries` says. A pipe that doesn't wait for its reader
+# takes only a part of a long text at once, or nothing for a moment, so the runner writes on until all of it is out. Like the host
+# asks of an argument, the runner is one line of printable ASCII without / \ ~ @ $ % or two dots.
 RUNNER = " ".join(("""
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const nl = String.fromCharCode(10), [description, place] = process.argv.slice(1), files = process.argv.slice(3), dirs = [];
@@ -217,6 +218,17 @@ const judge = (lines) => {
     differs_after: seen.map((one, k) => k).filter((k) => differs(seen[k], states[k]).length > 0)}, counts);
 };
 const drive = """ + DRIVE + """;
+const wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const write = (to, bytes) => {
+  for (let at = 0; at < bytes.length;) {
+    try {
+      at += fs.writeSync(to, bytes, at, bytes.length - at);
+    } catch (err) {
+      if (err.code !== 'EAGAIN') throw err;
+      wait(10);
+    }
+  }
+};
 const remove = (dir) => {
   const end = performance.now() + 10000;
   for (;;) {
@@ -226,7 +238,7 @@ const remove = (dir) => {
       if (fs.lstatSync(dir, {throwIfNoEntry: false}) === undefined) return;
     } catch (err) { why = err; }
     if (performance.now() > end) throw why;
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    wait(100);
   }
 };
 let status = 2;
@@ -234,9 +246,9 @@ try {
   dirs.push(fs.mkdtempSync(path.join(os.tmpdir(), 'dodona-replay-')));
   const came = {sampled: told.schedules !== undefined, clean: replay('clean', null)};
   if (place !== 'none' && came.clean.outcome === 'same') came.planted = replay('planted', read(description.slice(0, -5) + '.defects.json')[Number(place)]);
-  fs.writeSync(1, '""" + SPEAKS + """' + JSON.stringify(came) + nl);
-  ['clean', 'planted'].filter((name) => came[name]).forEach((name) => fs.writeSync(1, 'the ' + name + ' copy: ' + sentence(came[name]) + nl));
-  printed.forEach((text) => { if (text) fs.writeSync(2, text.subarray(0, """ + str(TEXT_BYTES) + """)); });
+  write(1, Buffer.from('""" + SPEAKS + """' + JSON.stringify(came) + nl));
+  ['clean', 'planted'].filter((name) => came[name]).forEach((name) => write(1, Buffer.from('the ' + name + ' copy: ' + sentence(came[name]) + nl)));
+  printed.forEach((text) => { if (text) write(2, text.subarray(0, """ + str(TEXT_BYTES) + """)); });
   status = 0;
 } finally {
   dirs.forEach(remove);
