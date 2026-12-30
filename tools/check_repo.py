@@ -9928,6 +9928,10 @@ PINNED_EXECUTOR_PLANTS = {
     "it forgets a folder it cannot keep": ('if any(output.get("directory") for output in run["outputs"]):', "if False:", "test_what_it_cannot_do_is_unavailable"),
     "it forgets a memory limit": ('if "memory_bytes" in run["limits"]:', "if False:", "test_what_it_cannot_do_is_unavailable"),
     "it takes a tool from wherever it was started": ('if not pathlib.Path(tool["path"]).is_absolute():', "if False:", "test_a_site_file_it_cannot_trust_is_refused"),
+    "it refuses an input that is named twice": ("            if place in made:", '            if place in made and place != each["path"]:',
+                                                "test_two_files_with_one_name_are_never_taken_for_each_other"),
+    "it refuses a second input in one folder": ("            if place in made:", '            if place in made and place == each["path"]:',
+                                                "test_two_files_with_one_name_are_never_taken_for_each_other"),
     "it leaves out why the system starts no run": ("could not be started: {type(err).__name__}: {err.strerror}", "could not be started: {type(err).__name__}",
                                                    "test_a_run_that_the_system_does_not_start_says_why"),
 }
@@ -9936,6 +9940,19 @@ if sys.platform != "win32":  # where a script does not start by itself and a lin
         "{err.told if isinstance(err, tooltree.Unusable) else type(err).__name__}", "{type(err).__name__}", "test_a_tool_that_cannot_be_measured_is_unavailable")
     PINNED_EXECUTOR_PLANTS["it starts no program that is a link"] = (
         "    if not full.is_file():", "    if full.is_symlink() or not full.is_file():", "test_a_program_may_be_a_link_inside_its_tool")
+
+
+def one_name_for_two_cases() -> bool:
+    """Whether the disk for temporary files has one name for A.txt and a.txt, as the usual ones of a Mac and of Windows do."""
+    here = tempfile.gettempdir()
+    return os.path.exists(here.swapcase()) and os.path.samefile(here, here.swapcase())
+
+
+if one_name_for_two_cases():  # elsewhere no two inputs of a run have one name, and nothing can be written over
+    PINNED_EXECUTOR_PLANTS["it writes one input over another"] = (
+        'open(work / place, "xb")', 'open(work / place, "wb")', "test_two_files_with_one_name_are_never_taken_for_each_other")
+    PINNED_EXECUTOR_PLANTS["it puts two folders into one"] = (
+        "(work / place).mkdir()", "(work / place).mkdir(exist_ok=True)", "test_two_files_with_one_name_are_never_taken_for_each_other")
 
 if CLOSES:
     PINNED_EXECUTOR_PLANTS["it takes a folder it may not look into for an empty one"] = (
@@ -10145,6 +10162,15 @@ def gap_installed_packages_reach_a_test() -> None:
                      lambda planted: patch.object(of_provider, "provider", planted))
 
 
+def gap_a_file_name_that_stops_checks_is_named() -> None:
+    """Issue 574: a test that fails in its project came out as passed. The project held src/Greet.js and src/greet.js on a disk that
+    tells them apart, and the folder for its runs lay on one that doesn't, so one file took the place of the other. And one file
+    name of more than 100 bytes had every check of a project refused, with nothing said of the file. The kernels ask neither yet.
+    So the command refuses such a pair before it asks one, and names the file or folder that stops checks, and the rule. Each
+    planted copy must make an assertion of the test named beside it fail, with the words given."""
+    unnoticed_plants("tools/use.py", NAME_PLANTS, [UseTests], lambda planted: patch.dict(sys.modules, {"use": planted}))
+
+
 def provider_tests(name: str) -> tuple[types.ModuleType, list[type]]:
     """A provider's own tests, loaded without leaving anything behind, and their classes."""
     import importlib.util
@@ -10205,6 +10231,28 @@ SEVERAL_PLANTS = {
         "test_among_several_tests_the_named_one_decides_about_a_mistake", "'result-and-exit-disagree' != 'failed'"),
     "what breaks in an earlier test counts as the named one's": ("own = {tests: 0, skipped: 0, todo: 0}; found = [];", "own = {tests: 0, skipped: 0, todo: 0};",
         "test_what_breaks_in_another_test_says_nothing_about_the_named_one", "'defect-broke-loading' != 'passed'"),
+}
+
+
+# What `tools/use.py` says of the names of a project's files (issue 574), written like PACKAGE_PLANTS.
+NAME_PLANTS = {
+    "a project with two files of one name is judged": ("        refuse_one_name_for_two([*files])\n", "", "test_two_files_with_one_name_are_refused", "!= (2, \"refused: src/Greet.js"),
+    "two that nobody claims are refused": ("for name, its in by.items() if its}", "for name, its in by.items()}", "test_two_files_with_one_name_are_refused", "2 != 0"),
+    "two that only a binding claims which no kernel serves are refused": (
+        '["binding"]\n                    if any(served in each["capabilities"] for served in project_status.SERVED)]', '["binding"]]', "test_two_files_with_one_name_are_refused", "2 != 0"),
+    "two goals of one name are judged": ("refuse_one_name_for_two([*files])", "refuse_one_name_for_two([name for name, read in files.items() if read])",
+                                         "test_two_files_with_one_name_are_refused", "'intents/0001-A.md and intents/0001-a.md are one name' not found"),
+    "a goal is told as if a check read it": ("in files.items() if read]", "in files.items()]", "test_a_name_that_no_run_takes_is_told", "First list contains 1 additional elements"),
+    "each file of a folder is told alone": ("part = next(filter(broken, above), name)", "part = name", "test_a_name_that_no_run_takes_is_told", "bbb/one.js'\n'test"),
+    "a folder is told as if it were the file": ('"it" if part == name else "a file in it"', '"it"', "test_a_name_that_no_run_takes_is_told", "'so no check that reads a file in it can run' not found"),
+    "every such name is listed": ("said[:NAMED_AT_MOST]", "said", "test_a_name_that_no_run_takes_is_told", "First list contains 2 additional elements"),
+    "the names that are left out are not counted": ("if more > 0 else []", "if False else []", "test_a_name_that_no_run_takes_is_told", "Second list contains 1 additional elements"),
+    "a project file that nobody can read is no longer the kernel's to refuse": (
+        "except (project_status.Stop, host.Unreadable, OSError):", "except (host.Unreadable, OSError):", "test_what_is_wrong_with_a_project_is_the_kernels_to_say", "!= (2, 'refused: the kernel refuses"),
+    "a folder that cannot be listed ends the command": (
+        "except (project_status.Stop, host.Unreadable, OSError):", "except (project_status.Stop, OSError):", "test_what_is_wrong_with_a_project_is_the_kernels_to_say", "2 != 0"),
+    "a folder that the system closes ends the command": (
+        "except (project_status.Stop, host.Unreadable, OSError):", "except (project_status.Stop, host.Unreadable):", "test_what_is_wrong_with_a_project_is_the_kernels_to_say", "2 != 0"),
 }
 
 
@@ -16546,7 +16594,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_a_trial_session_records_only_its_own_trial, gap_a_trial_brief_quotes_its_condition,
                gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
-              gap_a_provider_with_a_runner_can_be_used, gap_a_refused_check_name_says_what_to_write,
+              gap_a_provider_with_a_runner_can_be_used, gap_a_refused_check_name_says_what_to_write, gap_a_file_name_that_stops_checks_is_named,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
               gap_rust_planted_defect_anchors_exist, gap_metrics_self_test_anchors_exist,
@@ -22261,6 +22309,57 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
                 (self.project / name).write_bytes(kept)
                 self.assertEqual((ended, told[:9]), (2, "refused: "))
 
+    def test_a_name_that_no_run_takes_is_told(self):
+        """One file whose name breaks a rule stopped every check of its project, and the report gave each of them the word bad-path and named no file (issue 574)."""
+        def told() -> list[str]:
+            ended, words = self.said("status", answer=self.ANSWER)
+            self.assertEqual(ended, 0)
+            return [line for line in words.splitlines() if "is not a name that a run takes" in line or "more names like these" in line]
+
+        rules = str(ROOT / "protocol" / "path-check.md")
+        self.assertEqual(told(), [])
+        long = "a" * 90 + "-long.test.js"
+        (self.project / "tests" / long).write_text("", encoding="utf-8")
+        (self.project / "intents" / f"{long}.md").write_text("", encoding="utf-8")  # no run reads a goal
+        self.assertEqual(told(), [f"tests/{long} is not a name that a run takes (segment-too-long), so no check that reads it can run. "
+                                  f"Rename it, or leave it out of `match` in dodona.toml. The rules are in {rules}"])
+        (self.project / "tests" / long).unlink()
+        settings = self.project / "dodona.toml"
+        settings.write_text(settings.read_text(encoding="utf-8").replace('"tests/*.js"', '"tests/**/*.js"'), encoding="utf-8", newline="\n")
+        for number in range(7):
+            folder = self.project / "tests" / f"{number}{'b' * 100}"
+            folder.mkdir()
+            for name in ("one.js", "two.js"):
+                (folder / name).write_text("", encoding="utf-8")
+        lines = told()
+        self.assertEqual([line.split(" is not a name")[0] for line in lines], [f"tests/{number}{'b' * 100}" for number in range(5)] + ["more names like these: 2"])
+        self.assertIn("so no check that reads a file in it can run", lines[0])
+
+    def test_two_files_with_one_name_are_refused(self):
+        """A run on a disk that takes one name for the other can read the wrong file and pass (issue 574). The kernels don't ask this of a project yet."""
+        with open(self.project / "dodona.toml", "a", encoding="utf-8", newline="\n") as settings:  # a capability that no kernel serves yet
+            settings.write('\n[[binding]]\nname = "records"\nprovider = "dodona.records"\ncapabilities = ["decision.index"]\nmatch = ["records/*.md"]\n')
+        with patch.object(self.use.host, "regular_files", return_value=["src/Greet.js", "src/greet.js", "tests/greet.test.js"]):
+            ended, words = self.said("status")
+            self.assertEqual((ended, words), (2, "refused: src/Greet.js and src/greet.js are one name where case doesn't count, as on the usual disks of a Mac and of Windows. "
+                                                 "A run there could read one for the other. Rename one of them, or leave it out of `match` in dodona.toml\n"))
+            self.assertFalse((self.project / "asked.json").exists())  # no kernel was asked, so no older result can pass it either
+        for apart in (["src/a.js", "src/b.js"], ["notes/A.txt", "notes/a.txt"], ["records/A.md", "records/a.md"]):  # nobody claims notes
+            with self.subTest(apart), patch.object(self.use.host, "regular_files", return_value=apart):
+                self.assertEqual(self.said("status")[0], 0)
+        with patch.object(self.use.host, "regular_files", return_value=["intents/0001-a.md", "intents/0001-A.md"]):
+            self.assertIn("intents/0001-A.md and intents/0001-a.md are one name", self.said("run")[1])
+
+    def test_what_is_wrong_with_a_project_is_the_kernels_to_say(self):
+        """The look at the names comes first and must not hide what a kernel says of a project file or a folder that nobody can read."""
+        refused = {"refused": "bad-project", "detail": "line 1: not in the subset of TOML a kernel reads"}
+        (self.project / "dodona.toml").write_text("project = \n", encoding="utf-8")
+        self.assertEqual(self.said("status", answer=refused), (2, "refused: the kernel refuses this project: bad-project: line 1: not in the subset of TOML a kernel reads\n"))
+        shutil.copy(ROOT / "examples/first-run/dodona.toml", self.project / "dodona.toml")
+        for error in (self.use.host.Unreadable("src"), PermissionError(13, "not allowed", "src")):
+            with self.subTest(error=error), patch.object(self.use.host, "regular_files", side_effect=error):
+                self.assertEqual(self.said("status")[0], 0)
+
     def test_the_site_file_names_this_machine_and_nothing_that_is_not_used(self):
         for name in ("intents", "node-test", "tlc"):
             shutil.copytree(ROOT / "providers" / name, self.project / "providers" / name, ignore=shutil.ignore_patterns("__pycache__"))
@@ -23361,6 +23460,36 @@ class PinnedExecutorTests(unittest.TestCase):
             tools = pinned_executor.Tools({tool["name"]: pathlib.Path(tool["path"]) for tool in self.tools()})
             status, printed, _ = pinned_executor.perform(run, tools, ran, self.tmp / "kept")
         self.assertEqual((status, printed.split()), (0, [b"short"]))
+
+    def test_two_files_with_one_name_are_never_taken_for_each_other(self):
+        """The usual disks of a Mac and of Windows take A.txt for a.txt. The file that came later replaced the other there, and the result was
+        kept for the bytes of both (issue 574). Where the disk tells them apart, as on Linux, a run gets both."""
+        script = ("import json, os; print(json.dumps(sorted([os.path.join(top, name).replace(os.sep, '/')[2:], open(os.path.join(top, name)).read()] "
+                  "for top, _, names in os.walk('.') for name in names)))")
+
+        def report(*names: str) -> dict:
+            return self.reports(self.described(script, inputs=[
+                {"path": name, "identity": run_provider_kit.observed_identity((self.root / name).read_bytes())} for name in names]))[0]
+
+        apart = not (self.root / "A.TXT").exists()
+        self.file("A.txt", "tall\n")
+        self.file("sub/a.txt", "one\n")
+        self.file("sub/deep/b.txt", "two\n")
+        self.file("SUB/c.txt", "three\n")
+        one, two = ["sub/a.txt", "one\n"], ["sub/deep/b.txt", "two\n"]
+        for names, held in ((("sub/a.txt", "sub/deep/b.txt"), [one, two]), (("sub/a.txt", "sub/a.txt"), [one])):  # no host refuses an input named twice
+            with self.subTest(names):
+                given = report(*names)
+                self.assertEqual((given["end"], self.said(given).strip()), ("exited", json.dumps(held)))
+        for names, (first, second) in {("A.txt", "a.txt"): ("A.txt", "a.txt"), ("SUB/c.txt", "sub/a.txt"): ("SUB", "sub")}.items():
+            with self.subTest(names):
+                given = report(*names)
+                if apart:
+                    self.assertEqual(given["end"], "exited", self.said(given))
+                    self.assertEqual([[name, (self.root / name).read_text(encoding="utf-8")] for name in names], json.loads(self.said(given)))
+                else:
+                    self.assertEqual((given["end"], self.said(given)), (
+                        "unavailable", f"pinned_executor: {second} cannot be put beside {first}: the disk where runs take place has one name for both\n"))
 
     def test_what_it_cannot_do_is_unavailable(self):
         for changed in ({"outputs": [{"path": "out", "directory": True}]}, {"limits": {"wall_ms": 60000, "output_bytes": 100, "memory_bytes": 1}}):
