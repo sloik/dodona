@@ -8380,6 +8380,21 @@ def gap_node_provider_controls_run() -> None:
             problems.append(f"checks.yml: missing platform test for {command}")
 
 
+def gap_light_route_job_limit() -> None:
+    """On a draft or a documentation change the classifier runs the whole repository check (#565)."""
+    text = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+    jobs = workflow_jobs(pinned_workflow_reader()().load(text))
+    # gap_pull_request_scope checks when this command runs. Find its jobs by the command, even after a rename.
+    runners = {name: job for name, job in jobs.items()
+               if any(step.get("run") == "python3 tools/check_repo.py" for step in job.get("steps") or [])}
+    if not runners:
+        problems.append("checks.yml: no job runs the repository check on the light route")
+    for name, job in runners.items():
+        minutes = job.get("timeout-minutes")
+        if not isinstance(minutes, int) or minutes < 30:
+            problems.append(f"checks.yml: {name} must allow at least 30 minutes for the repository check on the light route")
+
+
 def gap_full_qualification_job_limit() -> None:
     """Issue 493: the full job ran out of time with several checks left to run."""
     def has_limit(job: dict) -> bool:
@@ -16347,6 +16362,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_provider_kit_notices_unlisted_files, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
               gap_native_executor_rejects_mismatched_finished_reports,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
+              gap_light_route_job_limit,
               gap_full_qualification_job_limit,
                gap_provider_receipts_stay_with_their_producers, gap_counted_evidence_shares_node_pin,
                gap_intent_model_evidence_is_bound,
