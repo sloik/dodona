@@ -33,6 +33,7 @@ import tomllib
 import types
 import unicodedata
 import unittest
+import warnings
 import zipfile
 from unittest import mock
 from unittest.mock import patch
@@ -47,6 +48,7 @@ import kit_adequacy  # noqa: E402
 import message_schemas  # noqa: E402
 import pathcheck  # noqa: E402
 import replay_lists  # noqa: E402
+import replay_questions  # noqa: E402
 import run_attest_check  # noqa: E402
 import run_check_cases  # noqa: E402
 import run_harness_check  # noqa: E402
@@ -58,6 +60,7 @@ import run_ledger_cases  # noqa: E402
 import run_path_vectors  # noqa: E402
 import run_provider_cases  # noqa: E402
 import run_provider_kit  # noqa: E402
+import run_replays  # noqa: E402
 import run_run_cases  # noqa: E402
 import run_status_cases  # noqa: E402
 import run_vectors  # noqa: E402
@@ -10687,14 +10690,42 @@ def gap_every_planted_defect_of_a_replayed_model_is_tried_on_the_code() -> None:
             problems.append(f"the check of the planted mistakes takes {row} for a reason why the code can't make one")
 
 
-def replay_question_tool() -> types.ModuleType:
-    """tools/replay_questions.py, loaded without leaving anything behind: it uses the replay provider, and each provider here has the module name `provider`."""
-    spec = importlib.util.spec_from_file_location("dodona_replay_questions", ROOT / "tools/replay_questions.py")
-    tool = importlib.util.module_from_spec(spec)
-    with patch.dict(sys.modules), patch.object(sys, "path", list(sys.path)):
-        sys.modules.pop("provider", None)
-        spec.loader.exec_module(tool)
-    return tool
+# What each mistake planted in the program that runs our replays has to make a test say, written like PACKAGE_PLANTS.
+SHOWS_FIRST, EVERY_ROW, WELL_ONLY, NOT_PASSED = (
+    "test_the_place_is_the_step_before_the_first_difference_and_the_parts_that_differ", "test_a_mistake_counts_only_where_every_row_about_it_says",
+    "test_the_command_ends_well_only_if_every_check_ended_as_it_has_to", "test_a_check_that_did_not_pass_is_wrong")
+RUN_REPLAY_PLANTS = {
+    "the end of the way counts for the step that was wrong first": ('found["way"][found["after"] - 1]', 'found["way"][-1]', SHOWS_FIRST, "('Down', ['c', 'd', 'e'])"),
+    "a report that is wrong from the start is wrong after the last step": (' if found["after"] else "the start"', "", SHOWS_FIRST, "('Down', ['report'])"),
+    "a part that is right counts as wrong": (" if steps_from_tlc.written(model.get(name)) != steps_from_tlc.written(code.get(name))]", "]", SHOWS_FIRST, "['a', 'b', 'c', 'd', 'e']"),
+    "TRUE and 1 are the same": ("steps_from_tlc.written(model.get(name)) != steps_from_tlc.written(code.get(name))", "model.get(name) != code.get(name)", SHOWS_FIRST, "('Stay', ['d', 'e'])"),
+    "a part that the code doesn't show is passed over": ("{*model, *code}", "{*code}", SHOWS_FIRST, "('Stay', ['c', 'e'])"),
+    "a part that the model doesn't know is passed over": ("{*model, *code}", "{*model}", SHOWS_FIRST, "('Stay', ['c', 'd'])"),
+    "a mistake without a row is fine": ("return [] if told and all(", "return [] if all(", EVERY_ROW, "('no row', []) != "),
+    "one of two rows is enough": ("return [] if told and all(", "return [] if told and any(", EVERY_ROW, "('one of two rows', []) != "),
+    "only the kind of step counts": ('(row["after"], sorted(row["report"])) == (after, parts)', 'row["after"] == after', EVERY_ROW, "('a part more', []) != "),
+    "only the parts count": ('(row["after"], sorted(row["report"])) == (after, parts)', 'sorted(row["report"]) == parts', EVERY_ROW, "('another step', []) != "),
+    "a row about the same mistake is lost": ('row.get("same_mistake_as", name)', "name", EVERY_ROW, "('r', 'o')"),
+    "a replay that ran out of time is fine": ('if final["verdict"] != "passed":', 'if final["verdict"] in ("failed", "error"):', NOT_PASSED, "('unfinished', []) != "),
+    "a replay that differs is fine": ('if final["verdict"] != "passed":', 'if final["verdict"] in ("unfinished", "error"):', NOT_PASSED, "('failed', []) != "),
+    "the command ends well whatever came of it": ("return 0 if right == len(checks) else 1", "return 0", WELL_ONLY, "(0, 'right  replays/x/x.replay.json\\nWRONG"),
+    "the planted mistakes are left out": ("checks_here(args.only, planted=True)", "checks_here(args.only, planted=False)", WELL_ONLY, "1 of 1 checks ended as they have to"),
+    "no check at all will do": ('if given["rejected"] or not checks or node is None:', 'if given["rejected"] or node is None:', WELL_ONLY, "(0, '0 of 0 checks ended as they have to"),
+    "a replay that the provider refuses is left out": ('if given["rejected"] or not checks or node is None:', "if not checks or node is None:", WELL_ONLY, "!= (2, '', \"refused: no replay can run: [{'name': 'r\")"),
+    "it starts anywhere": ("if pathlib.Path.cwd().resolve() != ROOT:", "if False:", WELL_ONLY, "!= (2, '', 'refused: start this in the root of the repository\\n')"),
+    "nobody measures the time": ('run["limits"]["wall_ms"] if in_time else None', "None", "test_a_run_has_the_time_that_the_provider_gives_it_unless_nobody_measures", "None != 'timed-out: "),
+    "the time is measured where nobody asks for it": ('run["limits"]["wall_ms"] if in_time else None', 'run["limits"]["wall_ms"]',
+        "test_a_run_has_the_time_that_the_provider_gives_it_unless_nobody_measures", "'unfinished' != 'passed'"),
+}
+
+
+def gap_a_planted_mistake_of_a_replay_shows_where_its_row_says() -> None:
+    """A replay that notices a mistake may do so for another reason than the one it was planted for, and then it shows nothing about the
+    rule behind it. The provider can't know that, and no kernel asks. So `tools/run_replays.py` holds the first difference against the
+    row about the mistake (decision 0108). It runs all of them only when somebody asks, because that takes some minutes. What it says
+    of a check is tried here."""
+    with patch.object(sys, "path", list(sys.path)):
+        unnoticed_plants("tools/run_replays.py", RUN_REPLAY_PLANTS, [RunReplayTests], lambda planted: patch.multiple(RunReplayTests, tool=planted, runner=planted))
 
 
 # The program that puts the questions of our replays to another kernel, written like PACKAGE_PLANTS.
@@ -10719,9 +10750,8 @@ REPLAY_QUESTION_PLANTS = {
         "test_a_comparison_that_sees_no_difference_is_found_out", '(3, 2, []) != (3, 2, ["question 1: '),
     "no answer is changed": ("(number - 1) % every == 0", "False", "test_a_comparison_that_sees_no_difference_is_found_out", "(3, 0, []) != (3, 2, [])"),
     "the command ends well after a difference": ("        return 1\n    print(", "        return 0\n    print(", ENDS_WELL, "(0, '3 differences in 3 questions of 1 replays', '')"),
-    "no replay at all will do": ('if given["rejected"] or not checks or node is None:', 'if given["rejected"] or node is None:', ENDS_WELL, "(0, '0 different questions of 0 replays"),
-    "a replay that the provider refuses is left out": ('if given["rejected"] or not checks or node is None:', "if not checks or node is None:", ENDS_WELL, "(0, '3 different questions"),
-    "the copies with a planted mistake are asked too": ('"defect" not in check["config"] and ', "", ENDS_WELL, "questions of 2 replays"),
+    "the copies with a planted mistake are asked too": ("planted=False", "planted=True", ENDS_WELL, "questions of 2 replays"),
+    "writing the questions down takes too long": ("in_time=False, ", "", ENDS_WELL, "timed-out"),
 }
 
 
@@ -10729,7 +10759,7 @@ def gap_another_kernel_gets_every_question_of_the_replays() -> None:
     """The replay provider loads programs for Node, so the replays of our own models hold only the second kernel against them (decision
     0108). The first one gets the same questions from `tools/replay_questions.py`. If that lost a question, or looked at a part of an
     answer, it would report an agreement that nobody has seen."""
-    with patch.dict(sys.modules, {"provider": replay_question_tool().provider}), patch.object(sys, "path", list(sys.path)):
+    with patch.object(sys, "path", list(sys.path)):
         unnoticed_plants("tools/replay_questions.py", REPLAY_QUESTION_PLANTS, [ReplayQuestionTests], lambda planted: patch.object(ReplayQuestionTests, "tool", planted))
 
 
@@ -16701,7 +16731,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_an_executor_keeps_the_word_it_gives,
               gap_the_policys_reader_loses_no_minimum, gap_a_conformance_level_is_never_shown_bare,
               gap_the_lists_of_steps_are_what_a_recorded_run_gives, gap_every_planted_defect_of_a_replayed_model_is_tried_on_the_code,
-              gap_another_kernel_gets_every_question_of_the_replays]
+              gap_a_planted_mistake_of_a_replay_shows_where_its_row_says, gap_another_kernel_gets_every_question_of_the_replays]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
@@ -17074,10 +17104,11 @@ class PlantRecoveryTests(unittest.TestCase):
         self.assertFalse(path.exists())
 
 
-class ReplayQuestionTests(unittest.TestCase):
-    """The program that puts the questions of our replays to another kernel (decision 0108), on a small project of its own."""
+class OneReplay:
+    """A small project for the programs that run our replays: its code is a counter, with one replay and one planted mistake."""
 
     tool = None  # the program, or a copy with a mistake planted in it
+    runner = run_replays  # what runs the replays for it
     CODE = ("exports.runScenario = (question) => {\n  question.steps.push('looked at');\n"
             "  return [{ first: true }, { intents: { i1: { gates: { hard: question.n }, seen: question.n > 1 } }, project: { status: 'open' } }];\n};\n")
     MAPPING = ("const { runScenario } = require('../../kernel2/status.js');\n"
@@ -17085,40 +17116,105 @@ class ReplayQuestionTests(unittest.TestCase):
                "  seen: ({ n }) => ({ n: runScenario({ n, steps: ['one', 'two'] }, { finalOnly: true }).at(-1).intents.i1.gates.hard }) };\n")
     KERNEL = ("import json, sys\nassert sys.argv[1:] == ['scenario']\nasked = json.load(sys.stdin)\nn = asked['n']\n"
               "print(json.dumps({'results': [{'first': True} for _ in asked['steps'][1:]] + [{'intents': {'i1': {'gates': {'hard': n}, 'seen': n > 1}}, 'project': {'status': 'open'}}]}))\n")
-    ASKED = [({"n": n, "steps": ["one", "two"]}, {"intents": {"i1": {"gates": {"hard": n}, "seen": n > 1}}, "project": {"status": "open"}}) for n in (0, 1, 2)]
-
-    @classmethod
-    def setUpClass(cls):
-        cls.tool = cls.tool or replay_question_tool()
+    ROW = {"replay": "replays/x/x.replay.json", "after": "the start", "report": ["n"]}
 
     def setUp(self):
         self.root = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(contextlib.chdir(self.root))
-        self.enterContext(patch.object(self.tool, "ROOT", self.root))
+        self.enterContext(patch.object(self.runner, "ROOT", self.root))
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
 
     def project(self, changed: dict[str, str] | None = None) -> None:
-        """A counter as the code, and one replay of it with one planted mistake. `changed` replaces files or adds some."""
+        """Write the project down. `changed` replaces files or adds some."""
         steps = {"made_from": [{"path": "m.tla", "identity": "sha256:" + hashlib.sha256(b"").hexdigest()}], "variables": ["n"], "first": [0], "left_out": 0,
                  "states": [[0], [1], [2]], "next": [[0, "Stay", 0], [0, "Up", 1], [1, "Up", 2]]}
         told = {"steps": "replays/x/x.steps.json", "mapping": "replays/x/x.mapping.js", "compared": ["n"], "not_compared": {}, "length": 2}
         files = {"m.tla": "", "kernel.py": self.KERNEL, "kernel2/status.js": self.CODE, "replays/x/x.mapping.js": self.MAPPING, "replays/x/x.steps.json": json.dumps(steps),
-                 "replays/x/x.replay.json": json.dumps(told),
+                 "replays/x/x.replay.json": json.dumps(told), "replays/planted.json": json.dumps({"others": {"one_more": self.ROW}}),
                  "replays/x/x.replay.defects.json": json.dumps([{"name": "one_more", "file": "kernel2/status.js", "find": "hard: question.n", "replace": "hard: question.n + 1"}])}
         for path, text in {**files, **(changed or {})}.items():
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             (self.root / path).write_text(text, encoding="utf-8", newline="\n")
         subprocess.run(["git", "add", "-A"], cwd=self.root, check=True, capture_output=True)
 
-    def replayed(self) -> pathlib.Path:
-        files = self.tool.files_here()
-        check, _ = self.tool.provider.enumerate_obligations({"files": files})["obligations"]
-        return self.tool.replayed(check, files, shutil.which("node"), pathlib.Path(tempfile.mkdtemp(dir=self.root)))
-
     def ended(self, *words: str) -> tuple[int, str, str]:
+        """How the program ends when it is started with these words, what it says, and what it says aside. Python's own warnings are left out:
+        whether it prints any depends on how the tests are started."""
         said, aside = io.StringIO(), io.StringIO()
-        with patch.object(sys, "argv", ["replay_questions.py", *words]), contextlib.redirect_stdout(said), contextlib.redirect_stderr(aside):
+        with patch.object(sys, "argv", ["it", *words]), warnings.catch_warnings(action="ignore"), contextlib.redirect_stdout(said), contextlib.redirect_stderr(aside):
             return self.tool.main(), said.getvalue(), aside.getvalue()
+
+
+class RunReplayTests(OneReplay, unittest.TestCase):
+    """The program that runs our replays here, and looks where each planted mistake shows (decision 0108)."""
+
+    tool = run_replays
+
+    def test_the_place_is_the_step_before_the_first_difference_and_the_parts_that_differ(self):
+        def place(after, model, code):
+            return self.tool.place({"after": after, "way": ["Up", "Stay", "Down"], "variables": [{"variable": "report", "model": model, "code": code}]})
+        self.assertEqual(place(2, "[a |-> 1, b |-> {1, 2}, c |-> 1, d |-> 1]", "[a |-> 1, b |-> {2, 1}, c |-> TRUE, e |-> 1]"), ("Stay", ["c", "d", "e"]))
+        self.assertEqual(place(0, "1", "2"), ("the start", ["report"]))
+
+    def test_a_mistake_counts_only_where_every_row_about_it_says(self):
+        row = {"replay": "r", "after": "Up", "report": ["b", "a"]}
+        again, elsewhere = {**row, "same_mistake_as": "m"}, {**row, "after": "Stay"}
+        rows = self.tool.rows_of({"one": {"m": row, "n": {"not_planted": "why"}}, "two": {"o": again}})
+        self.assertEqual(rows, {("r", "m"): {"m": row, "o": again}})
+
+        def said(name="m", rows=rows, after=1, code="[a |-> 2, b |-> 2, c |-> 1]"):
+            found = {"after": after, "way": ["Up", "Stay"], "variables": [{"variable": "report", "model": "[a |-> 1, b |-> 1, c |-> 1]", "code": code}]}
+            return self.tool.wrong({"config": {"replay": "r", "defect": {"name": name}}}, {"verdict": "passed", "summary": {"outcome": "different", "found": found}}, rows)
+        self.assertEqual(said(), [])
+        both = "the row m says after Up, in b, a; the row o says after Up, in b, a"
+        for what, came, says in (
+            ("another step", said(after=2), f"it shows first after Stay, in a, b, and {both}"),
+            ("a part more", said(code="[a |-> 2, b |-> 2, c |-> 2]"), f"it shows first after Up, in a, b, c, and {both}"),
+            ("a part less", said(code="[a |-> 1, b |-> 2, c |-> 1]"), f"it shows first after Up, in b, and {both}"),
+            ("one of two rows", said(rows={("r", "m"): {"m": row, "o": elsewhere}}), "it shows first after Up, in a, b, and the row m says after Up, in b, a; the row o says after Stay, in b, a"),
+            ("no row", said("p"), "it shows first after Up, in a, b, and replays/planted.json has no row about it"),
+        ):
+            self.assertEqual((what, came), (what, [says]))
+
+    def test_a_check_that_did_not_pass_is_wrong(self):
+        self.assertEqual(self.tool.wrong({"config": {"replay": "r"}}, {"verdict": "passed", "summary": {"outcome": "same"}}, {}), [])
+        for verdict, more, says in (("failed", {"summary": {"outcome": "different"}}, 'failed: {"outcome": "different"}'), ("error", {"summary": {"outcome": "stale-defect"}}, 'error: {"outcome": "stale-defect"}'),
+                                    ("unfinished", {"reason": "timed-out"}, 'unfinished: "timed-out"')):
+            self.assertEqual((verdict, self.tool.wrong({"config": {"replay": "r"}}, {"verdict": verdict, **more}, {})), (verdict, [says]))
+
+    def test_a_run_has_the_time_that_the_provider_gives_it_unless_nobody_measures(self):
+        self.project()
+        node, files, (check,) = self.tool.checks_here("", planted=False)
+        with patch.object(self.tool.provider, "WALL_MS", 1):
+            self.assertEqual(self.tool.ended(check, files, node, self.root).get("reason"), "timed-out: it was stopped at a limit")
+            self.assertEqual(self.tool.ended(check, files, node, self.root, in_time=False)["verdict"], "passed")
+
+    def test_the_command_ends_well_only_if_every_check_ended_as_it_has_to(self):
+        first, planted = "replays/x/x.replay.json", "replays/x/x.replay.json::defect:one_more"
+        self.project()
+        self.assertEqual(self.ended(), (0, f"right  {first}\nright  {planted}\n2 of 2 checks ended as they have to\n", ""))
+        self.assertEqual(self.ended("--only", "one_more"), (0, f"right  {planted}\n1 of 1 checks ended as they have to\n", ""))
+        self.assertEqual(self.ended("--only", "nothing"), (2, "", "refused: no replay can run: none has such a name\n"))
+        with contextlib.chdir("replays"):
+            self.assertEqual(self.ended(), (2, "", "refused: start this in the root of the repository\n"))
+        self.project({"replays/planted.json": json.dumps({"others": {"one_more": {**self.ROW, "after": "Up"}}})})
+        self.assertEqual(self.ended(), (1, f"right  {first}\nWRONG  {planted}\n       it shows first after the start, in n, and the row one_more says after Up, in n\n"
+                                           "1 of 2 checks ended as they have to\n", ""))
+        told = json.loads((self.root / first).read_text(encoding="utf-8"))
+        self.project({"replays/y/y.replay.json": json.dumps({**told, "compared": ["m"]}), "replays/y/y.replay.defects.json": "[]"})
+        status, said, aside = self.ended()
+        self.assertEqual((status, said, aside[:40]), (2, "", "refused: no replay can run: [{'name': 'r"))
+
+
+class ReplayQuestionTests(OneReplay, unittest.TestCase):
+    """The program that puts the questions of our replays to another kernel (decision 0108)."""
+
+    tool = replay_questions
+    ASKED = [({"n": n, "steps": ["one", "two"]}, {"intents": {"i1": {"gates": {"hard": n}, "seen": n > 1}}, "project": {"status": "open"}}) for n in (0, 1, 2)]
+
+    def replayed(self) -> pathlib.Path:
+        node, files, (check,) = run_replays.checks_here("", planted=False)
+        return self.tool.replayed(check, files, node, pathlib.Path(tempfile.mkdtemp(dir=self.root)))
 
     def test_every_question_goes_out_once_as_it_was_asked_with_the_last_answer_to_it(self):
         self.project()
@@ -17166,7 +17262,8 @@ class ReplayQuestionTests(unittest.TestCase):
     def test_the_command_ends_well_only_if_every_replay_ran_and_every_answer_is_the_same(self):
         kernel = ("--", sys.executable, "kernel.py")
         self.project()
-        self.assertEqual(self.ended(*kernel), (0, "3 different questions of 1 replays have the same whole answer, and each of 1 changed answers differs\n", ""))
+        with patch.object(run_replays.provider, "WALL_MS", 1):  # what the questions add to a run is not the replay's own time
+            self.assertEqual(self.ended(*kernel), (0, "3 different questions of 1 replays have the same whole answer, and each of 1 changed answers differs\n", ""))
         self.assertEqual(self.ended("--only", "nothing", *kernel), (2, "", "refused: no replay can run: none has such a name\n"))
         self.project({"kernel.py": self.KERNEL.replace("'open'", "'passed'")})
         status, said, aside = self.ended(*kernel)
@@ -25988,6 +26085,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KitSupervisorTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantRecoveryTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ReplayQuestionTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RunReplayTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(SomeCasesTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KitAdequacyTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ModelCoverageExceptionsTests))

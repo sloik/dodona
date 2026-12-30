@@ -44,7 +44,13 @@ It needs a row in `planted.json`, under the same name. The row says one of two t
 - **The code can make this mistake.** Plant it in the replay whose list is about it, and name that replay, the kind of step after which the mistake shows first, and the parts of the report that are wrong there. If two defects of a model come to the same mistake in the code, `same_mistake_as` names the other one.
 - **The code can't make it.** Then `not_planted` says why.
 
-Write down where the mistake has to show before you run it. If it shows somewhere else, find out why before you correct the row.
+Write down where the mistake has to show before you run it. Then this command runs that one mistake and compares the place. Without `--only` it runs every replay with all its mistakes, which takes some minutes:
+
+```text
+python3 tools/run_replays.py --only NAME
+```
+
+If the mistake shows somewhere else, find out why before you correct the row.
 
 ## How far a replay goes
 

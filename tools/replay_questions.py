@@ -19,19 +19,16 @@ import copy
 import hashlib
 import itertools
 import json
-import os
 import pathlib
-import shutil
-import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Iterable, Iterator
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "providers" / "replay")]
+sys.path.insert(0, str(ROOT / "tools"))
 import kernel_differential  # noqa: E402
-import provider  # noqa: E402
 import replay_lists  # noqa: E402
+import run_replays  # noqa: E402
 
 CHANGED = 500  # for one question in so many, a changed answer is compared too
 AT_A_TIME = 400  # questions that are read before the next ones, so that a long list never lies in memory whole
@@ -56,23 +53,13 @@ class NotAsked(Exception):
     """There is nothing to compare, because a replay didn't run as it has to."""
 
 
-def files_here() -> list[dict]:
-    """What a project has to bind for the replays, as the provider gets it."""
-    tracked = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout.decode("utf-8").split("\0")
-    paths = replay_lists.binding(tracked, lambda path: (ROOT / path).read_bytes())
-    return [{"path": path, "identity": "sha256:" + hashlib.sha256((ROOT / path).read_bytes()).hexdigest()} for path in paths]
-
-
 def replayed(check: dict, files: list[dict], node: str, folder: pathlib.Path) -> pathlib.Path:
     """The file with the questions and answers of one replay, one of each to a line."""
-    hook, asked, printed = folder / "hook.cjs", folder / "asked", folder / "printed"
+    hook, asked = folder / "hook.cjs", folder / "asked"
     hook.write_text(HOOK, encoding="utf-8")
     asked.write_bytes(b"")
-    run = provider.describe_run({"obligation": check, "inputs": files, "tools": [{"name": "node", "digest": "sha256:" + "0" * 64}], "platform": {}})["next"]
-    with open(printed, "wb") as out:
-        done = subprocess.run([node, *run["args"]], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=out, stderr=out, check=False,
-                              env={**os.environ, "NODE_OPTIONS": f"--require {json.dumps(str(hook))}", "DODONA_QUESTIONS": str(asked)})
-    final = provider.interpret(check, {"exit_status": done.returncode, "captured_output": {"path": str(printed)}})["final"]
+    # Writing the questions down takes time that the provider doesn't reckon with, so nobody measures it here.
+    final = run_replays.ended(check, files, node, folder, in_time=False, NODE_OPTIONS=f"--require {json.dumps(str(hook))}", DODONA_QUESTIONS=str(asked))
     if final["verdict"] != "passed":
         raise NotAsked(f"{check['name']} doesn't pass here: {json.dumps(final.get('summary') or final.get('reason'), ensure_ascii=False)[:1500]}")
     if asked.stat().st_size == 0:
@@ -132,19 +119,13 @@ def main() -> int:
     parser.add_argument("--only", metavar="WORD", default="", help="only the replays whose name holds this word")
     parser.add_argument("kernel", nargs="+", help="the kernel's command, after --")
     args = parser.parse_args()
-    if pathlib.Path.cwd().resolve() != ROOT:
-        parser.error("start this in the root of the repository")
-    files, node = files_here(), shutil.which("node")
-    given = provider.enumerate_obligations({"files": files})
-    checks = [check for check in given["obligations"] if "defect" not in check["config"] and args.only in check["name"]]
     try:
-        if given["rejected"] or not checks or node is None:
-            raise NotAsked(f"no replay can run: {given['rejected'] or ('node is not here' if node is None else 'none has such a name')}")
+        node, files, checks = run_replays.checks_here(args.only, planted=False)
         with tempfile.TemporaryDirectory(prefix="dodona-questions-") as beside, concurrent.futures.ThreadPoolExecutor(kernel_differential.AT_ONCE) as pool:
             folders = [pathlib.Path(tempfile.mkdtemp(dir=beside)) for _ in checks]
             asked = list(pool.map(lambda check, folder: replayed(check, files, node, folder), checks, folders))
             count, changes, wrong = compare(different(asked, set()), lambda question: kernel_differential.ask(args.kernel, question), kernel_differential.AT_ONCE)
-    except NotAsked as why:
+    except (NotAsked, run_replays.CannotRun) as why:
         print(f"refused: {why}", file=sys.stderr)
         return 2
     if wrong:

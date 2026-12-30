@@ -47,6 +47,7 @@ Stage-0 helpers ([decision 0023](../decisions/0023-stage-0-checks-run-in-ci-with
 | [run_ledger_cases.py](run_ledger_cases.py) | Judges a kernel's ledger, with damage at every byte and two writers at once |
 | [run_path_vectors.py](run_path_vectors.py) | Judges a kernel against the path-check vectors |
 | [run_provider_cases.py](run_provider_cases.py) | Judges a host against the misbehaving provider |
+| [run_replays.py](run_replays.py) | Runs [the replays](../replays/README.md) of dodona's own models here, and looks whether each planted mistake shows where it has to |
 | [run_run_cases.py](run_run_cases.py) | Judges a project's run against scripted providers and a batch executor |
 | [run_status_cases.py](run_status_cases.py) | Judges a project's status against scripted providers and the reference report |
 | [run_vectors.py](run_vectors.py) | Judges a kernel against the canonical-encoding vectors |
