@@ -106,7 +106,7 @@ def collect(kernel: Path, output: Path) -> dict:
         root = Path(work).resolve()
         status = stage_project(commit, root)
         result = record_sampled_project(root, status, kernel, output, "0006", OBLIGATIONS,
-                                        gates={"hard": 3, "soft": 0, "deferred": 0, "deferred_open": 0}, manifest=SOURCE)
+                                        gates={"hard": 4, "soft": 0, "deferred": 0, "deferred_open": 0}, manifest=SOURCE)
         write(output / Path(VALIDATION).name, (root / VALIDATION).read_bytes())
     return {"commit": commit, "intent": "0006", "criteria": list(OBLIGATIONS), "score": result["score"], "level": "sampled"}
 

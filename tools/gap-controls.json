@@ -155,6 +155,13 @@
    "says": "canonical.json: a fraction: the reference answers {'refused': 'not-an-integer'}"
   },
   {
+   "check": "gap_a_replay_counts_only_as_it_ended",
+   "file": ".github/site/test_replay_status.py",
+   "find": "(\"a soft gate\", {\"gate\": \"soft\"}, links), ",
+   "replace": "",
+   "says": "test_the_criterion_rests_on_exactly_the_replays_at_their_level does not notice that a soft criterion will do"
+  },
+  {
    "check": "gap_a_replay_passes_only_on_what_it_saw",
    "file": "providers/replay/test_provider.py",
    "find": "(\"who\", \"Symbol(now.who.description)\", \"Symbol(a)\"), ",
@@ -405,6 +412,13 @@
    "find": "test_requires_the_current_source_and_both_exact_samples",
    "replace": "test_requires_the_current_source_and_both_exact_sampleq",
    "says": "combined intent trace: exercise the exact provider guide receipt, its deferred criterion, a criterion with only models behind it, stale source and malformed preimage controls"
+  },
+  {
+   "check": "gap_combined_trace_requires_the_replays",
+   "file": ".github/site/intent_trace_status.py",
+   "find": "        require_replays(replayed, first, replays)\n",
+   "replace": "",
+   "says": "combined intent trace: stage, run and judge the replays; nobody calls require_replays"
   },
   {
    "check": "gap_confirmation_counts_follow_the_table",
@@ -772,6 +786,13 @@
    "find": "if inside := sorted(tool for tool in {*named, *stated} if wanted[tool] is not None):",
    "replace": "if inside := []:",
    "says": "the planted mistake no longer applies"
+  },
+  {
+   "check": "gap_intent_0006_names_every_replay",
+   "file": "tools/replay_lists.py",
+   "find": "sorted(root.glob(\"replays/*/*.replay.json\"))}",
+   "replace": "sorted(root.glob(\"replays/goal/*.replay.json\"))}",
+   "says": "intent 0006 criterion 4 must be hard and name every replay in replays/, sorted, each with a * behind it"
   },
   {
    "check": "gap_intent_claim_counts",
@@ -1837,6 +1858,13 @@
    "find": "and three more where a system can set them up",
    "replace": "and two more where a system can set them up",
    "says": "README.md says two more ledger checks run on some systems, and the judge can skip 3"
+  },
+  {
+   "check": "gap_the_replays_are_counted_in_a_job_of_their_own",
+   "file": ".github/workflows/checks.yml",
+   "find": "run: python3 tools/replay_questions.py -- kernel/target/release/dodona-kernel",
+   "replace": "run: echo nothing asked",
+   "says": "checks.yml: the replays must put their questions to the first kernel"
   },
   {
    "check": "gap_the_roadmap_calls_nothing_built_missing",

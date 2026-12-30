@@ -198,9 +198,18 @@ def native_status_request(commit: str, root: pathlib.Path, writer: str) -> dict:
     }
 
 
-def answer(command: list[str], request: dict) -> dict:
-    run = subprocess.run(command, input=json.dumps(request).encode(), capture_output=True, timeout=120, check=True)
+def answer(command: list[str], request: dict, *, timeout: int = 120) -> dict:
+    run = subprocess.run(command, input=json.dumps(request).encode(), capture_output=True, timeout=timeout, check=True)
     return host.strict_load(run.stdout, limit=None)
+
+
+def run_and_judge(root: pathlib.Path, status: dict, kernel: pathlib.Path, *, ledger: str, transcript: str,
+                  timeout: int = 120, **more) -> tuple[dict, dict, dict]:
+    """What the first kernel's run says, with this site's own executor, and then what each kernel says of the project's status."""
+    first, second = [str(kernel.resolve())], ["node", str(ROOT / "kernel2/dodona-kernel2.js")]
+    executor = [sys.executable, str(SITE / "local_executor.py"), str(SITE / "local-executor.json")]
+    run = answer([*first, "run"], dict(status, ledger=ledger, transcript=transcript, executor=executor, **more), timeout=timeout)
+    return run, answer([*first, "status"], status), answer([*second, "status"], status)
 
 
 def planted_defects(root: pathlib.Path, checks: dict[str, str]) -> dict[str, list[str]]:
@@ -258,22 +267,34 @@ def require_caught(status: dict, checks: dict[str, str], defects: dict[str, list
                 raise ValueError(f"the planted defect {name} was not caught")
 
 
-def extract_report(run: dict, first: dict, second: dict, *, intent: str = "0005",
-                   checks: dict[str, str] = OBLIGATIONS, defects: dict[str, list[str]],
-                   gates: dict[str, int] | None = None) -> dict:
+def not_refused(run: dict) -> dict:
+    """The part of a run's answer that is the project's status."""
     status = status_part(run)
     if "refused" in status:
         raise ValueError(f"the native evidence project refused with {status['refused']}: {status.get('detail', '')!r}")
+    return status
+
+
+def agreed_status(run: dict, first: dict, second: dict, checks: dict[str, str], defects: dict[str, list[str]]) -> dict:
+    """The status that a run and both readers give alike, if it holds exactly these checks and their planted defects, and all of them passed."""
+    status = not_refused(run)
     if any(canonical.encode(reader) != canonical.encode(status) for reader in (first, second)):
         raise ValueError("the native project run and both status readers must agree")
-    report = status["report"]
-    obligations = report["obligations"]
+    obligations = status["report"]["obligations"]
     if set(defects) != set(checks.values()) or not all(defects.values()):
         raise ValueError("each conformance check needs at least one planted defect")
     expected = {*checks.values(), *(name for check in checks.values() for name in defects[check])}
     if set(obligations) != expected or any(item["status"] != "passed" for item in obligations.values()):
         raise ValueError(f"the current conformance evidence checks and their planted defects did not pass: {obligations}")
     require_caught(status, checks, defects)
+    return status
+
+
+def extract_report(run: dict, first: dict, second: dict, *, intent: str = "0005",
+                   checks: dict[str, str] = OBLIGATIONS, defects: dict[str, list[str]],
+                   gates: dict[str, int] | None = None) -> dict:
+    status = agreed_status(run, first, second, checks, defects)
+    report = status["report"]
     criteria = status["judged"]["intents"][intent]["criteria"]
     if any(sorted(criterion["checked_by"]) != (linked(checks[name], defects) if name in checks else [])
            for name, criterion in criteria.items()) or not checks.keys() <= criteria.keys():
@@ -318,20 +339,24 @@ def verify_capture(root: pathlib.Path, runs: list, report: dict) -> bytes:
     return captured
 
 
+def keep(root: pathlib.Path, output: pathlib.Path, run: dict, native: dict, *, ledger: str, transcript: str, manifest: str) -> None:
+    """Put what a counted run left behind into a new folder."""
+    output.mkdir(parents=True)
+    shutil.copyfile(root / ledger, output / "checks.ledger")
+    shutil.copyfile(root / transcript, output / "trace.json")
+    shutil.copyfile(root / manifest, output / "source.json")
+    for name, result_json in (("run", run), ("status", native)):
+        (output / f"{name}.json").write_text(json.dumps(result_json, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
 def record_sampled_project(root: pathlib.Path, status: dict, kernel: pathlib.Path, output: pathlib.Path,
                            intent: str, checks: dict[str, str], *, gates: dict[str, int] | None = None,
                            manifest: str = "evidence/source.json", ledger: str = "checks.ledger",
                            transcript: str = "trace.json") -> dict:
-    run_request = dict(status, ledger=ledger, transcript=transcript,
-                       executor=[sys.executable, str(SITE / "local_executor.py"), str(SITE / "local-executor.json")])
-    primary = [str(kernel.resolve())]
-    peer = ["node", str(ROOT / "kernel2/dodona-kernel2.js")]
-    run = answer(primary + ["run"], run_request)
-    native = answer(primary + ["status"], status)
+    run, native, peer = run_and_judge(root, status, kernel, ledger=ledger, transcript=transcript)
     defects = planted_defects(root, checks)
-    result = extract_report(run, native, answer(peer + ["status"], status), intent=intent, checks=checks,
-                            defects=defects, gates=gates)
-    read = answer(primary + ["ledger-read"], {"ledger": str(root / ledger)})
+    result = extract_report(run, native, peer, intent=intent, checks=checks, defects=defects, gates=gates)
+    read = answer([str(kernel.resolve()), "ledger-read"], {"ledger": str(root / ledger)})
     entries = read["entries"]
     obligations = {*checks.values(), *(name for check in checks.values() for name in defects[check])}
     if read["torn"] or len(entries) != len(obligations) or any(
@@ -354,12 +379,7 @@ def record_sampled_project(root: pathlib.Path, status: dict, kernel: pathlib.Pat
         for criterion, obligation in checks.items() for number, name in enumerate(defects[obligation], 1)
     })
 
-    output.mkdir(parents=True)
-    shutil.copyfile(root / ledger, output / "checks.ledger")
-    shutil.copyfile(root / transcript, output / "trace.json")
-    shutil.copyfile(root / manifest, output / "source.json")
-    for name, result_json in (("run", run), ("status", native)):
-        (output / f"{name}.json").write_text(json.dumps(result_json, ensure_ascii=False) + "\n", encoding="utf-8")
+    keep(root, output, run, native, ledger=ledger, transcript=transcript, manifest=manifest)
     for criterion, raw in captured.items():
         (output / f"criterion-{criterion}.txt").write_bytes(raw)
     return result

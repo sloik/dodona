@@ -52,6 +52,12 @@ python3 tools/run_replays.py --only NAME
 
 If the mistake shows somewhere else, find out why before you correct the row.
 
+## What the replays count for
+
+They are the checks behind criterion 4 of [goal 0006](../intents/0006-intent-to-delivery-is-traceable.md). [A job at this repository's site](../.github/site/README.md) counts them on each pull request and puts their questions to the first kernel too. The combined trace of `main` runs them once more. A planted mistake counts there only if it shows first where its row says.
+
+A new replay counts once the criterion names it, with a `*` behind its path for the mistakes that are planted beside it. That changes the goal, so the goal has to be confirmed again.
+
 ## How far a replay goes
 
 `length` is as large as 10,000 ways allow. That is the most that the provider goes in one check. Some lists are replayed whole that way. Of the others a part of the steps lies further away than any way reaches ([issue 566](https://github.com/sloik/dodona/issues/566)). Each result says how many steps the list has and how many were taken.

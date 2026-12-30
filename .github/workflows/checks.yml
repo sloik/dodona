@@ -889,6 +889,42 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # The replays of our own models read nothing of another job either. Their count takes some twenty minutes, so the two above don't wait for
+  # it. The questions come first, because they show within a few minutes when either kernel differs.
+  replay-evidence:
+    name: Count the replays of our own models
+    needs: scope
+    if: (github.event_name == 'pull_request' && needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.DODONA_NODE_FIXTURE_VERSION }}
+          package-manager-cache: false
+      - name: Check the exact Node fixture runtime
+        run: python3 .github/site/check_node_runtime.py
+      - name: Build the native kernel for the replays
+        run: cargo build --release --locked --manifest-path kernel/Cargo.toml
+      - name: Put every question of the replays to the first kernel too
+        run: python3 tools/replay_questions.py -- kernel/target/release/dodona-kernel
+      - name: Count the replays in both kernels
+        shell: bash
+        run: |
+          V="$RUNNER_TEMP/venv-replays"
+          python3 -m venv "$V"
+          "$V/bin/python" -m pip install --quiet --require-hashes -r .github/schema-validator.txt
+          "$V/bin/python" .github/site/replay_status.py --kernel kernel/target/release/dodona-kernel --output out/replay-evidence
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: replay-evidence
+          path: out/replay-evidence
+          if-no-files-found: error
+          overwrite: true
+
   vector-evidence:
     name: Count platform vector evidence
     needs: [checks, windows_kernel]

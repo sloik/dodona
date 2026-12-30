@@ -537,15 +537,21 @@ def criteria_of_the_intents() -> dict[str, list[dict]]:
 
 def checks_as_enumerated(project: str) -> dict[str, dict]:
     """The checks that `project` has for dodona's own intents, worked out from the files alone: under its name each has a `preimage`
-    with its kind and nothing else, and `defect_of`, the check it is planted in, if it is a planted defect.
+    with its kind and nothing else, `defect_of`, the check it is planted in, if it is a planted defect, and the lists of files that a
+    check of code against a specification names.
 
-    A model case is named by its folder and configuration, and the model provider says which case is planted in which. A test
-    is named by the path in the criterion's pattern, its title and its planted defects: the combined trace stages the file at that path."""
+    A model case is named by its folder and configuration, and the model provider says which case is planted in which. The replay provider
+    says the same of the replays (decision 0108). A test is named by the path in the criterion's pattern, its title and its planted
+    defects: the combined trace stages the file at that path."""
+    import host
     models = [{"path": path.relative_to(ROOT).as_posix()} for expected in sorted((ROOT / "spec").glob("*/expected.json"))
               for path in sorted(expected.parent.iterdir()) if path.is_file()]
+    replays = replay_lists.binding([path.relative_to(ROOT).as_posix() for path in repo_files("replays/*/*")], lambda path: (ROOT / path).read_bytes())
     with contextlib.chdir(ROOT):
-        listed = load_tlc_provider().enumerate_obligations({"files": models})["obligations"]
-    checks = {item["name"]: {"preimage": {"kind": item["kind"]}, **({"defect_of": item["defect_of"]} if "defect_of" in item else {})} for item in listed}
+        listed = [*load_tlc_provider().enumerate_obligations({"files": models})["obligations"],
+                  *run_replays.provider.enumerate_obligations({"files": [{"path": path} for path in replays]})["obligations"]]
+    checks = {item["name"]: {"preimage": {"kind": item["kind"]},
+                             **{field: item[field] for field in ("defect_of", *(host.ROLES if item["kind"] == "conformance" else ())) if field in item}} for item in listed}
     test = {"preimage": {"kind": "check"}}  # the only kind that providers/node-test gives
     files = {path.name: path for folder in ("conformance/project", "kernel2") for path in (ROOT / folder).glob("*.test.*")}
     for item in (item for items in criteria_of_the_intents().values() for item in items):
@@ -615,8 +621,10 @@ def gap_dodonas_own_status_is_not_overstated() -> None:
     checks = checks_as_enumerated("dodona")
     if not any("defect_of" in check and "::defect:" not in name for name, check in checks.items()):
         problems.append("no model of dodona's own is found to be planted in another one, so this check no longer sees what a confirmation covers (decision 0104)")
-    if wrong := sorted(name for name, check in checks.items() if check["preimage"]["kind"] != ("check" if ".test.js::" in name else "specification")):
-        problems.append(f"{len(wrong)} of dodona's own checks say another kind than theirs, such as {wrong[0]}: a test looks at code, and a model at a specification (decision 0099)")
+    if wrong := sorted(name for name, check in checks.items()
+                       if check["preimage"]["kind"] != ("check" if ".test.js::" in name else "conformance" if ".replay.json" in name else "specification")):
+        problems.append(f"{len(wrong)} of dodona's own checks say another kind than theirs, such as {wrong[0]}: a test looks at code, a model case at a specification, "
+                        "and a replay at both (decisions 0099 and 0100)")
     problems.extend(shown_status_problems((ROOT / "intents/README.md").read_text(encoding="utf-8"),
                                           (ROOT / "README.md").read_text(encoding="utf-8"), intents, agreed))
     two = {"0001": {"owner": "o", "baseline": "a", "children": ["0002"]}, "0002": {"owner": "o", "baseline": "b", "children": []}}
@@ -711,7 +719,7 @@ def gap_confirmation_counts_follow_the_table() -> None:
 
 def own_report_when_every_check_passes(confirmed: dict[str, bool] | None = None) -> dict:
     """The second kernel's report on dodona's own intents, policy and owner's ledger as committed, with a passing result for
-    every check that a criterion names: `bounded` for a model case and `sampled` for a test, as in the protected runs. Each
+    every check that a criterion names: `sampled` for a test, `bounded` for a model case or a replay, as in the protected runs. Each
     check is taken as shown able to fail, so the policy's rule on that is left out. `confirmed` says of an intent whether it
     is confirmed as it stands, whatever the ledger says."""
     import canonical
@@ -2061,13 +2069,30 @@ def platform_vector_problems(jobs: dict) -> list[str]:
     return found
 
 
-def provider_guide_workflow_problems(jobs: dict) -> list[str]:
+def evidence_job_problems(job: dict, what: str, scripts: dict[str, tuple[str, ...]], artifact: str, path: str, kept: str) -> list[str]:
+    """What is wrong with a job that counts evidence by itself. It runs on pull requests and protected pushes. Each of `scripts`, the lines
+    of a step by what they do, stands in it once and can fail. So can the one step that keeps `path`, the folder with what was counted."""
     found = []
-    job = jobs.get("provider-guide-evidence", {})
     if (job.get("if") != EVIDENCE_ROUTE or job.get("continue-on-error") not in (None, False) or job.get("needs") != "scope"
             or job.get("runs-on") != "ubuntu-26.04"):
-        found.append("provider guide evidence must run on pull requests and protected pushes")
+        found.append(f"{what} must run on pull requests and protected pushes")
     steps = job.get("steps", [])
+    for description, lines in scripts.items():
+        matching = [step for step in steps if tuple(step.get("run", "").splitlines()) == lines]
+        if (len(matching) != 1 or matching[0].get("if") is not None
+                or matching[0].get("continue-on-error") not in (None, False)):
+            found.append(f"{what} must {description}")
+    uploads = [step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")]
+    if (len(uploads) != 1 or uploads[0].get("if") is not None
+            or uploads[0].get("continue-on-error") not in (None, False)
+            or uploads[0].get("with", {}).get("name") != artifact
+            or uploads[0]["with"].get("path") != path
+            or uploads[0]["with"].get("if-no-files-found") != "error"):
+        found.append(f"{what} must {kept}")
+    return found
+
+
+def provider_guide_workflow_problems(jobs: dict) -> list[str]:
     scripts = {
         "check the pinned Node version": ('test "$(node --version)" = "v$DODONA_NODE_FIXTURE_VERSION"',),
         "build the native kernel": ("cargo build --release --locked --manifest-path kernel/Cargo.toml",),
@@ -2079,20 +2104,24 @@ def provider_guide_workflow_problems(jobs: dict) -> list[str]:
             '--output out/provider-guide-status',
         ),
     }
-    for description, lines in scripts.items():
-        matching = [step for step in steps if tuple(step.get("run", "").splitlines()) == lines]
-        if (len(matching) != 1 or matching[0].get("if") is not None
-                or matching[0].get("continue-on-error") not in (None, False)):
-            found.append(f"provider guide evidence must {description}")
-    uploads = [step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")]
     name = "${{ github.event_name == 'push' && 'counted-provider-guide-evidence' || 'provider-guide-evidence-preview' }}"
-    if (len(uploads) != 1 or uploads[0].get("if") is not None
-            or uploads[0].get("continue-on-error") not in (None, False)
-            or uploads[0].get("with", {}).get("name") != name
-            or uploads[0]["with"].get("path") != "out/provider-guide-status"
-            or uploads[0]["with"].get("if-no-files-found") != "error"):
-        found.append("provider guide evidence must retain separate preview and protected results")
-    return found
+    return evidence_job_problems(jobs.get("provider-guide-evidence", {}), "provider guide evidence", scripts, name, "out/provider-guide-status",
+                                 "retain separate preview and protected results")
+
+
+def replay_workflow_problems(jobs: dict) -> list[str]:
+    scripts = {
+        "check the pinned Node version": ("python3 .github/site/check_node_runtime.py",),
+        "build the native kernel": ("cargo build --release --locked --manifest-path kernel/Cargo.toml",),
+        "put their questions to the first kernel": ("python3 tools/replay_questions.py -- kernel/target/release/dodona-kernel",),
+        "count them": (
+            'V="$RUNNER_TEMP/venv-replays"',
+            'python3 -m venv "$V"',
+            '"$V/bin/python" -m pip install --quiet --require-hashes -r .github/schema-validator.txt',
+            '"$V/bin/python" .github/site/replay_status.py --kernel kernel/target/release/dodona-kernel --output out/replay-evidence',
+        ),
+    }
+    return evidence_job_problems(jobs.get("replay-evidence", {}), "the replays", scripts, "replay-evidence", "out/replay-evidence", "keep what they left behind")
 
 
 def gap_provider_guide_evidence_is_counted() -> None:
@@ -8538,6 +8567,7 @@ def node_fixture_problems(workflow: dict) -> list[str]:
         "checks": (partition, python, ("tools/run_kit.py -- node", *NODE_PROVIDER_TESTS)),
         "mutation-evidence": (None, "python3", (".github/site/mutation_status.py",)),
         "claim-evidence": (None, "python3", (".github/site/claim_coverage_status.py", ".github/site/output_trial_status.py")),
+        "replay-evidence": (None, "python3", ("tools/replay_questions.py", ".github/site/replay_status.py")),
         "vector-evidence": (None, "python3", (".github/site/vector_status.py",)),
     }
     for job, (condition, interpreter, commands) in routes.items():
@@ -9574,7 +9604,7 @@ def late_evidence_problems(jobs: dict) -> list[str]:
                 made.add(script)
                 if "--artifacts " not in line and any(other.startswith("planted-defects") for other in waits(name)):
                     found.append(f"{name} runs {script}, which reads nothing of another job, only after the planted defects")
-    return found + [f"no job runs {script}" for script in ("claim_coverage_status.py", "guide_status.py", "output_trial_status.py") if script not in made]
+    return found + [f"no job runs {script}" for script in ("claim_coverage_status.py", "guide_status.py", "output_trial_status.py", "replay_status.py") if script not in made]
 
 
 def gap_evidence_that_needs_no_planted_defect_does_not_wait_for_one() -> None:
@@ -9587,6 +9617,8 @@ def gap_evidence_that_needs_no_planted_defect_does_not_wait_for_one() -> None:
         return
     for what, job, change in (("the claims counted after the planted defects", "claim-evidence", {"needs": ["scope", "planted-defects-js"]}),
                               ("the guide counted after a job that waits for them", "provider-guide-evidence", {"needs": "mutation-evidence"}),
+                              ("the replays counted after the planted defects", "replay-evidence", {"needs": ["scope", "planted-defects-rust"]}),
+                              ("the replays counted nowhere", "replay-evidence", {"steps": []}),
                               ("the output trial counted nowhere", "claim-evidence", {"steps": [step for step in jobs["claim-evidence"]["steps"] if "output_trial" not in str(step.get("run", ""))]})):
         if not late_evidence_problems({**jobs, job: {**jobs[job], **change}}):
             problems.append(f"checks.yml: {what} was not noticed")
@@ -9639,6 +9671,18 @@ def gap_the_trace_names_the_projects_in_the_goals_scopes() -> None:
                                     f"{check} in intent {intent} criterion {item['id']} (written {names}, scoped {expected})")
     if not needed or projects.keys() != needed:
         problems.append("combined intent trace: the staged projects must correspond to the staged checks in the goals")
+
+
+def gap_combined_trace_requires_the_replays() -> None:
+    """The evidence of a job counts on that job's platform only. The trace of main is made on another one, so it runs the replays itself
+    (decision 0108). Nobody would notice before a merge if it left them out: criterion 4 of intent 0006 would have no evidence there."""
+    source = ast.parse((ROOT / ".github/site/intent_trace_status.py").read_text(encoding="utf-8"))
+    collect, = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name == "collect"]
+    calls = {ast.unparse(node.func) for node in ast.walk(collect) if isinstance(node, ast.Call)}
+    if missing := sorted({"replay_status.stage_inputs", "replay_status.record_replays", "require_replays"} - calls):
+        problems.append(f"combined intent trace: stage, run and judge the replays; nobody calls {', '.join(missing)}")
+    if "test_counts_only_what_the_run_of_the_replays_gave" not in trace_receipt_tests("ReplaysReceipt"):
+        problems.append("combined intent trace: exercise the replays under other keys, not passed, at another level and with other links")
 
 
 def gap_combined_trace_requires_provider_guide() -> None:
@@ -10296,6 +10340,7 @@ def gap_a_conformance_level_is_never_shown_bare() -> None:
 # there, or mean something else by `shown`: the policy's field, or an example of a report.
 SHOW_A_LEVEL = {".github/site/intent_trace_status.py": ["collect"], "tools/status.py": ["levels_told", "native_criteria", "not_passed_because", "render"], "tools/use.py": ["short"]}
 READ_A_LEVEL = {".github/site/intent_trace_status.py": ["require_claim_coverage", "require_output_trial", "require_self_status"], ".github/site/model_results.py": ["require_trace_model_criterion"],
+                ".github/site/replay_status.py": ["require_counted"],
                 ".github/site/self_status.py": ["require_counted"], ".github/site/trace_counts.py": ["counts_exactly", "shown_for_models"],
                 "tools/check_examples.py": ["native_status_problems", "status_absence_problems"], "tools/policy_input.py": ["APPLIED", "reduce", "self_test"], "tools/project_status.py": ["any_unread"],
                 "tools/status.py": ["conformance_checks", "counts_what_is_met", "level_follows", "main", "scenario"]}
@@ -10762,6 +10807,92 @@ def gap_a_planted_mistake_of_a_replay_shows_where_its_row_says() -> None:
 # The program that puts the questions of our replays to another kernel, written like PACKAGE_PLANTS.
 ONCE, ENDS_WELL, SAID_DIFFERENTLY = ("test_every_question_goes_out_once_as_it_was_asked_with_the_last_answer_to_it",
                                      "test_the_command_ends_well_only_if_every_replay_ran_and_every_answer_is_the_same", "test_whatever_a_kernel_says_differently_is_a_difference")
+def gap_intent_0006_names_every_replay() -> None:
+    """Criterion 4 of intent 0006 rests on the replays of our own models (decision 0108). One that it didn't name would run for nothing: no
+    report would say what came of it."""
+    criterion = next((item for item in criteria_of_the_intents()["0006"] if item["id"] == "4"), {})
+    if criterion.get("gate") != "hard" or not (named := criterion.get("checks")) or named != [f"{path}*" for path in replay_lists.replays_of(ROOT)]:
+        problems.append("intent 0006 criterion 4 must be hard and name every replay in replays/, sorted, each with a * behind it for the mistakes planted beside it")
+
+
+def gap_the_replays_are_counted_in_a_job_of_their_own() -> None:
+    """No kernel says where a planted mistake of a replay showed first, and the replay provider can't load the first kernel. So a job has to
+    count the replays with the script that asks the one, and to put their questions to the other (decision 0108)."""
+    jobs = workflow_jobs(pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")))
+    found = replay_workflow_problems(jobs)
+    problems.extend(f"checks.yml: {each}" for each in found)
+    if found:
+        return
+    job = jobs["replay-evidence"]
+    for token, says in (("tools/replay_questions.py", "put their questions to the first kernel"), (".github/site/replay_status.py", "count them"),
+                        ("actions/upload-artifact@", "keep what they left behind")):
+        for what, changed in (("an optional step", [step | {"continue-on-error": True} if token in json.dumps(step) else step for step in job["steps"]]),
+                              ("no step", [step for step in job["steps"] if token not in json.dumps(step)])):
+            if not any(says in each for each in replay_workflow_problems(jobs | {"replay-evidence": job | {"steps": changed}})):
+                problems.append(f"the check of the replays' job takes {what} for one that has to {says}")
+
+
+ONE_RUN_EACH, IN_THE_LEDGER = "test_the_transcript_gives_each_check_one_run_and_one_verdict", "test_the_ledger_holds_one_finished_replay_for_each_check"
+OF_ITS_CRITERION, NOTHING_BESIDE = "test_the_criterion_rests_on_exactly_the_replays_at_their_level", "test_nothing_else_is_counted_beside_the_replays"
+AS_STAGED, SAYS_WHAT_IT_COUNTED = "test_the_staged_project_holds_what_the_replays_need_and_nothing_that_would_count_as_code", "test_the_command_says_what_it_counted_and_writes_over_nothing"
+SAID_ALIKE = "test_the_run_and_both_kernels_say_the_same_of_exactly_these_checks"
+STARTS_TWICE, NOT_ONE_EACH = "'the transcript starts replays/goal/a.replay.json twice", "'the ledger does not hold one finished replay for each check' not found in "
+AND_NOTHING_ELSE, SOMETHING_ELSE = "and nothing else' not found in ", "'counts something else here than criterion 4 on its replays' not found in "
+
+REPLAY_STATUS_PLANTS = {
+    "a check may start twice": ("if number in started or name in found:", "if number in started:", ONE_RUN_EACH, STARTS_TWICE),
+    "two checks may share a number": ("if number in started or name in found:", "if name in found:", ONE_RUN_EACH, "'twice, or two checks under one number' not found in "),
+    "a second run of a check is taken for its first": ('if "report" in found[name]:', "if False:", ONE_RUN_EACH, "'the transcript has two runs of replays/goal/a.replay.json' not found in "),
+    "a verdict without a run counts": ('elif "final" in body and number in asked:', 'elif "final" in body:', ONE_RUN_EACH, "the first of them another' not found in "),
+    "a run without a verdict is passed over": ('for name, one in found.items() if "final" not in one)', "for name in ())", ONE_RUN_EACH, "the first of them another' not found in "),
+    "a ledger that ends in the middle will do": ('if read["torn"] or sorted(', "if sorted(", IN_THE_LEDGER, NOT_ONE_EACH + "'nothing, and it was counted'"),
+    "nobody looks which checks the ledger has": ('sorted(entry["body"].get("obligation", "") for entry in entries) != names or any(', "any(", IN_THE_LEDGER, NOT_ONE_EACH),
+    "an entry of another kind counts": ('entry["kind"] != "evidence" or ', "", IN_THE_LEDGER, NOT_ONE_EACH + "'nothing, and it was counted'"),
+    "an entry that says failed counts": ('entry["body"]["verdict"] != "passed" or ', "", IN_THE_LEDGER, NOT_ONE_EACH + "'nothing, and it was counted'"),
+    "an entry at another level counts": (' or entry["body"]["level"] != LEVEL', "", IN_THE_LEDGER, NOT_ONE_EACH + "'nothing, and it was counted'"),
+    "an entry by another method counts": ('entry["body"]["strength"] != {"class": "trace-replay", "rank": LEVEL}', 'entry["body"]["strength"]["rank"] != LEVEL', IN_THE_LEDGER,
+                                          NOT_ONE_EACH + "'nothing, and it was counted'"),
+    "a replay that was cut off counts": (' or entry["body"]["reach"]["finished"] is not True', "", IN_THE_LEDGER, NOT_ONE_EACH + "'nothing, and it was counted'"),
+    "a soft criterion will do": ('criterion.get("gate") != "hard" or ', "", OF_ITS_CRITERION, AND_NOTHING_ELSE + "'nothing, and it was counted'"),
+    "the criterion may rest on something else too": ('sorted(criterion.get("checked_by", [])) != every_check(planted)', 'not {*every_check(planted)} <= {*criterion.get("checked_by", [])}',
+                                                     OF_ITS_CRITERION, AND_NOTHING_ELSE + "'nothing, and it was counted'"),
+    "any level will do": (".get(CRITERION) != LEVEL:", '.get(CRITERION) == "none":', OF_ITS_CRITERION, "'criterion 4 does not reach bounded' not found in 'nothing, and it was counted'"),
+    "nobody asks in another report whether a planted mistake was noticed": ("    require_caught(status, {path: path for path in planted}, planted)\n", "",
+                                                                            "test_another_report_counts_the_replays_by_the_same_rules", "ValueError not raised"),
+    "nobody asks where a planted mistake showed": ('run_replays.wrong(one["check"], one["final"], rows)]', 'run_replays.wrong(one["check"], one["final"], rows) if one["final"]["verdict"] != "passed"]',
+                                                   "test_a_planted_mistake_counts_only_where_its_row_says", "and the row y says after Stay, in n' not found in 'nothing, and it was counted'"),
+    "a run that was refused is read all the same": ("    not_refused(run)\n", "", SAID_ALIKE, "\"refused with bad-input: 'why'\" not found in "),
+    "a replay may count for another criterion too": ('any(each["checked_by"] for name, each in criteria.items() if name != CRITERION) or ', "", NOTHING_BESIDE, SOMETHING_ELSE + "'nothing, and it was counted'"),
+    "another gate changes nothing": ('result["gates"] != GATES', "False", NOTHING_BESIDE, SOMETHING_ELSE + "'nothing, and it was counted'"),
+    "nobody looks at the score": ('result["score"] != {"met": 1, "of": len(criteria)}', "False", NOTHING_BESIDE, SOMETHING_ELSE + "'nothing, and it was counted'"),
+    "the kernel waits for all runs as long as for one": ("batch_wait_floor_ms=BATCH_SECONDS * 1000", "batch_wait_floor_ms=BATCH_SECONDS", "test_a_run_has_the_time_for_all_replays_one_after_the_other", "3600000"),
+    "nobody compares what a replay printed with its receipt": ('verify_capture(root, receipts[name], replayed[name]["report"])', '(root / replayed[name]["report"]["captured_output"]["path"]).read_bytes()',
+                                                               "test_what_a_replay_printed_is_what_its_receipt_names", "not found in 'nothing, and it was counted'"),
+    "no replay at all will do": ("if not planted:", "if False:", SAID_ALIKE, "'no replay is staged' not found in "),
+    "a file that the commit doesn't have is staged": ("if missing := sorted(set(needed) - tracked):", "if missing := []:", AS_STAGED, "ValueError not raised"),
+    "the project binds the table and the provider as well": ("    return bound\n", "    return needed\n", AS_STAGED, "'replays/planted.json'"),
+    "every provider of the site is started": ('{**PROVIDER, "dodona.intent.markdown": providers["dodona.intent.markdown"]}', "{**PROVIDER, **providers}",
+                                              "test_the_project_binds_the_replays_and_the_goals_and_starts_no_other_provider", "dodona.node-test"),
+    "an earlier result is written over": ("if output.exists():", "if False:", SAYS_WHAT_IT_COUNTED, "the output of the replays already exists"),
+    "a refusal ends well": ("        return 1\n", "        return 0\n", SAYS_WHAT_IT_COUNTED, "(0, '', 'replays refused: why\\n') != "),
+}
+
+
+def gap_a_replay_counts_only_as_it_ended() -> None:
+    """The kernels don't keep what a replay says of a difference, and no kernel knows where a planted mistake has to show. So the script that
+    counts the replays as evidence for intent 0006 reads that in the transcript, and holds all the rest against both kernels, the ledger and
+    the files (decision 0108). Nothing judges the script but its own tests, so they run here, and each has to notice the mistakes that it is for."""
+    site = str(ROOT / ".github/site")
+    with patch.object(sys, "path", [site, *sys.path]):
+        import test_replay_status
+        result = unittest.TestResult()
+        unittest.defaultTestLoader.loadTestsFromTestCase(test_replay_status.ReplayStatusTests).run(result)
+        problems.extend(f"{test.id()}: {text.strip().splitlines()[-1][:300]}" for test, text in (*result.failures, *result.errors))
+        if result.wasSuccessful():
+            unnoticed_plants(".github/site/replay_status.py", REPLAY_STATUS_PLANTS, [test_replay_status.ReplayStatusTests],
+                             lambda planted: patch.object(test_replay_status, "replay_status", planted))
+
+
 REPLAY_QUESTION_PLANTS = {
     "the first answer is written down for the last": ("answers.at(-1)", "answers[0]", ONCE, "Lists differ"),
     "a question is written down as the code has left it": ("const asked = JSON.stringify(question), answers = judge(question, options);",
@@ -16762,7 +16893,9 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_an_executor_keeps_the_word_it_gives,
               gap_the_policys_reader_loses_no_minimum, gap_a_conformance_level_is_never_shown_bare, gap_every_reader_of_a_level_is_listed,
               gap_the_lists_of_steps_are_what_a_recorded_run_gives, gap_every_planted_defect_of_a_replayed_model_is_tried_on_the_code,
-              gap_a_planted_mistake_of_a_replay_shows_where_its_row_says, gap_another_kernel_gets_every_question_of_the_replays]
+              gap_a_planted_mistake_of_a_replay_shows_where_its_row_says, gap_another_kernel_gets_every_question_of_the_replays,
+              gap_a_replay_counts_only_as_it_ended, gap_intent_0006_names_every_replay, gap_the_replays_are_counted_in_a_job_of_their_own,
+              gap_combined_trace_requires_the_replays]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):

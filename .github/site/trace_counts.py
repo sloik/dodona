@@ -23,7 +23,7 @@ COUNTED = {
     "0003": {"1": "sampled", "2": "sampled", "3": DEFERRED},
     "0004": {"1": "sampled", "2": "sampled", "3": "sampled"},
     "0005": {"1": "sampled", "2": "sampled", "3": "sampled"},
-    "0006": {"1": MODELS_ONLY, "2": "sampled", "3": "sampled"},
+    "0006": {"1": MODELS_ONLY, "2": "sampled", "3": "sampled", "4": "bounded"},
 }
 
 

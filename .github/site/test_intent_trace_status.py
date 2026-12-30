@@ -374,8 +374,9 @@ class ProviderGuideReceipt(unittest.TestCase):
             self.assertFalse(judged(name, levels, *deferred), what)
 
     def test_a_criterion_with_only_models_behind_it_counts_before_and_after_its_confirmation(self):
-        def judged(shown, told, met=3, name="0006", **levels):
-            return trace.counts_exactly({"score": {"met": met, "of": 3}, "criterion_levels": {"1": shown, "2": "sampled", "3": "sampled", **levels},
+        def judged(shown, told, less=0, name="0006", **levels):
+            shows = {"1": shown, "2": "sampled", "3": "sampled", **({"4": "bounded"} if name == "0006" else {}), **levels}
+            return trace.counts_exactly({"score": {"met": len(shows) - less, "of": len(shows)}, "criterion_levels": shows,
                                          **({} if told is None else {"no_code_checked": told})}, name)
         def one(level, declared):
             return {"1": {"level": level, "declared": declared}}
@@ -392,10 +393,38 @@ class ProviderGuideReceipt(unittest.TestCase):
                 ("a criterion that says nothing, and shows nothing", None, {"1": None}), ("a list in place of an object", "none", ["1"])):
             with self.subTest(what=what):
                 self.assertFalse(judged(shown, told))
-        self.assertFalse(judged("none", one("bounded", False), met=2), "which level it shows has no part in whether it is met")
+        self.assertFalse(judged("none", one("bounded", False), less=1), "which level it shows has no part in whether it is met")
         self.assertFalse(judged("none", one("bounded", False), **{"2": "none"}), "another criterion without its level")
+        self.assertFalse(judged("none", one("bounded", False), **{"4": "sampled"}), "replays that reach less")
         self.assertTrue(judged("sampled", None, name="0004"))
         self.assertFalse(judged("sampled", one("sampled", True), name="0004"), "such a criterion where nobody expects one")
+
+
+class ReplaysReceipt(unittest.TestCase):
+    """The combined trace runs the replays on the commit's own files, and takes over what that run gave (decision 0108)."""
+
+    def test_counts_only_what_the_run_of_the_replays_gave(self):
+        name, mistake = "replays/x/x.replay.json", "replays/x/x.replay.json::defect:d"
+        report = {"judged": {"obligations": {name: {"preimage": {"inputs": {"expect": "holds"}}}, mistake: {"preimage": {"inputs": {"expect": "violated"}}}},
+                             "intents": {"0006": {"criteria": {"4": {"gate": "hard", "checked_by": [name, mistake]}}}}},
+                  "report": {"obligations": {name: {"status": "passed"}, mistake: {"status": "passed"}},
+                             "intents": {"0006": {"criterion_levels": {"4": "bounded"}}}}}
+        trace.require_replays(report, report, {name: [mistake]})
+        exact = "did not reuse the exact result of "
+        for what, words, change in (
+                ("another key for the replay", exact + name + "$", lambda it: it["judged"]["obligations"][name]["preimage"].update(provider="another")),
+                ("another key for the planted mistake", exact + mistake + "$", lambda it: it["judged"]["obligations"][mistake]["preimage"].update(provider="another")),
+                ("a replay that isn't there", exact + name + "$", lambda it: it["judged"]["obligations"].pop(name)),
+                ("a replay that nobody ran", exact + name + "$", lambda it: it["report"]["obligations"][name].update(status="unknown")),
+                ("a mistake that nobody noticed", exact + mistake + "$", lambda it: it["report"]["obligations"][mistake].update(status="failed")),
+                ("another level", "does not reach bounded", lambda it: it["report"]["intents"]["0006"]["criterion_levels"].update({"4": "sampled"})),
+                ("another link", "nothing else", lambda it: it["judged"]["intents"]["0006"]["criteria"]["4"]["checked_by"].append("spec/x"))):
+            with self.subTest(what=what), self.assertRaisesRegex(ValueError, words):
+                combined = copy.deepcopy(report)
+                change(combined)
+                trace.require_replays(report, combined, {name: [mistake]})
+        with self.assertRaisesRegex(ValueError, exact + name + "$"):
+            trace.require_replays({"judged": {"obligations": {}}}, report, {name: [mistake]})
 
 
 class OutputTrialReceipt(unittest.TestCase):

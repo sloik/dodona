@@ -27,6 +27,7 @@ import guide_status
 import intent_schema_status
 import mutation_status
 import output_trial_status
+import replay_status
 import self_grant_status
 import self_status
 import vector_status
@@ -88,6 +89,9 @@ TRIAL_LEDGER = "out/output-trial.ledger"
 TRIAL_TRANSCRIPT = "out/output-trial-trace.json"
 TRIAL_SOURCE = f"{TRIAL_ROOT}/{output_trial_status.SOURCE}"
 TRIAL_CHECKS = {criterion: f"{TRIAL_ROOT}/{name}" for criterion, name in output_trial_status.OBLIGATIONS.items()}
+REPLAYS_PROJECT = "trace-replays.toml"
+REPLAYS_LEDGER = "out/replays.ledger"
+REPLAYS_TRANSCRIPT = "out/replays-trace.json"
 EXECUTOR_CODE = (".github/site/local_executor.py", ".github/site/local-executor.json")
 CAPABILITIES = ["obligation.enumerate", "obligation.check"]
 
@@ -351,6 +355,16 @@ def require_self_status(reference: dict, status: dict, *, defects: list[str]) ->
     require_reused_defects(reference, status, {"2": name}, {name: defects}, "protected self-status result")
 
 
+def require_replays(reference: dict, status: dict, planted: dict[str, list[str]]) -> None:
+    """The combined trace counts what the run of the replays gave, each under the same key, and nothing else for their criterion."""
+    for name in replay_status.every_check(planted):
+        expected = reference["judged"]["obligations"].get(name, {}).get("preimage")
+        if (not expected or status["judged"]["obligations"].get(name, {}).get("preimage") != expected
+                or status["report"]["obligations"].get(name, {}).get("status") != "passed"):
+            raise ValueError(f"the combined trace did not reuse the exact result of {name}")
+    replay_status.require_counted(status, planted)
+
+
 def require_model_rows(reference: dict, status: dict, *, extra: set[str]) -> None:
     expected = reference["judged"]["obligations"]
     actual = status["judged"]["obligations"]
@@ -369,7 +383,7 @@ def require_counted(root: Path, report: dict, *, defects: dict[str, list[str]]) 
     judged = report["judged"]["intents"][INTENT]["criteria"]
     if (not counts_exactly(result, INTENT)
             or any(sorted(judged[criterion]["checked_by"]) != linked(name, defects) for criterion, name in CHECKS.items())):
-        raise ValueError("intent 0006 did not count all three criteria at their expected assurance")
+        raise ValueError("intent 0006 did not count each criterion at its expected assurance")
     require_caught(report, CHECKS, defects)
     return result
 
@@ -488,6 +502,8 @@ def collect(artifacts: Path, model: Path, kernel: Path, output: Path, producers:
         mutation_binding = stage_mutation_evidence(root, commit, artifacts)
         require_same_citation((root / MUTATION_SOURCE).read_bytes(), producers_record)
         trial_binding = stage_output_trial(root, commit)
+        # The replays judge the commit's own files, and the project holds these under their own paths. So nothing is staged under `out/`.
+        replays_binding = replay_status.binding_of(replay_status.stage_inputs(commit, root))
         intents = '''
 [[binding]]
 name = "intents"
@@ -509,8 +525,9 @@ match = ["intents/[0-9]*.md"]
         write(root / TRIAL_PROJECT, ('[project]\nname = "dodona-trace-output-trial"\nconfig = "0.2"\n' + trial_binding
                                      + intents.replace('"intents/[0-9]*.md"', f'"{output_trial_status.INTENT_FILE}"'))
               .encode())
+        write(root / REPLAYS_PROJECT, ('[project]\nname = "dodona-trace-replays"\nconfig = "0.2"\n' + replays_binding + intents).encode())
         write(root / "dodona.toml", configuration + (bindings + claim_binding + guide_binding + vector_binding
-                                                    + mutation_binding + trial_binding).encode())
+                                                    + mutation_binding + trial_binding + replays_binding).encode())
         write(root / LEDGER, ledger)
         self_report, self_ledger = stage_protected_self_status(root, model, commit)
         # Each check's planted defects, as the sidecars staged beside the tests name them (decision 0056).
@@ -521,12 +538,14 @@ match = ["intents/[0-9]*.md"]
         mutation_defects = planted_defects(root, MUTATION_CHECKS)
         trial_defects = planted_defects(root, TRIAL_CHECKS)
         self_defects = self_status.self_defects(root)
+        replays = replay_status.planted_beside(root)
         require_model_rows(reference, self_report, extra={self_status.OBLIGATION, *self_defects})
 
         status = request(policy, run=False, self_status=True)
         status.update(root=str(root))
+        status["site"]["providers"].update(replay_status.PROVIDER)
         new_samples = {*CHECKS.values(), *CLAIM_CHECKS.values(), *GUIDE_CHECKS.values(), *VECTOR_CHECKS.values(),
-                       *MUTATION_CHECKS.values(), *TRIAL_CHECKS.values()}
+                       *MUTATION_CHECKS.values(), *TRIAL_CHECKS.values(), *replay_status.every_check(replays)}
         new_samples |= {name for planted in (sample_defects, claim_defects, guide_defects, vector_defects, mutation_defects,
                                                         trial_defects)
                         for names in planted.values() for name in names}
@@ -577,8 +596,13 @@ match = ["intents/[0-9]*.md"]
                                gates=output_trial_status.GATES, manifest=TRIAL_SOURCE,
                                ledger=TRIAL_LEDGER, transcript=TRIAL_TRANSCRIPT)
 
+        # These come last: they take some twenty minutes, and the groups above only seconds.
+        local.update(project=REPLAYS_PROJECT, ledgers=[REPLAYS_LEDGER])
+        local["site"]["providers"] = {**replay_status.PROVIDER, "dodona.intent.markdown": status["site"]["providers"]["dodona.intent.markdown"]}
+        replayed = replay_status.record_replays(root, local, kernel, receipt / "replays", ledger=REPLAYS_LEDGER, transcript=REPLAYS_TRANSCRIPT)
+
         status["ledgers"].extend(["checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER, VECTOR_LEDGER, MUTATION_LEDGER,
-                                  TRIAL_LEDGER])
+                                  TRIAL_LEDGER, REPLAYS_LEDGER])
         # Only the published request carries the clock; the fresh samples and the check before them derive as before.
         status["as_of"] = clock
         first = answer([str(kernel.resolve()), "status"], status)
@@ -603,6 +627,7 @@ match = ["intents/[0-9]*.md"]
         trial = host.strict_load((trial_receipt / "status.json").read_bytes(), limit=None)
         require_output_trial(trial, first, (trial_receipt / "source.json").read_bytes(), commit,
                              files=staged_inputs(root, "output-trial"), defects=trial_defects)
+        require_replays(replayed, first, replays)
         result = require_counted(root, first, defects=sample_defects)
         samples = host.strict_load((receipt / "samples/status.json").read_bytes(), limit=None)
         for name in (*CHECKS.values(), *(defect for names in sample_defects.values() for defect in names)):
@@ -617,7 +642,7 @@ match = ["intents/[0-9]*.md"]
         write(receipt / "status.json", (canonical.encode(first) + "\n").encode())
         ledgers = {path: artifact_bytes(root / path)
                    for path in (LEDGER, SELF_LEDGER, "checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER, VECTOR_LEDGER,
-                                MUTATION_LEDGER, TRIAL_LEDGER)}
+                                MUTATION_LEDGER, TRIAL_LEDGER, REPLAYS_LEDGER)}
         files = staged_files(root, committed, set(ledgers))
         publish_trace_inputs(receipt, commit, ledgers, files, producers_record, status)
         receipt.rename(output)
