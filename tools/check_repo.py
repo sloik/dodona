@@ -10878,9 +10878,9 @@ RUN_REPLAY_PLANTS = {
     "no check at all will do": ('if given["rejected"] or not checks or node is None:', 'if given["rejected"] or node is None:', WELL_ONLY, "(0, '0 of 0 checks ended as they have to"),
     "a replay that the provider refuses is left out": ('if given["rejected"] or not checks or node is None:', "if not checks or node is None:", WELL_ONLY, "!= (2, '', \"refused: no replay can run: [{'name': 'r\")"),
     "it starts anywhere": ("if pathlib.Path.cwd().resolve() != ROOT:", "if False:", WELL_ONLY, "!= (2, '', 'refused: start this in the root of the repository\\n')"),
-    "nobody measures the time": ('run["limits"]["wall_ms"] if in_time else None', "None", "test_a_run_has_the_time_that_the_provider_gives_it_unless_nobody_measures", "None != 'timed-out: "),
+    "nobody measures the time": ('run["limits"]["wall_ms"] if in_time else None', "None", "test_a_run_has_the_time_that_the_provider_gives_it_unless_nobody_measures", "[None, None] != [7, None]"),
     "the time is measured where nobody asks for it": ('run["limits"]["wall_ms"] if in_time else None', 'run["limits"]["wall_ms"]',
-        "test_a_run_has_the_time_that_the_provider_gives_it_unless_nobody_measures", "'unfinished' != 'passed'"),
+        "test_a_run_has_the_time_that_the_provider_gives_it_unless_nobody_measures", "[7, 7] != [7, None]"),
 }
 
 
@@ -11015,7 +11015,7 @@ REPLAY_QUESTION_PLANTS = {
     "no answer is changed": ("(number - 1) % every == 0", "False", "test_a_comparison_that_sees_no_difference_is_found_out", "(3, 0, []) != (3, 2, [])"),
     "the command ends well after a difference": ("        return 1\n    print(", "        return 0\n    print(", ENDS_WELL, "(0, '3 differences in 3 questions of 1 replays', '')"),
     "the copies with a planted mistake are asked too": ("planted=False", "planted=True", ENDS_WELL, "questions of 2 replays"),
-    "writing the questions down takes too long": ("in_time=False, ", "", ENDS_WELL, "timed-out"),
+    "writing the questions down counts as the replay's time": ("in_time=False, ", "", "test_nobody_measures_the_time_while_the_questions_are_written_down", "] != [None]"),
 }
 
 
@@ -17450,11 +17450,14 @@ class RunReplayTests(OneReplay, unittest.TestCase):
             self.assertEqual((verdict, self.tool.wrong({"config": {"replay": "r"}}, {"verdict": verdict, **more}, {})), (verdict, [says]))
 
     def test_a_run_has_the_time_that_the_provider_gives_it_unless_nobody_measures(self):
+        """Nothing runs here. Whether a run of a millisecond is stopped in time depends on the machine, and what it is given doesn't."""
         self.project()
         node, files, (check,) = self.tool.checks_here("", planted=False)
-        with patch.object(self.tool.provider, "WALL_MS", 1):
-            self.assertEqual(self.tool.ended(check, files, node, self.root).get("reason"), "timed-out: it was stopped at a limit")
-            self.assertEqual(self.tool.ended(check, files, node, self.root, in_time=False)["verdict"], "passed")
+        stopped = self.tool.NotRun("timed-out", "it was stopped at a limit")
+        with patch.object(self.tool.provider, "WALL_MS", 7), patch.object(self.tool, "watch", side_effect=stopped) as watch:
+            for in_time in (True, False):
+                self.assertEqual(self.tool.ended(check, files, node, self.root, in_time=in_time), {"verdict": "unfinished", "reason": "timed-out: it was stopped at a limit"})
+        self.assertEqual([run.kwargs["wall_ms"] for run in watch.call_args_list], [7, None])
 
     def test_the_command_ends_well_only_if_every_check_ended_as_it_has_to(self):
         first, planted = "replays/x/x.replay.json", "replays/x/x.replay.json::defect:one_more"
@@ -17487,6 +17490,12 @@ class ReplayQuestionTests(OneReplay, unittest.TestCase):
         self.project()
         asked = self.replayed()
         self.assertEqual(list(self.tool.different([asked, asked], set())), self.ASKED)
+
+    def test_nobody_measures_the_time_while_the_questions_are_written_down(self):
+        self.project()
+        with patch.object(run_replays, "watch", wraps=run_replays.watch) as watch:
+            self.replayed()
+        self.assertEqual([run.kwargs["wall_ms"] for run in watch.call_args_list], [None])
 
     def test_a_replay_that_does_not_pass_gives_no_questions(self):
         self.project({"kernel2/status.js": self.CODE.replace("hard: question.n", "hard: 7")})
@@ -17529,8 +17538,7 @@ class ReplayQuestionTests(OneReplay, unittest.TestCase):
     def test_the_command_ends_well_only_if_every_replay_ran_and_every_answer_is_the_same(self):
         kernel = ("--", sys.executable, "kernel.py")
         self.project()
-        with patch.object(run_replays.provider, "WALL_MS", 1):  # what the questions add to a run is not the replay's own time
-            self.assertEqual(self.ended(*kernel), (0, "3 different questions of 1 replays have the same whole answer, and each of 1 changed answers differs\n", ""))
+        self.assertEqual(self.ended(*kernel), (0, "3 different questions of 1 replays have the same whole answer, and each of 1 changed answers differs\n", ""))
         self.assertEqual(self.ended("--only", "nothing", *kernel), (2, "", "refused: no replay can run: none has such a name\n"))
         self.project({"kernel.py": self.KERNEL.replace("'open'", "'passed'")})
         status, said, aside = self.ended(*kernel)
