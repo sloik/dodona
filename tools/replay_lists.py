@@ -2,7 +2,7 @@
 
     python tools/replay_lists.py                                    say what doesn't fit, and exit with 1 if anything doesn't
     python tools/replay_lists.py --write                            make every list again from the recorded run
-    python tools/replay_lists.py --record OUT --run 180 --note TEXT keep what `tools/check_models.py --save OUT` brought back as run 180
+    python tools/replay_lists.py --record OUT --run 180 --note TEXT keep what the model checker's job brought back into OUT as run 180
 
 The modules in `replays/goal-steps` and `replays/tree-steps` name the steps of two models, and their lists stand in `replays/goal` and
 `replays/tree`. A run is kept under `spec/runs`: for each case what TLC printed and how it ended, and for each list the states and
