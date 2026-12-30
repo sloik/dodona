@@ -38,6 +38,7 @@ FIXTURE = {path.removeprefix("project/"): text for path, text in
            json.loads((HERE.parent.parent / "conformance" / "provider" / "replay-fixture.json").read_text(encoding="utf-8"))["files"].items() if path.startswith("project/")}
 DOOR = {path: text for path, text in FIXTURE.items() if "jammed" not in path}
 CHECK, LIST, CODE, MAPPING, DEFECTS = "door.replay.json", "formal/Door.steps.json", "door.js", "door.mapping.js", "door.replay.defects.json"
+MOST = 9007199254740991  # the last whole number that JavaScript doesn't take for another one
 
 DOOR_DUMP = r"""strict digraph DiskGraph {
 nodesep=0.35;
@@ -320,6 +321,15 @@ class Steps(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(steps_from_tlc.NotReadable):
                 steps_from_tlc.value_of(text)
 
+    def test_a_number_that_javascript_does_not_have_is_refused(self):
+        for text, value in ((f"{MOST}", MOST), (f"-{MOST}", -MOST), (f"{MOST - 1}..{MOST}", {"set": [MOST - 1, MOST]})):
+            with self.subTest(text=text):
+                self.assertEqual(self.read(text), value)
+        for text in (f"{MOST + 1}", f"-{MOST + 1}", f"{{1, {MOST + 2}}}", f"{MOST}..{MOST + 1}", f"-{MOST + 1}..-{MOST}"):
+            with self.subTest(text=text):
+                self.assertIn("refused: JavaScript has no exact number for ", str(self.read(text)))
+        self.refused(f"no exact number for {MOST + 2}, only up to {MOST} on both sides of 0", dump=once(DOOR_DUMP, "open = TRUE", f"open = {MOST + 2}"))
+
     def test_a_long_value_goes_on_in_the_next_line(self):
         found = steps_from_tlc.steps_of(VALUES_DUMP, VALUES_LOG)
         at = found["variables"].index("long")
@@ -371,6 +381,17 @@ class Steps(unittest.TestCase):
         for line in ('-6477706613455851722 [label="/\\\\ open = TR', "-6477706613455851722", '-4160076303718660980 -> -6477706613455851722 [style="dashed"];'):
             with self.subTest(line=line):
                 self.refused("no state and no step", dump=once(DOOR_DUMP, "{rank = same; -4160076303718660980;}", line))
+
+    def test_a_dump_that_tlc_never_wrote_is_refused_with_words(self):
+        step = '-4160076303718660980 -> -6477706613455851722 [label="Open"'
+        for what, words, dump in (("a step to a state that isn't there", "a step leads from or to 7, and the dump holds no such state", once(DOOR_DUMP, step, '-4160076303718660980 -> 7 [label="Open"')),
+                                  ("a step from one", "a step leads from or to 7, and the dump holds no such state", once(DOOR_DUMP, step, '7 -> -6477706613455851722 [label="Open"')),
+                                  ("a text that can't be read", "escape", once(DOOR_DUMP, "open = TRUE", r'open = \"\\q\"'))):
+            with self.subTest(what=what):
+                try:
+                    self.refused(words, dump=dump)
+                except (KeyError, ValueError) as err:
+                    self.fail(f"nothing was refused, the program ended with {err!r}")
 
     def test_a_temporal_property_adds_no_step(self):
         status, told, why = self.written(LIVE_DUMP, LIVE_LOG, "SPECIFICATION Spec\nPROPERTY Ends\n", COUNT)
@@ -539,10 +560,28 @@ class Listed(Project):
                 "a state that lacks a value": {"states": [*model["states"][:2], [False]]}, "no first state": {"first": []}, "a first state that isn't there": {"first": [3]},
                 "a step to nowhere": {"next": [*model["next"], [0, "Open", 3]]}, "a step from before the first": {"next": [[-1, "Open", 0]]}, "true for a place": {"next": [[True, "Open", 0]]},
                 "a step without a name": {"next": [[0, None, 1]]}, "a step without its end": {"next": [[0, "Open"]]}, "no step": {"next": []},
-                "no word on what was left out": {"drop": "left_out"}, "less than nothing left out": {"left_out": -1}, "true for a number": {"left_out": True}}.items():
+                "no word on what was left out": {"drop": "left_out"}, "less than nothing left out": {"left_out": -1}, "true for a number": {"left_out": True},
+                "more left out than JavaScript can count": {"left_out": MOST + 1}}.items():
             with self.subTest(what=what):
                 self.files = dict(DOOR)
                 self.edit(LIST, **change)
+                self.assertEqual(self.rejected(), [(CHECK, "steps-malformed")])
+
+    def test_each_value_of_a_list_is_one_that_javascript_has(self):
+        states = json.loads(DOOR[LIST])["states"][:2]
+        for value in (MOST, -MOST, "", {"set": []}, {"set": [1, "1", True, {"set": [1]}]}, {"sequence": [1, 1]}, {"record": {}}, {"record": {"set": 1, "sequence": 1}},
+                      {"function": [[1, 2], ["1", 2]]}, {"model_value": "a"}):
+            with self.subTest(value=value):
+                self.edit(LIST, states=[*states, [False, value]])
+                self.assertEqual(self.rejected(), [])
+        for what, value in {
+                "a number that it rounds": MOST + 1, "one below 0": -MOST - 1, "one deep inside": {"set": [{"record": {"n": {"sequence": [{"function": [[1, MOST + 2]]}]}}}]},
+                "one as a key": {"function": [[MOST + 2, 1]]}, "half a number": 0.5, "a number with a point": 1.0, "nothing": None, "a list": [1], "no form": {}, "two forms": {"set": [1], "sequence": [1]},
+                "a form that nobody knows": {"bag": [1]}, "a set that is no list": {"set": {"1": 1}}, "a sequence that is a text": {"sequence": "ab"}, "a record that is a list": {"record": [["a", 1]]},
+                "a function that is a record": {"function": {}}, "a key without a value": {"function": [[1]]}, "a key with two values": {"function": [[1, 2, 3]]}, "a text for a pair": {"function": ["ab"]},
+                "a key twice": {"function": [[1, 2], [1, 3]]}, "a member twice": {"set": [1, 2, 1]}, "a model value without a name": {"model_value": ""}, "a number for a name": {"model_value": 1}}.items():
+            with self.subTest(what=what):
+                self.edit(LIST, states=[*states, [False, value]])
                 self.assertEqual(self.rejected(), [(CHECK, "steps-malformed")])
 
     def test_a_binding_without_code_has_nothing_to_check(self):
@@ -864,6 +903,20 @@ class Replays(Running):
         self.assertEqual(self.outcome(self.came()), ("passed", "same"))
         self.files[MAPPING] = self.files[MAPPING].replace("after.side", "'edge'")
         self.assertEqual(self.outcome(self.came()), ("failed", "different"))
+
+    def test_a_number_is_compared_exactly_or_not_at_all(self):
+        self.edit(CHECK, compared=["n"])
+        for number, shown, came in ((MOST, MOST, ("passed", "same")), (-MOST, -MOST, ("passed", "same")), (MOST, MOST - 1, ("failed", "different")), (MOST, MOST + 1, ("error", "replay-stopped"))):
+            with self.subTest(number=number, shown=shown):
+                self.edit(LIST, variables=["n"], states=[[0], [number]], next=[[0, "Count", 1]])
+                self.files[MAPPING] = f"exports.start = () => ({{ n: 0 }});\nexports.actions = {{ Count: (run) => {{ run.n = {shown}; }} }};\nexports.seen = (run) => run;\n"
+                self.assertEqual(self.outcome(self.came()), came)
+        # JavaScript takes MOST + 1 for MOST + 2. Compared or not, the code would get another number than the model has.
+        for compared, others in ((["n"], {}), ([], {"n": "the code can't show it"})):
+            with self.subTest(compared=compared):
+                self.edit(LIST, variables=["m", "n"], states=[[0, 0], [1, MOST + 2]])
+                self.edit(CHECK, compared=["m", *compared], not_compared=others)
+                self.assertEqual(self.rejected(), [(CHECK, "steps-malformed")])
 
     def test_as_many_ways_are_replayed_as_were_counted_before(self):
         values = {"formal/Values.tla": VALUES, LIST: json.dumps(steps_from_tlc.steps_of(VALUES_DUMP, VALUES_LOG) | {"made_from": [{"path": "formal/Values.tla", "identity": identity(VALUES)}]})}

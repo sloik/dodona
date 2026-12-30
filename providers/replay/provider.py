@@ -21,9 +21,10 @@ The mapping is a module that exports `start(state)`, which starts the code and g
 which gives back an object with the compared variables as the code shows them now. It may export `stop(run)`, which is called at
 the end of a way.
 The states are objects of the model's variables. A set of the model is a `Set`, a sequence an array, a record an object, a
-function a `Map` and a model value `Symbol.for(NAME)`. `seen` gives its values in these forms and in no other: at a promise, an object
-of a class, or a field that a list of the fields lacks, the replay stops, because what it passed over nobody would know. Two equal
-objects in a `Set` are two members, and no set of a model has the same member twice.
+function a `Map` and a model value `Symbol.for(NAME)`. A number is a whole one and at most 9007199254740991 away from 0.
+JavaScript takes a larger one for another number, so a list that holds one is refused. `seen` gives its values in these forms and in no
+other: at a promise, an object of a class, or a field that a list of the fields lacks, the replay stops, because what it passed over
+nobody would know. Two equal objects in a `Set` are two members, and no set of a model has the same member twice.
 
 A replay calls `start` for each way, does the way's actions one after the other, and compares what the code shows at the start
 and after each action with what the model says there. All ways run in one process, so `start` has to undo what a module keeps for
@@ -289,16 +290,13 @@ def by_name(paths) -> list[str]:
 
 
 def strict_json(path: str, code: str):
-    """The JSON in a file, with no repeated key and no NaN or Infinity: what a later reader might take differently is refused."""
+    """The JSON in a file. One that repeats a key is refused, because a later reader might take the other one of the two."""
     def pairs(items):
         if len({key for key, _ in items}) != len(items):
             raise ValueError("a key is repeated")
         return dict(items)
-
-    def constant(word):
-        raise ValueError(f"{word} is not JSON")
     try:
-        return json.loads(pathlib.Path(path).read_text(encoding="utf-8"), object_pairs_hook=pairs, parse_constant=constant)
+        return json.loads(pathlib.Path(path).read_text(encoding="utf-8"), object_pairs_hook=pairs)
     except (OSError, ValueError) as err:
         raise Unusable(code, f"{path}: {err}") from err
 
