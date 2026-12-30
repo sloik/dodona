@@ -7,6 +7,9 @@ a complete run without an error, and only if the dump holds as many states and s
 --model: the log tells which files TLC read, and only TLC's own modules need no mention. No log tells which configuration TLC ran with, so
 that is the word of whoever runs this program.
 
+A number further from 0 than 9007199254740991 is refused, because Node, which runs the replay, would take it for another one. TLC counts
+with 32 bits, so it never writes such a number.
+
 SYMMETRY and VIEW are refused: with them TLC leaves states out, and a way through the dump needn't be one that the model can go. With a
 constraint the ways end where TLC stopped looking: it counts the steps and the first states outside of it, and doesn't write them.
 `left_out` says how many the list lacks. The log doesn't tell them from a first state that the model gives twice, nor from a step that the
@@ -38,6 +41,7 @@ STANDARD = {"Bags", "FiniteSets", "Integers", "Naturals", "Randomization", "Real
 TOKEN = re.compile(r'\s*(<<|>>|\|->|:>|@@|\.\.|[{}\[\](),]|[0-9]*[A-Za-z_][A-Za-z_0-9]*|-?[0-9]+|"(?:[^"\\]|\\.)*")')
 WORD, NESTED = re.compile(r'"(?:[^"\\\n]|\\.)*"|\\\*.*|\(\*|\w+'), re.compile(r"\(\*|\*\)")
 MERGES, NARROWS = {"SYMMETRY", "VIEW"}, {"CONSTRAINT", "CONSTRAINTS", "ACTION_CONSTRAINT", "ACTION_CONSTRAINTS"}
+EXACT = 2**53 - 1  # JavaScript has every whole number up to this one on both sides of 0, and beyond it takes one for another
 
 
 class NotReadable(Exception):
@@ -85,6 +89,8 @@ def read(tokens: list[str], at: int):
         raise NotReadable("a value ends too early")
     word = tokens[at]
     if re.fullmatch(r"-?[0-9]+", word):
+        if abs(int(word)) > EXACT:
+            raise NotReadable(f"JavaScript has no exact number for {word}, only up to {EXACT} on both sides of 0")
         if tokens[at + 1:at + 2] == [".."]:
             last, at = read(tokens, at + 2)
             if type(last) is not int:
@@ -181,6 +187,8 @@ def steps_of(dump: str, log: str, narrowed: bool = False) -> dict:
         raise NotReadable(f"the log counts {generated - int(tried)} steps, and the dump holds {lines}")
     if not steps:
         raise NotReadable("the model takes no step, so there is nothing to replay")
+    if nowhere := sorted({ident for start, _, end in steps for ident in (start, end)} - set(states)):
+        raise NotReadable(f"a step leads from or to {nowhere[0]}, and the dump holds no such state")
     names = sorted(next(iter(states.values())))
     if any(sorted(state) != names for state in states.values()):
         raise NotReadable("the states of the dump don't all have the same variables")
@@ -199,6 +207,23 @@ def steps_of(dump: str, log: str, narrowed: bool = False) -> dict:
             "next": [[number[ident], action, number[end]] for ident in number for action, _, end in sorted(on[ident])]}
 
 
+def is_a_value(value) -> bool:
+    """Whether this has a form that `value_of` gives and is the same value in JavaScript, which rounds a number beyond EXACT and keeps only
+    one of two equal members or keys. Otherwise the code would run with something else than the list says, and nobody would hear of it."""
+    if not isinstance(value, dict):
+        return isinstance(value, (bool, str)) or type(value) is int and abs(value) <= EXACT
+    once = lambda found: len({written(one) for one in found}) == len(found)  # noqa: E731
+    form, held = next(iter(value.items())) if len(value) == 1 else (None, None)
+    if form == "model_value":
+        return isinstance(held, str) and held != ""
+    if form == "record":
+        return isinstance(held, dict) and all(map(is_a_value, held.values()))
+    if form == "function":
+        return (isinstance(held, list) and all(isinstance(pair, list) and len(pair) == 2 and all(map(is_a_value, pair)) for pair in held)
+                and once([pair[0] for pair in held]))
+    return form in ("set", "sequence") and isinstance(held, list) and all(map(is_a_value, held)) and (form == "sequence" or once(held))
+
+
 def is_a_list(model) -> bool:
     """Whether this has the shape of what this program writes. The replay provider asks that of each list it reads. One without a step
     isn't a list: nothing could differ from it."""
@@ -207,9 +232,9 @@ def is_a_list(model) -> bool:
     if not isinstance(model, dict) or set(model) != {*lists, "left_out"} or not all(isinstance(model[name], list) for name in lists):
         return False
     count, names = len(model["states"]), model["variables"]
-    return (whole(model["left_out"], float("inf")) and named(names) and len(set(names)) == len(names)
+    return (whole(model["left_out"], EXACT + 1) and named(names) and len(set(names)) == len(names)
             and model["made_from"] != [] and all(isinstance(file, dict) and set(file) == {"path", "identity"} and named(file.values()) for file in model["made_from"])
-            and all(isinstance(state, list) and len(state) == len(names) for state in model["states"])
+            and all(isinstance(state, list) and len(state) == len(names) and all(map(is_a_value, state)) for state in model["states"])
             and model["first"] != [] and all(whole(n, count) for n in model["first"])
             and model["next"] != [] and all(isinstance(step, list) and len(step) == 3 and whole(step[0], count) and isinstance(step[1], str) and whole(step[2], count) for step in model["next"]))
 
@@ -273,7 +298,7 @@ def main() -> int:
         found = steps_of(args.dump.read_text(encoding="utf-8"), log, bool(words & NARROWS))
         found["made_from"] = [{"path": path, "identity": "sha256:" + hashlib.sha256(made_from[path]).hexdigest()} for path in sorted(made_from)]
         put(as_text(found), out)
-    except (NotReadable, OSError, UnicodeDecodeError) as err:
+    except (NotReadable, OSError, ValueError) as err:
         print(f"refused: {err}", file=sys.stderr)
         return 2
     print(f"{args.out}: {len(found['states'])} states, {len(found['next'])} steps" + (f", {found['left_out']} left out by a constraint" if found["left_out"] else ""))

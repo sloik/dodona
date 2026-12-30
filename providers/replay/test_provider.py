@@ -38,6 +38,7 @@ FIXTURE = {path.removeprefix("project/"): text for path, text in
            json.loads((HERE.parent.parent / "conformance" / "provider" / "replay-fixture.json").read_text(encoding="utf-8"))["files"].items() if path.startswith("project/")}
 DOOR = {path: text for path, text in FIXTURE.items() if "jammed" not in path}
 CHECK, LIST, CODE, MAPPING, DEFECTS = "door.replay.json", "formal/Door.steps.json", "door.js", "door.mapping.js", "door.replay.defects.json"
+MOST = 9007199254740991  # the last whole number that JavaScript doesn't take for another one
 
 DOOR_DUMP = r"""strict digraph DiskGraph {
 nodesep=0.35;
@@ -320,6 +321,15 @@ class Steps(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(steps_from_tlc.NotReadable):
                 steps_from_tlc.value_of(text)
 
+    def test_a_number_that_javascript_does_not_have_is_refused(self):
+        for text, value in ((f"{MOST}", MOST), (f"-{MOST}", -MOST), (f"{MOST - 1}..{MOST}", {"set": [MOST - 1, MOST]})):
+            with self.subTest(text=text):
+                self.assertEqual(self.read(text), value)
+        for text in (f"{MOST + 1}", f"-{MOST + 1}", f"{{1, {MOST + 2}}}", f"{MOST}..{MOST + 1}", f"-{MOST + 1}..-{MOST}"):
+            with self.subTest(text=text):
+                self.assertIn("refused: JavaScript has no exact number for ", str(self.read(text)))
+        self.refused(f"no exact number for {MOST + 2}, only up to {MOST} on both sides of 0", dump=once(DOOR_DUMP, "open = TRUE", f"open = {MOST + 2}"))
+
     def test_a_long_value_goes_on_in_the_next_line(self):
         found = steps_from_tlc.steps_of(VALUES_DUMP, VALUES_LOG)
         at = found["variables"].index("long")
@@ -371,6 +381,17 @@ class Steps(unittest.TestCase):
         for line in ('-6477706613455851722 [label="/\\\\ open = TR', "-6477706613455851722", '-4160076303718660980 -> -6477706613455851722 [style="dashed"];'):
             with self.subTest(line=line):
                 self.refused("no state and no step", dump=once(DOOR_DUMP, "{rank = same; -4160076303718660980;}", line))
+
+    def test_a_dump_that_tlc_never_wrote_is_refused_with_words(self):
+        step = '-4160076303718660980 -> -6477706613455851722 [label="Open"'
+        for what, words, dump in (("a step to a state that isn't there", "a step leads from or to 7, and the dump holds no such state", once(DOOR_DUMP, step, '-4160076303718660980 -> 7 [label="Open"')),
+                                  ("a step from one", "a step leads from or to 7, and the dump holds no such state", once(DOOR_DUMP, step, '7 -> -6477706613455851722 [label="Open"')),
+                                  ("a text that can't be read", "escape", once(DOOR_DUMP, "open = TRUE", r'open = \"\\q\"'))):
+            with self.subTest(what=what):
+                try:
+                    self.refused(words, dump=dump)
+                except (KeyError, ValueError) as err:
+                    self.fail(f"nothing was refused, the program ended with {err!r}")
 
     def test_a_temporal_property_adds_no_step(self):
         status, told, why = self.written(LIVE_DUMP, LIVE_LOG, "SPECIFICATION Spec\nPROPERTY Ends\n", COUNT)
@@ -539,10 +560,28 @@ class Listed(Project):
                 "a state that lacks a value": {"states": [*model["states"][:2], [False]]}, "no first state": {"first": []}, "a first state that isn't there": {"first": [3]},
                 "a step to nowhere": {"next": [*model["next"], [0, "Open", 3]]}, "a step from before the first": {"next": [[-1, "Open", 0]]}, "true for a place": {"next": [[True, "Open", 0]]},
                 "a step without a name": {"next": [[0, None, 1]]}, "a step without its end": {"next": [[0, "Open"]]}, "no step": {"next": []},
-                "no word on what was left out": {"drop": "left_out"}, "less than nothing left out": {"left_out": -1}, "true for a number": {"left_out": True}}.items():
+                "no word on what was left out": {"drop": "left_out"}, "less than nothing left out": {"left_out": -1}, "true for a number": {"left_out": True},
+                "more left out than JavaScript can count": {"left_out": MOST + 1}}.items():
             with self.subTest(what=what):
                 self.files = dict(DOOR)
                 self.edit(LIST, **change)
+                self.assertEqual(self.rejected(), [(CHECK, "steps-malformed")])
+
+    def test_each_value_of_a_list_is_one_that_javascript_has(self):
+        states = json.loads(DOOR[LIST])["states"][:2]
+        for value in (MOST, -MOST, "", {"set": []}, {"set": [1, "1", True, {"set": [1]}]}, {"sequence": [1, 1]}, {"record": {}}, {"record": {"set": 1, "sequence": 1}},
+                      {"function": [[1, 2], ["1", 2]]}, {"model_value": "a"}):
+            with self.subTest(value=value):
+                self.edit(LIST, states=[*states, [False, value]])
+                self.assertEqual(self.rejected(), [])
+        for what, value in {
+                "a number that it rounds": MOST + 1, "one below 0": -MOST - 1, "one deep inside": {"set": [{"record": {"n": {"sequence": [{"function": [[1, MOST + 2]]}]}}}]},
+                "one as a key": {"function": [[MOST + 2, 1]]}, "half a number": 0.5, "a number with a point": 1.0, "nothing": None, "a list": [1], "no form": {}, "two forms": {"set": [1], "sequence": [1]},
+                "a form that nobody knows": {"bag": [1]}, "a set that is no list": {"set": {"1": 1}}, "a sequence that is a text": {"sequence": "ab"}, "a record that is a list": {"record": [["a", 1]]},
+                "a function that is a record": {"function": {}}, "a key without a value": {"function": [[1]]}, "a key with two values": {"function": [[1, 2, 3]]}, "a text for a pair": {"function": ["ab"]},
+                "a key twice": {"function": [[1, 2], [1, 3]]}, "a member twice": {"set": [1, 2, 1]}, "a model value without a name": {"model_value": ""}, "a number for a name": {"model_value": 1}}.items():
+            with self.subTest(what=what):
+                self.edit(LIST, states=[*states, [False, value]])
                 self.assertEqual(self.rejected(), [(CHECK, "steps-malformed")])
 
     def test_a_binding_without_code_has_nothing_to_check(self):
@@ -676,15 +715,25 @@ class Verdicts(unittest.TestCase):
 class Running(Project):
     """The runner that the provider describes, run for real on the project."""
 
-    def came(self, name: str = CHECK) -> dict:
-        """The final answer. `printed` then holds what the run printed after the runner's first line, line by line."""
+    def ran(self, name: str = CHECK, preload: str = "") -> tuple[dict, subprocess.CompletedProcess, list[pathlib.Path]]:
+        """The check, its run once that has ended, and what it left in the folder for temporary files. Node loads the code `preload` before the runner."""
         check, answer = self.start(name)
-        run, temporary, before = answer["next"], self.tmp / "temporary", {path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
+        temporary, code, before = self.tmp / "temporary", self.tmp / "preload.js", {path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
         temporary.mkdir(exist_ok=True)
-        done = subprocess.run(["node", *run["args"]], cwd=self.root, stdin=subprocess.DEVNULL, capture_output=True, timeout=120, check=False,
-                              env={**os.environ, **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(temporary))})
-        self.assertEqual(list(temporary.iterdir()), [])  # every copy is gone, with all that was written there
-        self.assertEqual({path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}, before)  # and the project is as it was
+        code.write_text(preload, encoding="utf-8")
+        done = subprocess.run(["node", *answer["next"]["args"]], cwd=self.root, stdin=subprocess.DEVNULL, capture_output=True, timeout=120, check=False,
+                              env={**os.environ, **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(temporary)), "NODE_OPTIONS": f"--require {json.dumps(str(code))}"})
+        self.assertEqual({path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}, before)  # the project is as it was
+        return check, done, list(temporary.iterdir())
+
+    def came(self, name: str = CHECK, preload: str = "") -> dict:
+        """The final answer. `printed` then holds what the run printed after the runner's first line, line by line."""
+        check, done, left = self.ran(name, preload)
+        # Every copy is gone, with all that was written there. If one isn't, the runner may have said why.
+        self.assertEqual(left, [], f"exit status {done.returncode}, {done.stderr[-2000:].decode('utf-8', errors='replace')}")
+        return self.verdict(check, done)
+
+    def verdict(self, check: dict, done: subprocess.CompletedProcess) -> dict:
         captured = self.tmp / "captured.txt"
         captured.write_bytes(done.stdout + done.stderr)
         self.said = done.stdout + done.stderr
@@ -809,8 +858,9 @@ class Replays(Running):
         self.assertEqual(self.came()["verdict"], "failed")
 
     def test_what_the_code_prints_stands_behind_the_runners_words_and_is_no_verdict(self):
-        # writeSync, because on some systems the end of a process cuts off what console.error has still to write.
-        self.files[CODE] = "console.log(" + json.dumps(Verdicts().line("same")) + ");\nrequire('fs').writeSync(2, 'x'.repeat(2 * 1024 * 1024));\n" + FIXTURE["jammed.js"]
+        # writeSync, because on some systems the end of a process cuts off what console.error has still to write. It stands first, because after a console.log
+        # Node 22.0.0 writes only a part of so much at once.
+        self.files[CODE] = "require('fs').writeSync(2, 'x'.repeat(2 * 1024 * 1024));\nconsole.log(" + json.dumps(Verdicts().line("same")) + ");\n" + FIXTURE["jammed.js"]
         self.assertEqual(self.outcome(self.came()), ("failed", "different"))
         self.assertTrue(self.printed[1].startswith(provider.SPEAKS))
         self.assertEqual(self.said.count(b"xxxxxxxx") * 8, provider.TEXT_BYTES)
@@ -827,6 +877,20 @@ class Replays(Running):
                 self.files[CODE] = code + DOOR[CODE]
                 self.assertEqual(self.outcome(self.came()), ("error", "replay-cut-short"))
 
+    def test_a_folder_that_is_still_in_use_is_removed_a_little_later(self):
+        # On Windows a folder can't be removed while a program that the code left behind works in it. Here it can't be at first on any system.
+        for what, instead in (("the removal fails", "throw Object.assign(new Error('in use'), { code: 'EBUSY' })"), ("the removal does nothing and doesn't say so", "return")):
+            with self.subTest(what):
+                late = f"const fs = require('fs'), remove = fs.rmSync;\nlet tries = 0;\nfs.rmSync = (...given) => {{\n  tries += 1;\n  if (tries < 4) {instead};\n  remove(...given);\n}};\n"
+                self.assertEqual(self.outcome(self.came(preload=late)), ("passed", "same"))
+
+    def test_a_folder_that_stays_behind_ends_the_run_with_an_error(self):
+        # The clock of the runner goes fast here, so nobody waits.
+        never = "require('fs').rmSync = () => { throw new Error('in use for ever'); };\nlet now = 0;\nperformance.now = () => (now += 5000);\n"
+        check, done, left = self.ran(preload=never)
+        self.assertEqual((self.outcome(self.verdict(check, done)), len(left)), (("error", "replay-cut-short"), 1))
+        self.assertIn(b"in use for ever", done.stderr)
+
     def test_code_that_takes_another_step_of_the_model_was_not_followed(self):
         # A coin that falls on either side: one action, two next states. The code always shows the same side.
         states, steps = [["none"], ["heads"], ["tails"]], [[0, "Toss", 1], [0, "Toss", 2]]
@@ -839,6 +903,20 @@ class Replays(Running):
         self.assertEqual(self.outcome(self.came()), ("passed", "same"))
         self.files[MAPPING] = self.files[MAPPING].replace("after.side", "'edge'")
         self.assertEqual(self.outcome(self.came()), ("failed", "different"))
+
+    def test_a_number_is_compared_exactly_or_not_at_all(self):
+        self.edit(CHECK, compared=["n"])
+        for number, shown, came in ((MOST, MOST, ("passed", "same")), (-MOST, -MOST, ("passed", "same")), (MOST, MOST - 1, ("failed", "different")), (MOST, MOST + 1, ("error", "replay-stopped"))):
+            with self.subTest(number=number, shown=shown):
+                self.edit(LIST, variables=["n"], states=[[0], [number]], next=[[0, "Count", 1]])
+                self.files[MAPPING] = f"exports.start = () => ({{ n: 0 }});\nexports.actions = {{ Count: (run) => {{ run.n = {shown}; }} }};\nexports.seen = (run) => run;\n"
+                self.assertEqual(self.outcome(self.came()), came)
+        # JavaScript takes MOST + 1 for MOST + 2. Compared or not, the code would get another number than the model has.
+        for compared, others in ((["n"], {}), ([], {"n": "the code can't show it"})):
+            with self.subTest(compared=compared):
+                self.edit(LIST, variables=["m", "n"], states=[[0, 0], [1, MOST + 2]])
+                self.edit(CHECK, compared=["m", *compared], not_compared=others)
+                self.assertEqual(self.rejected(), [(CHECK, "steps-malformed")])
 
     def test_as_many_ways_are_replayed_as_were_counted_before(self):
         values = {"formal/Values.tla": VALUES, LIST: json.dumps(steps_from_tlc.steps_of(VALUES_DUMP, VALUES_LOG) | {"made_from": [{"path": "formal/Values.tla", "identity": identity(VALUES)}]})}
