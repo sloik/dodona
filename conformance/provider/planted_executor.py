@@ -4,7 +4,7 @@
 
 Each is the kit's own executor (pinned_executor.py) with one thing changed. MODES says what is changed, which rules that breaks,
 and the word it gives with each of the kit's two places for temporary files: the ordinary one, and a folder in the project. One
-that gives a single word stops in the second place.
+that gives a single word stops in the second place, and may leave out something in the first one too.
 """
 from __future__ import annotations
 
@@ -149,6 +149,24 @@ def whole_environment_then_stops():
         sys.exit(3)
 
 
+def whole_environment_then_no_second_batch():
+    whole_environment()
+    called = pathlib.Path.cwd().parent / "called"  # beside the project, where the kit cleans up
+    if called.exists():
+        sys.exit(3)
+    called.touch()
+
+
+def whole_environment_and_an_unfinished_run():
+    whole_environment_then_stops()
+    before, reports = pinned_executor.reported, []
+
+    def reported(item, ran, work):
+        reports.append(before(item, ran, work))
+        return reports[-1] | ({"end": "timed-out"} if len(reports) == 2 else {})
+    pinned_executor.reported = reported
+
+
 def little_environment():
     pinned_executor.INHERITED = ("PATH", "SYSTEMROOT")
 
@@ -180,6 +198,8 @@ MODES = {
     "does not notice that its folder lies in the project": (inside_and_best_effort, {"nothing-above"}, (BEST, BEST)),
     "hands on every variable": (whole_environment, {"environment"}, (BEST, NONE)),
     "hands on every variable, and stops where its folder would lie in the project": (whole_environment_then_stops, {"environment"}, (BEST,)),
+    "hands on every variable, and stops when a run is given again": (whole_environment_then_no_second_batch, {"environment"}, (BEST,)),
+    "hands on every variable, and does not finish the second run": (whole_environment_and_an_unfinished_run, {"environment"}, (BEST,)),
     "adds a file": (lambda: other_folders(folder_with_a_cache), {"own-folder"}, (BEST, NONE)),
     "adds a link to the project": (lambda: other_folders(folder_with_a_link), {"own-folder"}, (BEST, NONE)),
     "adds an empty folder": (lambda: other_folders(folder_with_an_empty_one), {"own-folder"}, (BEST, NONE)),
