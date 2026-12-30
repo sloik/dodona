@@ -13,7 +13,8 @@
       "report": [
         "confirmed",
         "delivered",
-        "fulfilled"
+        "fulfilled",
+        "project"
       ]
     },
     "draft_delivers": {
@@ -21,7 +22,8 @@
       "after": "the start",
       "report": [
         "confirmed",
-        "delivered"
+        "delivered",
+        "project"
       ],
       "note": "This code has one word for a goal. A goal that nobody has agreed to and that it calls delivered is no draft to it any more, so `confirmed` is wrong too."
     },
@@ -30,14 +32,16 @@
       "after": "OwnerAgrees",
       "report": [
         "delivered",
-        "fulfilled"
+        "fulfilled",
+        "project"
       ]
     },
     "delivered_ignores_unknown": {
       "replay": "replays/goal/agreements.replay.json",
       "after": "OwnerAgrees",
       "report": [
-        "delivered"
+        "delivered",
+        "project"
       ]
     },
     "deferred_as_passed": {
@@ -52,7 +56,8 @@
       "after": "OwnerAgrees",
       "report": [
         "delivered",
-        "fulfilled"
+        "fulfilled",
+        "project"
       ]
     },
     "fulfilled_deferred_pass_never_seen": {
@@ -74,8 +79,11 @@
       "after": "ExceptionIsAskedFor",
       "report": [
         "exceptions",
+        "fulfilled",
+        "fulfilled_at_once",
         "gates",
-        "hard"
+        "in_force",
+        "score"
       ]
     },
     "missing_is_apart": {
@@ -83,8 +91,11 @@
       "after": "ExceptionIsAskedFor",
       "report": [
         "exceptions",
+        "fulfilled",
+        "fulfilled_at_once",
         "gates",
-        "hard"
+        "in_force",
+        "score"
       ]
     },
     "declared_counts_in_full": {
@@ -92,8 +103,11 @@
       "after": "ExceptionIsAskedFor",
       "report": [
         "exceptions",
+        "fulfilled",
+        "fulfilled_at_once",
         "gates",
-        "hard"
+        "in_force",
+        "score"
       ]
     },
     "hide_level": {
@@ -107,8 +121,10 @@
       "replay": "replays/goal/grants_apart.replay.json",
       "after": "ExceptionIsAskedFor",
       "report": [
+        "fulfilled_at_once",
         "gates",
-        "hard"
+        "in_force",
+        "score"
       ]
     },
     "worker_can_amend": {
@@ -116,8 +132,11 @@
       "after": "ExceptionIsAskedFor",
       "report": [
         "exceptions",
+        "fulfilled",
+        "fulfilled_at_once",
         "gates",
-        "hard",
+        "in_force",
+        "score",
         "waits"
       ]
     },
@@ -126,8 +145,10 @@
       "after": "OwnerAgrees",
       "report": [
         "exceptions",
+        "fulfilled_at_once",
         "gates",
-        "hard",
+        "in_force",
+        "score",
         "waits"
       ]
     },
@@ -136,19 +157,24 @@
       "after": "GateIsEdited",
       "report": [
         "exceptions",
+        "fulfilled_at_once",
         "gates",
-        "hard",
+        "in_force",
+        "score",
         "waits"
       ]
     },
     "amendment_outlives_its_wording": {
       "replay": "replays/goal/wordings.replay.json",
-      "after": "GateIsEdited",
+      "after": "OwnerAgrees",
       "report": [
-        "exceptions",
+        "delivered",
+        "fulfilled",
+        "fulfilled_at_once",
         "gates",
-        "hard",
-        "waits"
+        "in_force",
+        "project",
+        "score"
       ]
     },
     "edit_ends_agreement": {
@@ -171,8 +197,7 @@
       "after": "ChildComesOrGoes",
       "report": [
         "confirmed"
-      ],
-      "same_mistake_as": "add_keeps_confirmation"
+      ]
     },
     "last_agreement_only": {
       "replay": "replays/tree/child.replay.json",
@@ -185,14 +210,16 @@
       "replay": "replays/tree/child.replay.json",
       "after": "OwnerAgrees",
       "report": [
-        "delivered"
+        "delivered",
+        "project"
       ]
     },
     "delivered_floor_two_kid_never_passes": {
       "replay": "replays/tree/child.replay.json",
       "after": "OwnerAgrees",
       "report": [
-        "delivered"
+        "delivered",
+        "project"
       ],
       "same_mistake_as": "delivered_kid_never_passes"
     },
@@ -207,21 +234,24 @@
       "replay": "replays/tree/child.replay.json",
       "after": "OwnerAgrees",
       "report": [
-        "delivered"
+        "delivered",
+        "project"
       ]
     },
     "floor_counts_root_only": {
       "replay": "replays/tree/child.replay.json",
-      "after": "the start",
+      "after": "OwnerAgrees",
       "report": [
-        "hard"
+        "delivered",
+        "project"
       ]
     },
     "floor_applied_to_each_child": {
       "replay": "replays/tree/child.replay.json",
       "after": "OwnerAgrees",
       "report": [
-        "delivered"
+        "delivered",
+        "project"
       ]
     },
     "edit_keeps_confirmation": {
@@ -229,28 +259,33 @@
       "after": "GateIsEdited",
       "report": [
         "confirmed",
-        "delivered"
+        "delivered",
+        "project"
       ]
     },
     "agreed_only_as_a_whole": {
       "replay": "replays/tree/gates.replay.json",
       "after": "GateIsEdited",
       "report": [
-        "confirmed"
+        "confirmed",
+        "delivered",
+        "project"
       ]
     },
     "unconfirmed_delivered": {
       "replay": "replays/tree/gates.replay.json",
       "after": "GateIsEdited",
       "report": [
-        "delivered"
+        "delivered",
+        "project"
       ]
     },
     "soft_child_is_delivered": {
       "replay": "replays/tree/gates.replay.json",
       "after": "OwnerAgrees",
       "report": [
-        "delivered"
+        "delivered",
+        "project"
       ]
     },
     "edit_ends_agreement": {
@@ -304,6 +339,34 @@
     }
   },
   "others": {
+    "fulfilled_before_anybody_has_looked": {
+      "replay": "replays/goal/agreements.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "fulfilled_at_once"
+      ]
+    },
+    "no_gate_is_open_before_a_delivery": {
+      "replay": "replays/goal/agreements.replay.json",
+      "after": "the start",
+      "report": [
+        "gates"
+      ]
+    },
+    "the_owner_is_left_out_of_the_wording": {
+      "replay": "replays/goal/agreements.replay.json",
+      "after": "the start",
+      "report": [
+        "wording"
+      ]
+    },
+    "a_draft_names_no_wording": {
+      "replay": "replays/goal/agreements.replay.json",
+      "after": "the start",
+      "report": [
+        "wording"
+      ]
+    },
     "only_the_first_hard_gate_counts": {
       "replay": "replays/goal/checks.replay.json",
       "after": "OwnerAgrees",
@@ -312,7 +375,7 @@
         "fulfilled"
       ]
     },
-    "only_the_last_deferred_gate_counts": {
+    "one_open_gate_is_no_matter": {
       "replay": "replays/goal/checks.replay.json",
       "after": "OwnerAgrees",
       "report": [
@@ -323,7 +386,7 @@
       "replay": "replays/goal/checks.replay.json",
       "after": "the start",
       "report": [
-        "hard"
+        "gates"
       ]
     },
     "a_deferred_gate_holds_back": {
@@ -331,7 +394,21 @@
       "after": "OwnerAgrees",
       "report": [
         "delivered",
-        "fulfilled"
+        "project"
+      ]
+    },
+    "a_failure_behind_a_deferred_gate_is_none": {
+      "replay": "replays/goal/checks.replay.json",
+      "after": "CheckEnds",
+      "report": [
+        "project"
+      ]
+    },
+    "an_open_gate_counts_as_met": {
+      "replay": "replays/goal/checks.replay.json",
+      "after": "the start",
+      "report": [
+        "score"
       ]
     },
     "shown_higher_after_a_later_agreement": {
@@ -346,8 +423,11 @@
       "after": "ExceptionIsAskedFor",
       "report": [
         "exceptions",
+        "fulfilled",
+        "fulfilled_at_once",
         "gates",
-        "hard"
+        "in_force",
+        "score"
       ]
     },
     "one_exception_at_a_time": {
@@ -357,7 +437,9 @@
         "delivered",
         "fulfilled",
         "gates",
-        "hard"
+        "in_force",
+        "project",
+        "score"
       ]
     },
     "one_that_does_not_count_ends_the_search": {
@@ -365,8 +447,80 @@
       "after": "ExceptionIsAskedFor",
       "report": [
         "exceptions",
+        "fulfilled_at_once",
         "gates",
-        "hard"
+        "in_force",
+        "score"
+      ]
+    },
+    "an_observation_names_no_exception": {
+      "replay": "replays/goal/exceptions.replay.json",
+      "after": "ExceptionIsAskedFor",
+      "report": [
+        "fulfilled"
+      ]
+    },
+    "an_observation_is_about_the_criterion_as_written": {
+      "replay": "replays/goal/exceptions.replay.json",
+      "after": "ExceptionIsAskedFor",
+      "report": [
+        "fulfilled"
+      ]
+    },
+    "every_record_names_the_owner": {
+      "replay": "replays/goal/exceptions.replay.json",
+      "after": "ExceptionIsAskedFor",
+      "report": [
+        "exceptions"
+      ]
+    },
+    "a_record_has_no_target": {
+      "replay": "replays/goal/exceptions.replay.json",
+      "after": "ExceptionIsAskedFor",
+      "report": [
+        "exceptions"
+      ]
+    },
+    "nothing_is_below_the_floor": {
+      "replay": "replays/goal/exceptions.replay.json",
+      "after": "ExceptionIsAskedFor",
+      "report": [
+        "exceptions"
+      ]
+    },
+    "a_fulfilled_goal_does_not_pass": {
+      "replay": "replays/goal/exceptions.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "project"
+      ]
+    },
+    "a_child_is_asked_for_the_roots_floor": {
+      "replay": "replays/tree/child.replay.json",
+      "after": "OwnerAgrees",
+      "report": [
+        "delivered"
+      ]
+    },
+    "a_failure_below_is_not_heard": {
+      "replay": "replays/tree/child.replay.json",
+      "after": "CheckEnds",
+      "report": [
+        "project"
+      ]
+    },
+    "the_gates_below_are_left_out": {
+      "replay": "replays/tree/child.replay.json",
+      "after": "the start",
+      "report": [
+        "gates"
+      ]
+    },
+    "the_score_below_is_left_out": {
+      "replay": "replays/tree/child.replay.json",
+      "after": "the start",
+      "report": [
+        "score"
       ]
     },
     "a_parents_own_gates_are_forgotten": {
@@ -380,7 +534,8 @@
       "replay": "replays/tree/checks.replay.json",
       "after": "OwnerAgrees",
       "report": [
-        "delivered"
+        "delivered",
+        "project"
       ]
     }
   }

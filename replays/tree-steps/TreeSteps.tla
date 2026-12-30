@@ -8,10 +8,17 @@
 (* one of IntentTree (NoneAdded), and within the bounds of a list none may *)
 (* be missing (NoneMissing). The module only gives each kind of step a     *)
 (* name, `policy`, which is what the kernel is told and no step changes,   *)
-(* and `report`: which of the goals are agreed to, how many hard gates     *)
-(* each of them counts, and whether the whole tree is delivered. All three *)
-(* come from the model's specification, not from its picture of the        *)
+(* and `report`. That says of each goal which wording it is about, whether *)
+(* the owner has agreed to that, how its own checks have ended, its gates  *)
+(* and its score with those below it, and whether it is delivered. All of  *)
+(* it comes from the model's specification, not from its picture of the    *)
 (* kernel.                                                                 *)
+(*                                                                         *)
+(* The model has one verdict, for the whole tree. Here each goal has one   *)
+(* of its own, over itself and what is below it, and the root's is the     *)
+(* model's (RootIsTheTree). `project` is the word for the whole project,   *)
+(* which requires the root and nothing else. A check that has failed       *)
+(* behind a hard gate fails it (decision 0050).                            *)
 (*                                                                         *)
 (* In a first state the child is in the tree, nobody has agreed to         *)
 (* anything, and all checks have ended the same way, or none has yet.      *)
@@ -29,7 +36,21 @@ CONSTANTS
 
 VARIABLES report, policy
 
-Told == [confirmed |-> [n \in InTree |-> AgreedTo(n)], hard |-> [n \in InTree |-> SpecCount(n)], delivered |-> SpecDelivered]
+\* The "forgets_what_is_below" slip looks at the root alone.
+Below(n)       == IF n = "root" /\ Slip # "forgets_what_is_below" THEN InTree ELSE {n}
+DeliveredOf(n) == \A m \in Below(n) : AgreedTo(m) /\ SpecGuarded(m) /\ HardPass(m)
+RootIsTheTree  == DeliveredOf("root") = SpecDelivered
+
+HowMany(n, g) == Cardinality({x \in Below(n) \X Crits : gate[x] = g})
+Met(n)        == {x \in Below(n) \X Crits : chk[x] = "passed"}
+Failed        == \E x \in InTree \X Crits : gate[x] = "hard" /\ chk[x] = "failed"
+
+Told == [wording |-> [n \in InTree |-> Written(n)], confirmed |-> [n \in InTree |-> AgreedTo(n)],
+         checks |-> [n \in InTree |-> [c \in Crits |-> chk[<<n, c>>]]],
+         gates |-> [n \in InTree |-> [hard |-> SpecCount(n), soft |-> HowMany(n, "soft"), deferred |-> 0, deferred_open |-> 0]],
+         score |-> [n \in InTree |-> [met |-> Cardinality(Met(n)), of |-> Cardinality(Below(n) \X Crits)]],
+         delivered |-> [n \in InTree |-> DeliveredOf(n)],
+         project |-> IF Failed THEN "failed" ELSE IF SpecDelivered THEN "passed" ELSE "unknown"]
 Say  == report' = Told' /\ UNCHANGED policy
 
 First ==

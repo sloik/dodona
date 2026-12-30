@@ -7,7 +7,8 @@
 The modules in `replays/goal-steps` and `replays/tree-steps` name the steps of two models, and their lists stand in `replays/goal` and
 `replays/tree`. A run is kept under `spec/runs`: for each case what TLC printed and how it ended, and for each list the states and
 steps that TLC wrote out, compressed. This program starts no model checker. It makes a list with `providers/replay/steps_from_tlc.py`,
-as any project does, and holds it against the one in the repository byte for byte.
+as any project does, and holds it against the one in the repository byte for byte. It also looks whether `replays/planted.json` says of
+every planted defect of both models what it is in the code, and whether every kind of step is replayed somewhere.
 """
 from __future__ import annotations
 
@@ -141,6 +142,45 @@ def problems(root: pathlib.Path) -> list[str]:
     return found
 
 
+def planted_in_the_models(root: pathlib.Path) -> dict[str, set[str]]:
+    """The planted defects of both models, without the word before their name that says how a case shows them."""
+    return {model: {case["config"].removesuffix(".cfg").partition("_")[2] for case in read_json(root / f"spec/{model}/expected.json")["cases"]
+                    if case["config"].startswith(("mutant_", "unreach_"))} for model in ("intent", "tree")}
+
+
+def replays_of(root: pathlib.Path) -> dict[str, dict]:
+    """Every description, by its path, with the names of the mistakes that are planted beside it."""
+    return {path.relative_to(root).as_posix(): {**read_json(path), "mistakes": [one["name"] for one in read_json(path.with_suffix(".defects.json"))]}
+            for path in sorted(root.glob("replays/*/*.replay.json"))}
+
+
+def table_problems(table: dict[str, dict], models: dict[str, set[str]], replays: dict[str, dict]) -> list[str]:
+    """What doesn't fit between the table of planted mistakes, the planted defects of both models and the replays."""
+    found, named = [], {path: set() for path in replays}
+    for model, planted in models.items():
+        rows = set(table.get(model, {}))
+        found.extend(f"no row says what {name}, planted in spec/{model}, is in the code" for name in sorted(planted - rows))
+        found.extend(f"the row {name} is about no planted defect of spec/{model}" for name in sorted(rows - planted))
+    for name, row in ((name, row) for rows in table.values() for name, row in rows.items()):
+        if "not_planted" in row:
+            why = row["not_planted"]
+            if len(row) != 1 or not isinstance(why, str) or not why.strip():
+                found.append(f"the row {name} says that the code can't make this mistake, so it needs the reason and nothing else")
+            continue
+        mistake = row.get("same_mistake_as", name)
+        if mistake not in replays.get(row["replay"], {}).get("mistakes", []):
+            found.append(f"the row {name} names a mistake that isn't planted beside {row['replay']}")
+        if not row.get("after") or not row.get("report"):
+            found.append(f"the row {name} doesn't say after which step it shows, and where")
+        named.setdefault(row["replay"], set()).add(mistake)
+    for path, one in replays.items():
+        found.extend(f"{path} is tried with {name}, and no row says where that has to show" for name in one["mistakes"] if name not in named[path])
+    for mapping in sorted({one["mapping"] for one in replays.values()}):
+        nowhere = set.intersection(*(set(one.get("not_replayed", {})) for one in replays.values() if one["mapping"] == mapping))
+        found.extend(f"no list for {mapping} has a step {name}" for name in sorted(nowhere))
+    return found
+
+
 def record(root: pathlib.Path, saved: pathlib.Path, number: int, note: str) -> None:
     """Keep the outputs of every case as one run, in the place of the one before. Nothing is written unless each case ended as it has to."""
     index, folders = read_json(root / RUNS / "index.json"), modules(root)
@@ -168,7 +208,7 @@ def main() -> int:
     parser.add_argument("--write", action="store_true", help="make every list again from the recorded run")
     parser.add_argument("--record", type=pathlib.Path, metavar="OUT", help="keep what tools/check_models.py --save brought back into this folder, and make the lists from it")
     parser.add_argument("--run", type=int, help="the number of the run to record")
-    parser.add_argument("--note", help="what to say about the run: the job, where it ran, and why")
+    parser.add_argument("--note", help="what to say about the run: which job it was, and why")
     args = parser.parse_args()
     if (args.record is None) != (args.run is None) or (args.record is None) != (args.note is None):
         parser.error("--record, --run and --note belong together")
@@ -182,7 +222,7 @@ def main() -> int:
     except (NotKept, OSError) as why:
         print(f"refused: {why}", file=sys.stderr)
         return 2
-    found = problems(ROOT)
+    found = problems(ROOT) + table_problems(read_json(ROOT / "replays/planted.json"), planted_in_the_models(ROOT), replays_of(ROOT))
     print("\n".join(found) or f"{len(list(ROOT.glob('replays/*/*.steps.json')))} lists of steps are what the recorded run gives")
     return 1 if found else 0
 

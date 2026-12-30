@@ -10,10 +10,24 @@
 (* name, `report`, which is what the kernel has to say in each state, and  *)
 (* `policy`, which is what the kernel is told and no step changes.         *)
 (*                                                                         *)
-(* One rule is about projects alone (decision 0107, rule 7), and the model *)
-(* doesn't have it: an exception that was granted under another wording    *)
-(* waits until the owner agrees to the present one after it. `since` holds *)
-(* what that takes, the wordings agreed to after each exception.           *)
+(* Most of the report is what the model says. For the rest it has no word, *)
+(* because that is about projects alone:                                   *)
+(*   `wording`: the wording that the report is about.                      *)
+(*   `gates` and `score`: how many gates there are of each kind, and how   *)
+(*     many criteria have what their gates call for.                       *)
+(*   `project`: the word for the whole project, which requires this goal   *)
+(*     and nothing else. A check that has failed behind a hard or a        *)
+(*     deferred gate fails it (decision 0050).                             *)
+(*   `waits`: whether an exception waits for the owner. One that was       *)
+(*     granted under another wording does, until the owner agrees to the   *)
+(*     present one after it (decision 0107, rule 7). `since` holds what    *)
+(*     that takes, the wordings agreed to after each exception.            *)
+(*   `fulfilled_at_once`: the model calls an intent fulfilled as soon as   *)
+(*     the check behind each deferred gate has passed. In a project        *)
+(*     somebody has to look after the delivery first. The mapping lets the *)
+(*     owner do that, and they find what the check finds. `fulfilled` is   *)
+(*     what the kernel says then. Before that every deferred gate is open, *)
+(*     and only a goal without one is fulfilled.                           *)
 (*                                                                         *)
 (* In a first state nobody has agreed to anything, and all checks have     *)
 (* ended the same way, or none has yet. The model comes there too, by its  *)
@@ -39,8 +53,16 @@ Waits == \E a \in amendments : a.by # "owner" \/ (a.under # gate /\ gate \notin 
 Shown(a) == [crit |-> a.crit, to |-> a.to, by |-> a.by, recorded |-> a.recorded, source |-> a.source, under |-> a.under,
              separation |-> a.shown, counts |-> a.counted /\ a.under = gate]
 
-Told == [confirmed |-> Confirmed, gates |-> InForce, hard |-> HardCount, delivered |-> ReportDelivered,
-         fulfilled |-> ReportFulfilled, exceptions |-> {Shown(a) : a \in amendments}, waits |-> Waits]
+HowMany(g) == Cardinality({c \in Crits : InForce[c] = g})
+Met        == {c \in Crits : InForce[c] # "deferred" /\ chk[c] = "passed"}
+Failed     == \E c \in Crits : InForce[c] # "soft" /\ chk[c] = "failed"
+
+Told == [wording |-> gate, confirmed |-> Confirmed, in_force |-> InForce,
+         gates |-> [hard |-> HardCount, soft |-> HowMany("soft"), deferred |-> HowMany("deferred"), deferred_open |-> HowMany("deferred")],
+         score |-> [met |-> Cardinality(Met), of |-> Cardinality(Crits)],
+         delivered |-> ReportDelivered, fulfilled_at_once |-> ReportDelivered /\ HowMany("deferred") = 0, fulfilled |-> ReportFulfilled,
+         project |-> IF Failed THEN "failed" ELSE IF ReportDelivered THEN "passed" ELSE "unknown",
+         exceptions |-> {Shown(a) : a \in amendments}, waits |-> Waits]
 Say  == report' = Told' /\ UNCHANGED policy
 
 First ==

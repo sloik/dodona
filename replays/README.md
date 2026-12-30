@@ -52,4 +52,8 @@ Write down where the mistake has to show before you run it. If it shows somewher
 
 ## The first kernel
 
-The provider loads programs for Node only, and the first kernel is written in Rust. But after each step the mapping asks the rules one question, in a form that both kernels take. `tools/replay_questions.py` collects the different ones and puts them to the first kernel. Its whole answer has to be the same.
+The provider loads programs for Node only, and the first kernel is written in Rust. But a mapping only asks questions: after each step what the report is, and once the owner has agreed to the goal, also what it would be after a delivery. Both kernels take these questions in the same form. So this command writes all of them down, puts each different one to another kernel, and compares the whole answers:
+
+```text
+python3 tools/replay_questions.py -- KERNEL
+```

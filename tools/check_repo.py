@@ -46,6 +46,7 @@ import check_states  # noqa: E402
 import kit_adequacy  # noqa: E402
 import message_schemas  # noqa: E402
 import pathcheck  # noqa: E402
+import replay_lists  # noqa: E402
 import run_attest_check  # noqa: E402
 import run_check_cases  # noqa: E402
 import run_harness_check  # noqa: E402
@@ -147,7 +148,7 @@ def check_line_endings() -> None:
 
 
 def check_model_cases() -> None:
-    for expected in sorted(ROOT.glob("spec/*/expected.json")):
+    for expected in check_models.inventories():
         spec = json.loads(expected.read_text(encoding="utf-8"))
         listed = {c["config"] for c in spec["cases"]}
         present = {p.name for p in expected.parent.glob("*.cfg")} - {"dump.cfg"}  # writes out states; judged by check_states
@@ -207,7 +208,7 @@ def check_claims_match_runs() -> None:
         if "expected.json" not in run["files"]:
             refuse("expected.json is not among the files it was run on")
             continue
-        cases = json.loads((ROOT / "spec" / run["model"] / "expected.json").read_text(encoding="utf-8"))["cases"]
+        cases = json.loads((run_folder(run) / "expected.json").read_text(encoding="utf-8"))["cases"]
         unhashed = [c["config"] for c in cases if c["config"] not in run["files"]]
         if unhashed:
             refuse(f"configurations {unhashed} are not among the files it was run on")
@@ -256,7 +257,7 @@ def gap_a_claim_needs_every_run_it_cites() -> None:
                    for name, digest in files.items())
 
     stale = {run["id"] for run in index["runs"]
-             if run.get("superseded_by") or not matches(ROOT / "spec" / run["model"], run["files"])
+             if run.get("superseded_by") or not matches(run_folder(run), run["files"])
              or not matches(ROOT, run.get("other_files", {}))}
     claims = (ROOT / "spec" / "CLAIMS.md").read_text(encoding="utf-8")
     for row in claims.splitlines():
@@ -402,10 +403,15 @@ def gap_readme_kit_counts_can_change_separately() -> None:
             problems.append(f"README kit counts: expected one problem with {bad!r}")
 
 
+def run_folder(run: dict, root: pathlib.Path = ROOT) -> pathlib.Path:
+    """Where the files are that a run was recorded against: beside the model that it names, or in a folder of its own."""
+    return root / (run["folder"] if "folder" in run else f"spec/{run['model']}")
+
+
 def run_files_current(run: dict, root: pathlib.Path = ROOT) -> bool:
     """Whether every file a run was recorded against still has its recorded hash, and each planted defect
     its `listed_defects` binds still has the content recorded (decision 0058, item 3)."""
-    folder = root / "spec" / run["model"]
+    folder = run_folder(run, root)
     return all(
         (folder / name).exists() and hashlib.sha256((folder / name).read_bytes()).hexdigest() == digest
         for name, digest in run["files"].items()
@@ -10603,6 +10609,130 @@ def gap_a_replay_passes_only_on_what_it_saw() -> None:
             unnoticed_plants(file, plants, classes, put_in_place)
 
 
+def gap_the_lists_of_steps_are_what_a_recorded_run_gives() -> None:
+    """The code that judges a project is held against lists of steps (decision 0108). A list doesn't show that its model says something
+    else by now, that somebody has edited it, or that the run behind it isn't there. So the lists are made again from the recorded run.
+    The controls work on a copy of the smaller module's part."""
+    wrong = replay_lists.problems(ROOT)
+    problems.extend(wrong)
+    steps = "replays/tree-steps"
+    runs = [run for run in replay_lists.read_json(ROOT / "spec/runs/index.json")["runs"] if run.get("folder") == steps and not run.get("superseded_by")]
+    if wrong or len(runs) != 1:
+        return  # what a planted change does to lists that are wrong already shows nothing
+    ident, kept, model = runs[0]["id"], f"spec/runs/{runs[0]['outputs']}", next(iter(runs[0]["other_files"]))
+
+    def put(path, change):
+        def plant(root):
+            (root / path).write_bytes(change((root / path).read_bytes() if (root / path).exists() else b""))
+        return plant
+
+    def another_end(root):  # and its hash is recorded anew
+        put(f"{kept}/gates.exit", lambda _: b"12")(root)
+        run = {**runs[0], "outputs_sha256": {**runs[0]["outputs_sha256"], "gates.exit": hashlib.sha256(b"12").hexdigest()}}
+        put("spec/runs/index.json", lambda _: json.dumps({"runs": [run]}).encode("utf-8"))(root)
+
+    plants = {
+        "a list that somebody edited": (put("replays/tree/gates.steps.json", lambda text: text.replace(b'"passed"', b'"failed"', 1)), "gates.steps.json is not the list that the recorded run gives"),
+        "a list that no run has given": (put("replays/tree/more.steps.json", lambda _: b"{}"), "more.steps.json comes from no recorded run"),
+        "a module that has changed since": (put(f"{steps}/TreeSteps.tla", lambda text: text + b"\n"), f"TreeSteps.tla has changed since {ident}"),
+        "a model that has changed since": (put(model, lambda text: text + b"\n"), f"{model} has changed since {ident}"),
+        "a configuration that the run didn't have": (put(f"{steps}/more.cfg", lambda _: b""), f"{ident} doesn't name exactly the files that there are"),
+        "a run without one of its outputs": (lambda root: (root / kept / "gates.txt").unlink(), f"{ident} doesn't hold exactly the outputs of its cases"),
+        "an output that isn't the recorded one": (put(f"{kept}/gates.txt", lambda text: text + b"\n"), f"gates.txt is not the output that {ident} recorded"),
+        "a case that ended in another way": (another_end, f"{ident}: gates shows"),
+        "no run at all": (put("spec/runs/index.json", lambda _: b'{"runs": []}'), "0 runs of it are recorded"),
+    }
+    with tempfile.TemporaryDirectory() as beside:
+        for number, (what, (plant, says)) in enumerate({"": (lambda _: None, ""), **plants}.items()):
+            root = pathlib.Path(beside) / str(number)
+            for path in (steps, "replays/tree", kept):
+                shutil.copytree(ROOT / path, root / path)
+            (root / model).parent.mkdir(parents=True)
+            shutil.copy(ROOT / model, root / model)
+            put("spec/runs/index.json", lambda _: json.dumps({"runs": runs}).encode("utf-8"))(root)
+            plant(root)
+            found = replay_lists.problems(root)
+            if not what and found:
+                problems.append(f"the check of the lists of steps refuses a copy of what it accepts here: {found[0]}")
+                return
+            if what and not any(says in one for one in found):
+                problems.append(f"the check of the lists of steps accepts {what}")
+
+
+def gap_every_planted_defect_of_a_replayed_model_is_tried_on_the_code() -> None:
+    """The planted defects of a model show that the model's checks can fail. They say nothing about its replay on the code: one that
+    compares too little goes on passing (decision 0108). So each of them needs a row in replays/planted.json, which names the same
+    mistake in the code or says why the code can't make it. A mistake without a row, and a kind of step that no list has, count too."""
+    table = replay_lists.read_json(ROOT / "replays/planted.json")
+    problems.extend(replay_lists.table_problems(table, replay_lists.planted_in_the_models(ROOT), replay_lists.replays_of(ROOT)))
+    shows = {"replay": "r", "after": "Step", "report": ["part"]}
+    good = {"intent": {"one": shows, "two": {"not_planted": "why"}, "three": {**shows, "same_mistake_as": "one"}}, "others": {"four": shows}}
+    models = {"intent": {"one", "two", "three"}}
+    replays = {"r": {"mapping": "m", "mistakes": ["one", "four"]}, "s": {"mapping": "m", "mistakes": [], "not_replayed": {"Step": "why"}}}
+    controls = {
+        "": (good, models, replays),
+        "no row says what five, planted in spec/intent, is in the code": (good, {"intent": {*models["intent"], "five"}}, replays),
+        "the row two is about no planted defect of spec/intent": (good, {"intent": {"one", "three"}}, replays),
+        "the row four names a mistake that isn't planted beside r": (good, models, {**replays, "r": {**replays["r"], "mistakes": ["one"]}}),
+        "the row three names a mistake that isn't planted beside r": ({**good, "intent": {**good["intent"], "three": {**shows, "same_mistake_as": "six"}}}, models, replays),
+        "r is tried with five, and no row says where that has to show": (good, models, {**replays, "r": {**replays["r"], "mistakes": ["one", "four", "five"]}}),
+        "the row four doesn't say after which step it shows, and where": ({**good, "others": {"four": {**shows, "report": []}}}, models, replays),
+        "no list for m has a step Step": (good, models, {**replays, "r": {**replays["r"], "not_replayed": {"Step": "why"}}}),
+    }
+    for says, given in controls.items():
+        if (found := replay_lists.table_problems(*given)) != ([says] if says else []):
+            problems.append(f"the check of the planted mistakes gives {found} and not {says or 'nothing'!r}")
+    for row in ({"not_planted": None}, {"not_planted": ""}, {"not_planted": " \n"}, {"not_planted": ["why"]}, {**shows, "not_planted": "why"}, {"not_planted": "why", "note": "more"}):
+        if len(replay_lists.table_problems({**good, "intent": {**good["intent"], "two": row}}, models, replays)) != 1:
+            problems.append(f"the check of the planted mistakes takes {row} for a reason why the code can't make one")
+
+
+def replay_question_tool() -> types.ModuleType:
+    """tools/replay_questions.py, loaded without leaving anything behind: it uses the replay provider, and each provider here has the module name `provider`."""
+    spec = importlib.util.spec_from_file_location("dodona_replay_questions", ROOT / "tools/replay_questions.py")
+    tool = importlib.util.module_from_spec(spec)
+    with patch.dict(sys.modules), patch.object(sys, "path", list(sys.path)):
+        sys.modules.pop("provider", None)
+        spec.loader.exec_module(tool)
+    return tool
+
+
+# The program that puts the questions of our replays to another kernel, written like PACKAGE_PLANTS.
+ONCE, ENDS_WELL, SAID_DIFFERENTLY = ("test_every_question_goes_out_once_as_it_was_asked_with_the_last_answer_to_it",
+                                     "test_the_command_ends_well_only_if_every_replay_ran_and_every_answer_is_the_same", "test_whatever_a_kernel_says_differently_is_a_difference")
+REPLAY_QUESTION_PLANTS = {
+    "the first answer is written down for the last": ("answers.at(-1)", "answers[0]", ONCE, "Lists differ"),
+    "a question is written down as the code has left it": ("const asked = JSON.stringify(question), answers = judge(question, options);",
+        "const answers = judge(question, options), asked = JSON.stringify(question);", ONCE, "Lists differ"),
+    "a question goes out as often as it was asked": ("if name not in seen:", "if True:", ONCE, "Lists differ"),
+    "a replay that differs is used": ('if final["verdict"] != "passed":', "if False:", "test_a_replay_that_does_not_pass_gives_no_questions", "NotAsked not raised"),
+    "a replay that asks nothing is passed over": ("if asked.stat().st_size == 0:", "if False:", "test_a_replay_whose_questions_nobody_sees_is_refused", "NotAsked not raised"),
+    "any report of the kernel will do": ("reports[-1] if reports", "reports[0] if reports", SAID_DIFFERENTLY, "question "),
+    "a kernel that doesn't answer is passed over": ("if not reports or not kernel_differential.agree(answer, last):", "if reports and not kernel_differential.agree(answer, last):",
+        SAID_DIFFERENTLY, "('no report', 3, []) != ('no report', 3, ['question 3'])"),
+    "the right report by itself will do": ("if not reports or not kernel_differential.agree(answer, last):", "if not kernel_differential.agree(answer, last):",
+        SAID_DIFFERENTLY, "('the right report by itself', 3, []) != "),
+    "nobody counts the reports": (" and len(results) == steps", "", SAID_DIFFERENTLY, "('a report too few', 3, []) != "),
+    "a step without a report is no matter": (" and all(isinstance(report, dict) for report in results)", "", SAID_DIFFERENTLY, "('a step without a report', 3, []) != "),
+    "whatever stands beside the reports is no matter": ('said.keys() == {"results"}', '"results" in said', SAID_DIFFERENTLY, "('the right reports beside a refusal', 3, []) != "),
+    "nobody looks whether a changed answer differs": ("if tried and kernel_differential.agree(changed(answer), last):", "if False:",
+        "test_a_comparison_that_sees_no_difference_is_found_out", '(3, 2, []) != (3, 2, ["question 1: '),
+    "no answer is changed": ("(number - 1) % every == 0", "False", "test_a_comparison_that_sees_no_difference_is_found_out", "(3, 0, []) != (3, 2, [])"),
+    "the command ends well after a difference": ("        return 1\n    print(", "        return 0\n    print(", ENDS_WELL, "(0, '3 differences in 3 questions of 1 replays', '')"),
+    "no replay at all will do": ('if given["rejected"] or not checks or node is None:', 'if given["rejected"] or node is None:', ENDS_WELL, "(0, '0 different questions of 0 replays"),
+    "a replay that the provider refuses is left out": ('if given["rejected"] or not checks or node is None:', "if not checks or node is None:", ENDS_WELL, "(0, '3 different questions"),
+    "the copies with a planted mistake are asked too": ('"defect" not in check["config"] and ', "", ENDS_WELL, "questions of 2 replays"),
+}
+
+
+def gap_another_kernel_gets_every_question_of_the_replays() -> None:
+    """The replay provider loads programs for Node, so the replays of our own models hold only the second kernel against them (decision
+    0108). The first one gets the same questions from `tools/replay_questions.py`. If that lost a question, or looked at a part of an
+    answer, it would report an agreement that nobody has seen."""
+    with patch.dict(sys.modules, {"provider": replay_question_tool().provider}), patch.object(sys, "path", list(sys.path)):
+        unnoticed_plants("tools/replay_questions.py", REPLAY_QUESTION_PLANTS, [ReplayQuestionTests], lambda planted: patch.object(ReplayQuestionTests, "tool", planted))
+
+
 # What part 3 of the provider kit does about the tools of a check: written like PACKAGE_PLANTS.
 WITHOUT_A_TOOL_PLANTS = {
     "a tool is handed over whatever its version": ('and not versions.satisfies(version, tool["constraint"])', "and False",
@@ -16569,7 +16699,9 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_dodonas_own_checks_get_their_tools,
               gap_a_model_check_gets_only_the_variables_its_driver_names,
               gap_an_executor_keeps_the_word_it_gives,
-              gap_the_policys_reader_loses_no_minimum, gap_a_conformance_level_is_never_shown_bare]
+              gap_the_policys_reader_loses_no_minimum, gap_a_conformance_level_is_never_shown_bare,
+              gap_the_lists_of_steps_are_what_a_recorded_run_gives, gap_every_planted_defect_of_a_replayed_model_is_tried_on_the_code,
+              gap_another_kernel_gets_every_question_of_the_replays]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
@@ -16940,6 +17072,109 @@ class PlantRecoveryTests(unittest.TestCase):
         self.assertTrue((path / self.recovery.MARKER).is_file())
         self.assertEqual(self.recovery.recover(self.root, look=lambda *_: "gone")["removed"], [path.name])
         self.assertFalse(path.exists())
+
+
+class ReplayQuestionTests(unittest.TestCase):
+    """The program that puts the questions of our replays to another kernel (decision 0108), on a small project of its own."""
+
+    tool = None  # the program, or a copy with a mistake planted in it
+    CODE = ("exports.runScenario = (question) => {\n  question.steps.push('looked at');\n"
+            "  return [{ first: true }, { intents: { i1: { gates: { hard: question.n }, seen: question.n > 1 } }, project: { status: 'open' } }];\n};\n")
+    MAPPING = ("const { runScenario } = require('../../kernel2/status.js');\n"
+               "module.exports = { start: ({ n }) => ({ n }), actions: { Up: (run) => { run.n += 1; }, Stay: () => {} },\n"
+               "  seen: ({ n }) => ({ n: runScenario({ n, steps: ['one', 'two'] }, { finalOnly: true }).at(-1).intents.i1.gates.hard }) };\n")
+    KERNEL = ("import json, sys\nassert sys.argv[1:] == ['scenario']\nasked = json.load(sys.stdin)\nn = asked['n']\n"
+              "print(json.dumps({'results': [{'first': True} for _ in asked['steps'][1:]] + [{'intents': {'i1': {'gates': {'hard': n}, 'seen': n > 1}}, 'project': {'status': 'open'}}]}))\n")
+    ASKED = [({"n": n, "steps": ["one", "two"]}, {"intents": {"i1": {"gates": {"hard": n}, "seen": n > 1}}, "project": {"status": "open"}}) for n in (0, 1, 2)]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tool = cls.tool or replay_question_tool()
+
+    def setUp(self):
+        self.root = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(contextlib.chdir(self.root))
+        self.enterContext(patch.object(self.tool, "ROOT", self.root))
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+
+    def project(self, changed: dict[str, str] | None = None) -> None:
+        """A counter as the code, and one replay of it with one planted mistake. `changed` replaces files or adds some."""
+        steps = {"made_from": [{"path": "m.tla", "identity": "sha256:" + hashlib.sha256(b"").hexdigest()}], "variables": ["n"], "first": [0], "left_out": 0,
+                 "states": [[0], [1], [2]], "next": [[0, "Stay", 0], [0, "Up", 1], [1, "Up", 2]]}
+        told = {"steps": "replays/x/x.steps.json", "mapping": "replays/x/x.mapping.js", "compared": ["n"], "not_compared": {}, "length": 2}
+        files = {"m.tla": "", "kernel.py": self.KERNEL, "kernel2/status.js": self.CODE, "replays/x/x.mapping.js": self.MAPPING, "replays/x/x.steps.json": json.dumps(steps),
+                 "replays/x/x.replay.json": json.dumps(told),
+                 "replays/x/x.replay.defects.json": json.dumps([{"name": "one_more", "file": "kernel2/status.js", "find": "hard: question.n", "replace": "hard: question.n + 1"}])}
+        for path, text in {**files, **(changed or {})}.items():
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text(text, encoding="utf-8", newline="\n")
+        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True, capture_output=True)
+
+    def replayed(self) -> pathlib.Path:
+        files = self.tool.files_here()
+        check, _ = self.tool.provider.enumerate_obligations({"files": files})["obligations"]
+        return self.tool.replayed(check, files, shutil.which("node"), pathlib.Path(tempfile.mkdtemp(dir=self.root)))
+
+    def ended(self, *words: str) -> tuple[int, str, str]:
+        said, aside = io.StringIO(), io.StringIO()
+        with patch.object(sys, "argv", ["replay_questions.py", *words]), contextlib.redirect_stdout(said), contextlib.redirect_stderr(aside):
+            return self.tool.main(), said.getvalue(), aside.getvalue()
+
+    def test_every_question_goes_out_once_as_it_was_asked_with_the_last_answer_to_it(self):
+        self.project()
+        asked = self.replayed()
+        self.assertEqual(list(self.tool.different([asked, asked], set())), self.ASKED)
+
+    def test_a_replay_that_does_not_pass_gives_no_questions(self):
+        self.project({"kernel2/status.js": self.CODE.replace("hard: question.n", "hard: 7")})
+        with self.assertRaisesRegex(self.tool.NotAsked, "x.replay.json doesn't pass here: .*different"):
+            self.replayed()
+
+    def test_a_replay_whose_questions_nobody_sees_is_refused(self):
+        self.project({"replays/x/x.mapping.js": self.MAPPING.replace("runScenario({ n, steps: ['one', 'two'] }, { finalOnly: true }).at(-1).intents.i1.gates.hard", "n")})
+        with self.assertRaisesRegex(self.tool.NotAsked, "x.replay.json asks nothing"):
+            self.replayed()
+
+    def test_whatever_a_kernel_says_differently_is_a_difference(self):
+        first = {"first": True}
+
+        def judged(change):
+            """What is said of a kernel whose answer to the last question is changed like this."""
+            def ask(scenario):
+                answer = copy.deepcopy(next(answer for question, answer in self.ASKED if question["n"] == scenario["n"]))
+                return change(answer) if scenario["n"] == 2 else {"results": [first, answer]}
+            return self.tool.compare(self.ASKED, ask, 2, every=5)
+        self.assertEqual(judged(lambda answer: {"results": [first, answer]}), (3, 1, []))
+        for what, change in {
+            "another word": lambda answer: {"results": [first, answer | {"project": {"status": "passed"}}]}, "one field more": lambda answer: {"results": [first, answer | {"more": 1}]},
+            "1 for true": lambda answer: {"results": [first, answer | {"intents": {"i1": {"gates": {"hard": 2}, "seen": 1}}}]}, "the right report, and then another one": lambda answer: {"results": [answer, first]},
+            "no report": lambda answer: {"results": []}, "a report too few": lambda answer: {"results": [answer]}, "a report too many": lambda answer: {"results": [first, first, answer]},
+            "a step without a report": lambda answer: {"results": [None, answer]}, "the right report by itself": lambda answer: answer,
+            "the right reports beside a refusal": lambda answer: {"results": [first, answer], "refused": "bad-scenario"},
+            "a refusal": lambda answer: {"refused": "bad-scenario"}, "no answer": lambda answer: {"did-not-answer": "exit"}, "a list": lambda answer: [first, answer],
+        }.items():
+            count, _, wrong = judged(change)
+            self.assertEqual((what, count, [one.split(":")[0] for one in wrong]), (what, 3, ["question 3"]))
+
+    def test_a_comparison_that_sees_no_difference_is_found_out(self):
+        def right(scenario):
+            return {"results": [{"first": True}, *(answer for question, answer in self.ASKED if question["n"] == scenario["n"])]}
+        self.assertEqual(self.tool.compare(self.ASKED, right, 1, every=2), (3, 2, []))
+        with patch.object(self.tool.kernel_differential, "agree", lambda one, two: True):
+            self.assertEqual(self.tool.compare(self.ASKED, right, 1, every=2), (3, 2, [f"question {n}: the comparison doesn't see a changed answer" for n in (1, 3)]))
+
+    def test_the_command_ends_well_only_if_every_replay_ran_and_every_answer_is_the_same(self):
+        kernel = ("--", sys.executable, "kernel.py")
+        self.project()
+        self.assertEqual(self.ended(*kernel), (0, "3 different questions of 1 replays have the same whole answer, and each of 1 changed answers differs\n", ""))
+        self.assertEqual(self.ended("--only", "nothing", *kernel), (2, "", "refused: no replay can run: none has such a name\n"))
+        self.project({"kernel.py": self.KERNEL.replace("'open'", "'passed'")})
+        status, said, aside = self.ended(*kernel)
+        self.assertEqual((status, said.splitlines()[-1], aside), (1, "3 differences in 3 questions of 1 replays", ""))
+        told = json.loads((self.root / "replays/x/x.replay.json").read_text(encoding="utf-8"))
+        self.project({"replays/y/y.replay.json": json.dumps({**told, "compared": ["m"]}), "replays/y/y.replay.defects.json": "[]"})
+        status, said, aside = self.ended(*kernel)
+        self.assertEqual((status, said, aside[:40]), (2, "", "refused: no replay can run: [{'name': 'r"))
 
 
 class SomeCasesTests(unittest.TestCase):
@@ -25752,6 +25987,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(StagedLockTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KitSupervisorTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantRecoveryTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ReplayQuestionTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(SomeCasesTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KitAdequacyTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ModelCoverageExceptionsTests))

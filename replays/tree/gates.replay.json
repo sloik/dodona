@@ -6,12 +6,12 @@
   ],
   "not_compared": {
     "agreed": "a ledger holds the identity of each wording that was agreed to, and not its gates",
-    "chk": "the replays of a goal compare it, and the model still knows the checks of a child that has left the tree",
-    "gate": "it is the wording itself, which the mapping writes into the project",
-    "kcount": "it is a count that the model of a kernel keeps, and `report` has the one that the code makes",
+    "chk": "the model still knows the checks of a child that has left the tree, and `report` has those of the goals that are in it",
+    "gate": "it is the wording itself, and `report` has it as the one that the report is about",
+    "kcount": "it is a count that the model of a kernel keeps, and `report` has the one that the specification asks for",
     "kept": "it is how the model of a kernel keeps the agreements, and the code works them out from the ledger each time",
     "policy": "the mapping hands it to the code, and no step changes it",
-    "present": "it is part of the wording, which the mapping writes into the project"
+    "present": "`report` is about the goals that are in the tree"
   },
   "not_replayed": {
     "ChildComesOrGoes": "child replays it"

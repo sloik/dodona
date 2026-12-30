@@ -14,8 +14,8 @@
   {
     "name": "amendment_outlives_its_wording",
     "file": "kernel2/status.js",
-    "find": "const effects = amendmentEffects(ledger, id, intent, baseline, policy);",
-    "replace": "const effects = amendmentEffects(ledger, id, intent, acts.find((act) => act.kind === CONFIRM)?.target, policy);"
+    "find": "if (later && earlier && criterionChanges(delta, null, null)) effects.resolved += 1;",
+    "replace": "if (later && earlier && criterionChanges(delta, null, null)) {\n        effects.resolved += 1;\n        for (const [name, criterion] of criterionChanges(delta, intent, effects.criteria) ?? []) effects.criteria.set(name, criterion);\n      }"
   },
   {
     "name": "waits_for_nobody",

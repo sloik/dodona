@@ -3,7 +3,7 @@
     "name": "a_parents_own_gates_are_forgotten",
     "file": "kernel2/status.js",
     "find": "parent[flag] ||= child[flag];",
-    "replace": "parent[flag] = child[flag];"
+    "replace": "parent[flag] = child[flag] || (flag !== 'open' && parent[flag]);"
   },
   {
     "name": "a_soft_gate_holds_back",

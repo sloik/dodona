@@ -2,8 +2,8 @@
   {
     "name": "edit_keeps_confirmation",
     "file": "kernel2/status.js",
-    "find": "put(criteria, name, criterionView(criterion));",
-    "replace": "put(criteria, name, { ...criterionView(criterion), gate: 'any' });"
+    "find": "act.target === baseline && (act.actor || {}).id === intent.owner);",
+    "replace": "(act.actor || {}).id === intent.owner);"
   },
   {
     "name": "last_agreement_only",
@@ -26,25 +26,49 @@
   {
     "name": "delivered_ignores_unknown",
     "file": "kernel2/status.js",
-    "find": "states.every((state) => state === 'passed');",
-    "replace": "states.every((state) => state === 'passed' || (state === 'unknown' && !liveSchedule));"
+    "find": "const open = !confirmed || all.some((c) => c.gate === 'hard' && !c.met);",
+    "replace": "const open = !confirmed || all.some((c) => c.gate === 'hard' && !c.met && c.states.includes('failed'));"
   },
   {
     "name": "deferred_as_passed",
     "file": "kernel2/status.js",
     "find": "deferred_open: all.filter((c) => c.gate === 'deferred' && !c.passing).length,",
-    "replace": "deferred_open: 0,"
+    "replace": "deferred_open: all.filter((c) => c.gate === 'deferred' && !c.passing && selected === null).length,"
   },
   {
     "name": "delivered_hard_pass_never_seen",
     "file": "kernel2/status.js",
-    "find": "const passing = states.length > 0 && states",
-    "replace": "const passing = criterion.gate !== 'hard' && states"
+    "find": "const open = !confirmed || all.some((c) => c.gate === 'hard' && !c.met);",
+    "replace": "const open = !confirmed || all.some((c) => c.gate === 'hard');"
   },
   {
     "name": "fulfilled_deferred_pass_never_seen",
     "file": "kernel2/status.js",
     "find": "if (observation !== null) {",
     "replace": "if (false) {"
+  },
+  {
+    "name": "fulfilled_before_anybody_has_looked",
+    "file": "kernel2/status.js",
+    "find": "return intent.gates.deferred_open > 0 ? 'delivered' : 'fulfilled';",
+    "replace": "return 'fulfilled';"
+  },
+  {
+    "name": "no_gate_is_open_before_a_delivery",
+    "file": "kernel2/status.js",
+    "find": "deferred_open: all.filter((c) => c.gate === 'deferred' && !c.passing).length,",
+    "replace": "deferred_open: selected === null ? 0 : all.filter((c) => c.gate === 'deferred' && !c.passing).length,"
+  },
+  {
+    "name": "the_owner_is_left_out_of_the_wording",
+    "file": "kernel2/status.js",
+    "find": "identityOf({ owner: intent.owner, words:",
+    "replace": "identityOf({ words:"
+  },
+  {
+    "name": "a_draft_names_no_wording",
+    "file": "kernel2/status.js",
+    "find": "status: judged.status, baseline: judged.baseline,",
+    "replace": "status: judged.status, baseline: judged.confirmed ? judged.baseline : '',"
   }
 ]
