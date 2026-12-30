@@ -16,6 +16,8 @@ Each replay goes many ways through a model. It does every step of a way to a sma
 | `goal/*.replay.defects.json`, `tree/*.replay.defects.json` | The mistakes that are planted in the code, one at a time |
 | [planted.json](planted.json) | After which step each of these mistakes shows first, and which parts of the report are wrong there |
 
+In what a goal's report has to say, `deferred_open` counts every deferred gate. That is right because a replay reads the report before anything is delivered. The mapping asks separately what it would be after a delivery.
+
 A list is small on purpose. Each one is about one question, so a mistake shows near the start of a way and in the place that says the most.
 
 ## When a replay fails
@@ -64,7 +66,7 @@ A new replay counts once the criterion names it, with a `*` behind its path for 
 
 ## The first kernel
 
-The provider loads programs for Node only, and the first kernel is written in Rust. But a mapping only asks questions: after each step what the report is, and once the owner has agreed to the goal, also what it would be after a delivery. Both kernels take these questions in the same form. So this command writes all of them down, puts each different one to another kernel, and compares the whole answers:
+The provider loads programs for Node only, and the first kernel is written in Rust. But a mapping only asks questions: after each step what the report is, and once the owner has agreed to the goal, also what it would be after a delivery. Both kernels take these questions in the same form. So this command writes all of them down, puts each different one to another kernel, and compares the whole report:
 
 ```text
 python3 tools/replay_questions.py -- KERNEL
