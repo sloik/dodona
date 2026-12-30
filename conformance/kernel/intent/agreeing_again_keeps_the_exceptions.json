@@ -1,0 +1,71 @@
+{
+  "kind": "intent",
+  "name": "agreeing_again_keeps_the_exceptions",
+  "claim": "C25",
+  "covers": [
+    "intent/mutant_agreeing_again_ends_amendments"
+  ],
+  "why": "A second agreement to the same wording says nothing new, so it takes no exception back.",
+  "policy": {
+    "exception_separation": "apart",
+    "min_hard_gates": 1
+  },
+  "criteria": {
+    "c1": {
+      "gate": "hard"
+    },
+    "c2": {
+      "gate": "hard"
+    },
+    "c3": {
+      "gate": "soft"
+    }
+  },
+  "steps": [
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "open"
+      }
+    },
+    {
+      "do": {
+        "check": {
+          "criterion": "c2",
+          "status": "passed"
+        }
+      },
+      "expect": {
+        "status": "open"
+      }
+    },
+    {
+      "do": {
+        "amend": {
+          "criterion": "c1",
+          "to": "soft",
+          "by": "owner",
+          "claims": "apart",
+          "source": "attested"
+        }
+      },
+      "expect": {
+        "status": "fulfilled",
+        "amendment": {
+          "takes_effect": true,
+          "level": "apart"
+        }
+      }
+    },
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "fulfilled"
+      }
+    }
+  ]
+}

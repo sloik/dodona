@@ -1472,6 +1472,39 @@ def status() -> None:
                 "intents": {"i1": {"status": "fulfilled", "gates": {"hard": 1, "soft": 1}, "exceptions": {"counted": 0}}}})],
              intents={"i1": two_hard}, pol=authored_policy)
 
+    original_edit = {"set_gate": {"intent": "i1", "criterion": "c1", "to": "hard"}}
+
+    def with_exception(status, pending, goal_is, hard, counted):
+        """The project, what still waits for its owner, the goal, how many of its two gates are hard, and whether the exception counts."""
+        return {"project": {"status": status, "amendments_pending": pending},
+                "intents": {"i1": {"status": goal_is, "gates": {"hard": hard, "soft": 2 - hard}, "exceptions": {"counted": counted, "below_floor": 1 - counted}}}}
+    scenario("an_exception_comes_back_with_its_wording", "C25",
+             "Decision 0107: an exception belongs to the wording that it was granted under. The check of c2 never runs here. Under the first wording an exception "
+             "makes c2 soft, so the intent is fulfilled. An edit makes c1 soft: that is another wording, and nobody has agreed to it. Once its owner has, the "
+             "exception changes nothing there, so c2 is hard and the intent is open. Then c1 is hard again. The intent says what its owner agreed to first, so "
+             "that agreement counts again, and the exception with it.",
+             [(authored_confirmation(two_hard), {}),
+              (evidence("ob-a", A), {"project": {"status": "unknown"}, "intents": {"i1": {"status": "open", "gates": {"hard": 2, "soft": 0}}}}),
+              (authored_grant(delta, vouched=True), with_exception("passed", 0, "fulfilled", 1, 1)),
+              (direct_edit, with_exception("unknown", 1, "draft", 1, 0)),
+              (authored_confirmation(new_baseline), with_exception("unknown", 0, "open", 1, 0)),
+              (original_edit, with_exception("passed", 0, "fulfilled", 1, 1))],
+             intents={"i1": two_hard}, pol=authored_policy)
+    scenario("an_exception_for_an_earlier_wording_waits_for_one_more_agreement", "C25",
+             "Decision 0107: an act names the wording that it is for, so a ledger can take an exception for a wording that the intent no longer has. The owner has "
+             "agreed to the first wording and then to the present one, and both checks have passed. The exception comes after that and is for the first wording. "
+             "It changes no gate of the present one, and it stays pending until its owner agrees to the present wording once more. A project whose report counts a "
+             "pending exception is in doubt. When the first wording comes back, the exception counts.",
+             [(authored_confirmation(two_hard), {}),
+              (evidence("ob-a", A), {}),
+              (evidence("ob-b", B), {"project": {"status": "passed"}, "intents": {"i1": {"status": "fulfilled", "gates": {"hard": 2, "soft": 0}}}}),
+              (direct_edit, {"project": {"status": "unknown"}, "intents": {"i1": {"status": "draft"}}}),
+              (authored_confirmation(new_baseline), {"project": {"status": "passed"}, "intents": {"i1": {"status": "fulfilled", "gates": {"hard": 1, "soft": 1}}}}),
+              (authored_grant(delta, vouched=True), with_exception("passed", 1, "fulfilled", 1, 0)),
+              ({"append": {"kind": "act", "body": confirm("i1", new_baseline, ticket="t-2")}}, with_exception("passed", 0, "fulfilled", 1, 0)),
+              (original_edit, with_exception("passed", 0, "fulfilled", 1, 1))],
+             intents={"i1": two_hard}, pol=authored_policy)
+
     unbound = authored_grant(delta)
     unbound["append"]["body"]["target"] = ident("unconfirmed amendment baseline")
     unbound["append"]["body"] = attest(unbound["append"]["body"])

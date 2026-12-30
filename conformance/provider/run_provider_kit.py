@@ -19,10 +19,10 @@ kernel's `session` command offers one version and sends one fixed request, so it
   tools. Without them the result says `session and wire judged; answers not judged`.
 
 Only a provider that passes all three parts passes the kit, and the result then says `"passes_the_kit": true`. An
-indexer, a builder or another provider that offers no `obligation.check` never does: part 3 judges verifiers only. The
-result also names the kit's commit, the protocol version, the platform, the provider with the digest of each file its
-command names, and for part 3 the kernels, the executor and who supplied it, the fixture and the tools. It says how
-the kit tried unlisted fixture files (decision 0095). The fixture is its author's claim: whoever records a
+indexer, a builder or another provider that offers neither `obligation.check` nor `conformance.check` never does: part 3
+judges verifiers only. The result also names the kit's commit, the protocol version, the platform, the provider with the
+digest of each file its command names, and for part 3 the kernels, the executor and who supplied it, the fixture and the
+tools. It says how the kit tried unlisted fixture files (decision 0095). The fixture is its author's claim: whoever records a
 result says who wrote it.
 
 Every message the kit sends is first validated against protocol/messages.schema.json. One that does not fit is a
@@ -32,9 +32,10 @@ The provider is started in a private temporary folder that holds the files the r
 command that names a file is made absolute first; nothing else about the command is changed. However a session ends,
 every process in the provider's process group (on Unix) or job (on Windows) is ended before the next begins.
 
-Each rule ends `held`, `BROKEN` or `NOT RUN`, and only `held` is a pass. The exit status is 0 if every rule of the parts
-asked for held, 1 if the provider broke a rule, and 2 if it broke none but a rule was not run, the two kernels disagreed,
-or the kit itself is at fault.
+Each rule ends `held`, `BROKEN` or `NOT RUN`, and only `held` is a pass. A rule about something the provider doesn't offer is
+`n/a`: it is not asked, and the result says why under `not_asked` (decision 0105). The exit status is 0 if every rule that was
+asked held, 1 if the provider broke a rule, and 2 if it broke none but a rule was not run, the two kernels disagreed, or the kit
+itself is at fault.
 
 `--shipped` judges every provider program in providers/, each as above, and its exit status is the worst: 1 if any broke
 a rule, else 2 if any was not judged whole, none was found, or a file there might be a provider that nobody judged.
@@ -124,13 +125,14 @@ class Report:
         self.broken: dict[tuple[str, str], str] = {}
         self.held: set[str] = set()
         self.missed: dict[str, str] = {}
+        self.not_asked: dict[str, str] = {}  # rules about something this provider doesn't offer, each with that
         self.defects: list[str] = []
         self.disagreements: list[str] = []  # where the kernels answered differently: never told as the provider's
         self.named: dict = {"name": None, "version": None}  # as its manifest gives them, once one was read
         self.evidence: dict = {}  # what part 3 was run with
 
     def rules(self) -> list[str]:
-        return [rule for rule, (part, _) in RULES.items() if part in self.asked]
+        return [rule for rule, (part, _) in RULES.items() if part in self.asked and rule not in self.not_asked]
 
     def state(self, rule: str) -> str:
         if any(broken == rule for broken, _ in self.broken):
@@ -141,7 +143,7 @@ class Report:
         """Each part's verdict. One that was not asked for was not run, and a part that was not run is not a pass."""
         found = {}
         for part in PARTS:
-            states = {self.state(rule) for rule, (of, _) in RULES.items() if of == part}
+            states = {self.state(rule) for rule, (of, _) in RULES.items() if of == part and rule not in self.not_asked}
             found[part] = ("not-run" if part not in self.asked else "failed" if "BROKEN" in states
                            else "not-run" if "NOT RUN" in states or self.defects or self.disagreements and part == FIXTURE else "passed")
         return found
@@ -699,7 +701,7 @@ def result(provider: dict, report: Report) -> dict:
             "provider": {**report.named, **provider}, "protocol": PROTOCOL, "platform": this_platform(), "kit": kit_revision(),
             "undeclared_inputs": "not looked for", **report.evidence, "not_named": unnamed, "kernels_disagree": report.disagreements,
             "rules": len(rules), "held": states.count("held"), "broken": [list(pair) for pair in report.broken],
-            "not_run": [rule for rule in rules if report.state(rule) == "NOT RUN"], "kit_defects": len(report.defects)}
+            "not_run": [rule for rule in rules if report.state(rule) == "NOT RUN"], "not_asked": report.not_asked, "kit_defects": len(report.defects)}
 
 
 def from_anywhere(command: list[str]) -> list[str]:
@@ -927,6 +929,9 @@ def tell(provider: dict, report: Report) -> None:
                 print(f"           {reason}: {detail}")
         if state == "NOT RUN":
             print(f"           {report.missed.get(rule, 'nothing exercised it')}")
+    for rule, why in report.not_asked.items():
+        print(f"{'n/a':8} {rule}: {RULES[rule][1]}")
+        print(f"           {why}")
     for defect in report.defects:
         print(f"KIT DEFECT {defect}")
     for told in report.disagreements:

@@ -5,7 +5,9 @@
     "files": {
       "apart/wide.txt": "also short\n",
       "apart/same.txt": "short now\n",
-      "apart/longer.txt": "another line that is far too long\n"
+      "apart/longer.txt": "another line that is far too long\n",
+      "apart/limit.txt": "3\n",
+      "apart/limit-again.txt": "4\n"
     },
     "change": {
       "input": "wide.txt",
@@ -22,7 +24,10 @@
       "exit": 0,
       "whole": true,
       "says": {
-        "undeclared_inputs": "Tried each unlisted fixture file alone, absent and with different bytes. This tests no other files, environment variables, network access or reads by the tool."
+        "undeclared_inputs": "Tried each unlisted fixture file alone, absent and with different bytes. This tests no other files, environment variables, network access or reads by the tool.",
+        "not_asked": {
+          "each-list": "the provider offers no conformance.check"
+        }
       }
     },
     {
@@ -1306,35 +1311,22 @@
     },
     {
       "mode": "compares-code-with-a-specification",
-      "why": "The control for a provider that offers both kinds of check. Its conformance checks are judged by the same rules (decision 0100).",
+      "why": "The control for a provider that offers both kinds of check. Its conformance checks are judged by the same rules (decision 0100), and it looks at each of their three lists (decision 0105).",
       "breaks": [],
       "exit": 0,
       "whole": true,
       "edit": {
-        "set": {
-          "files": [
-            "cell.txt",
-            "limit.txt",
-            "narrow.txt",
-            "wide.txt"
-          ],
-          "obligations/3": {
-            "name": "narrow-conforms",
-            "verdict": "passed"
-          },
-          "obligations/4": {
-            "name": "narrow-conforms::defect:long-line",
-            "verdict": "passed",
-            "defect_of": "narrow-conforms"
-          },
-          "obligations/5": {
-            "name": "wide-conforms",
-            "verdict": "failed"
-          }
-        },
-        "files": {
-          "project/cell.txt": "1\n",
-          "project/limit.txt": "10\n"
+        "comparing": true
+      },
+      "says": {
+        "not_asked": {},
+        "asked_without": {
+          "ruler": [
+            "narrow",
+            "narrow-conforms",
+            "wide",
+            "wide-conforms"
+          ]
         }
       }
     },
@@ -1345,36 +1337,514 @@
         [
           "verdicts",
           "another-verdict"
+        ],
+        [
+          "each-list",
+          "specified_by"
+        ],
+        [
+          "each-list",
+          "mapping"
+        ],
+        [
+          "each-list",
+          "targets"
         ]
       ],
       "exit": 1,
       "edit": {
+        "comparing": true
+      }
+    },
+    {
+      "mode": "only-compares-code-with-a-specification",
+      "why": "The control for a provider that offers no other kind of check. Its answers are judged too (decision 0105).",
+      "breaks": [],
+      "exit": 0,
+      "whole": true,
+      "edit": {
+        "comparing": true,
         "set": {
-          "files": [
-            "cell.txt",
-            "limit.txt",
-            "narrow.txt",
-            "wide.txt"
+          "obligations": [
+            {
+              "name": "narrow-conforms",
+              "verdict": "passed"
+            },
+            {
+              "name": "narrow-conforms::defect:long-line",
+              "verdict": "passed",
+              "defect_of": "narrow-conforms"
+            },
+            {
+              "name": "wide-conforms",
+              "verdict": "failed"
+            }
           ],
-          "obligations/3": {
-            "name": "narrow-conforms",
-            "verdict": "passed"
-          },
-          "obligations/4": {
-            "name": "narrow-conforms::defect:long-line",
-            "verdict": "passed",
-            "defect_of": "narrow-conforms"
-          },
-          "obligations/5": {
-            "name": "wide-conforms",
-            "verdict": "failed"
-          }
-        },
-        "files": {
-          "project/cell.txt": "1\n",
-          "project/limit.txt": "10\n"
+          "change/obligation": "wide-conforms",
+          "unanswered/obligation": "narrow-conforms"
         }
       }
+    },
+    {
+      "mode": "compares-code-with-a-limit-of-its-own",
+      "why": "It never reads its specification. On the fixture its own limit is the same, so every verdict there is right.",
+      "breaks": [
+        [
+          "each-list",
+          "specified_by"
+        ]
+      ],
+      "exit": 1,
+      "edit": {
+        "comparing": true
+      }
+    },
+    {
+      "mode": "gives-up-at-another-limit",
+      "why": "It reads its specification and then compares with none but the one it knows. `error` is not the verdict its fixture expects.",
+      "breaks": [
+        [
+          "each-list",
+          "specified_by"
+        ]
+      ],
+      "exit": 1,
+      "edit": {
+        "comparing": true
+      },
+      "names": "it gives 'error'"
+    },
+    {
+      "mode": "takes-every-character-for-one-cell",
+      "why": "It never reads its mapping. On the fixture one character is one cell.",
+      "breaks": [
+        [
+          "each-list",
+          "mapping"
+        ]
+      ],
+      "exit": 1,
+      "edit": {
+        "comparing": true
+      }
+    },
+    {
+      "mode": "knows-how-long-its-code-is",
+      "why": "It runs its tool on the code and leaves the answer aside, so a change to the code changes nothing.",
+      "breaks": [
+        [
+          "each-list",
+          "targets"
+        ]
+      ],
+      "exit": 1,
+      "edit": {
+        "comparing": true
+      }
+    },
+    {
+      "mode": "knows-its-conforming-file-by-name",
+      "why": "None of the three lists matters to it. Each of the changes is made, whatever the one before it gave.",
+      "breaks": [
+        [
+          "each-list",
+          "specified_by"
+        ],
+        [
+          "each-list",
+          "mapping"
+        ],
+        [
+          "each-list",
+          "targets"
+        ]
+      ],
+      "exit": 1,
+      "edit": {
+        "comparing": true
+      }
+    },
+    {
+      "mode": "becomes-an-ordinary-check-at-another-limit",
+      "why": "Another limit makes it list an ordinary check under the same name, and that one fails. Nobody has compared the code with the new limit.",
+      "breaks": [
+        [
+          "each-list",
+          "another-check"
+        ]
+      ],
+      "exit": 1,
+      "edit": {
+        "comparing": true
+      },
+      "names": "its `kind` was 'conformance' and is 'check'"
+    },
+    {
+      "mode": "becomes-a-planted-defect-at-another-limit",
+      "why": "Another limit makes it list a planted defect under the same name. `failed` then says that the defect went unnoticed.",
+      "breaks": [
+        [
+          "each-list",
+          "another-check"
+        ]
+      ],
+      "exit": 1,
+      "edit": {
+        "comparing": true
+      },
+      "names": "its `defect_of` was None and is 'wide-conforms'"
+    },
+    {
+      "mode": "takes-another-limit-for-code",
+      "why": "Another limit makes it list the specification as code. Its `failed` is no longer about that specification.",
+      "breaks": [
+        [
+          "each-list",
+          "another-check"
+        ]
+      ],
+      "exit": 1,
+      "edit": {
+        "comparing": true
+      },
+      "names": "its `specified_by` was ['limit.txt'] and is ['wide.txt']"
+    },
+    {
+      "mode": "leaves-its-mapping-out-of-a-run",
+      "why": "A run of such a check holds the files of all three lists, or a kernel refuses it (decision 0100).",
+      "breaks": [
+        [
+          "verdicts",
+          "refused"
+        ],
+        [
+          "each-list",
+          "refused"
+        ]
+      ],
+      "not_run": [
+        "unlisted"
+      ],
+      "exit": 1,
+      "edit": {
+        "comparing": true
+      },
+      "names": "missing-input"
+    },
+    {
+      "mode": "answers-as-for-another-check",
+      "why": "It answers a conformance check under obligation.check, which ends the session.",
+      "breaks": [
+        [
+          "verdicts",
+          "refused"
+        ],
+        [
+          "each-list",
+          "refused"
+        ]
+      ],
+      "not_run": [
+        "unlisted"
+      ],
+      "exit": 1,
+      "edit": {
+        "comparing": true
+      },
+      "names": "wrong-capability"
+    },
+    {
+      "mode": "names-no-strength-for-its-comparison",
+      "why": "Its manifest gives no strength for conformance checks, so no kernel takes a verdict on one.",
+      "breaks": [
+        [
+          "verdicts",
+          "refused"
+        ],
+        [
+          "each-list",
+          "refused"
+        ]
+      ],
+      "not_run": [
+        "unlisted"
+      ],
+      "exit": 1,
+      "edit": {
+        "comparing": true
+      },
+      "names": "strength-above-ceiling"
+    },
+    {
+      "mode": "asks-for-a-missing-tool-to-compare",
+      "why": "Only its conformance checks ask for a tool that is not there. Its ordinary checks do as they should, so one check of each kind has to be asked.",
+      "breaks": [
+        [
+          "without-a-tool",
+          "refused"
+        ]
+      ],
+      "exit": 1,
+      "edit": {
+        "comparing": true
+      }
+    },
+    {
+      "mode": "compares-code-and-offers-no-such-check",
+      "why": "It enumerates conformance checks, and its manifest does not offer them. No project could run one.",
+      "breaks": [
+        [
+          "enumerated",
+          "kind-not-offered"
+        ]
+      ],
+      "not_run": [
+        "verdicts",
+        "reach",
+        "without-a-tool",
+        "unanswered",
+        "follows-change",
+        "unlisted"
+      ],
+      "exit": 1,
+      "edit": {
+        "comparing": true,
+        "drop": [
+          "conformance"
+        ]
+      }
+    },
+    {
+      "mode": "builds-too",
+      "why": "No kernel asks for a build yet, so nothing could be compared with what its fixture expects of one.",
+      "breaks": [],
+      "not_run": [
+        "enumerated",
+        "verdicts",
+        "reach",
+        "without-a-tool",
+        "unanswered",
+        "follows-change",
+        "unlisted"
+      ],
+      "exit": 2,
+      "because": "of the kind 'build', and no kernel asks for one of that kind yet",
+      "edit": {
+        "set": {
+          "obligations/3": {
+            "name": "narrow-built",
+            "verdict": "failed"
+          }
+        }
+      }
+    },
+    {
+      "mode": "compares-its-good-file-alone",
+      "why": "Its fixture shows no conformance check that fails. Neither a failing check of the other kind nor a planted defect that it misses stands in for one.",
+      "breaks": [
+        [
+          "fixture",
+          "not-shown"
+        ]
+      ],
+      "not_run": [
+        "verdicts",
+        "reach",
+        "without-a-tool",
+        "unanswered",
+        "follows-change",
+        "each-list",
+        "unlisted"
+      ],
+      "exit": 1,
+      "names": "offers conformance.check, and its fixture expects 'failed' of no such check",
+      "edit": {
+        "comparing": true,
+        "set": {
+          "obligations": [
+            {
+              "name": "narrow",
+              "verdict": "passed"
+            },
+            {
+              "name": "narrow::defect:long-line",
+              "verdict": "passed",
+              "defect_of": "narrow"
+            },
+            {
+              "name": "wide",
+              "verdict": "failed"
+            },
+            {
+              "name": "narrow-conforms",
+              "verdict": "passed"
+            },
+            {
+              "name": "narrow-conforms::defect:long-line",
+              "verdict": "passed",
+              "defect_of": "narrow-conforms"
+            },
+            {
+              "name": "narrow-conforms::defect:missed",
+              "verdict": "failed",
+              "defect_of": "narrow-conforms"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "mode": "offers-a-check-it-never-lists",
+      "why": "It offers obligation.check too, and nothing in its fixture shows one.",
+      "breaks": [
+        [
+          "fixture",
+          "not-shown"
+        ]
+      ],
+      "not_run": [
+        "verdicts",
+        "reach",
+        "without-a-tool",
+        "unanswered",
+        "follows-change",
+        "each-list",
+        "unlisted"
+      ],
+      "exit": 1,
+      "names": "offers obligation.check, and its fixture expects 'passed' of no such check",
+      "edit": {
+        "comparing": true,
+        "set": {
+          "obligations": [
+            {
+              "name": "narrow-conforms",
+              "verdict": "passed"
+            },
+            {
+              "name": "narrow-conforms::defect:long-line",
+              "verdict": "passed",
+              "defect_of": "narrow-conforms"
+            },
+            {
+              "name": "wide-conforms",
+              "verdict": "failed"
+            }
+          ],
+          "change/obligation": "wide-conforms",
+          "unanswered/obligation": "narrow-conforms"
+        }
+      }
+    },
+    {
+      "mode": "compares-code-with-a-specification",
+      "name": "a fixture that says nothing of the lists of a conformance check",
+      "why": "Nobody could tell whether its provider looks at them.",
+      "breaks": [
+        [
+          "fixture",
+          "conformance"
+        ]
+      ],
+      "not_run": [
+        "enumerated",
+        "verdicts",
+        "reach",
+        "without-a-tool",
+        "unanswered",
+        "follows-change",
+        "each-list",
+        "unlisted"
+      ],
+      "exit": 1,
+      "edit": {
+        "comparing": true,
+        "drop": [
+          "conformance"
+        ]
+      }
+    },
+    {
+      "mode": "right",
+      "name": "a fixture with changes to the lists of a check its provider does not offer",
+      "why": "The changes would never be made, and a reader of the fixture would think they were.",
+      "breaks": [
+        [
+          "fixture",
+          "conformance"
+        ]
+      ],
+      "not_run": [
+        "enumerated",
+        "verdicts",
+        "reach",
+        "without-a-tool",
+        "unanswered",
+        "follows-change",
+        "unlisted"
+      ],
+      "exit": 1,
+      "edit": {
+        "comparing": true
+      }
+    },
+    {
+      "mode": "compares-code-with-a-specification",
+      "name": "a fixture that takes a file of the code for one of the mapping",
+      "why": "The provider enumerates another list than its author thinks it does.",
+      "breaks": [
+        [
+          "enumerated",
+          "other-list"
+        ]
+      ],
+      "not_run": [
+        "verdicts",
+        "reach",
+        "without-a-tool",
+        "unanswered",
+        "follows-change",
+        "each-list",
+        "unlisted"
+      ],
+      "exit": 1,
+      "edit": {
+        "comparing": true,
+        "set": {
+          "conformance/mapping": {
+            "input": "narrow.txt",
+            "becomes": "changed/wide.txt"
+          }
+        }
+      }
+    },
+    {
+      "mode": "compares-code-with-a-specification",
+      "name": "a fixture with changes to the lists of an ordinary check",
+      "why": "An ordinary check has no mapping.",
+      "breaks": [
+        [
+          "enumerated",
+          "other-list"
+        ]
+      ],
+      "not_run": [
+        "verdicts",
+        "reach",
+        "without-a-tool",
+        "unanswered",
+        "follows-change",
+        "each-list",
+        "unlisted"
+      ],
+      "exit": 1,
+      "edit": {
+        "comparing": true,
+        "set": {
+          "conformance/obligation": "narrow"
+        }
+      },
+      "names": "`specified_by`"
     },
     {
       "mode": "right",
@@ -1426,6 +1896,46 @@
       ],
       "exit": 2,
       "because": "already declares"
+    },
+    {
+      "mode": "compares-code-with-a-specification",
+      "name": "a change to a specification that its fixture does not declare",
+      "why": "Whoever makes such a change can pick a file of any of the three lists (decision 0105).",
+      "undeclared": {
+        "input": "limit.txt",
+        "obligation": "narrow-conforms",
+        "verdict": "failed",
+        "becomes": "limit.txt"
+      },
+      "breaks": [],
+      "exit": 0,
+      "whole": true,
+      "edit": {
+        "comparing": true
+      },
+      "says": {
+        "undeclared_change": "held"
+      }
+    },
+    {
+      "mode": "compares-code-with-a-specification",
+      "name": "an undeclared change to a specification that its fixture does declare",
+      "why": "Those bytes stand in the field `conformance`. A provider could know them too.",
+      "undeclared": {
+        "input": "limit.txt",
+        "obligation": "narrow-conforms",
+        "verdict": "failed",
+        "becomes": "limit-again.txt"
+      },
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "already declares",
+      "edit": {
+        "comparing": true
+      }
     },
     {
       "mode": "right",

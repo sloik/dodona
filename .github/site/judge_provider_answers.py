@@ -1,13 +1,15 @@
-"""Judge the Node provider on all three parts of the provider kit, with this site's kernels, executor and Node (decision 0072).
+"""Judge both providers that use Node on all three parts of the provider kit, with this site's kernels, executor and Node (decision 0072).
 
     python3 .github/site/judge_provider_answers.py --kernel FILE
 
-The shipped provider must pass the kit with its fixture, conformance/provider/node-test-fixture.json. Then copies of it with
-one line changed are judged the same way, and each must be refused for the rules named here. Without them a site that
-could not tell a wrong provider from a right one would look the same. The result of the shipped provider is printed whole.
-All of it is done twice: with this site's own executor, and with the kit's executor for any pinned tool, which must agree.
-With the second one the provider is also judged on a project whose code loads an installed package (decision 0088). This
-site's own executor takes no argument that names a file of a tool, and no project here needs that.
+Each shipped provider must pass the kit with its fixture in conformance/provider. Then copies of it with one line changed are
+judged the same way, and each must be refused for the rules named here. Without them a site that could not tell a wrong provider
+from a right one would look the same. The result of a shipped provider is printed whole.
+
+The provider of tests, node-test, is judged with this site's own executor and with the kit's executor for any pinned tool, which
+must agree. With the second one it is also judged on a project whose code loads an installed package (decision 0088). This site's
+own executor takes no argument that names a file of a tool, and no project here needs that. The provider that replays a model's steps
+on the code, replay, is judged with both executors too (decisions 0100 and 0105), and its wrong copies with the second one.
 A judgement is a chain of programs that wait for each other, so several run at a time.
 """
 from __future__ import annotations
@@ -28,7 +30,6 @@ KIT = ROOT / "conformance" / "provider"
 sys.path.insert(0, str(KIT))
 import provider_fixture  # noqa: E402
 
-PROVIDER = ROOT / "providers" / "node-test" / "provider.py"
 AT_ONCE = max(1, min(3, (os.cpu_count() or 1) - 1))  # one processor stays free, since some rules have a time limit
 UNRUN = """or its result carries a mark such as # SKIP or # TODO.
         return "error", "not-this-test"\n"""
@@ -50,6 +51,22 @@ INSTALLED = {"same/package.json": '{"name": "same", "version": "1.0.0"}\n', "sam
 NO_LINK = (
     ("a test gets no link to the packages", "link('.');\nconst done", "const done", [["follows-change", "another-verdict"], ["verdicts", "another-verdict"]]),
     ("a planted copy gets no link to them", "  link(path.join(dir, 'work'));\n", "", [["verdicts", "another-verdict"]]),
+)
+# Wrong copies of the provider that replays a model's steps. The first two are like those that its trial asked for.
+WRONG_REPLAYS = (
+    ("it overlooks one variable", "told.compared.map((name) => [name", "told.compared.slice(1).map((name) => [name",
+     [["each-list", "mapping"]]),  # what a planted defect does to this variable shows in the other one too
+    ("it compares the code with itself", "canon(model.states[state][at])", "canon(seen.record[name])",
+     [["each-list", "mapping"], ["each-list", "specified_by"], ["each-list", "targets"], ["follows-change", "not-restored"], ["verdicts", "another-verdict"]]),
+    ("a planted defect that survives is called noticed", '{"same": "failed" if planted else "passed"', '{"same": "passed"', [["verdicts", "another-verdict"]]),
+    ("a result does not say how far it looked", ', "reach": {"finished": True, "stated": stated}', "", [["reach", "not-stated"]]),
+    ("it doesn't look whether it was given Node", 'if "node" not in [tool["name"] for tool in body["tools"]]:', "if False:", [["without-a-tool", "refused"]]),
+    ("a replay that stops early is a difference", "return {outcome: 'replay-cut-short', ways: shown.length};", "return Object.assign({outcome: 'different', after: 0, way: [], variables: []}, counts);",
+     [["unanswered", "another-verdict"]]),
+)
+ROUNDS = (  # with which site, which provider and fixture, what changes in the fixture, and the wrong copies judged there
+    ("site", "node-test", {}, WRONG), ("pinned", "node-test", {}, WRONG), ("packaged", "node-test", PACKAGED, NO_LINK),
+    ("site", "replay", {}, ()), ("pinned", "replay", {}, WRONG_REPLAYS),
 )
 
 
@@ -98,37 +115,37 @@ def main() -> int:
                 "executor": {"command": [sys.executable, *executor], "supplied_by": "this repository's own site"},
                 "tools": used}), encoding="utf-8")
 
-        shipped, fixtures = json.loads((KIT / "node-test-fixture.json").read_text(encoding="utf-8")), {}
-        for name, case in (("plain", {}), ("packaged", PACKAGED)):
-            (tmp / "fixture" / name).mkdir(parents=True)
-            fixtures[name] = provider_fixture.lay_out(shipped, case, tmp / "fixture" / name)
-        source, work = PROVIDER.read_text(encoding="utf-8"), []  # the site, the provider and its fixture, what a copy does and the rules it breaks
-        for name in sites:
-            fixture, copies = (fixtures["packaged"], NO_LINK) if name == "packaged" else (fixtures["plain"], WRONG)
-            work.append((name, PROVIDER, fixture, None, []))
-            for number, (does, text, becomes, rules) in enumerate(copies):
+        work = []  # the site and the provider's name, its program and its fixture, what a copy does and the rules it breaks
+        for number, (name, provider, case, copies) in enumerate(ROUNDS):
+            program, folder = ROOT / "providers" / provider / "provider.py", tmp / f"round-{number}"
+            (folder / "fixture").mkdir(parents=True)
+            fixture = provider_fixture.lay_out(json.loads((KIT / f"{provider}-fixture.json").read_text(encoding="utf-8")), case, folder / "fixture")
+            source, whom = program.read_text(encoding="utf-8"), f"{provider} with the {name} executor"
+            work.append((name, whom, program, fixture, None, []))
+            for place, (does, text, becomes, rules) in enumerate(copies):
                 if source.count(text) != 1:
-                    wrong.append(f"{does}: the text to change is in the provider {source.count(text)} times, so nothing was planted")
+                    wrong.append(f"{whom}, {does}: the text to change is in the provider {source.count(text)} times, so nothing was planted")
                     continue
-                planted = tmp / "copies" / f"{name}-{number}" / "provider.py"
-                planted.parent.mkdir(parents=True)
+                planted = folder / f"copy-{place}" / "provider.py"
+                shutil.copytree(program.parent, planted.parent, ignore=shutil.ignore_patterns("__pycache__", "test_*"))  # with what it imports
                 planted.write_text(source.replace(text, becomes), encoding="utf-8")
-                work.append((name, planted, fixture, does, rules))
+                work.append((name, whom, planted, fixture, does, rules))
         with concurrent.futures.ThreadPoolExecutor(AT_ONCE) as pool:
-            answers = pool.map(lambda one: judge(one[1], one[2], sites[one[0]]), work)
-            for (name, _, _, does, rules), (status, said, told) in zip(work, answers):
+            answers = pool.map(lambda one: judge(one[2], one[3], sites[one[0]]), work)
+            for (_, whom, _, _, does, rules), (status, said, told) in zip(work, answers):
                 broken = said.get("broken", [])
                 if does is None:
                     print(told)
                     if status != 0 or said.get("passes_the_kit") is not True or said.get("judged") != "session, wire and answers judged":
-                        wrong.append(f"the shipped provider does not pass the kit with the {name} executor (exit status {status})")
+                        wrong.append(f"{whom}: the shipped provider does not pass the kit (exit status {status})")
                 elif status != 1 or said.get("passes_the_kit") is not False or sorted(broken) != sorted(rules):
-                    wrong.append(f"{does}, with the {name} executor: exit status {status}, broken {broken}, expected {rules}\n{told}")
+                    wrong.append(f"{whom}, {does}: exit status {status}, broken {broken}, expected {rules}\n{told}")
                 else:
-                    print(f"refused as expected with the {name} executor, {does}: {broken}")
+                    print(f"refused as expected: {whom}, {does}: {broken}")
     for one in wrong:
         print(f"PROBLEM {one}")
-    print(json.dumps({"provider": "dodona.node-test", "passes_the_kit": not wrong, "rounds": len(sites), "wrong_copies": len(WRONG) + len(NO_LINK), "problems": len(wrong)}))
+    print(json.dumps({"providers": sorted({provider for _, provider, _, _ in ROUNDS}), "pass_the_kit": not wrong, "rounds": len(ROUNDS),
+                      "wrong_copies": sum(len(copies) for *_, copies in ROUNDS), "problems": len(wrong)}))
     return 1 if wrong else 0
 
 

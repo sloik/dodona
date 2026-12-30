@@ -5,10 +5,10 @@ On 17 November 2026, the evidence model's [Run 2](https://github.com/sloik/dodon
 | Model | Covers |
 |---|---|
 | [kernel/EvidenceReuse.tla](kernel/EvidenceReuse.tla) | When a recorded result may be reused, under edits, tool changes, lost runs, results arriving after an edit, and a provider that can be wrong |
-| [intent/IntentGates.tla](intent/IntentGates.tla) | When an intent may be reported delivered or fulfilled, and that a gate changes only through an owner's recorded amendment, with self-granted ones always marked and blocked where an independent approver is required |
+| [intent/IntentGates.tla](intent/IntentGates.tla) | When an intent may be reported delivered or fulfilled, that an agreement and the exceptions granted under it belong to one exact wording, and that a gate changes only through an owner's recorded amendment, with self-granted ones always marked and blocked where an independent approver is required |
 | [planner/Planner.tla](planner/Planner.tla) | What is rerun after a change and which artifact a test consumes |
 | [assurance/Assurance.tla](assurance/Assurance.tla) | The shown level as the weakest link, and when a check counts as shown able to fail |
-| [tree/IntentTree.tla](tree/IntentTree.tla) | A parent intent and its children |
+| [tree/IntentTree.tla](tree/IntentTree.tla) | When a parent intent with a child is confirmed and delivered, also after the child was removed, added or edited and that was undone |
 | [tree-depth/GrandchildTree.tla](tree-depth/GrandchildTree.tla) | A grandchild contributes a hard gate to its ancestors’ subtrees |
 | [varying-samples/VaryingSamples.tla](varying-samples/VaryingSamples.tla) | A reported rate uses the declared number of distinct completed samples and the declared agreement threshold |
 | [touch-collisions/TouchCollisions.tla](touch-collisions/TouchCollisions.tla) | Shared definition identities are reported before work starts |

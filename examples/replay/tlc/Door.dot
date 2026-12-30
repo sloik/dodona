@@ -1,0 +1,15 @@
+strict digraph DiskGraph {
+nodesep=0.35;
+subgraph cluster_graph {
+color="white";
+-6939986593224306367 [label="/\\ open = FALSE\n/\\ locked = FALSE",style = filled]
+-6939986593224306367 -> -711064734057164313 [label="Open",color="black",fontcolor="black"];
+-711064734057164313 [label="/\\ open = TRUE\n/\\ locked = FALSE"];
+-6939986593224306367 -> 7785758375453917409 [label="Lock",color="black",fontcolor="black"];
+7785758375453917409 [label="/\\ open = FALSE\n/\\ locked = TRUE"];
+-711064734057164313 -> -6939986593224306367 [label="Close",color="black",fontcolor="black"];
+7785758375453917409 -> -6939986593224306367 [label="Unlock",color="black",fontcolor="black"];
+{rank = same; -6939986593224306367;}
+{rank = same; 7785758375453917409;-711064734057164313;}
+}
+}

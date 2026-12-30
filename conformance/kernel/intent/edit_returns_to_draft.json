@@ -5,7 +5,7 @@
   "covers": [
     "intent/mutant_edit_keeps_confirmation"
   ],
-  "why": "Editing a gate directly, instead of by a recorded exception, makes the intent a draft until the owner confirms again.",
+  "why": "Editing a gate directly, instead of by a recorded exception, makes the intent a draft until the owner agrees to what it says now.",
   "policy": {
     "exception_separation": "apart",
     "min_hard_gates": 1

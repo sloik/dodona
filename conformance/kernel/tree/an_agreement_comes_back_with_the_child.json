@@ -1,0 +1,105 @@
+{
+  "kind": "tree",
+  "name": "an_agreement_comes_back_with_the_child",
+  "claim": "C34",
+  "covers": [
+    "tree/mutant_removal_ends_agreement"
+  ],
+  "why": "A child that was removed and is added again as it was brings back the tree that the owner agreed to. Its check starts again. One that comes back with another gate is another goal to agree to.",
+  "policy": {
+    "min_hard_gates": 1
+  },
+  "root": {
+    "gate": "hard"
+  },
+  "children": {
+    "k1": {
+      "gate": "hard"
+    }
+  },
+  "steps": [
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "open"
+      }
+    },
+    {
+      "do": {
+        "check": {
+          "node": "root",
+          "status": "passed"
+        }
+      },
+      "expect": {
+        "status": "open"
+      }
+    },
+    {
+      "do": {
+        "check": {
+          "node": "k1",
+          "status": "passed"
+        }
+      },
+      "expect": {
+        "status": "delivered"
+      }
+    },
+    {
+      "do": {
+        "remove": {
+          "child": "k1"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "add": {
+          "child": "k1",
+          "gate": "hard"
+        }
+      },
+      "expect": {
+        "status": "open"
+      }
+    },
+    {
+      "do": {
+        "check": {
+          "node": "k1",
+          "status": "passed"
+        }
+      },
+      "expect": {
+        "status": "delivered"
+      }
+    },
+    {
+      "do": {
+        "remove": {
+          "child": "k1"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "add": {
+          "child": "k1",
+          "gate": "soft"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    }
+  ]
+}

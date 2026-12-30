@@ -1,0 +1,55 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Warning: Please run the Java VM which executes TLC with a throughput optimized garbage collector by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 111 and seed 1715582983342613987 with 1 worker on 1 cores with 494MB heap and 64MB offheap memory [pid: 3962718] (Linux 7.0.0-1013-oracle aarch64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /work/tree-depth/GrandchildTree.tla
+Parsing file /tmp/Integers.tla
+Parsing file /tmp/FiniteSets.tla
+Parsing file /tmp/Naturals.tla
+Parsing file /tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module GrandchildTree
+Starting... (2026-12-29 18:31:34)
+Computing initial states...
+Computed 2 initial states...
+Computed 4 initial states...
+Finished computing initial states: 8 distinct states generated at 2026-12-29 18:31:34.
+Error: Invariant NeverDeliveredSoftMiddle is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ kept = {}
+/\ kcount = [kid |-> 1, grand |-> 1, root |-> 2]
+/\ agreed = {}
+/\ chk = [kid |-> "unknown", grand |-> "unknown", root |-> "unknown"]
+/\ gate = [kid |-> "soft", grand |-> "hard", root |-> "hard"]
+
+State 2: <CheckChange line 58, col 5 to line 59, col 47 of module GrandchildTree>
+/\ kept = {}
+/\ kcount = [kid |-> 1, grand |-> 1, root |-> 2]
+/\ agreed = {}
+/\ chk = [kid |-> "unknown", grand |-> "passed", root |-> "unknown"]
+/\ gate = [kid |-> "soft", grand |-> "hard", root |-> "hard"]
+
+State 3: <CheckChange line 58, col 5 to line 59, col 47 of module GrandchildTree>
+/\ kept = {}
+/\ kcount = [kid |-> 1, grand |-> 1, root |-> 2]
+/\ agreed = {}
+/\ chk = [kid |-> "unknown", grand |-> "passed", root |-> "passed"]
+/\ gate = [kid |-> "soft", grand |-> "hard", root |-> "hard"]
+
+State 4: <Confirm line 63, col 5 to line 65, col 38 of module GrandchildTree>
+/\ kept = { [gate |-> "hard", intent |-> "grand"],
+  [gate |-> "hard", intent |-> "root"],
+  [gate |-> "soft", intent |-> "kid"] }
+/\ kcount = [kid |-> 1, grand |-> 1, root |-> 2]
+/\ agreed = {[kid |-> "soft", grand |-> "hard", root |-> "hard"]}
+/\ chk = [kid |-> "unknown", grand |-> "passed", root |-> "passed"]
+/\ gate = [kid |-> "soft", grand |-> "hard", root |-> "hard"]
+
+1545 states generated, 421 distinct states found, 266 states left on queue.
+The depth of the complete state graph search is 4.
+The average outdegree of the complete state graph is 3 (minimum is 1, the maximum 7 and the 95th percentile is 7).
+Finished in 01s at (2026-12-29 18:31:35)

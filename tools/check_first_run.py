@@ -1,11 +1,11 @@
-"""Do what docs/first-run.md says, in an empty folder, and compare what is printed with what the page shows. Stage-0 helper
-(decision 0023).
+"""Do what the pages say that lead a reader through a project of their own, and compare what is printed with what each page shows.
+Stage-0 helper (decision 0023).
 
-    python tools/check_first_run.py               # the page and dodona as they are committed
+    python tools/check_first_run.py               # the pages in PAGES and dodona as they are committed
     python tools/check_first_run.py --page FILE   # another page, with dodona as it is committed
 
-The folder starts as the reader's does: it holds a clone of dodona, in `dodona`, and nothing else. The page is read
-strictly, so that no command on it is left out without a word:
+Each page has a folder of its own, which starts as the reader's does: it holds a clone of dodona, in `dodona`, and nothing else. A page
+is read strictly, so that no command on it is left out without a word:
 
 - ```console: a line that starts with `$ ` is a command, and the lines under it are what it prints, all of it. Where none
   are shown, it must print nothing. It must exit with 0. A report is the exception: its first line is `project STATUS`,
@@ -14,7 +14,8 @@ strictly, so that no command on it is left out without a word:
   Node differs too, so the page shows `the tools node …` where `use.py site` prints it.
 - ```diff: the change is made as `git apply` makes it.
 - ```js NAME, ```json NAME and ```markdown NAME: the new file NAME is written.
-- ```text and ```toml are shown and not followed, so no line of theirs may start with `$ `.
+- ```text NAME: the file NAME holds these lines and no others. A run's folder in it is the first such one that the last command named.
+- ```text and ```toml are shown and not followed. No line of a ```text or ```toml block may start with `$ `.
 
 Any other block is refused, and so are HTML, a quote and a line indented like code, which could hide a command from a
 reader or from this check. Not seen here: a command inside a sentence, and one in a ```text or ```toml block that does
@@ -25,7 +26,7 @@ started without a shell. So a command that needs one is refused, and the page me
 shell of the reader's makes of those three is not shown here. The clone
 and the commits need a git identity, which is set here; every other setting of git stays as this machine has it.
 
-It exits with 0 if all of it is as the page says, 1 if not, and 2 if it could not start.
+It exits with 0 if all of it is as the pages say, 1 if not, and 2 if it could not start.
 """
 from __future__ import annotations
 
@@ -40,8 +41,10 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+PAGES = ("docs/first-run.md", "docs/replaying-a-model.md")
 SHOWN_ONLY = {"text", "toml"}
 NEW_FILE = re.compile(r"(?:js|json|markdown) ((?:[\w-][\w.-]*/)*[\w-][\w.-]*)")  # no part starts with a dot, so none leads out
+SHOWN_FILE = re.compile(r"text ((?:[\w-][\w.…-]*/)*[\w-][\w.-]*)")
 NEEDS_A_SHELL = re.compile(r"[|&;<>$`*?~\\]")
 SECONDS = 600  # the longest one command may take
 RUN_FOLDER = re.compile(r"\b(r[1-9][0-9]*-)[0-9a-f]{16}(?=/)")
@@ -68,7 +71,7 @@ def blocks(text: str) -> list[tuple[int, str, list[str]]]:
             else:
                 inside[2].append(line)
         elif re.search("```|~~~", line):
-            if not re.fullmatch(r"```[a-z]+( [\w./-]+)?", line):
+            if not re.fullmatch(r"```[a-z]+( [\w./…-]+)?", line):
                 raise Differs(f"line {number}: a fence this check does not know: {line!r}")
             inside = (number, line[3:], [])
         elif re.search("<[/?!a-zA-Z]", line):
@@ -131,11 +134,21 @@ def settled(said: str) -> str:
 
 def follow(text: str, folder: pathlib.Path, say=print) -> int:
     """Do all a page says, starting in `folder`. Gives the number of commands done, or raises Differs at the first thing that is not so."""
-    count = 0
+    count, captured = 0, []  # and what the last command printed names, for a block that shows such a file
     for number, kind, lines in blocks(text):
+        holds = SHOWN_FILE.fullmatch(kind)
+        if (kind in SHOWN_ONLY or holds) and any(line.startswith("$ ") for line in lines):
+            raise Differs(f"line {number}: a command in a block that is only shown")
         if kind in SHOWN_ONLY:
-            if any(line.startswith("$ ") for line in lines):
-                raise Differs(f"line {number}: a command in a block that is only shown")
+            continue
+        if holds:
+            name = next((name for name in captured if settled(name) == holds[1]), holds[1])
+            try:
+                there = (folder / name).read_text(encoding="utf-8").splitlines()
+            except (OSError, ValueError) as err:
+                raise Differs(f"line {number}: {holds[1]} cannot be read: {err}") from err
+            if there != lines:
+                raise Differs(f"line {number}: {holds[1]} holds something else:\n" + "\n".join(f"  | {line}" for line in there))
         elif kind == "diff":
             said, ended = started(["git", "apply", "-"], folder, "\n".join(lines) + "\n")
             if ended != 0:
@@ -150,14 +163,15 @@ def follow(text: str, folder: pathlib.Path, say=print) -> int:
             for at, command, shown in commands(number, lines):
                 if NEEDS_A_SHELL.search(command):
                     raise Differs(f"line {at}: `{command}` needs a shell")
-                words, printed, ended = shlex.split(command), [], 0
+                words, printed, ended, captured = shlex.split(command), [], 0, []
                 try:
                     now = done_here(words, folder)
                 except (OSError, shutil.Error, Differs) as err:
                     raise Differs(f"line {at}: `{command}`: {err}") from err
                 if now is None:
                     said, ended = started(words, folder)
-                    if lost := [name for name in re.findall(r"out/pinned-runs/\S+", said) if not (folder / name).is_file()]:
+                    captured = re.findall(r"out/pinned-runs/\S+", said)
+                    if lost := [name for name in captured if not (folder / name).is_file()]:
                         raise Differs(f"line {at}: `{command}` names {lost[0]}, and there is no such file")
                     printed = settled(said).splitlines()
                 folder, count = now or folder, count + 1
@@ -174,28 +188,35 @@ def follow(text: str, folder: pathlib.Path, say=print) -> int:
     return count
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--page", type=pathlib.Path, help="follow this page instead of the committed one")
-    args = ap.parse_args()
+def followed(name: str, page: pathlib.Path | None = None) -> int:
+    """Follow one page, the committed one if no file is given: 0 if all of it is so, 1 if not, 2 if it could not start."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as made:
         folder = pathlib.Path(made).resolve()
         try:
             said, ended = started(["git", "clone", "-q", str(ROOT), "dodona"], folder)
             if ended != 0:
                 raise OSError(f"dodona could not be cloned: {said.strip()}")
-            count = follow((args.page or folder / "dodona" / "docs" / "first-run.md").read_text(encoding="utf-8"), folder)
+            count = follow((page or folder / "dodona" / name).read_text(encoding="utf-8"), folder)
             left, ended = started(["git", "status", "--porcelain", "--ignored"], folder / "dodona")
             if (left, ended) != ("", 0):
                 raise Differs(f"dodona's own folder is not as it was cloned any more:\n{left}")
         except Differs as err:
-            print(f"DIFFERS {err}")
+            print(f"DIFFERS {name}: {err}")
             return 1
         except (OSError, subprocess.TimeoutExpired) as err:
-            print(f"COULD NOT RUN {err}")
+            print(f"COULD NOT RUN {name}: {err}")
             return 2
-    print(f"first run: {count} commands did what the page says")
+    print(f"{name}: {count} commands did what the page says")
     return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=" ".join(__doc__.splitlines()[:2]))
+    ap.add_argument("--page", type=pathlib.Path, help="follow this page instead of the committed ones")
+    args = ap.parse_args()
+    if args.page:
+        return followed(str(args.page), args.page)
+    return max([followed(name) for name in PAGES])  # all of them, also after one that is wrong
 
 
 if __name__ == "__main__":

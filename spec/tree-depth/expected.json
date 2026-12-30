@@ -20,7 +20,7 @@
     "12": "safety violation found",
     "other": "did not complete; counts as neither outcome"
   },
-  "bounds": "a fixed root, child and grandchild, one hard or soft criterion each; a floor of two; at most three gate edits or confirmations",
+  "bounds": "a fixed root, child and grandchild, one hard or soft criterion each, with every choice of gates at the start; a floor of two; any number of gate edits and agreements",
   "cases": [
     {
       "config": "design.cfg",

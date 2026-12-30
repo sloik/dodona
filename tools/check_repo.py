@@ -27,6 +27,7 @@ import subprocess
 import re
 import shutil
 import sys
+import threading
 import time
 import tomllib
 import types
@@ -7725,7 +7726,7 @@ def reason_registry_problems(guide: str, shipped: set) -> list[str]:
 
 
 # Written like a code in a shipped provider, and none: encodings, the name of a tool, and words of the model judge and of an evidence class.
-NOT_A_CODE = {"utf-8", "utf-16-be", "node-packages", "bounded-model-check", "did-not-run", "no-violation", "temporal-violation"}
+NOT_A_CODE = {"utf-8", "utf-16", "utf-16-be", "node-packages", "bounded-model-check", "did-not-run", "no-violation", "temporal-violation"}
 
 
 def shipped_reason_codes(text: str) -> set:
@@ -8360,17 +8361,20 @@ def gap_no_generated_files_are_tracked() -> None:
             problems.append(f"{path}: a generated file is under version control")
 
 
+NODE_PROVIDER_TESTS = (
+    "providers/node-test/test_provider.py",
+    "providers/replay/test_provider.py",
+    ".github/site/test_local_executor.py",
+    ".github/site/test_node_project.py --kernel ${{ matrix.rust_kernel }}",
+    ".github/site/judge_provider_answers.py --kernel ${{ matrix.rust_kernel }}",
+)
+
+
 def gap_node_provider_controls_run() -> None:
-    """Require the provider and its native project acceptance on every hosted platform."""
+    """Require both providers that use Node, and a native project's acceptance, on every hosted platform."""
     workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
     commands = run_blocks(workflow)
-    checks = (
-        "providers/node-test/test_provider.py",
-        ".github/site/test_local_executor.py",
-        ".github/site/test_node_project.py --kernel ${{ matrix.rust_kernel }}",
-        ".github/site/judge_provider_answers.py --kernel ${{ matrix.rust_kernel }}",
-    )
-    for command in checks:
+    for command in NODE_PROVIDER_TESTS:
         line = "${{ matrix.python }} " + command
         if line not in commands.splitlines():
             problems.append(f"checks.yml: missing platform test for {command}")
@@ -8449,7 +8453,7 @@ def windows_qualification_problems(jobs: dict) -> list[str]:
         rows = matrix.get("include", [])
         if (set(matrix) != {"include"} or len(rows) != 1
                 or (rows[0].get("system"), rows[0].get("part")) != ("windows", part)
-                or job.get("steps") != full["steps"] or job.get("timeout-minutes") != full.get("timeout-minutes")
+                or job.get("steps") != full["steps"] or repr(job.get("timeout-minutes")) != repr(full.get("timeout-minutes"))
                 or job.get("runs-on") != "${{ matrix.os }}" or job.get("if") != FULL_ROUTE or job.get("needs") != "scope"
                 or "continue-on-error" in job
                 or job.get("outputs") != {"qualified": "${{ steps.qualification.outputs.qualified }}"}):
@@ -8492,7 +8496,9 @@ def gap_windows_qualification_requires_both_parts() -> None:
         aggregate_step["run"] = aggregate_step["run"].rstrip() + " || true\n"
         old_limit = copy.deepcopy(jobs)
         old_limit["windows_project"]["timeout-minutes"] = 30
-        controls = (missing_part, missing_completion, omitted_test, ignored_restart, ignored, old_limit)
+        other_number = copy.deepcopy(jobs)
+        other_number["windows_kernel"]["timeout-minutes"] = float(jobs["checks"]["timeout-minutes"])  # Python calls 90.0 and 90 equal
+        controls = (missing_part, missing_completion, omitted_test, ignored_restart, ignored, old_limit, other_number)
         if not all(windows_qualification_problems(plant) for plant in controls):
             problems.append("the Windows qualification guard accepted a missing part, marker, test, limit, or ignored failure")
 
@@ -8534,7 +8540,7 @@ def node_fixture_problems(workflow: dict) -> list[str]:
     partition = "${{ matrix.part != 'kernel' }}"
     python = "${{ matrix.python }}"
     routes = {
-        "checks": (partition, python, ("tools/run_kit.py -- node", "providers/node-test/test_provider.py")),
+        "checks": (partition, python, ("tools/run_kit.py -- node", *NODE_PROVIDER_TESTS)),
         "mutation-evidence": (None, "python3", (".github/site/mutation_status.py",)),
         "claim-evidence": (None, "python3", (".github/site/claim_coverage_status.py", ".github/site/output_trial_status.py")),
         "vector-evidence": (None, "python3", (".github/site/vector_status.py",)),
@@ -9372,6 +9378,26 @@ def gap_combined_trace_requires_claim_coverage() -> None:
                         "for every claim criterion")
 
 
+def gap_the_trace_counts_each_model_case_once() -> None:
+    """A full list of passing results can still give a criterion too few links, or the same link twice."""
+    site = str(ROOT / ".github/site")
+    sys.path.insert(0, site)
+    try:
+        import trace_counts
+    finally:
+        sys.path.remove(site)
+    if "test_refuses_missing_repeated_or_unlisted_model_credit" not in trace_receipt_tests("ClaimCoverageReceipt"):
+        problems.append("combined intent trace: exercise missing, repeated and unlisted model links for both claim criteria")
+        return
+    inventory = {"a/design", "b/design", "b/mutant_gate"}
+    for names, wanted in ((["b/design", "a/design"], True), (["a/design"], False),
+                          (["a/design", "a/design"], False), (["a/design", "b/design", "b/design"], False),
+                          (["a/design", "b/design", "c/design"], False), (["a/design", "b/design", "b/mutant_gate"], False)):
+        if trace_counts.all_model_cases_once(names, inventory, ("*/design",)) != wanted:
+            problems.append("combined intent trace: a claim criterion must link every selected model case exactly once and no other")
+            return
+
+
 def gap_the_trace_takes_the_model_cases_that_its_goal_binds() -> None:
     """The combined trace's script keeps lists of its own of the model cases that criteria 2 and 3 of intent 0002 may credit. The trace is made
     only on main, so a list that lacks one of the goal's patterns would refuse the goal's own cases there, after the merge."""
@@ -9571,6 +9597,55 @@ def gap_evidence_that_needs_no_planted_defect_does_not_wait_for_one() -> None:
             problems.append(f"checks.yml: {what} was not noticed")
 
 
+def gap_the_trace_names_the_projects_in_the_goals_scopes() -> None:
+    """The standalone project and dodona can both count a check whose staged project has no scope (0048)."""
+    script = ast.parse((ROOT / ".github/site/intent_trace_status.py").read_text(encoding="utf-8"))
+    roots = {target.id.removesuffix("_ROOT"): node.value.value
+             for node in script.body if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+             for target in node.targets if isinstance(target, ast.Name) and target.id.endswith("_ROOT")}
+    collect, = [node for node in script.body if isinstance(node, ast.FunctionDef) and node.name == "collect"]
+    projects: dict[str, list[str]] = {}
+    for call in ast.walk(collect):
+        # The script writes each project under PREFIX_PROJECT, and stages its checks under PREFIX_ROOT.
+        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "write" and len(call.args) == 2):
+            continue
+        path, data = call.args
+        if not (isinstance(path, ast.BinOp) and isinstance(path.op, ast.Div) and isinstance(path.left, ast.Name) and path.left.id == "root"
+                and isinstance(path.right, ast.Name) and path.right.id.endswith("_PROJECT")):
+            continue
+        directory = roots.get(path.right.id.removesuffix("_PROJECT"))
+        if not directory or not (isinstance(data, ast.Call) and isinstance(data.func, ast.Attribute) and data.func.attr == "encode"):
+            continue
+        # The first string is the project header. The bindings that follow are assembled at run time.
+        header = data.func.value
+        while isinstance(header, ast.BinOp) and isinstance(header.op, ast.Add):
+            header = header.left
+        if isinstance(header, ast.Constant) and isinstance(header.value, str):
+            try:
+                projects.setdefault(directory, []).append(tomllib.loads(header.value)["project"]["name"])
+            except (tomllib.TOMLDecodeError, KeyError, TypeError):
+                problems.append(f"combined intent trace: cannot read the project name for {directory}")
+
+    needed = set()
+    for intent, criteria in criteria_of_the_intents().items():
+        for item in criteria:
+            checks = item.get("checks", [])
+            for check in checks:
+                parts = check.split("/", 2)
+                if len(parts) != 3 or parts[0] != "out" or parts[2] not in checks:
+                    continue
+                directory = f"out/{parts[1]}"
+                needed.add(directory)
+                names = projects.get(directory, [])
+                scopes = item.get("scopes", {})
+                expected = [name for name, patterns in scopes.items() if name != "dodona" and patterns == [check]]
+                if len(expected) != 1 or names != expected or check not in scopes.get("dodona", []):
+                    problems.append(f"combined intent trace: the project for {directory} must have its own scope for "
+                                    f"{check} in intent {intent} criterion {item['id']} (written {names}, scoped {expected})")
+    if not needed or projects.keys() != needed:
+        problems.append("combined intent trace: the staged projects must correspond to the staged checks in the goals")
+
+
 def gap_combined_trace_requires_provider_guide() -> None:
     import intents
 
@@ -9709,6 +9784,13 @@ def gap_counted_evidence_shares_node_pin() -> None:
         steps.insert(0, kit)
         if not all(node_fixture_problems(control) for control in (wrong_pin, ignored_mismatch, early_kit)):
             problems.append("the Node fixture guard accepted a different version, an ignored mismatch, or an early kit run")
+        for script in ("test_local_executor.py", "test_node_project.py", "judge_provider_answers.py"):
+            without_windows = copy.deepcopy(workflow)
+            for step in without_windows["jobs"]["checks"]["steps"]:
+                if f".github/site/{script}" in step.get("run", ""):
+                    step["if"] = "${{ matrix.part == 'full' }}"
+            if not node_fixture_problems(without_windows):
+                problems.append(f"the Node fixture guard lets {script} skip Windows")
 
 
 def gap_renovate_shadow_requires_exact_receipts() -> None:
@@ -9846,6 +9928,8 @@ PINNED_EXECUTOR_PLANTS = {
     "it forgets a folder it cannot keep": ('if any(output.get("directory") for output in run["outputs"]):', "if False:", "test_what_it_cannot_do_is_unavailable"),
     "it forgets a memory limit": ('if "memory_bytes" in run["limits"]:', "if False:", "test_what_it_cannot_do_is_unavailable"),
     "it takes a tool from wherever it was started": ('if not pathlib.Path(tool["path"]).is_absolute():', "if False:", "test_a_site_file_it_cannot_trust_is_refused"),
+    "it leaves out why the system starts no run": ("could not be started: {type(err).__name__}: {err.strerror}", "could not be started: {type(err).__name__}",
+                                                   "test_a_run_that_the_system_does_not_start_says_why"),
 }
 if sys.platform != "win32":  # where a script does not start by itself and a link may need a privilege
     PINNED_EXECUTOR_PLANTS["it does not say what about a tool it cannot measure"] = (
@@ -10053,7 +10137,7 @@ def gap_installed_packages_reach_a_test() -> None:
     and nearly every Node project has such tests. The folder of packages is a tool now, measured whole. The tests bring a test with
     one to its verdict through the command, a kernel and the executor. Each planted copy of the command or of the provider must make
     an assertion of the test named beside it fail, with the words given."""
-    of_provider = node_provider_tests()
+    of_provider, _ = provider_tests("node-test")
     if "test_a_test_that_loads_an_installed_package_comes_to_its_verdict" not in unittest.TestLoader().getTestCaseNames(UseTests):
         problems.append("installed packages: no test takes one through the command, a kernel and the executor")
     unnoticed_plants("tools/use.py", PACKAGE_PLANTS["tools/use.py"], [UseTests], lambda planted: patch.dict(sys.modules, {"use": planted}))
@@ -10061,15 +10145,16 @@ def gap_installed_packages_reach_a_test() -> None:
                      lambda planted: patch.object(of_provider, "provider", planted))
 
 
-def node_provider_tests() -> types.ModuleType:
-    """The Node provider's own tests, loaded without leaving anything behind."""
+def provider_tests(name: str) -> tuple[types.ModuleType, list[type]]:
+    """A provider's own tests, loaded without leaving anything behind, and their classes."""
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("dodona_node_provider_tests", ROOT / "providers/node-test/test_provider.py")
+    spec = importlib.util.spec_from_file_location(f"dodona_{name.replace('-', '_')}_provider_tests", ROOT / "providers" / name / "test_provider.py")
     tests = importlib.util.module_from_spec(spec)
     with patch.dict(sys.modules), patch.object(sys, "path", list(sys.path)):
+        sys.modules.pop("provider", None)  # each of them calls its own provider by this name
         spec.loader.exec_module(tests)
-    return tests
+    return tests, [each for each in vars(tests).values() if isinstance(each, type) and issubclass(each, unittest.TestCase)]
 
 
 def unnoticed_plants(file: str, plants: dict, classes: list[type], put_in_place) -> None:
@@ -10234,9 +10319,377 @@ def gap_a_test_file_is_judged_as_a_whole() -> None:
     """Issue 507: the Node provider refused every test file that didn't hold exactly one top-level test, which is nearly every file of
     any other project. It makes one check of a file now, and says what `node --test` says about it. Each planted copy of the provider
     must make an assertion of the test named beside it fail, with the words given."""
-    of_provider = node_provider_tests()
-    unnoticed_plants("providers/node-test/provider.py", SEVERAL_PLANTS, [each for each in vars(of_provider).values() if isinstance(each, type) and issubclass(each, unittest.TestCase)],
-                     lambda planted: patch.object(of_provider, "provider", planted))
+    of_provider, classes = provider_tests("node-test")
+    unnoticed_plants("providers/node-test/provider.py", SEVERAL_PLANTS, classes, lambda planted: patch.object(of_provider, "provider", planted))
+
+
+# What the provider that replays a model's steps takes for agreement (decision 0100), and the program that writes the list of steps:
+# for each file the mistakes, written like PACKAGE_PLANTS.
+REPLAY_PLANTS = {
+    "providers/replay/provider.py": {
+        "the provider takes any JSON for a list of steps": ("if not steps_from_tlc.is_a_list(model):", "if False:",
+            "test_a_list_of_steps_has_the_shape_that_the_converter_gives", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a variable may be left out without a reason": (' or not reasons(told["not_compared"])', "",
+            "test_a_description_has_exactly_its_fields", "[('door.replay.json', 'variables-not-told')] != [('door.replay.json', 'replay-malformed')]"),
+        "an empty reason is one": ("isinstance(why, str) and why.strip() for why", "isinstance(why, str) for why",
+            "test_a_description_has_exactly_its_fields", "[] != [('door.replay.json', 'replay-malformed')]"),
+        "true is a length": ('type(told.get("length", 1)) is not int', 'not isinstance(told.get("length", 1), int)',
+            "test_a_description_has_exactly_its_fields", "[] != [('door.replay.json', 'replay-malformed')]"),
+        "a field that nobody knows is passed over": ('or set(told) - FIELDS - {"not_replayed"} not in EITHER:', 'or not {"length", "schedules"} & set(told):',
+            "test_a_description_has_exactly_its_fields", "[] != [('door.replay.json', 'replay-malformed')]"),
+        "a word on what isn't replayed will do for how far to go": ('or set(told) - FIELDS - {"not_replayed"} not in EITHER:', 'or not set(told) - FIELDS or set(told) - FIELDS - {"not_replayed"} not in (*EITHER, set()):',
+            "test_a_description_has_exactly_its_fields", "[] != [('door.replay.json', 'replay-malformed')]"),
+        "an action may be left out without a reason": ('if not reasons(told.get("not_replayed", {})):', "if False:",
+            "test_a_description_has_exactly_its_fields", "[] != [('door.replay.json', 'replay-malformed')]"),
+        "an action of the list may be called one that isn't replayed": ("if both := [", "if False and [",
+            "test_an_action_that_the_list_has_is_replayed", "[] != [('door.replay.json', 'action-is-replayed')]"),
+        "nobody hears of an action that isn't replayed and isn't there": ("missing = Array.from(names).find(", "missing = model.next.map((step) => step[1]).find(",
+            "test_a_mapping_may_serve_a_list_that_lacks_some_of_its_actions", "('passed', 'same') != ('error', 'action-not-mapped')"),
+        "a mapping serves only lists with all of its actions": (".concat(Object.keys(told.not_replayed || {})))", ")",
+            "test_a_mapping_may_serve_a_list_that_lacks_some_of_its_actions", "('error', 'action-not-in-the-model') != ('passed', 'same')"),
+        "a schedule may be empty": ("all(texts(way) and way for way in told", "all(texts(way) for way in told",
+            "test_a_description_has_exactly_its_fields", "[] != [('door.replay.json', 'replay-malformed')]"),
+        "a repeated key is taken": ("if len({key for key, _ in items}) != len(items):", "if False:",
+            "test_what_two_readers_may_take_differently_is_refused", "[] != [('door.replay.json', 'replay-malformed')]"),
+        "a mapping outside the binding is taken": ('for named in (told["steps"], told["mapping"]) if named not in files]', 'for named in (told["steps"],) if named not in files]',
+            "test_every_file_of_a_replay_is_in_the_binding", "[] != [('door.replay.json', 'replay-file-outside')]"),
+        "a model outside the binding is taken": ("if lacking := [named for named in made_from if named not in files]:", "if lacking := []:",
+            "test_every_file_of_a_replay_is_in_the_binding", "[] != [('door.replay.json', 'replay-file-outside')]"),
+        "a variable that nobody mentions is passed over": ('if sorted([*told["compared"], *told["not_compared"]]) != sorted(model["variables"]):', 'if not {*told["compared"], *told["not_compared"]} <= set(model["variables"]):',
+            "test_each_variable_of_the_model_is_compared_or_has_a_reason", "[] != [('door.replay.json', 'variables-not-told')]"),
+        "a replay without code is a check": ("        if not code:\n", "        if False:\n",
+            "test_a_binding_without_code_has_nothing_to_check", "!= ([('door.replay.json', 'no-code')], [])"),
+        "a mapping counts as code": ('roles.update({told["steps"], told["mapping"]})', 'roles.update({told["steps"]})',
+            "test_a_replay_is_a_check_with_the_files_of_each_side", "-              'door.mapping.js'"),
+        "the list of steps is no part of the specification": ('by_name([*made_from, told["steps"]])', "by_name(made_from)",
+            "test_a_replay_is_a_check_with_the_files_of_each_side", "-  'specified_by': ['formal/Door.cfg', 'formal/Door.tla']"),
+        "the description is no part of the mapping": ('by_name([path, told["mapping"]])', 'by_name([told["mapping"]])',
+            "test_a_replay_is_a_check_with_the_files_of_each_side", "-  'mapping': ['door.mapping.js']"),
+        "a defect may stand in the mapping": ('elif entry["file"] not in code:', 'elif entry["file"] not in files:',
+            "test_planted_defects_stand_in_the_code_and_are_well_formed", "[] != [('door.replay.defects.json:1', 'defect-outside-the-code')]"),
+        "a defect may have any name": (' or ":" in entry["name"]', "",
+            "test_planted_defects_stand_in_the_code_and_are_well_formed", "[] != [('door.replay.defects.json:1', 'defect-malformed')]"),
+        "two defects may share a name": ("names is None or len({json.dumps(name) for name in names}) != len(names)", "names is None",
+            "test_planted_defects_stand_in_the_code_and_are_well_formed", "[] != [('door.replay.defects.json', 'defects-malformed')]"),
+        "defects without a replay are passed over": ("for path in files if path in roles and (of :=", "for path in [] if path in roles and (of :=",
+            "test_planted_defects_without_their_replay_are_told", "[] != [('gate.replay.defects.json', 'defects-without-a-replay')]"),
+        "names are sorted by code points": ('sorted(set(paths), key=lambda path: path.encode("utf-16-be"))', "sorted(set(paths))",
+            "test_names_are_sorted_as_the_protocol_sorts_them", "First differing element 2"),
+        "a run is asked for without its tool": ('if "node" not in [tool["name"] for tool in body["tools"]]:', "if False:",
+            "test_without_node_there_is_no_run", "(None, None) != ('unsupported', 'tool-not-given')"),
+        "the list of another model is replayed": ('if others := [file["path"] for file in model["made_from"] if identity.get(file["path"]) != file["identity"]]:', "if others := []:",
+            "test_a_list_made_from_another_model_is_not_replayed", "(None, None) != ('unsupported', 'steps-of-another-model')"),
+        "a way that the model lacks is passed over": ("            if not at:\n", "            if False:\n",
+            "test_a_way_that_the_model_does_not_have_is_told", "(None, None) != ('unsupported', 'no-such-way')"),
+        "any number of ways is replayed": ("if ways_through(model, told) > MOST_WAYS:", "if False:",
+            "test_a_replay_goes_only_so_many_ways", "(None, None) != ('unsupported', 'too-many-ways')"),
+        "a run plants the first defect whatever it is asked": ('place, = [str(at) for at, entry in enumerate(entries) if entry == config["defect"]]', 'place = "0"',
+            "test_a_run_names_the_check_its_defect_and_its_files_and_the_host_takes_it", "First differing element 4:\n'0'\n'1'"),
+        "ways that end early are not counted": ("                ended += ways\n", "                pass\n",
+            "test_as_many_ways_are_replayed_as_were_counted_before", "('passed', 0) != ('passed', 2)"),
+        "a text that stands there twice is replaced": (" || text.indexOf(find, at + 1) >= 0", "",
+            "test_a_planted_defect_that_shows_nothing", "('error', 'replay-stopped') != ('error', 'stale-defect')"),
+        "the copy with the defect shares its temporary folder": ("tmp = path.join(dir, 'tmp');", "tmp = path.join(dirs[0], 'clean', 'tmp');",
+            "test_the_copy_with_the_defect_sees_nothing_that_the_clean_one_left", "('error', 'mapping-does-not-load') != ('passed', 'different')"),
+        "the start is not compared": ("seen.findIndex((one, k) => differs(", "seen.findIndex((one, k) => k > 0 && differs(",
+            "test_a_difference_at_the_start_is_one", "not found in 'the clean copy: after step 1 of 4, Lock"),
+        "the first way with a difference is told, not the shortest": ("(first === null || at < first.at)", "first === null",
+            "test_the_shortest_way_to_a_difference_is_told", "(2, 'the clean copy: after step 2 of 4, U') != (1, 'the clean copy: after step 1 of 4, O')"),
+        "an action that the mapping lacks is passed over": ("if (missing !== undefined) return {outcome: 'action-not-mapped', action: missing};", "",
+            "test_a_mapping_that_does_not_fit_the_model", "('error', 'replay-stopped') != ('error', 'action-not-mapped')"),
+        "an action that the model lacks is passed over": ("if (unknown !== undefined) return {outcome: 'action-not-in-the-model', action: unknown};", "",
+            "test_a_mapping_that_does_not_fit_the_model", "('passed', 'same') != ('error', 'action-not-in-the-model')"),
+        "the mapping may show other variables": ("return {outcome: 'mapping-shows-other-variables'};", "continue;",
+            "test_a_mapping_that_does_not_fit_the_model", "('passed', 'same') != ('error', 'mapping-shows-other-variables')"),
+        "any value may be shown": ("    throw new Error('the mapping shows a value that no model has: ' + (made ? made.constructor.name : String(v)));\n", "    return null;\n",
+            "test_a_mapping_that_does_not_fit_the_model", "('failed', 'different') != ('error', 'replay-stopped')"),
+        "the code may show a number that JavaScript rounds": ("Number.isSafeInteger(v)", "Number.isInteger(v)",
+            "test_a_number_is_compared_exactly_or_not_at_all", "('failed', 'different') != ('error', 'replay-stopped')"),
+        "a promise is an empty record": ("(made === Object.prototype || made === null) && own", "made !== undefined && own",
+            "test_what_is_in_no_form_of_a_model_stops_the_replay", "('failed', 'different') != ('error', 'replay-stopped')"),
+        "a field that no list of the fields has is passed over": (" && own === Object.keys(v).length) return {record", ") return {record",
+            "test_what_is_in_no_form_of_a_model_stops_the_replay", "('passed', 'same') != ('error', 'replay-stopped')"),
+        "a field beside the members of a sequence is passed over": ("made === Array.prototype && own === v.length + 1", "made === Array.prototype",
+            "test_what_is_in_no_form_of_a_model_stops_the_replay", "('passed', 'same') != ('error', 'replay-stopped')"),
+        "an array of any class is a sequence": ("made === Array.prototype &&", "Array.isArray(v) &&",
+            "test_what_is_in_no_form_of_a_model_stops_the_replay", "('passed', 'same') != ('error', 'replay-stopped')"),
+        "a field beside the members of a set is passed over": ("made === Set.prototype && own === 0", "made === Set.prototype",
+            "test_what_is_in_no_form_of_a_model_stops_the_replay", "('passed', 'same') != ('error', 'replay-stopped')"),
+        "a field beside the pairs of a function is passed over": ("made === Map.prototype && own === 0", "made === Map.prototype",
+            "test_what_is_in_no_form_of_a_model_stops_the_replay", "('passed', 'same') != ('error', 'replay-stopped')"),
+        "any symbol is a model value": ("if (typeof v === 'symbol' && Symbol.keyFor(v) !== undefined) return {model_value: Symbol.keyFor(v)};", "if (typeof v === 'symbol') return {model_value: v.description};",
+            "test_what_is_in_no_form_of_a_model_stops_the_replay", "('passed', 'same') != ('error', 'replay-stopped')"),
+        "a replay that ends early has a verdict": ("if (shown.length !== ways.length || lines[lines.length - 1].ended !== true || shown.some((seen, n) => seen.length !== ways[n].steps.length + 1))", "if (false)",
+            "test_a_replay_that_stops_has_no_verdict", "('passed', 'same') != ('error', 'replay-cut-short')"),
+        "a run that was cut off is judged": ("return !done.error && done.status === 0 ? judge(lines) : {outcome: 'replay-cut-short'};", "return judge(lines);",
+            "test_a_run_that_prints_too_much_is_cut_short", "('error', 'mapping-does-not-load') != ('error', 'replay-cut-short')"),
+        "a run is judged although what it printed was cut off": ("return !done.error && done.status === 0 ?", "return done.status === 0 ?",
+            "test_a_run_that_prints_too_much_is_cut_short", "('passed', 'same') != ('error', 'replay-cut-short')"),
+        "a stopped replay has a verdict": ("if (threw) return {outcome: 'replay-stopped', threw: threw.threw, step: threw.step, way: ways[threw.way].steps.map((n) => model.next[n][1])};", "",
+            "test_a_replay_that_stops_has_no_verdict", "(('error', 'replay-cut-short'), 'replay-cut-short') != (('error', 'replay-stopped'), 'replay-stopped')"),
+        "another step of the model is the code's fault": ("other ? 'another-step-of-the-model' : 'different'", "'different'",
+            "test_code_that_takes_another_step_of_the_model_was_not_followed", "('failed', 'different') != ('error', 'another-step-of-the-model')"),
+        "a way is never ended": ("if (mapping.stop !== undefined) await mapping.stop(run);", "",
+            "test_each_way_starts_anew_and_is_ended", "['start', 'start', 'start', 'start']) != ('passed', ['start', 'stop'"),
+        "the copies stay behind": ("dirs.forEach(remove);", "",
+            "test_code_that_follows_its_model_passes", "First list contains 1 additional elements"),
+        "a removal that fails isn't tried again": ("if (performance.now() > end) throw why;", "throw why;",
+            "test_a_folder_that_is_still_in_use_is_removed_a_little_later", "First list contains 1 additional elements"),
+        "a removal that did nothing is believed": ("if (fs.lstatSync(dir, {throwIfNoEntry: false}) === undefined) return;", "return;",
+            "test_a_folder_that_is_still_in_use_is_removed_a_little_later", "First list contains 1 additional elements"),
+        "only what one write takes goes out": ("for (let at = 0; at < bytes.length;) {", "let at = 0; {",
+            "test_all_that_the_runner_says_arrives_however_little_a_pipe_takes", "('error', 'replay-cut-short') != ('failed', 'different')"),
+        "each write begins at the start of the text again": ("fs.writeSync(to, bytes, at, bytes.length - at)", "fs.writeSync(to, bytes, 0, bytes.length - at)",
+            "test_all_that_the_runner_says_arrives_however_little_a_pipe_takes", "('error', 'replay-cut-short') != ('failed', 'different')"),
+        "a pipe that is full for a moment ends the run": ("if (err.code !== 'EAGAIN') throw err;", "throw err;",
+            "test_all_that_the_runner_says_arrives_however_little_a_pipe_takes", "('error', 'replay-cut-short') != ('failed', 'different')"),
+        "a pipe that nobody reads any more is tried again": ("if (err.code !== 'EAGAIN') throw err;", "",
+            "test_a_pipe_that_nobody_reads_any_more_ends_the_run_with_an_error", "('passed', 'same') != ('error', 'replay-cut-short')"),
+        "the line with the verdict goes out in one write": ('  write(1, Buffer.from(\'""" + SPEAKS', '  fs.writeSync(1, Buffer.from(\'""" + SPEAKS',
+            "test_all_that_the_runner_says_arrives_however_little_a_pipe_takes", "('error', 'replay-cut-short') != ('failed', 'different')"),
+        "the sentences go out in one write": ("write(1, Buffer.from('the '", "fs.writeSync(1, Buffer.from('the '",
+            "test_all_that_the_runner_says_arrives_however_little_a_pipe_takes", "('error', 'replay-cut-short') != ('failed', 'different')"),
+        "what the code printed goes out in one write": ("if (text) write(2, text", "if (text) fs.writeSync(2, text",
+            "test_all_that_the_runner_says_arrives_however_little_a_pipe_takes", "('error', 'replay-cut-short') != ('failed', 'different')"),
+        "a folder that stays behind is no error": ("throw why;", "return;",
+            "test_a_folder_that_stays_behind_ends_the_run_with_an_error", "(('passed', 'same'), 1) != (('error', 'replay-cut-short'), 1)"),
+        "a way that ends of itself counts as cut off": ("if (stop && open.length > 0) cut += 1;", "if (stop) cut += 1;",
+            "test_as_many_ways_are_replayed_as_were_counted_before", "(2, 2) != (2, 0)"),
+        "every step of the model counts as replayed": ("model_steps_replayed: new Set(ways.flatMap((way) => way.steps)).size", "model_steps_replayed: model.next.length",
+            "test_chosen_ways_are_a_sample", "'model_steps_replayed': 4, 'left_out': 0, 'ways_cut_off': 0}) !="),
+        "all that the code prints is passed on": ('text.subarray(0, """ + str(TEXT_BYTES) + """)', "text",
+            "test_what_the_code_prints_stands_behind_the_runners_words_and_is_no_verdict", "2097152 != 1048576"),
+        "the order of a set counts": ("v.set.map(canon).sort()", "v.set.map(canon)",
+            "test_the_same_value_in_another_form_is_none", "('failed', 'different') != ('passed', 'same')"),
+        "an equal object twice in a set is one member": ("v.set.map(canon).sort()", "Array.from(new Set(v.set.map(canon))).sort()",
+            "test_an_equal_object_twice_in_a_set_is_a_difference", "('passed', 'same') != ('failed', 'different')"),
+        "the order of a function counts": ("JSON.stringify(pair.map(canon))).sort())", "JSON.stringify(pair.map(canon))))",
+            "test_the_same_value_in_another_form_is_none", "('failed', 'different') != ('passed', 'same')"),
+        "a sequence starts from 0": ("v.sequence.map((one, n) => [n + 1, one])", "v.sequence.map((one, n) => [n, one])",
+            "test_the_same_value_in_another_form_is_none", "('failed', 'different') != ('passed', 'same')"),
+        "a model value is a text": ("return 'model value ' + v.model_value;", "return JSON.stringify(v.model_value);",
+            "test_another_value_of_any_kind_is_a_difference", "('passed', 'same') != ('failed', 'different')"),
+        "a sequence is a set": ("return {sequence: Array.from(v, said)};", "return {set: Array.from(v, said)};",
+            "test_another_value_of_any_kind_is_a_difference", "the model says list = <<>> and the code shows {}"),
+        "the mapping gets no set": ("if ('set' in v) return new Set(v.set.map(live));", "if ('set' in v) return v.set.map(live);",
+            "test_the_mapping_gets_a_value_in_the_form_that_javascript_has_for_it", "('error', 'replay-stopped') != ('passed', 'same')"),
+        "a variable is compared with the one that stands in its place": ("told.compared.map((name) => [name, model.variables.indexOf(name)])", "told.compared.map((name, n) => [name, n])",
+            "test_a_variable_that_is_not_compared_may_differ", "('failed', 'different') != ('passed', 'same')"),
+        "nobody is told what the list lacks": ("left_out: model.left_out", "left_out: 0",
+            "test_code_that_follows_its_model_passes", "'left_out': 0, 'ways_cut_off': 4} !="),
+        "a defect that survives has been noticed": ('{"same": "failed" if planted else "passed"', '{"same": "passed"',
+            "test_a_planted_defect_is_noticed_only_by_a_difference", "'passed' != 'failed'"),
+        "a defect that stops the replay has been noticed": ('.get(judged["outcome"], "error")', '.get(judged["outcome"], "passed" if planted else "error")',
+            "test_a_planted_defect_is_noticed_only_by_a_difference", "('passed', None) != ('error', 'replay-stopped')"),
+        "a defect in code that differs already has been noticed": (' if judged["outcome"] == "same" else {"outcome": "clean-copy-differs"}', "",
+            "test_a_defect_in_code_that_differs_already_shows_nothing", "('error', 'replay-cut-short') != ('error', 'clean-copy-differs')"),
+        "a clean copy that wasn't replayed differs": ('if planted and judged["outcome"] in JUDGES:', "if planted:",
+            "test_a_defect_in_code_that_differs_already_shows_nothing", "('error', 'clean-copy-differs') != ('error', 'replay-stopped')"),
+        "a verdict needs no number": ('known = all(type(one.get(name)) is int and one[name] >= 0 for name in STATED) and one["ways"] > 0', "known = True",
+            "test_agreement_and_difference_count_only_with_all_their_numbers", "('passed', None) != ('error', 'replay-cut-short')"),
+        "a verdict needs no way": (' and one["ways"] > 0', "",
+            "test_agreement_and_difference_count_only_with_all_their_numbers", "('passed', None) != ('error', 'replay-cut-short')"),
+        "true is a number of ways": ("type(one.get(name)) is int and", "isinstance(one.get(name), int) and",
+            "test_agreement_and_difference_count_only_with_all_their_numbers", "('passed', None) != ('error', 'replay-cut-short')"),
+        "a number may be below 0": (" and one[name] >= 0", "",
+            "test_agreement_and_difference_count_only_with_all_their_numbers", "('passed', None) != ('error', 'replay-cut-short')"),
+        "any word is an outcome": ('one.get("outcome") in OUTCOMES', 'isinstance(one.get("outcome"), str)',
+            "test_a_run_that_did_not_get_to_its_end_says_nothing", "('error', 'fine', False, False) != ('error', 'replay-cut-short', False, False)"),
+        "nobody is told whether the ways were chosen": (' and isinstance(came.get("sampled"), bool)', "",
+            "test_a_run_that_did_not_get_to_its_end_says_nothing", "('passed', None, True, True) != ('error', 'replay-cut-short', False, False)"),
+        "a run may end with any status": ('if report.get("exit_status") != 0:', "if False:",
+            "test_a_run_that_did_not_get_to_its_end_says_nothing", "('passed', None, True, True) != ('error', 'replay-cut-short', False, False)"),
+        "a later line may speak for the runner": ("            except ValueError:\n                return {}\n", "            except ValueError:\n                continue\n",
+            "test_a_run_that_did_not_get_to_its_end_says_nothing", "('passed', None, True, True) != ('error', 'replay-cut-short', False, False)"),
+        "a sample counts as every way": ('"sampled" if came["sampled"] else "bounded"', '"bounded"',
+            "test_agreement_passes_and_a_difference_fails", "-  'strength': {'class': 'trace-replay', 'rank': 'bounded'}"),
+    },
+    "providers/replay/steps_from_tlc.py": {
+        "a run that found an error gives a list": ("    if COMPLETE not in log:\n", "    if False:\n",
+            "test_only_a_complete_run_gives_a_list", "!= (2, 'an old list', '')"),
+        "the states are not counted": ("(len(states), len(first)) != (distinct, int(different or tried))", "len(first) != int(different or tried)",
+            "test_only_a_complete_run_gives_a_list", "!= (2, 'an old list', '')"),
+        "the first states are not counted": ("(len(states), len(first)) != (distinct, int(different or tried))", "len(states) != distinct",
+            "test_a_first_state_without_its_mark_is_missed", "!= (2, 'an old list', '')"),
+        "states may be left on the queue": (", 0 states left on queue", ", [0-9]+ states left on queue",
+            "test_only_a_complete_run_gives_a_list", "!= (2, 'an old list', '')"),
+        "a log may hold two runs": ("if len(begun) != 1 or len(counted) != 1:", "if not begun or not counted:",
+            "test_only_a_complete_run_gives_a_list", "!= (2, 'an old list', '')"),
+        "a state that nothing leads to is left out": ("    if len(number) != len(states):\n", "    if False:\n",
+            "test_only_a_complete_run_gives_a_list", "!= (2, 'an old list', '')"),
+        "states may have different variables": ("    if any(sorted(state) != names for state in states.values()):\n", "    if False:\n",
+            "test_only_a_complete_run_gives_a_list", "!= (2, 'an old list', '')"),
+        "a dump that stops early gives a list": ('if not dump.rstrip().endswith("\\n}\\n}"):', "if False:",
+            "test_a_dump_that_stops_before_its_end_is_refused", "!= [862]"),
+        "a step that the dump lacks is passed over": (" < 0 or lacking and not narrowed:", " < 0:",
+            "test_the_dump_holds_each_step_that_the_log_counts", "NotReadable not raised"),
+        "a step that the log doesn't count is passed over": (" < 0 or lacking and not narrowed:", " > 0 and not narrowed:",
+            "test_the_dump_holds_each_step_that_the_log_counts", "NotReadable not raised"),
+        "a step counts once however many parameters give it": ("lines += 1", "lines = len(steps)",
+            "test_a_temporal_property_adds_no_step", "the log counts 8 steps, and the dump holds 6"),
+        "the count of a run that goes on is one too": ("^([0-9]+) states generated, ([0-9]+)", "([0-9]+) states generated, ([0-9]+)",
+            "test_a_temporal_property_adds_no_step", "refused: the log doesn't hold the counts of one complete run"),
+        "a state that stays as it is is no line of a dump": (" and not STAYS.fullmatch(line):", ":",
+            "test_a_temporal_property_adds_no_step", "(2, 'refused: no state and no step"),
+        "a line that nobody can read is passed over": ('elif re.match(r"-?[0-9]", line) and not STAYS.fullmatch(line):', "elif False:",
+            "test_a_line_that_is_no_state_and_no_step_is_refused", "!= (2, 'an old list', '')"),
+        "a model that takes no step gives a list": ("    if not steps:\n", "    if False:\n",
+            "test_a_model_that_takes_no_step_is_refused", "!= (2, 'an old list', '')"),
+        "nobody is told that steps were left out": ("generated - len(first) - lines if narrowed else 0", "0",
+            "test_the_list_says_how_much_a_constraint_left_out", "(0, [[0, 'Up', 1]]) != (7, [[0, 'Up', 1]])"),
+        "nobody is told that first states were left out": ("generated - len(first) - lines if narrowed", "lacking if narrowed",
+            "test_the_list_says_how_much_a_constraint_left_out", "(5, [[0, 'Up', 1]]) != (7, [[0, 'Up', 1]])"),
+        "a constraint on steps leaves nothing out": (', "ACTION_CONSTRAINT", "ACTION_CONSTRAINTS"}', "}",
+            "test_the_list_says_how_much_a_constraint_left_out", "the log counts 7 steps, and the dump holds 6"),
+        "only one constraint leaves something out": ('{"CONSTRAINT", "CONSTRAINTS", "ACTION_CONSTRAINT", "ACTION_CONSTRAINTS"}', '{"CONSTRAINT", "ACTION_CONSTRAINT"}',
+            "test_the_list_says_how_much_a_constraint_left_out", "the log counts 6 steps, and the dump holds 1"),
+        "a file of the model may go unnamed": ('    if sorted(path.rpartition("/")[2].removesuffix(".tla") for path in named) != own:\n', "    if False:\n",
+            "test_every_file_that_tlc_read_is_named", "!= (2, 'an old list', '')"),
+        "two files of one name are taken": ('sorted(path.rpartition("/")[2].removesuffix(".tla") for path in named)', 'sorted({path.rpartition("/")[2].removesuffix(".tla") for path in named})',
+            "test_every_file_that_tlc_read_is_named", "!= (2, 'an old list', '')"),
+        "a module beside the model is TLC's by its name": (" or folder == read[0][0]", "",
+            "test_every_file_that_tlc_read_is_named", "!= (2, 'an old list', '')"),
+        "a configuration that leaves states out gives a list": ("if merging := sorted(words & MERGES):", "if merging := []:",
+            "test_a_model_check_that_leaves_states_out_is_refused", "!= (2, 'an old list', '')"),
+        "a word in a comment counts": ('{"(*": 1, "*)": -1}.get(found.group(), 0)', "0",
+            "test_a_model_check_that_leaves_states_out_is_refused", "has SYMMETRY, and then TLC leaves states out"),
+        "a comment ends where the one inside it ends": ('depth += {"(*": 1, "*)": -1}.get(found.group(), 0)', 'depth = {"(*": 1, "*)": 0}.get(found.group(), depth)',
+            "test_a_model_check_that_leaves_states_out_is_refused", "has SYMMETRY, and then TLC leaves states out"),
+        "a comment to the end of the line is none": ("|\\\\\\*.*|", "|",
+            "test_a_model_check_that_leaves_states_out_is_refused", "has SYMMETRY, and then TLC leaves states out"),
+        "a text may open a comment": ('\'"(?:[^"\\\\\\n]|\\\\.)*"|', "'",
+            "test_a_model_check_that_leaves_states_out_is_refused", "has VIEW, and then TLC leaves states out"),
+        "the first states stand in the order of TLC's numbers": ("sorted(first, key=lambda ident: written(said[ident]))", "sorted(first)",
+            "test_the_same_model_gives_the_same_list_whatever_order_tlc_met_it_in", "'a'}], [{'sequence': []}, {'set': []}"),
+        "the steps stand in the order of TLC's numbers": ("on[start].append((action, written(said[end]), end))", "on[start].append((action, end, end))",
+            "test_the_same_model_gives_the_same_list_whatever_order_tlc_met_it_in", "[True, False], [False, True]], 'next'"),
+        "a repeated step counts twice": ("states, first, steps, lines = {}, set(), set(), 0", "states, first, steps, lines = {}, set(), type('', (list,), {'add': list.append})(), 0",
+            "test_the_same_model_gives_the_same_list_whatever_order_tlc_met_it_in", "[0, 'Turn', 2], [1, 'Turn', 3], [1, 'Turn'"),
+        "the members of a set stand as TLC printed them": ('return {"set": sorted(members, key=written)}, at', 'return {"set": members}, at',
+            "test_every_kind_of_value_is_read", "{'set': [2, 1]} != {'set': [1, 2]}"),
+        "a range lacks its end": ("range(int(word), last + 1)", "range(int(word), last)",
+            "test_every_kind_of_value_is_read", "{'set': [-1, 0, 1]} != {'set': [-1, 0, 1, 2]}"),
+        "what stands behind a value is passed over": ("    if end != len(tokens):\n", "    if False:\n",
+            "test_every_kind_of_value_is_read", "NotReadable not raised"),
+        "a name that starts with a digit is a number": ("[0-9]*[A-Za-z_][A-Za-z_0-9]*|-?[0-9]+|", "-?[0-9]+|[A-Za-z_0-9]+|",
+            "test_every_kind_of_value_is_read", "\"refused: more than one value: '1st'\" != {'model_value': '1st'}"),
+        "a state may lack a value": (" and len(state) == len(names) and all(", " and all(",
+            "test_a_list_of_steps_has_the_shape_that_the_converter_gives", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a step may lead nowhere": ("type(n) is int and 0 <= n < end", "type(n) is int and 0 <= n",
+            "test_a_list_of_steps_has_the_shape_that_the_converter_gives", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "true is a place in the list": ("type(n) is int and 0 <= n < end", "0 <= n < end",
+            "test_a_list_of_steps_has_the_shape_that_the_converter_gives", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a list may be made from nothing": ('and model["made_from"] != [] and', "and",
+            "test_a_list_of_steps_has_the_shape_that_the_converter_gives", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a model without a first state is replayed": ('and model["first"] != [] and', "and",
+            "test_a_list_of_steps_has_the_shape_that_the_converter_gives", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a model without a step is replayed": ('and model["next"] != [] and', "and",
+            "test_a_list_of_steps_has_the_shape_that_the_converter_gives", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "less than nothing was left out": ('whole(model["left_out"], EXACT + 1) and ', "",
+            "test_a_list_of_steps_has_the_shape_that_the_converter_gives", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "more may be left out than JavaScript can count": ('whole(model["left_out"], EXACT + 1)', 'whole(model["left_out"], float("inf"))',
+            "test_a_list_of_steps_has_the_shape_that_the_converter_gives", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "the first number that JavaScript lacks is exact": ("EXACT = 2**53 - 1", "EXACT = 2**53",
+            "test_a_number_that_javascript_does_not_have_is_refused", "'refused: JavaScript has no exact number for ' not found in '9007199254740992'"),
+        "a number that JavaScript rounds goes into the list": ("        if abs(int(word)) > EXACT:\n", "        if False:\n",
+            "test_a_number_that_javascript_does_not_have_is_refused", "'refused: JavaScript has no exact number for ' not found in '9007199254740992'"),
+        "such a number goes into the list if it is below 0": ("        if abs(int(word)) > EXACT:\n", "        if int(word) > EXACT:\n",
+            "test_a_number_that_javascript_does_not_have_is_refused", "'refused: JavaScript has no exact number for ' not found in '-9007199254740992'"),
+        "a state may hold anything": (" and all(map(is_a_value, state)) for state", " for state",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a list may hold a number that JavaScript rounds": ("type(value) is int and abs(value) <= EXACT", "type(value) is int",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a list may hold such a number below 0": ("type(value) is int and abs(value) <= EXACT", "type(value) is int and value <= EXACT",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a list may hold a number with a point": ("type(value) is int and abs(value) <= EXACT", "isinstance(value, (int, float)) and abs(value) <= EXACT",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a value may have two forms": ("if len(value) == 1 else (None, None)", "if value else (None, None)",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a value may have any form": ('return form in ("set", "sequence") and isinstance(held, list)', "return isinstance(held, list)",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a set may be a record": ('return form in ("set", "sequence") and isinstance(held, list)', 'return form in ("set", "sequence")',
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a model value needs no name": (' and held != ""', "",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a model value may be a number": ('isinstance(held, str) and held != ""', 'held != ""',
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a record may be a list": ("isinstance(held, dict) and all(map(is_a_value, held.values()))", "all(map(is_a_value, dict(held).values()))",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "nobody looks into a record": ("isinstance(held, dict) and all(map(is_a_value, held.values()))", "isinstance(held, dict)",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "nobody looks into a set or a sequence": ("isinstance(held, list) and all(map(is_a_value, held)) and (form", "isinstance(held, list) and (form",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "nobody looks into a function": (" and len(pair) == 2 and all(map(is_a_value, pair)) for pair", " and len(pair) == 2 for pair",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a function may be a record": ("isinstance(held, list) and all(isinstance(pair, list)", "all(isinstance(pair, list)",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a pair may be a text": ("all(isinstance(pair, list) and len(pair) == 2", "all(len(pair) == 2",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a key may have no value, or two": ("isinstance(pair, list) and len(pair) == 2 and", "isinstance(pair, list) and",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a function may have a key twice": ("\n                and once([pair[0] for pair in held]))", ")",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a set may have a member twice": (' and (form == "sequence" or once(held))', "",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[] != [('door.replay.json', 'steps-malformed')]"),
+        "a sequence may hold each value only once": ('(form == "sequence" or once(held))', "once(held)",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[('door.replay.json', 'steps-malformed')] != []"),
+        "a number and its text are one member": ("{written(one) for one in found}", "{str(one) for one in found}",
+            "test_each_value_of_a_list_is_one_that_javascript_has", "[('door.replay.json', 'steps-malformed')] != []"),
+        "a step may lead to a state that the dump lacks": ("for start, _, end in steps for ident in (start, end)}", "for start, _, end in steps for ident in (start,)}",
+            "test_a_dump_that_tlc_never_wrote_is_refused_with_words", "nothing was refused, the program ended with KeyError('7')"),
+        "a step may come from a state that the dump lacks": ("for start, _, end in steps for ident in (start, end)}", "for start, _, end in steps for ident in (end,)}",
+            "test_a_dump_that_tlc_never_wrote_is_refused_with_words", "nothing was refused, the program ended with KeyError('7')"),
+        "a text that nobody can read ends the program": ("except (NotReadable, OSError, ValueError) as err:", "except (NotReadable, OSError, UnicodeDecodeError) as err:",
+            "test_a_dump_that_tlc_never_wrote_is_refused_with_words", "nothing was refused, the program ended with JSONDecodeError('Invalid \\\\escape: line 1 column 2 (char 1)')"),
+        "a refusal empties the old list": ("    try:\n        made_from = {path:", '    out.write_bytes(b"")\n    try:\n        made_from = {path:',
+            "test_only_a_complete_run_gives_a_list", "(2, '', '') != (2, 'an old list', '')"),
+        "nobody hears that the list was not written": ("        put(as_text(found), out)\n", "        out.parent.is_dir() and put(as_text(found), out)\n",
+            "test_a_list_that_cannot_be_written_is_told", "!= (2, 'an old list', '')"),
+        "nobody hears what a constraint left out": (' if found["left_out"] else ""', ' if False else ""',
+            "test_the_list_says_how_much_a_constraint_left_out", "Regex didn't match: ', 7 left out by a constraint"),
+        "a disk that fills up leaves half a list": ("        new = pathlib.Path(beside) / out.name\n", "        new = out\n",
+            "test_a_disk_that_fills_up_leaves_the_old_list", "!= (2, 'an old list', '')"),
+        "the folder for the new list stays behind": ("tempfile.TemporaryDirectory(dir=out.parent)", "tempfile.TemporaryDirectory(dir=out.parent, delete=False)",
+            "test_the_list_of_the_fixture_is_what_the_dump_gives", "First list contains 1 additional elements"),
+        "the list may take the place of what it is made from": ("        if out.exists() and any(", "        if False and any(",
+            "test_the_list_takes_the_place_of_nothing_it_is_made_from", "!= (2, 'an old list', '')"),
+        "the list may take the place of its model": ("(args.dump, args.log, *(args.root / path for path in made_from))", "(args.dump, args.log)",
+            "test_the_list_takes_the_place_of_nothing_it_is_made_from", "!= (2, 'an old list', '')"),
+        "a log that Windows PowerShell wrote is not read": (' if log.read_bytes()[:2] in (b"\\xff\\xfe", b"\\xfe\\xff") else "utf-8")', ' if False else "utf-8")',
+            "test_a_log_that_windows_powershell_wrote_is_read", "(2, 'an old list', \"refused: 'utf-8' codec"),
+        "only one order of its bytes is known": ('(b"\\xff\\xfe", b"\\xfe\\xff")', '(b"\\xff\\xfe",)',
+            "test_a_log_that_windows_powershell_wrote_is_read", "(2, 'an old list', \"refused: 'utf-8' codec"),
+        "a file of the model goes into the list as it was typed": ('"--model", required=True, type=in_project,', '"--model", required=True,',
+            "test_a_file_has_one_name_in_the_list_however_it_was_typed", './formal/Door.tla", "identity"'),
+        "the configuration goes into the list as it was typed": ('"--config", required=True, type=in_project,', '"--config", required=True,',
+            "test_a_file_has_one_name_in_the_list_however_it_was_typed", './formal/Door.cfg", "identity"'),
+        "the last line names the list as the system would": ('print(f"{args.out}: ', 'print(f"{out}: ',
+            "test_the_list_of_the_fixture_is_what_the_dump_gives", "!= 'd.json: 3 states, 4 steps"),
+    },
+}
+
+
+def gap_a_replay_passes_only_on_what_it_saw() -> None:
+    """The provider that replays a model's steps on the code says that code conforms to its specification (decision 0100). As it was first
+    written it said so where nobody had seen that. A mapping that forgot to wait showed a promise, which looked like a record without
+    fields. An object twice in a set looked like one member. A dump that stops early looked like the whole model, and a result without its
+    numbers like an agreement. The provider's own tests run here, so that whoever changes it hears of them before a push. Then each
+    planted copy of the provider, or of the program that writes the list, must make an assertion of the test named beside it fail, with
+    the words given."""
+    (tests, classes), told = provider_tests("replay"), io.StringIO()
+    result = unittest.TextTestRunner(stream=told, verbosity=0).run(unittest.defaultTestLoader.loadTestsFromModule(tests))
+    if not result.wasSuccessful() or result.skipped or not result.testsRun:
+        problems.append(f"providers/replay/test_provider.py does not pass: {told.getvalue()[-2000:]}")
+        return  # what a planted mistake does to a test that fails already shows nothing
+
+    @contextlib.contextmanager
+    def put_in_place(planted):
+        with patch.object(tests, planted.__name__, planted), patch.object(tests.provider, "steps_from_tlc", planted if planted.__name__ == "steps_from_tlc" else tests.steps_from_tlc):
+            yield
+
+    with patch.dict(sys.modules), patch.object(sys, "path", list(sys.path)):  # each copy of the provider imports the other program
+        for file, plants in REPLAY_PLANTS.items():
+            unnoticed_plants(file, plants, classes, put_in_place)
 
 
 # What part 3 of the provider kit does about the tools of a check: written like PACKAGE_PLANTS.
@@ -10268,34 +10721,53 @@ WITHOUT_A_TOOL_PLANTS = {
     "a rule that nothing showed is held": ("        if not tried:\n", "        if False:\n",
         "test_where_no_run_was_seen_nothing_was_left_out", "([], {'without-a-tool'}, []) != ([], set(), ['without-a-tool'])"),
 }
-# One check of each verifier shipped here, with the tools that its run needs. `dodona.tla` has no fixture for part 3 of the provider kit.
+# A small project for each verifier shipped here, or the name of its fixture, and the tools that a run of its first check needs. `dodona.tla` has no
+# fixture for part 3 of the provider kit.
 SHIPPED_CHECKS = {
-    "node-test/provider.py": ("a.test.js", {"file": "a.test.js", "test": "a"}, ("node",)),
-    "tlc/provider.py": ("m/a.cfg", {"root": "M", "config": "a.cfg", "folder": "m", "arguments": ["-config", "<config>", "M"], "model": "M",
-                                    "case": {"config": "a.cfg", "expect": "no-violation"}}, ("java", "tla2tools")),
+    "node-test/provider.py": ({"a.test.js": "test('a', () => {});\n"}, ("node",)),
+    "replay/provider.py": ("replay-fixture.json", ("node",)),
+    "tlc/provider.py": ({"m/M.tla": "", "m/a.cfg": "", "m/expected.json": '{"model": "M", "arguments": ["-config", "<config>", "M"], "cases": [{"config": "a.cfg", "expect": "no-violation"}]}'},
+                        ("java", "tla2tools")),
 }
 
 
 def shipped_check_problems(folder: pathlib.Path) -> list[str]:
-    """What the verifiers in `folder` do wrong when a check of theirs isn't given one of the tools that its run needs."""
-    found = []
-    platform, digest = run_provider_kit.this_platform(), "sha256:" + "0" * 64
+    """What the verifiers in `folder` do wrong when a check of theirs isn't given one of the tools that its run needs. The check is the
+    first one that the verifier itself lists in the small project, and it is asked as a kernel would ask it."""
+    import host
+
+    found, digest = [], "sha256:" + "0" * 64
+
+    def said(command: list[str], project: str, asked: list[tuple[str, dict]]) -> list[dict]:
+        sent = [{"type": "hello", "protocol": ["0.2"], "echo": "x", "limits": {"max_line_bytes": 1048576, "deadline_ms": 10000}}, *(
+            {"type": "request", "id": str(number), "deadline_ms": 10000, "capability": capability, "body": body} for number, (capability, body) in enumerate(asked)), {"type": "shutdown"}]
+        run = subprocess.run(command, cwd=project, input="".join(json.dumps(each) + "\n" for each in sent).encode("utf-8"), capture_output=True, timeout=60)
+        return [json.loads(line) for line in run.stdout.splitlines()]
+
     for command in run_provider_kit.shipped(folder):
         program = pathlib.Path(command[1]).relative_to(folder).as_posix()
-        file, config, needed = SHIPPED_CHECKS.get(program, ("", {}, ()))
-        asked = [needed, *(tuple(each for each in needed if each != left) for left in needed)]
-        sent = [{"type": "hello", "protocol": ["0.2"], "echo": "x", "limits": {"max_line_bytes": 1048576, "deadline_ms": 10000}}, *(
-            {"type": "request", "id": str(number), "deadline_ms": 10000, "capability": "obligation.check", "body": {
-                "op": "start", "inputs": [{"path": file, "identity": digest}], "platform": platform, "tools": [{"name": name, "version": "99", "digest": digest} for name in given],
-                "obligation": {"binding": "b", "name": "a", "kind": "check", "specified_by": [file], "targets": [file], "expect": "holds", "config": config}}}
-            for number, given in enumerate(asked) if needed), {"type": "shutdown"}]
-        run = subprocess.run(command, input="".join(json.dumps(each) + "\n" for each in sent).encode("utf-8"), capture_output=True, timeout=60)
-        said = [json.loads(line) for line in run.stdout.splitlines()]
-        if not said or "obligation.check" not in [each["capability"] for each in said[0]["manifest"]["capabilities"]]:
-            continue  # no verifier
-        if not needed:
-            found.append(f"providers/{program}: it offers checks, and SHIPPED_CHECKS has none of them to ask about")
-        for given, answer in zip(asked if needed else (), said[1:], strict=True):
+        files, needed = SHIPPED_CHECKS.get(program, ({}, ()))
+        if isinstance(files, str):
+            fixture = json.loads((ROOT / "conformance/provider" / files).read_text(encoding="utf-8"))["files"]
+            files = {path.removeprefix("project/"): text for path, text in fixture.items() if path.startswith("project/")}
+        with tempfile.TemporaryDirectory() as project:
+            for path, text in files.items():
+                (pathlib.Path(project) / path).parent.mkdir(parents=True, exist_ok=True)
+                (pathlib.Path(project) / path).write_bytes(text.encode("utf-8"))
+            inputs = [{"path": path, "identity": "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()} for path, text in sorted(files.items())]
+            manifest, listed = said(command, project, [("obligation.enumerate", {"binding": "b", "files": inputs, "definitions": []})])
+            if not {each["capability"] for each in manifest["manifest"]["capabilities"]} & set(host.CHECKED_UNDER.values()):
+                continue  # no verifier
+            if not needed or not listed.get("body", {}).get("obligations"):
+                found.append(f"providers/{program}: it offers checks, and SHIPPED_CHECKS has none of them to ask about: {str(listed)[:200]}")
+                continue
+            check = listed["body"]["obligations"][0]
+            host.fill_lists(check, [each["path"] for each in inputs])
+            asked = [needed, *(tuple(each for each in needed if each != left) for left in needed)]
+            answers = said(command, project, [(host.CHECKED_UNDER[check["kind"]], {
+                "op": "start", "obligation": check, "inputs": [each for each in inputs if each["path"] in check["inputs"]], "platform": run_provider_kit.this_platform(),
+                "tools": [{"name": name, "version": "99", "digest": digest} for name in given]}) for given in asked])
+        for given, answer in zip(asked, answers[1:], strict=True):
             body = answer.get("body", {})
             if given == needed:
                 if sorted(tool["name"] for tool in body.get("next", {}).get("tools", [])) != sorted(needed):
@@ -10306,7 +10778,7 @@ def shipped_check_problems(folder: pathlib.Path) -> list[str]:
 
 
 def gap_a_provider_is_judged_without_its_tools() -> None:
-    """Both verifiers shipped here described a run with a tool that they had not been given. A kernel refuses that run, and the report
+    """Both verifiers shipped here then described a run with a tool that they had not been given. A kernel refuses that run, and the report
     said `tool-not-in-key` and not what was missing. Nothing noticed: the provider kit always handed over every tool. Now it asks again
     without each tool that a check used, and hands over none that the provider's own constraint rules out (decision 0092, point 7).
     Each planted copy of that part must fail the test named beside it. The shipped verifiers are asked here too, since `dodona.tla` has
@@ -10316,6 +10788,7 @@ def gap_a_provider_is_judged_without_its_tools() -> None:
     problems.extend(shipped_check_problems(ROOT / "providers"))
     for program, find, replace, missing in (
             ("node-test/provider.py", 'if "node" not in', "if None in", "node"),
+            ("replay/provider.py", 'if "node" not in', "if None in", "node"),
             ("tlc/provider.py", 'if not {"java", "tla2tools"} <=', "if not set() <=", "java"),
             ("tlc/provider.py", 'if not {"java", "tla2tools"} <=', 'if not {"java"} <=', "tla2tools")):
         source = (ROOT / "providers" / program).read_text(encoding="utf-8")
@@ -10993,8 +11466,8 @@ def gap_the_model_provider_lists_files_in_the_protocols_order() -> None:
 
 
 def gap_shipped_providers_keep_the_session_rules() -> None:
-    """The four shipped providers answered a hello offering no version they speak, and
-    two printed answers longer than max_line_bytes (issue 418). Each must exit without
+    """The four providers shipped then answered a hello offering no version they speak, and
+    two printed answers longer than max_line_bytes (issue 418). Each one shipped now must exit without
     answering when hello offers no version it speaks, check a line against
     max_line_bytes before writing it, and answer a request whose answer would not fit
     with a short error (code internal) under the request's id, then go on serving.
@@ -11023,6 +11496,9 @@ def gap_shipped_providers_keep_the_session_rules() -> None:
         "providers/node-test/provider.py": {"capability": "obligation.enumerate", "body": {
             "binding": "tests", "definitions": [],
             "files": [{"path": f"a{n:02d}.test.js", "identity": ident} for n in range(12)]}},
+        "providers/replay/provider.py": {"capability": "obligation.enumerate", "body": {
+            "binding": "replays", "definitions": [],
+            "files": [{"path": f"r{n:02d}.replay.json", "identity": ident} for n in range(12)]}},
         "providers/tlc/provider.py": {"capability": "obligation.enumerate", "body": {
             "binding": "models", "definitions": [],
             "files": [{"path": "model/expected.json", "identity": ident},
@@ -11083,6 +11559,8 @@ def gap_shipped_providers_keep_the_session_rules() -> None:
                           "the session did not go on after the too-long answer"))
         return found
 
+    for name in sorted({pathlib.Path(command[1]).relative_to(ROOT).as_posix() for command in run_provider_kit.shipped(ROOT / "providers")} - set(requests)):
+        problems.append(f"{name}: a shipped provider that nothing here asks about the rules of a session")
     with tempfile.TemporaryDirectory(prefix="dodona-provider-session-") as work:
         root = pathlib.Path(work)
         (root / "intents").mkdir()
@@ -11097,6 +11575,7 @@ def gap_shipped_providers_keep_the_session_rules() -> None:
             + "\n\n## Criteria\n\n" + table, encoding="utf-8")
         for n in range(12):
             (root / f"a{n:02d}.test.js").write_text("test('t', () => {});\n", encoding="utf-8")
+            (root / f"r{n:02d}.replay.json").write_text("{}", encoding="utf-8")
         (root / "model").mkdir()
         (root / "model" / "M.tla").write_text("---- MODULE M ----\n====\n",
                                              encoding="utf-8")
@@ -11916,6 +12395,11 @@ def _mains_judges_run_only_into_main() -> bool:
     return all(re.search(r"^  pull_request_target:\n(?:    .*\n)*?    branches: \[main\]$", text, re.M) for text in texts)
 
 
+def _a_shipped_provider_compares_code() -> bool:
+    """Whether a provider in providers/ offers `conformance.check`."""
+    return any('"conformance.check"' in path.read_text(encoding="utf-8") for path in sorted((ROOT / "providers").rglob("*.py")) if not path.name.startswith("test_"))
+
+
 # A sentence that was true when it was written, the document it stood in, and what in the tree makes it false.
 OUTDATED_STATEMENTS = (
     ("ARCHITECTURE.md", "Almost nothing in this document is implemented", _kernels_exist, "two kernels exist"),
@@ -11935,6 +12419,9 @@ OUTDATED_STATEMENTS = (
     ("README.md", "Its observation is still to be recorded", _the_provider_trial_is_recorded, "records/owner.ledger holds it"),
     ("README.md", "Neither stops a merge until `main`'s rules require it", _main_requires_its_two_judges, "both are among the checks that main requires"),
     ("README.md", "and a metrics ratchet, on every pull request |", _mains_judges_run_only_into_main, "a pull request into another branch starts neither"),
+    ("ARCHITECTURE.md", "Both kernels ask for it, and no provider offers it yet", _a_shipped_provider_compares_code, "a provider in providers/ offers conformance.check"),
+    ("ARCHITECTURE.md", "and no provider offers one yet", _a_shipped_provider_compares_code, "a provider in providers/ offers conformance.check"),
+    ("README.md", "and no provider offers one yet", _a_shipped_provider_compares_code, "a provider in providers/ offers conformance.check"),
 )
 
 
@@ -12002,10 +12489,12 @@ def gap_status_statements_match_the_tree() -> None:
     if (not all(outdated_statement_problems(lambda name, text=text: text, accepted) for text in (before, counted))
             or outdated_statement_problems(lambda name: after, accepted)):
         problems.append("outdated statement control: a sentence that counts the accepted decisions was not told from one that names the index")
-    # Two sentences that waited for something, which has come, and one that promised too much. The tree says so of all three.
-    changed = [row for row in OUTDATED_STATEMENTS if row[2] in (_the_provider_trial_is_recorded, _main_requires_its_two_judges, _mains_judges_run_only_into_main)]
+    # Five sentences that waited for something, which has come, and one that promised too much. The tree says so of all six.
+    changed = [row for row in OUTDATED_STATEMENTS if row[2] in (_the_provider_trial_is_recorded, _main_requires_its_two_judges, _mains_judges_run_only_into_main,
+                                                                _a_shipped_provider_compares_code)]
     old = "(the trial). Its observation is still to be recorded |\n| Checks, and a metrics ratchet, on every pull request | Neither stops a merge until `main`'s rules require it |"
-    if len(outdated_statement_problems(lambda name: old, changed)) != 3 or outdated_statement_problems(lambda name: "Checks, and a metrics ratchet, on every pull request into `main` |", changed):
+    old += "\n| Conformance | Both kernels ask for it, and no provider offers it yet |\n| Both kernels ask for such checks, and no provider offers one yet |"
+    if len(outdated_statement_problems(lambda name: old, changed)) != 6 or outdated_statement_problems(lambda name: "Checks, and a metrics ratchet, on every pull request into `main` |", changed):
         problems.append("outdated statement control: a sentence of the README that the tree makes false was not refused, or the one in its place was")
     records = {"---\nid: \"1\"\nstatus: accepted\n---\n# A\n": True,
                "---\nid: \"1\"\nstatus: proposed\n---\n# A\n\nstatus: accepted\n": False, "# A\nstatus: accepted\n": False}
@@ -13484,8 +13973,11 @@ def provider_fixture_controls(spec: dict, cases: list[dict]) -> list[str]:
 def provider_fixture_problems(cases: list[dict], rules: dict, guide: str, readme: str, complete: dict) -> list[str]:
     """What would let a rule about a provider's fixture go unshown or untold (decision 0072, part 3)."""
     found = []
-    if len([case for case in cases if not case["breaks"]]) < 4 or cases[0]["breaks"]:
-        found.append("the first case must be a complete fixture, and at least four fixtures must be accepted")
+    accepted = [case for case in cases if not case["breaks"]]
+    if len(accepted) < 5 or accepted[0] is not cases[0]:
+        found.append("the first case must be a complete fixture, and at least five fixtures must be accepted")
+    if not any(case.get("comparing") for case in accepted):
+        found.append("no accepted fixture has a change to each list of a conformance check")
     shown = {rule for case in cases for rule in case["breaks"]}
     found += [f"no planted fixture breaks the rule {rule} alone, so nothing shows that it can refuse"
               for rule in rules if [rule] not in [case["breaks"] for case in cases]]
@@ -13521,6 +14013,7 @@ def gap_provider_fixture_shows_every_rule() -> None:
             "a rule with no planted fixture": ([c for c in cases if c["breaks"] != ["changes"]], rules, guide, readme),
             "a case for a rule the kit lacks": ([*cases, {"name": "x", "breaks": ["no-such"]}], rules, guide, readme),
             "a missing control": (cases[1:], rules, guide, readme),
+            "no accepted fixture for a comparison": ([*(c for c in cases if c["breaks"] or not c.get("comparing")), {"name": "x", "breaks": []}], rules, guide, readme),
             "a case listed twice": ([*cases, cases[-1]], rules, guide, readme),
             "a guide without a rule": (cases, rules, guide.replace("| `shown-to-fail` |", "| |"), readme),
             "a guide whose example is no site file": (cases, rules, guide.replace('"supplied_by"', '"by"'), readme),
@@ -13591,6 +14084,50 @@ KIT_PLACE_PLANTS = {
     "a name that begins alike is in the way": ('all(mine == yours for mine, yours in zip(pathcheck.fold(one).split("/"), pathcheck.fold(other).split("/")))',
                                                "pathcheck.fold(one).startswith(pathcheck.fold(other)) or pathcheck.fold(other).startswith(pathcheck.fold(one))",
                                                "a fixture with a file whose name begins like the tool's place"),
+}
+
+
+# What part 3 does about the three lists of a conformance check, and about a provider that offers two kinds of check (decision 0105): written
+# like KIT_PLACE_PLANTS.
+KIT_LIST_PLANTS = {
+    "the specification is never changed": ("            with self.with_change(change):\n", '            if role == "specified_by":\n                continue\n            with self.with_change(change):\n',
+                                           "compares-code-with-a-limit-of-its-own"),
+    "the mapping is never changed": ("            with self.with_change(change):\n", '            if role == "mapping":\n                continue\n            with self.with_change(change):\n',
+                                     "takes-every-character-for-one-cell"),
+    "the code is never changed": ("            with self.with_change(change):\n", '            if role == "targets":\n                continue\n            with self.with_change(change):\n',
+                                  "knows-how-long-its-code-is"),
+    "no answer after a change is good enough": ('change["verdict"], other=role, when=when)', 'change["verdict"], other=role, when=when, instead=("error",))', "gives-up-at-another-limit"),
+    "another kind of check may stand under the old name": ('WHICH_CHECK = ("kind", "defect_of", *host.ROLES)', "WHICH_CHECK = ()", "becomes-an-ordinary-check-at-another-limit"),
+    "a planted defect may stand under the old name": ('WHICH_CHECK = ("kind", "defect_of", *host.ROLES)', 'WHICH_CHECK = ("kind", *host.ROLES)', "becomes-a-planted-defect-at-another-limit"),
+    "the check may have other lists after a change": ('WHICH_CHECK = ("kind", "defect_of", *host.ROLES)', 'WHICH_CHECK = ("kind", "defect_of")', "takes-another-limit-for-code"),
+    "a changed file may stand in any of the three lists": ('found[change["obligation"]].get(role, [])', 'sum((found[change["obligation"]].get(each, []) for each in host.ROLES), [])',
+                                                           "a fixture that takes a file of the code for one of the mapping"),
+    "one kind of check stands for both in a fixture": ('{(self.asked_under[one["name"]], one["verdict"]) for one in self.fixture["obligations"] if "defect_of" not in one}',
+                                                       '{(each, one["verdict"]) for one in self.fixture["obligations"] if "defect_of" not in one for each in CHECKS}',
+                                                       "compares-its-good-file-alone"),
+    "a planted defect stands for a check in a fixture": ('one["verdict"]) for one in self.fixture["obligations"] if "defect_of" not in one}', 'one["verdict"]) for one in self.fixture["obligations"]}',
+                                                         "compares-its-good-file-alone"),
+    "one kind of check stands for both without a tool": ('asked.setdefault((self.asked_under.get(one["name"]), one["verdict"])', 'asked.setdefault((None, one["verdict"])',
+                                                         "asks-for-a-missing-tool-to-compare"),
+    "a check that no project could run is asked for all the same": ("if capability is not None and capability not in self.offered:", "if False:", "compares-code-and-offers-no-such-check"),
+    "a kind that no kernel asks for is told as the provider's mistake": ("if capability is not None and capability not in self.offered:", "if capability not in self.offered:", "builds-too"),
+    "the three changes are left out for every provider": ("if COMPARES not in self.offered:", "if True:", "compares-code-with-a-limit-of-its-own"),
+    "a fixture without the three changes is good enough": ('if ("conformance" in fixture) != (COMPARES in self.offered):', 'if ("conformance" in fixture) > (COMPARES in self.offered):',
+                                                           "a fixture that says nothing of the lists of a conformance check"),
+    "a fixture may have changes that nobody makes": ('if ("conformance" in fixture) != (COMPARES in self.offered):', 'if ("conformance" in fixture) < (COMPARES in self.offered):',
+                                                     "a fixture with changes to the lists of a check its provider does not offer"),
+    "a provider of conformance checks alone isn't judged": ("if not self.offered.intersection(CHECKS):", 'if "obligation.check" not in self.offered:', "only-compares-code-with-a-specification"),
+}
+# The same in the rules of a fixture, with a case of fixture-cases.json.
+FIXTURE_LIST_PLANTS = {
+    "the lists of a planted defect are changed": ('{"name": compared, "verdict": "passed"} not in fixture["obligations"]', 'listed[compared] != "passed"',
+                                                  "changes to the lists of a planted defect"),
+    "the lists of a check without an answer are changed": ('{"name": compared, "verdict": "passed"} not in fixture["obligations"]',
+                                                           '{"name": compared, "verdict": "passed"} not in fixture["obligations"] and listed[compared] != "error"',
+                                                           "changes to the lists of a check that ends in error"),
+    "nobody looks at the three changes": ("in comparisons(fixture).items())]", "in ())]", "a change to a mapping that changes nothing"),
+    "only the first of the three changes is looked at": ("in comparisons(fixture).items())]", "in list(comparisons(fixture).items())[:1])]",
+                                                         "a change to a mapping in a file the provider is not given"),
 }
 
 
@@ -13698,6 +14235,129 @@ def gap_provider_kit_notices_unlisted_files() -> None:
             problems.append(f"provider answers: missing the case of {mode} with just {expected}")
 
 
+# The steps of part 3 of the provider kit that start a kernel, each with the rule that it judges.
+KERNEL_STEPS = {"verdicts": "listed", "without-a-tool": "without_a_tool", "unanswered": "no_answer", "unlisted": "unlisted",
+                "follows-change": "follow_the_change", "each-list": "each_list"}
+
+
+def answer_runs(runs: list[tuple[str, str | None, dict]]) -> list[tuple[str, str]]:
+    """Judge a case of part 3 of the provider kit for each of `runs`: the text of part 3, a rule that this copy never tells (or None), and
+    the case. Several run at the same time, so each thread has a part 3 of its own. A step that starts a kernel is left out if the case isn't
+    about its rule: the kit's --self-test judges every case with all of them. So whoever plants a mistake asks for the same case without it
+    too. If only the one with the mistake comes out wrong, that is because of the mistake, and not because of a step left out."""
+    kit, path, mine = run_provider_kit, ROOT / "conformance" / "provider" / "provider_answers.py", threading.local()
+    spec, fixtures = (json.loads((path.parent / name).read_text(encoding="utf-8")) for name in ("answer-cases.json", "fixture-cases.json"))
+
+    class EachThreadsOwn:
+        def __getattr__(self, name: str):
+            return getattr(mine.part, name)
+
+    def judged(run: tuple[str, str | None, dict]) -> tuple[str, str]:
+        text, silenced, case = run
+        mine.part = types.ModuleType("provider_answers")
+        mine.part.__file__ = str(path)
+        exec(compile(text, "planted_provider_answers", "exec"), mine.part.__dict__)
+        answers = mine.part.Answers
+        told = answers.broke
+        if silenced:
+            answers.broke = lambda self, name, reason, detail: None if name == silenced else told(self, name, reason, detail)
+        named = set(KERNEL_STEPS) if "says" in case else {rule for rule, _ in case["breaks"]} or set(case.get("not_run", []))
+        # Two of the steps start from the first verdicts. And without any verdict nothing says how far it looked.
+        if not named or named & {"reach", "without-a-tool", "unanswered", "unlisted"}:
+            named.add("verdicts")
+        for rule in KERNEL_STEPS.keys() - named:
+            setattr(answers, KERNEL_STEPS[rule], lambda self, *_: None)
+        return kit.answer_case(spec, fixtures, case)
+
+    with patch.object(kit, "provider_answers", EachThreadsOwn()), concurrent.futures.ThreadPoolExecutor(kit.AT_ONCE) as pool:
+        return list(pool.map(judged, runs))
+
+
+def answer_plant_problems(plants: dict[str, tuple[str, str, str]]) -> list[str]:
+    """Plant each mistake in part 3 of the provider kit, and say which of them its case doesn't notice. Without a mistake each case has to
+    come out as expected."""
+    folder, found, planted = ROOT / "conformance" / "provider", [], {}
+    source = (folder / "provider_answers.py").read_text(encoding="utf-8")
+    by_name = {c.get("name", c["mode"]): c for c in json.loads((folder / "answer-cases.json").read_text(encoding="utf-8"))["cases"]}
+    for plant, (find, replace, name) in plants.items():
+        if name not in by_name or source.count(find) != 1:
+            found.append(f"{f'there is no case of {name}' if name not in by_name else 'the planted mistake no longer applies'}: {plant}")
+        else:
+            planted[plant] = source.replace(find, replace), None, by_name[name]
+    names = list(dict.fromkeys(plants[plant][2] for plant in planted))
+    results = answer_runs([(source, None, by_name[name]) for name in names] + list(planted.values()))
+    found += [f"{name}: {wrong or unfinished}" for name, (wrong, unfinished) in zip(names, results) if wrong or unfinished]
+    found += [f"the case of {plants[plant][2]} does not notice that {plant}" for plant, (wrong, _) in zip(planted, results[len(names):]) if not wrong]
+    return found
+
+
+def fixture_plant_problems(plants: dict[str, tuple[str, str, str]]) -> list[str]:
+    """The same for a mistake in the rules of a fixture."""
+    kit, folder, found = run_provider_kit, ROOT / "conformance" / "provider", []
+    spec, source = json.loads((folder / "fixture-cases.json").read_text(encoding="utf-8")), (folder / "provider_fixture.py").read_text(encoding="utf-8")
+    for plant, (find, replace, name) in plants.items():
+        alone = {**spec, "cases": [case for case in spec["cases"] if case["name"] == name]}
+        if not alone["cases"] or source.count(find) != 1:
+            found.append(f"{'the planted mistake no longer applies' if alone['cases'] else f'there is no fixture case of {name}'}: {plant}")
+            continue
+        wrong, unfinished = kit.fixture_cases(alone)
+        found += [f"{each}: {why}" for each, why in (wrong | unfinished).items()]
+        planted = types.ModuleType("provider_fixture")
+        planted.__file__ = str(folder / "provider_fixture.py")
+        exec(compile(source.replace(find, replace), "planted_provider_fixture", "exec"), planted.__dict__)
+        with patch.object(kit, "provider_fixture", planted):
+            if not kit.fixture_cases(alone)[0]:
+                found.append(f"the fixture case of {name} does not notice that {plant}")
+    return found
+
+
+def compared_lists_problems(cases: list[dict], fixtures: dict, guide: str) -> list[str]:
+    """What would let a provider pass that never looks at one of the lists of a conformance check (decision 0105)."""
+    import host
+
+    found = [f"no planted verifier is refused for never looking at its `{role}` alone" for role in host.ROLES
+             if not any(case["breaks"] == [["each-list", role]] and not case.get("not_run") for case in cases)]
+    accepted = {case["mode"] for case in cases if case.get("whole") and not case["breaks"]}
+    found += [f"there is no accepted verifier that offers {what}" for mode, what in (
+        ("compares-code-with-a-specification", "both kinds of check"), ("only-compares-code-with-a-specification", "conformance checks alone")) if mode not in accepted]
+    shown = re.findall(r'^```text\n("conformance": \{.*?\})\n```$', guide, re.M | re.S)
+    if [json.loads("{" + text + "}")["conformance"] for text in shown] != [fixtures["comparing"]["set"]["conformance"]]:
+        found.append("docs/writing-a-provider.md doesn't show the field `conformance` of the fixture in the kit's own cases")
+    return found
+
+
+def gap_a_conformance_check_looks_at_each_of_its_lists() -> None:
+    """A provider could look at the code alone, hold it against a rule of its own, and pass the provider kit as one that compares code with a
+    specification, because that rule and the specification say the same on its fixture. A provider of such checks alone wasn't judged at all
+    (decision 0105). Now a fixture says for each of the three lists which change makes the check fail, and the kit makes each. Each list needs
+    a planted verifier that never looks at just that one."""
+    kit, folder = run_provider_kit, ROOT / "conformance" / "provider"
+    spec, fixtures = (json.loads((folder / name).read_text(encoding="utf-8")) for name in ("answer-cases.json", "fixture-cases.json"))
+    cases, guide = spec["cases"], (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    problems.extend(f"conformance lists: {found}" for found in compared_lists_problems(cases, fixtures, guide))
+    for what, changed in {
+            "a list that no verifier leaves aside": ([case for case in cases if case["breaks"] != [["each-list", "mapping"]]], fixtures, guide),
+            "no accepted verifier with conformance checks alone": ([case for case in cases if case["mode"] != "only-compares-code-with-a-specification"], fixtures, guide),
+            "a guide with another example": (cases, fixtures, guide.replace('"mapping": {"input": "cell.txt"', '"mapping": {"input": "limit.txt"')),
+            "a guide without the example": (cases, fixtures, guide.replace('\n"conformance": {', "\n{")),
+    }.items():
+        if not compared_lists_problems(*changed):
+            problems.append(f"conformance lists check: {what} was not noticed")
+    problems.extend(f"conformance lists: {found}" for found in answer_plant_problems(KIT_LIST_PLANTS) + fixture_plant_problems(FIXTURE_LIST_PLANTS))
+
+    # A rule about something that a provider doesn't offer is neither held nor missing, and the result says why.
+    made, why = kit.Report(tuple(kit.PARTS)), "the provider offers no such check"
+    made.held.update(rule for rule in kit.RULES if rule != "each-list")
+    made.not_asked["each-list"] = why
+    said = kit.result({}, made)
+    if made.exit_status() != 0 or said["passes_the_kit"] is not True or said["not_asked"] != {"each-list": why} or "each-list" in said["not_run"] or said["rules"] != said["held"]:
+        problems.append(f"conformance lists: a rule about something that a provider doesn't offer must not stand in its way, and the result must name it: {said}")
+    with contextlib.redirect_stdout(io.StringIO()) as told:
+        kit.tell({}, made)
+    if not re.search(rf"^n/a +each-list: .+\n +{re.escape(why)}$", told.getvalue(), re.M):
+        problems.append("conformance lists: the report doesn't tell the author which rule wasn't asked, and why")
+
+
 def gap_provider_answers_show_every_rule() -> None:
     """Part 3 of the provider kit compares a provider's verdicts with its fixture through both kernels (decision 0072). Before
     it, a provider that was polite and always wrong kept every rule. Each of its rules needs a planted verifier that breaks
@@ -13705,9 +14365,8 @@ def gap_provider_answers_show_every_rule() -> None:
     kernels that disagree must each leave the provider unjudged: never a pass, and never told as the provider's fault."""
     kit = run_provider_kit
     folder = ROOT / "conformance" / "provider"
-    spec, fixtures = (json.loads((folder / name).read_text(encoding="utf-8")) for name in ("answer-cases.json", "fixture-cases.json"))
+    cases = json.loads((folder / "answer-cases.json").read_text(encoding="utf-8"))["cases"]
     verifier, site = ((folder / name).read_text(encoding="utf-8") for name in ("planted_verifier.py", "planted_site.py"))
-    cases = spec["cases"]
     problems.extend(f"provider answers: {found}" for found in provider_answer_problems(cases, verifier, site))
     for what, changed in {
             "a missing control": (cases[1:], verifier, site),
@@ -13752,34 +14411,15 @@ def gap_provider_answers_show_every_rule() -> None:
 
     # With a rule silenced, a verifier that breaks only it must no longer be refused: so it is that rule that refuses it. All
     # the cases run in CI, by the kit's --self-test.
-    told = kit.provider_answers.Answers.broke
-    for rule in PROVIDER_ANSWER_RULES:
-        case = next((c for c in cases if len(c["breaks"]) == 1 and c["breaks"][0][0] == rule), None)
-        if case is None:
-            continue
-        alone = {**spec, "cases": [case]}
-        wrong, unfinished = kit.answer_cases(alone, fixtures)
-        problems.extend(f"provider answers: {name}: {why}" for name, why in (wrong | unfinished).items())
-        def silent(self, name, reason, detail, off=rule):
-            return None if name == off else told(self, name, reason, detail)
-        with patch.object(kit.provider_answers.Answers, "broke", silent):
-            if not kit.answer_cases(alone, fixtures)[0]:
-                problems.append(f"provider answers: without the rule {rule}, its case still comes out as expected")
+    source = (folder / "provider_answers.py").read_text(encoding="utf-8")
+    alone = {case["breaks"][0][0]: case for case in reversed(cases) if len(case["breaks"]) == 1 and case["breaks"][0][0] in PROVIDER_ANSWER_RULES}
+    results = answer_runs([(source, None, case) for case in alone.values()] + [(source, rule, case) for rule, case in alone.items()])
+    problems.extend(f"provider answers: {case.get('name', case['mode'])}: {wrong or unfinished}"
+                    for case, (wrong, unfinished) in zip(alone.values(), results) if wrong or unfinished)
+    problems.extend(f"provider answers: without the rule {rule}, its case still comes out as expected"
+                    for rule, (wrong, _) in zip(alone, results[len(alone):]) if not wrong)
 
-    source, by_name = (folder / "provider_answers.py").read_text(encoding="utf-8"), {c.get("name", c["mode"]): c for c in cases}
-    for plant, (find, replace, name) in KIT_PLACE_PLANTS.items():
-        if name not in by_name or source.count(find) != 1:
-            problems.append(f"provider answers: {f'there is no case of {name}' if name not in by_name else 'the planted mistake no longer applies'}: {plant}")
-            continue
-        planted = types.ModuleType("provider_answers")
-        planted.__file__ = str(folder / "provider_answers.py")
-        exec(compile(source.replace(find, replace), "planted_provider_answers", "exec"), planted.__dict__)
-        alone = {**spec, "cases": [by_name[name]]}
-        wrong, unfinished = kit.answer_cases(alone, fixtures)
-        problems.extend(f"provider answers: {each}: {why}" for each, why in (wrong | unfinished).items())
-        with patch.object(kit, "provider_answers", planted):
-            if not kit.answer_cases(alone, fixtures)[0]:
-                problems.append(f"provider answers: the case of {name} does not notice that {plant}")
+    problems.extend(f"provider answers: {found}" for found in answer_plant_problems(KIT_PLACE_PLANTS))
 
 
 def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide: str, readme: str) -> list[str]:
@@ -14472,6 +15112,12 @@ def first_run_problems(workflow: dict, page: str) -> list[str]:
     return found
 
 
+def unfollowed_pages(pages: dict[str, str], followed: tuple[str, ...]) -> list[str]:
+    """Pages that start with a copy of an example, so that a reader does all they say, and that tools/check_first_run.py leaves out."""
+    return [f"{name}: its reader starts from an example, and tools/check_first_run.py does not follow it"
+            for name, page in sorted(pages.items()) if re.search(r"(?m)^\$ cp -r dodona/examples/", page) and name not in followed]
+
+
 def check_name_problems(pages: dict[str, str], reader) -> list[str]:
     """Where somebody who copies a check's name from a report into a goal is left without help, by the pages that describe a goal
     or by what the reader says when it refuses that name."""
@@ -14521,8 +15167,15 @@ def gap_a_refused_check_name_says_what_to_write() -> None:
 def gap_the_first_run_page_is_followed_on_every_system() -> None:
     """Nothing led anyone from a copy of dodona to an answer about their own project, though two criteria wait for somebody
     who does just that (issue 482). A page that does is wrong as soon as one command on it prints something else."""
+    import check_first_run
+
+    pages = {path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8") for path in (ROOT / "docs").glob("*.md")}
+    problems.extend(unfollowed_pages(pages, check_first_run.PAGES))
+    for left_out in check_first_run.PAGES:
+        if not any(problem.startswith(left_out) for problem in unfollowed_pages(pages, tuple(page for page in check_first_run.PAGES if page != left_out))):
+            problems.append(f"the check of the first-run page does not notice that {left_out} is not followed")
     workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/first-run.yml").read_text(encoding="utf-8"))
-    page = (ROOT / "docs/first-run.md").read_text(encoding="utf-8")
+    page = pages["docs/first-run.md"]
     if found := first_run_problems(workflow, page):
         problems.extend(f"docs/first-run.md: {problem}" for problem in found)
         return
@@ -15841,7 +16494,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_status_strength_follows_kind,
               gap_the_contract_names_every_request_field,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
-              gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_provider_fixture_shows_every_rule, gap_provider_answers_show_every_rule, gap_a_provider_is_judged_without_its_tools,
+              gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_provider_fixture_shows_every_rule, gap_provider_answers_show_every_rule, gap_a_conformance_check_looks_at_each_of_its_lists, gap_a_provider_is_judged_without_its_tools,
+              gap_a_replay_passes_only_on_what_it_saw,
               gap_provider_kit_notices_unlisted_files, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
               gap_native_executor_rejects_mismatched_finished_reports,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
@@ -15862,6 +16516,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_combined_trace_publishes_staged_inputs,
                gap_renovate_shadow_requires_exact_receipts,
                gap_combined_trace_requires_current_self_status,
+               gap_the_trace_counts_each_model_case_once,
                gap_combined_trace_requires_claim_coverage, gap_the_trace_takes_the_model_cases_that_its_goal_binds, gap_default_floors_are_the_same_everywhere,
                gap_claim_defects_agree_with_the_model_provider,
                gap_output_trial_is_current_and_bound,
@@ -15915,6 +16570,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_status_keeps_literal_obligation_names, gap_batch_wait_respects_site_and_run_limits,
               gap_thin_coverage_is_shown, gap_native_tree_promotion_is_exercised, gap_status_report_names_policy_on_pass, gap_stage0_status_binds_policy_evidence, gap_status_reports_missing_evidence_honestly,
               gap_every_provider_message_has_an_example, gap_provider_guide_evidence_is_counted,
+              gap_the_trace_names_the_projects_in_the_goals_scopes,
               gap_combined_trace_requires_provider_guide,
               gap_native_amendment_doubt_is_exercised,
               gap_native_status_lists_unshown_criteria, gap_reader_trial_scorer_is_strict, gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
@@ -20502,6 +21158,11 @@ project STATUS
             "a command in a file": ("```text\nproject STATUS", "```console words/b\n$ mkdir b", "does not know"),
             "a change that is not the page's": ('+{"word": "hi"}', '+{"word": "ha"}', "it printed"),
             "a change to what is not there": ('-{"word": "hello"}', '-{"word": "hullo"}', "cannot be made"),
+            "a file that holds something else": ("```text\nproject STATUS", '```text words/en.json\n{"word": "hello"}', "holds something else"),
+            "a file that holds more": ("```text\nproject STATUS", "```text words/en.json", "holds something else"),
+            "a shown file that is not there": ("```text\nproject STATUS", "```text words/de.json\n1", "cannot be read"),
+            "a shown file outside the folder": ("```text\nproject STATUS", "```text ../en.json\n1", "does not know"),
+            "a command in a shown file": ("```text\nproject STATUS", "```text words/en.json\n$ mkdir a", "only shown"),
             "a line nobody told of": ("print('hello')", "print('hello') or print('more', file=__import__('sys').stderr)", "it printed"),
             "a command nobody sees": ("Say hello", "<!-- Say hello", "HTML"),
             "a comment begun in a line": ("Say hello", "Say <!-- hello", "HTML"),
@@ -20549,6 +21210,25 @@ project STATUS
         with self.assertRaisesRegex(check_first_run.Differs, "it printed"):  # the second run of a check, where the page shows the first
             self.followed(page.replace("r1-0", "r2-0"))
 
+    def test_a_page_shows_what_a_file_holds(self):
+        import check_first_run
+
+        self.assertEqual(self.followed(self.PAGE.replace("```text\nproject STATUS", '```text words/en.json\n{"word": "hi"}')), 6)
+        first, second = "out/pinned-runs/r1-0123456789abcdef", "out/pinned-runs/r1-fedcba9876543210"
+        page = ("```console\n$ mkdir out\n$ mkdir out/pinned-runs\n" + "".join(f"$ mkdir {name}\n" for name in (first, second)) + "```\n"
+                + "".join(f"```json {name}/captured.txt\n{at}\n```\n" for at, name in enumerate((second, first)))
+                + f"```console\n$ python3 -c \"print('{first}/captured.txt {second}/captured.txt')\"\nout/pinned-runs/r1-…/captured.txt out/pinned-runs/r1-…/captured.txt\n```\n"
+                + "```text out/pinned-runs/r1-…/captured.txt\n1\n```\n")
+        self.assertEqual(self.followed(page), 5)
+        for name, (find, put, why) in {
+            "the second one's words": ("…/captured.txt\n1\n", "…/captured.txt\n0\n", "holds something else"),
+            "what no command has just named": ("```text out", "```console\n$ mkdir a\n```\n```text out", "cannot be read"),
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(page.count(find), 1)
+                with self.assertRaisesRegex(check_first_run.Differs, re.escape(why)):
+                    self.followed(page.replace(find, put))
+
     def test_node_has_another_version_on_every_machine(self):
         import check_first_run
 
@@ -20569,6 +21249,15 @@ project STATUS
                     patch.object(check_first_run, "follow", return_value=1):
                 self.assertEqual(check_first_run.main(), wanted)
                 self.assertIn(left.strip(), told.getvalue())
+
+    def test_every_page_is_followed_and_the_worst_one_counts(self):
+        import check_first_run
+
+        for ends, wanted in (({"a": 0, "b": 0}, 0), ({"a": 1, "b": 0}, 1), ({"a": 0, "b": 1}, 1), ({"a": 2, "b": 1}, 2)):
+            seen: list[str] = []
+            with self.subTest(ends=ends), patch.object(sys, "argv", ["check_first_run.py"]), patch.object(check_first_run, "PAGES", tuple(ends)), \
+                    patch.object(check_first_run, "followed", side_effect=lambda name: seen.append(name) or ends[name]):
+                self.assertEqual((check_first_run.main(), seen), (wanted, ["a", "b"]))
 
     def test_what_could_not_start_is_not_told_as_a_page_that_is_wrong(self):
         import check_first_run
@@ -22436,6 +23125,15 @@ class PinnedExecutorTests(unittest.TestCase):
         self.assertIn("checker", self.said(report))
         with contextlib.chdir(self.root):  # and the kit passes the reason on
             self.assertIn("the site file names no tool checker", run_provider_kit.provider_answers.relay_executor.trouble(run, report))
+
+    def test_a_run_that_the_system_does_not_start_says_why(self):
+        # No system takes a command line this long. Windows calls that a file that isn't there, and only its own words say what is wrong.
+        long = "x" * 4_000_000
+        with self.assertRaises(OSError) as refused:
+            subprocess.Popen([str(self.PYTHON), "-c", "", long])
+        report, = self.reports(self.described("print('it ran')", args=["-B", "${tool:checker}/check.py", long]))
+        self.assertEqual((report["end"], self.said(report)), ("unavailable", f"pinned_executor: {self.PYTHON.name} could not be started: "
+                                                              f"{type(refused.exception).__name__}: {refused.exception.strerror}\n"))
 
     @unittest.skipIf(sys.platform == "win32", "the text of a link is no bytes there, and a link may need a privilege")
     def test_a_tool_that_cannot_be_measured_is_unavailable(self):

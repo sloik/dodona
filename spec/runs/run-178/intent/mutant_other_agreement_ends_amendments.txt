@@ -1,0 +1,102 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Warning: Please run the Java VM which executes TLC with a throughput optimized garbage collector by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 25 and seed 4872161265134679767 with 1 worker on 1 cores with 494MB heap and 64MB offheap memory [pid: 3997642] (Linux 7.0.0-1013-oracle aarch64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /work/intent/MC.tla
+Parsing file /work/intent/IntentGates.tla
+Parsing file /tmp/Naturals.tla
+Parsing file /tmp/FiniteSets.tla
+Parsing file /tmp/TLC.tla
+Parsing file /tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module IntentGates
+Semantic processing of module MC
+Starting... (2026-12-29 18:49:08)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-29 18:49:09.
+Progress(6) at 2026-12-29 18:49:12: 97,844 states generated (97,844 s/min), 16,001 distinct states found (16,001 ds/min), 13,284 states left on queue.
+Error: Invariant AmendmentStands is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ chk = [c1 |-> "unknown", c2 |-> "unknown"]
+/\ agreed = {}
+/\ kept = << >>
+/\ gate = [c1 |-> "hard", c2 |-> "deferred"]
+/\ amendments = {}
+
+State 2: <Confirm line 106, col 5 to line 117, col 42 of module IntentGates>
+/\ chk = [c1 |-> "unknown", c2 |-> "unknown"]
+/\ agreed = {[c1 |-> "hard", c2 |-> "deferred"]}
+/\ kept = ([c1 |-> "hard", c2 |-> "deferred"] :> << >>)
+/\ gate = [c1 |-> "hard", c2 |-> "deferred"]
+/\ amendments = {}
+
+State 3: <Amend line 137, col 5 to line 156, col 38 of module IntentGates>
+/\ chk = [c1 |-> "unknown", c2 |-> "unknown"]
+/\ agreed = {[c1 |-> "hard", c2 |-> "deferred"]}
+/\ kept = ([c1 |-> "hard", c2 |-> "deferred"] :> [c2 |-> "hard"])
+/\ gate = [c1 |-> "hard", c2 |-> "deferred"]
+/\ amendments = { [ crit |-> "c2",
+    counted |-> TRUE,
+    to |-> "hard",
+    by |-> "owner",
+    recorded |-> "self",
+    level |-> "self",
+    shown |-> "self",
+    source |-> "declared",
+    under |-> [c1 |-> "hard", c2 |-> "deferred"] ] }
+
+State 4: <Edit line 123, col 5 to line 128, col 44 of module IntentGates>
+/\ chk = [c1 |-> "unknown", c2 |-> "unknown"]
+/\ agreed = {[c1 |-> "hard", c2 |-> "deferred"]}
+/\ kept = ([c1 |-> "hard", c2 |-> "deferred"] :> [c2 |-> "hard"])
+/\ gate = [c1 |-> "soft", c2 |-> "deferred"]
+/\ amendments = { [ crit |-> "c2",
+    counted |-> TRUE,
+    to |-> "hard",
+    by |-> "owner",
+    recorded |-> "self",
+    level |-> "self",
+    shown |-> "self",
+    source |-> "declared",
+    under |-> [c1 |-> "hard", c2 |-> "deferred"] ] }
+
+State 5: <Confirm line 106, col 5 to line 117, col 42 of module IntentGates>
+/\ chk = [c1 |-> "unknown", c2 |-> "unknown"]
+/\ agreed = {[c1 |-> "hard", c2 |-> "deferred"], [c1 |-> "soft", c2 |-> "deferred"]}
+/\ kept = ( [c1 |-> "hard", c2 |-> "deferred"] :> << >> @@
+  [c1 |-> "soft", c2 |-> "deferred"] :> << >> )
+/\ gate = [c1 |-> "soft", c2 |-> "deferred"]
+/\ amendments = { [ crit |-> "c2",
+    counted |-> TRUE,
+    to |-> "hard",
+    by |-> "owner",
+    recorded |-> "self",
+    level |-> "self",
+    shown |-> "self",
+    source |-> "declared",
+    under |-> [c1 |-> "hard", c2 |-> "deferred"] ] }
+
+State 6: <Edit line 123, col 5 to line 128, col 44 of module IntentGates>
+/\ chk = [c1 |-> "unknown", c2 |-> "unknown"]
+/\ agreed = {[c1 |-> "hard", c2 |-> "deferred"], [c1 |-> "soft", c2 |-> "deferred"]}
+/\ kept = ( [c1 |-> "hard", c2 |-> "deferred"] :> << >> @@
+  [c1 |-> "soft", c2 |-> "deferred"] :> << >> )
+/\ gate = [c1 |-> "hard", c2 |-> "deferred"]
+/\ amendments = { [ crit |-> "c2",
+    counted |-> TRUE,
+    to |-> "hard",
+    by |-> "owner",
+    recorded |-> "self",
+    level |-> "self",
+    shown |-> "self",
+    source |-> "declared",
+    under |-> [c1 |-> "hard", c2 |-> "deferred"] ] }
+
+153685 states generated, 22981 distinct states found, 18721 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 5 (minimum is 0, the maximum 31 and the 95th percentile is 28).
+Finished in 06s at (2026-12-29 18:49:13)

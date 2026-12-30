@@ -29,6 +29,13 @@
    "says": "no longer matches its files"
   },
   {
+   "check": "gap_a_conformance_check_looks_at_each_of_its_lists",
+   "file": "conformance/provider/provider_answers.py",
+   "find": "in provider_fixture.comparisons(self.fixture).items():\n            name, when",
+   "replace": "in [each for each in provider_fixture.comparisons(self.fixture).items() if each[0] != \"mapping\"]:\n            name, when",
+   "says": "conformance lists: takes-every-character-for-one-cell: found"
+  },
+  {
    "check": "gap_a_conformance_level_is_never_shown_bare",
    "file": "tools/check_repo.py",
    "find": "        self.assertEqual(crowd, f\"bounded (criterion 1, {'; '.join([by(), *(by(f's{number}', files='n.tla') for number in range(4))])}; and 3 more)\")\n",
@@ -139,6 +146,13 @@
    "find": "\"text\": \"{\\\"n\\\":1.5}\",\n      \"reason\": \"not-an-integer\"",
    "replace": "\"text\": \"{\\\"n\\\":1.5}\",\n      \"reason\": \"not-json\"",
    "says": "canonical.json: a fraction: the reference answers {'refused': 'not-an-integer'}"
+  },
+  {
+   "check": "gap_a_replay_passes_only_on_what_it_saw",
+   "file": "providers/replay/test_provider.py",
+   "find": "(\"who\", \"Symbol(now.who.description)\", \"Symbol(a)\"), ",
+   "replace": "",
+   "says": "test_what_is_in_no_form_of_a_model_stops_the_replay does not notice that any symbol is a model value"
   },
   {
    "check": "gap_a_run_note_names_the_versions_it_recorded",
@@ -1818,11 +1832,25 @@
    "says": "given another name for the same folder, exited with 3 instead of 0"
   },
   {
+   "check": "gap_the_trace_counts_each_model_case_once",
+   "file": ".github/site/trace_counts.py",
+   "find": "sorted(credited) == expected",
+   "replace": "all(name in expected for name in credited)",
+   "says": "combined intent trace: a claim criterion must link every selected model case exactly once and no other"
+  },
+  {
    "check": "gap_the_trace_counts_what_the_ledger_closed",
    "file": ".github/site/trace_counts.py",
    "find": "\"0003\": {\"1\": \"sampled\", \"2\": \"sampled\", \"3\": DEFERRED}",
    "replace": "\"0003\": {\"1\": \"sampled\", \"2\": \"sampled\", \"3\": \"none\"}",
    "says": "and the trace would refuse them, so no commit could get a trace"
+  },
+  {
+   "check": "gap_the_trace_names_the_projects_in_the_goals_scopes",
+   "file": ".github/site/intent_trace_status.py",
+   "find": "dodona-trace-provider-guide",
+   "replace": "dodona-trace-provider-guide-typo",
+   "says": "combined intent trace: the project for out/provider-guide must have its own scope"
   },
   {
    "check": "gap_the_trace_takes_the_model_cases_that_its_goal_binds",

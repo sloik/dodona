@@ -1,0 +1,108 @@
+{
+  "kind": "intent",
+  "name": "an_agreement_comes_back_with_its_wording",
+  "claim": "C29",
+  "covers": [
+    "intent/mutant_edit_ends_agreement"
+  ],
+  "why": "The owner agrees to one exact wording. An edit makes the intent a draft, and once the intent says again exactly what the owner agreed to, it is confirmed again, however many edits lay between. The wording is all of its gates: putting one of two back is not enough.",
+  "policy": {
+    "exception_separation": "apart",
+    "min_hard_gates": 1
+  },
+  "criteria": {
+    "c1": {
+      "gate": "hard"
+    },
+    "c2": {
+      "gate": "soft"
+    }
+  },
+  "steps": [
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "open"
+      }
+    },
+    {
+      "do": {
+        "check": {
+          "criterion": "c1",
+          "status": "passed"
+        }
+      },
+      "expect": {
+        "status": "fulfilled"
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "criterion": "c2",
+          "to": "hard"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "criterion": "c2",
+          "to": "soft"
+        }
+      },
+      "expect": {
+        "status": "fulfilled"
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "criterion": "c1",
+          "to": "soft"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "criterion": "c2",
+          "to": "hard"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "criterion": "c1",
+          "to": "hard"
+        }
+      },
+      "expect": {
+        "status": "draft"
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "criterion": "c2",
+          "to": "soft"
+        }
+      },
+      "expect": {
+        "status": "fulfilled"
+      }
+    }
+  ]
+}

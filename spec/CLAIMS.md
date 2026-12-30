@@ -32,20 +32,20 @@ C6 does not show the assumptions hold. It shows they are load-bearing, which is 
 
 ## Modelled in `intent/IntentGates.tla`
 
-Bounds: one intent with two or three criteria (hard and deferred), at most one or two amendments, three separation levels.
+Bounds: one intent with two or three criteria (hard and deferred), at most two wordings agreed to, at most one or two amendments, three separation levels.
 
-This model is narrow. It takes a recorded separation level as given and checks only what the kernel does with it; whether the level is true is outside it. `DeliveredSound`, `DeliveredConfirmed`, `DeliveredGuarded` and `FulfilledSound` can only catch a kernel that computes the report wrongly. `GateProvenance` does not require the amendment to come before the change. Not covered: child intents, the text of criteria, assurance levels, time limits and checks that vary between runs.
+This model is narrow. It takes a recorded separation level as given and checks only what the kernel does with it; whether the level is true is outside it. `DeliveredSound`, `DeliveredGuarded` and `FulfilledSound` can only catch a kernel that computes the report wrongly. `DeliveredConfirmed`, `GateProvenance`, `AgreementStands` and `AmendmentStands` compare what the kernel finds under the key of a wording with the wordings that the owner agreed to and the amendments as they were granted. Not covered: child intents, the text of criteria, assurance levels, time limits, checks that vary between runs, an amendment asked for while the intent is a draft, and what a project still has to settle about an amendment for an earlier wording. That last rule stands in no model, only in the [status scenarios](../conformance/README.md#status-scenarios).
 
-The model was rewritten on 2026-11-17 to add the baseline, the unguarded rule and graded separation. Runs 3 and 4 were of earlier versions and support no current claim. Run 6 is of the current version, in which a level that is only declared counts as `helper` at most.
+The model was rewritten on 2026-11-17 to add the baseline, the unguarded rule and graded separation, and on 2026-12-29 so that an agreement belongs to a wording and an amendment to its agreement ([decision 0107](../decisions/0107-an-agreement-belongs-to-a-wording-and-an-exception-to-its-agreement.md)). Runs 3 and 4 were of versions before the first of these changes, runs 6 to 153 of versions before the second. None of them supports a current claim.
 
 | # | Claim | Decision | Property | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C23 | An intent is never reported delivered with a hard gate not passed, nor fulfilled with a deferred gate open | [0018](../decisions/0018-hard-soft-and-deferred-gates.md) | `DeliveredSound`, `FulfilledSound` | A hard gate whose check has not run is treated as passed; an open deferred gate does not block fulfilment | **checked**, run 153 |
-| C25 | While an intent is confirmed, a gate differs from the baseline only through an amendment on record that took effect, and only the owner's amendments take effect | [0020](../decisions/0020-exceptions-are-granted-by-the-intent-owner-and-recorded.md) | `GateProvenance`, `OnlyOwnerAmends` | A gate is edited and the intent stays confirmed; the worker's amendment takes effect | **checked**, run 153 |
-| C28 | Amendments are live rules: a sufficiently separate owner's amendment can open the way to delivery, and one below the floor cannot | [0020](../decisions/0020-exceptions-are-granted-by-the-intent-owner-and-recorded.md) | `NeverDeliveredByAmendment` is violated in [the reachability case](intent/reach_delivered_by_amendment.cfg) and holds in [the weak-grantor case](intent/floor_blocks_weak_grantor.cfg) | (reachability) | **checked**, run 153 |
-| C29 | An intent the owner has not confirmed, or that was edited since, is never reported delivered | [0017](../decisions/0017-intent-in-plain-words-broken-down.md) | `DeliveredConfirmed` | An unconfirmed intent is reported delivered | **checked**, run 153 |
-| C30 | An intent with fewer hard gates than policy demands is never reported delivered. Children are not modelled. Every configuration sets `MinHard = 1`, so the model shows this only for an intent with no hard gate, not for a higher floor | [0018](../decisions/0018-hard-soft-and-deferred-gates.md) | `DeliveredGuarded` | An intent with no hard gate is reported delivered | **checked**, run 153 |
-| C33 | An act with no separation recorded is graded `self`, as is the worker granting to itself; an amendment below policy's floor does not take effect; the level reported is the level used | [0024](../decisions/0024-separation-is-graded-not-enforced.md) | `DefaultIsLowest`, `WorkerIsSelf`, `FloorHolds`, `LevelShown` | Nothing recorded treated as a high level; the worker keeps the level it wrote down; an amendment below the floor takes effect; a higher level shown than recorded | **checked**, run 153 |
+| C23 | An intent is never reported delivered with a hard gate not passed, nor fulfilled with a deferred gate open | [0018](../decisions/0018-hard-soft-and-deferred-gates.md) | `DeliveredSound`, `FulfilledSound` | A hard gate whose check has not run is treated as passed; an open deferred gate does not block fulfilment | **checked**, run 178 |
+| C25 | While an intent is confirmed, a gate differs from the baseline only through an amendment on record that took effect under this wording, and only the owner's amendments take effect. Such an amendment stands for as long as the intent has that wording, and again when the wording comes back | [0020](../decisions/0020-exceptions-are-granted-by-the-intent-owner-and-recorded.md), [0107](../decisions/0107-an-agreement-belongs-to-a-wording-and-an-exception-to-its-agreement.md) | `GateProvenance`, `AmendmentStands`, `OnlyOwnerAmends` | A gate is edited and the intent stays confirmed; the worker's amendment takes effect; an amendment goes on under the next wording; an edit, the same agreement given again or an agreement to another wording ends an amendment | **checked**, run 178 |
+| C28 | Amendments are live rules: a sufficiently separate owner's amendment can open the way to delivery, and one below the floor cannot | [0020](../decisions/0020-exceptions-are-granted-by-the-intent-owner-and-recorded.md) | `NeverDeliveredByAmendment` is violated in [the reachability case](intent/reach_delivered_by_amendment.cfg) and holds in [the weak-grantor case](intent/floor_blocks_weak_grantor.cfg) | (reachability) | **checked**, run 178 |
+| C29 | An intent is never reported delivered in a wording that the owner has not agreed to. An agreement counts for as long as the intent has that wording, and again when the wording comes back. A later agreement takes nothing from an earlier one | [0017](../decisions/0017-intent-in-plain-words-broken-down.md), [0107](../decisions/0107-an-agreement-belongs-to-a-wording-and-an-exception-to-its-agreement.md) | `DeliveredConfirmed`, `AgreementStands` | An unconfirmed intent is reported delivered; an edit ends the agreement to the wording it changes; only the last agreement counts | **checked**, run 178 |
+| C30 | An intent with fewer hard gates than policy demands is never reported delivered. Children are not modelled. Every configuration sets `MinHard = 1`, so the model shows this only for an intent with no hard gate, not for a higher floor | [0018](../decisions/0018-hard-soft-and-deferred-gates.md) | `DeliveredGuarded` | An intent with no hard gate is reported delivered | **checked**, run 178 |
+| C33 | An act with no separation recorded is graded `self`, as is the worker granting to itself; an amendment below policy's floor does not take effect; the level reported is the level used | [0024](../decisions/0024-separation-is-graded-not-enforced.md) | `DefaultIsLowest`, `WorkerIsSelf`, `FloorHolds`, `LevelShown` | Nothing recorded treated as a high level; the worker keeps the level it wrote down; an amendment below the floor takes effect; a higher level shown than recorded | **checked**, run 178 |
 
 ## Modelled in `planner/Planner.tla`
 
@@ -79,19 +79,19 @@ Every combination of three links, each with one of six levels or unreported, and
 
 ## Modelled in `tree/IntentTree.tla`
 
-Bounds: a root and one child, two criteria each, hard or soft; floors of one and two hard gates; at most six changes of shape or confirmations. One level of children; no exceptions, no deferred gates.
+Bounds: a root and one child, two criteria each, hard or soft, with every choice of gates at the start and one criterion of each whose gate is edited; floors of one and two hard gates; any number of edits, additions, removals and agreements. One level of children; no exceptions, no deferred gates; the owner always agrees to every intent of the tree at once.
 
 **Settled (repair, 2026-11-18; decision 0030).** The data model counts an intent's gates over its descendants, and decision 0017 says moving a criterion into a child loses nothing. So the policy's number is counted over the whole tree, and a child is not held to it on its own; every intent in the tree, each child included, must have at least one hard gate. Holding each child to the policy's number is a planted defect.
 
-**How the properties get their content.** The specification decides confirmation from the order of events (the last confirmation came after the last change of shape) and counts gates from the tree as it is. The kernel keeps one flag, cleared on each change, and a running count of hard gates per intent, updated on each change. The properties say the kernel's confirmation and delivery are exactly the ones the specification calls for, both ways.
+**How the properties get their content.** The specification keeps every tree that the owner agreed to, as it stood. It calls a tree confirmed when each of its intents has a wording that it had in one of them, and counts gates from the tree as it is. The kernel keeps the key of each single wording agreed to, and a running count of hard gates per intent, updated on each change. The properties say the kernel's confirmation and delivery are exactly the ones the specification calls for, both ways.
 
 **What still restates the rule.** Both sides use the same test of whether every hard gate passes, so a kernel that judged a passing gate wrongly would be wrong on both sides.
 
 | # | Claim | Decision | Property | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C34 | A tree is delivered exactly when it is confirmed since its last change of shape, the whole tree counts at least the hard gates policy demands, every intent has a hard gate in its subtree, and every hard gate passes. Adding or removing a child, or changing a gate, needs confirming again. In a native report a hard criterion that shows less than policy asks of hard ones doesn't pass either ([decision 0097](../decisions/0097-a-policy-asks-for-a-level-by-gate-and-a-report-shows-where-each-level-comes-from.md)). The model has no levels, so kit scenarios judge that part (C38), not `DeliveryMatches` | [0030](../decisions/0030-the-hard-gate-floor-is-counted-over-the-tree.md) | `ConfirmationMatches`, `DeliveryMatches` | A child is removed or added, or a gate edited, and the confirmation stays; an unconfirmed tree is delivered; the root is delivered whatever its child is; a child with no hard gate counts as delivered; the floor is ignored, applied to each child, or counted without the child; the running count keeps a removed child or misses a child's edit | **checked**, run 149 |
+| C34 | A tree is delivered exactly when it is confirmed, the whole tree counts at least the hard gates policy demands, every intent has a hard gate in its subtree, and every hard gate passes. It is confirmed exactly while each of its intents has a wording, its own gates and its children, that the owner has agreed to. So adding or removing a child, or changing a gate, needs confirming again unless it brings back what was agreed to. In a native report a hard criterion that shows less than policy asks of hard ones doesn't pass either ([decision 0097](../decisions/0097-a-policy-asks-for-a-level-by-gate-and-a-report-shows-where-each-level-comes-from.md)). The model has no levels, so kit scenarios judge that part (C38), not `DeliveryMatches` | [0030](../decisions/0030-the-hard-gate-floor-is-counted-over-the-tree.md), [0107](../decisions/0107-an-agreement-belongs-to-a-wording-and-an-exception-to-its-agreement.md) | `ConfirmationMatches`, `DeliveryMatches` | A child is removed or added, or a gate edited, and the confirmation stays; an edit or a removal ends an agreement for good; only the last agreement counts; agreements from different times don't add up to a confirmed tree; an unconfirmed tree is delivered; the root is delivered whatever its child is; a child with no hard gate counts as delivered; the floor is ignored, applied to each child, or counted without the child; the running count keeps a removed child or misses a child's edit | **checked**, run 178 |
 
-The [fixed three-node model](tree-depth/GrandchildTree.tla) extends the counting evidence to depth two under the bounds of [Run 22](#run-22--a-hard-gate-held-by-a-grandchild). The baseline confirmation and delivery claim still uses Run 9 for additions and removals.
+The [fixed three-node model](tree-depth/GrandchildTree.tla) extends the counting evidence to depth two: a chain of three intents with one criterion each, hard or soft, a floor of two, and any number of gate edits and agreements. It has no additions or removals; only the model above judges those.
 
 ## Modelled in `attempts/Attempts.tla`
 
@@ -149,7 +149,7 @@ Bounds: one obligation, which can or cannot be checked, fixed from the start; at
 
 | # | Claim | Decision | Check | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C37 | Both kernels give the model's own answer on every state the two dump models reach: the status of each obligation, and for an intent whether it is delivered or fulfilled and how each exception request is graded | [0025](../decisions/0025-the-first-seed-kernel.md) | `tools/check_states.py` over the model checker's list of states; recorded from a development machine, and repeated in CI on every change to main. The run binds what decides the comparison's outcome ([0058](../decisions/0058-c37-binds-what-decides-the-states-comparison.md)): the files the `states` path depends on, computed by `tools/check_repo.py`, and the ten listed defects, by content in a run's `listed_defects` or, as runs 142 to 147 do, by each kernel's whole `defects.json`. Whether each kernel still loads is not judged by that run: every pull request's CI runs both kernels through the kit, the status cases and their unit tests, so a module outside that set that throws at load time is caught on the pull request that adds it | Runs 142, 143, 144, 145, 146, 147, 150, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 170, 171, 172, 173, 174, 175, 176 and 177 planted ten listed defects one at a time, two in the evidence model and eight in the intent model, four of each kernel's ([kernel/dump-defects.json](kernel/dump-defects.json), [intent/dump-defects.json](intent/dump-defects.json)); each made between 404 and 34,064 states disagree, after the unchanged copy agreed on every state. The earlier five-defect run in the [review](../docs/reviews/2026-11-17-kit-and-seed.md) was never recorded and is not relied on | **checked**, run 177 |
+| C37 | Both kernels give the model's own answer on every state the two dump models reach: the status of each obligation, and for an intent whether it is delivered or fulfilled and how each exception request is graded | [0025](../decisions/0025-the-first-seed-kernel.md) | `tools/check_states.py` over the model checker's list of states; recorded from a development machine, and repeated in CI on every change to main. The run binds what decides the comparison's outcome ([0058](../decisions/0058-c37-binds-what-decides-the-states-comparison.md)): the files the `states` path depends on, computed by `tools/check_repo.py`, and the ten listed defects, by content in a run's `listed_defects` or, as runs 142 to 147 do, by each kernel's whole `defects.json`. Whether each kernel still loads is not judged by that run: every pull request's CI runs both kernels through the kit, the status cases and their unit tests, so a module outside that set that throws at load time is caught on the pull request that adds it | Runs 142, 143, 144, 145, 146, 147, 150, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 170, 171, 172, 173, 174, 175, 176, 177 and 179 planted ten listed defects one at a time, two in the evidence model and eight in the intent model, four of each kernel's ([kernel/dump-defects.json](kernel/dump-defects.json), [intent/dump-defects.json](intent/dump-defects.json)); each made between 404 and 34,064 states disagree, after the unchanged copy agreed on every state. The earlier five-defect run in the [review](../docs/reviews/2026-11-17-kit-and-seed.md) was never recorded and is not relied on | **checked**, run 179 |
 
 Earlier comparisons keep their original input bundles. The comparison ties the code to the models for all states within the bounds of the dump models, which are smaller than the main ones: for evidence, two obligations, one run in flight and at most three records; for intents, two criteria and one exception. It says nothing about what the models do not cover.
 
@@ -1979,3 +1979,98 @@ Both unchanged kernels agreed with the model on every state of both models: 71,7
 - **second kernel:** 34,064, 11,349, 404, 34,020 and 4,860.
 
 It binds what decision 0058 computes: the 56 files the `states` path depends on, and the ten listed defects by content in `listed_defects`. Of those 56, these differ from run 176: `kernel/src/host.rs`, `kernel/src/status.rs`, `kernel2/host-rules.js`, `kernel2/status.js`. The first kernel was built with the CI-pinned Rust 1.100.0, the second ran on Node v24.23.0, and the checker on Python 3.12.3. The record is in [`runs/run-177`](runs/run-177/every-state/complete.txt).
+
+### Run 178 — the intent and tree models after decision 0107
+
+2026-12-29. Three jobs on the shared Oracle queue, one per model, sent from the owner's development machine by `tools/check_models.py --batch --only <model>`, for the intent model with `--dumps`, through the stage-0 host from branch `argo/0107-wording`. They ran on aarch64, as each job measured and the checker's own output says. Each completed and listed every case sent, and every case matched: 54 cases, 11 of them new.
+
+In all three models an agreement belongs to a wording now, and in the intent model an amendment belongs to the agreement it was granted under ([decision 0107](../decisions/0107-an-agreement-belongs-to-a-wording-and-an-exception-to-its-agreement.md)). Until then an edit ended the confirmation for good, and an amendment went on under the next wording that the owner agreed to. The rules that judge a project did neither.
+
+- **New in the intent model:** `design_two_wordings`, `mutant_edit_ends_agreement`, `mutant_last_agreement_only`, `mutant_edit_ends_amendments`, `mutant_agreeing_again_ends_amendments`, `mutant_other_agreement_ends_amendments` and `mutant_amendment_outlives_its_wording`. The first is a design for two criteria that goes up to two amendments and two agreements. The others are planted defects.
+- **New in the tree model:** `mutant_edit_ends_agreement`, `mutant_removal_ends_agreement`, `mutant_last_agreement_only` and `mutant_agreed_only_as_a_whole`, all planted defects. The tree-depth model has no new case.
+- **The largest search:** `design_low_floor` of the intent model, 9,499,519 states generated and 423,630 distinct. Every design was searched to its end.
+- **A new list of states:** the job of the intent model also wrote its dump model's states (`dump.cfg`), 47,466 of them, against which C37 compares both kernels. The list isn't kept here for its size. Its SHA-256 is `7e337484329bdbfabba7e00904c8f2ed43b2b555f4d3196c7a390098367e70dc`.
+- **What it replaces:** run 153 for C23, C25, C28 to C30 and C33, and run 149 for C34. `run-153-intent`, `run-149-tree` and `run-149-tree-depth` are marked superseded, and so are the entries of the earlier list of states, `run-9-intent-dump` and `run-11-intent-retained-dump`.
+
+The changes to the models, this run and this record are Argo's (`self`).
+
+**`intent`** (28 cases; job `f8e1d02683c2448387487d937c6bd1fd`; claims C23, C25, C28, C29, C30, C33)
+
+| Case | Expected | Result | States generated / distinct |
+|---|---|---|---|
+| `design_three_criteria` | no-violation | no-violation | 4,390,768 / 70,551 |
+| `design_two_criteria` | no-violation | no-violation | 4,936,735 / 174,258 |
+| `design_two_wordings` | no-violation | no-violation | 6,737,284 / 260,037 |
+| `design_low_floor` | no-violation | no-violation | 9,499,519 / 423,630 |
+| `floor_blocks_weak_grantor` | no-violation | no-violation | 2,594,512 / 53,055 |
+| `reach_delivered` | violation | violation of NeverDelivered | 194 / 143 |
+| `reach_fulfilled` | violation | violation of NeverFulfilled | 11,348 / 1,175 |
+| `reach_delivered_by_amendment` | violation | violation of NeverDeliveredByAmendment | 283 / 209 |
+| `mutant_worker_can_amend` | violation | violation of OnlyOwnerAmends | 60 / 43 |
+| `mutant_worker_keeps_level` | violation | violation of WorkerIsSelf | 48 / 31 |
+| `mutant_below_floor_counts` | violation | violation of FloorHolds | 74 / 43 |
+| `mutant_missing_is_apart` | violation | violation of DefaultIsLowest | 68 / 51 |
+| `mutant_hide_level` | violation | violation of LevelShown | 74 / 43 |
+| `mutant_edit_keeps_confirmation` | violation | violation of GateProvenance | 42 / 25 |
+| `mutant_edit_ends_agreement` | violation | violation of AgreementStands | 495 / 377 |
+| `mutant_last_agreement_only` | violation | violation of AgreementStands | 7,247 / 4,191 |
+| `mutant_edit_ends_amendments` | violation | violation of AmendmentStands | 132,703 / 15,399 |
+| `mutant_agreeing_again_ends_amendments` | violation | violation of AmendmentStands | 2,780 / 1,961 |
+| `mutant_other_agreement_ends_amendments` | violation | violation of AmendmentStands | 153,685 / 22,981 |
+| `mutant_amendment_outlives_its_wording` | violation | violation of GateProvenance | 7,324 / 4,259 |
+| `mutant_draft_delivers` | violation | violation of DeliveredConfirmed | 2 / 2 |
+| `mutant_unguarded_delivers` | violation | violation of DeliveredGuarded | 77 / 60 |
+| `mutant_delivered_ignores_unknown` | violation | violation of DeliveredSound | 6 / 6 |
+| `mutant_deferred_as_passed` | violation | violation of FulfilledSound | 13 / 11 |
+| `mutant_declared_counts_in_full` | violation | violation of DeclaredIsCapped | 44 / 27 |
+| `unreach_delivered_by_amendment_never_applies` | no-violation | no-violation | 4,390,768 / 70,551 |
+| `unreach_delivered_hard_pass_never_seen` | no-violation | no-violation | 4,390,768 / 70,551 |
+| `unreach_fulfilled_deferred_pass_never_seen` | no-violation | no-violation | 4,390,768 / 70,551 |
+
+**`tree`** (21 cases; job `b1e6582e4389488ab733a705c4366b29`; claim C34)
+
+| Case | Expected | Result | States generated / distinct |
+|---|---|---|---|
+| `design` | no-violation | no-violation | 1,907,744 / 165,888 |
+| `design_floor_two` | no-violation | no-violation | 1,907,744 / 165,888 |
+| `reach_delivered` | violation | violation of NeverDelivered | 3,421 / 1,337 |
+| `reach_delivered_floor_two` | violation | violation of NeverDelivered | 11,828 / 3,063 |
+| `unreach_delivered_kid_never_passes` | no-violation | no-violation | 700,448 / 73,728 |
+| `unreach_delivered_floor_two_kid_never_passes` | no-violation | no-violation | 700,448 / 73,728 |
+| `mutant_remove_keeps_confirmation` | violation | violation of ConfirmationMatches | 2,092 / 899 |
+| `mutant_add_keeps_confirmation` | violation | violation of ConfirmationMatches | 499 / 354 |
+| `mutant_edit_keeps_confirmation` | violation | violation of ConfirmationMatches | 498 / 353 |
+| `mutant_edit_ends_agreement` | violation | violation of ConfirmationMatches | 4,074 / 1,494 |
+| `mutant_removal_ends_agreement` | violation | violation of ConfirmationMatches | 10,131 / 2,711 |
+| `mutant_last_agreement_only` | violation | violation of ConfirmationMatches | 17,178 / 4,109 |
+| `mutant_agreed_only_as_a_whole` | violation | violation of ConfirmationMatches | 70,641 / 12,204 |
+| `mutant_unconfirmed_delivered` | violation | violation of DeliveryMatches | 77 / 69 |
+| `mutant_delivered_ignores_child` | violation | violation of DeliveryMatches | 361 / 293 |
+| `mutant_soft_child_is_delivered` | violation | violation of DeliveryMatches | 2,749 / 1,116 |
+| `mutant_ignores_floor` | violation | violation of DeliveryMatches | 173 / 149 |
+| `mutant_floor_applied_to_each_child` | violation | violation of DeliveryMatches | 11,828 / 3,063 |
+| `mutant_floor_counts_root_only` | violation | violation of DeliveryMatches | 11,828 / 3,063 |
+| `mutant_count_kept_on_remove` | violation | violation of DeliveryMatches | 3,496 / 1,430 |
+| `mutant_count_misses_child_edit` | violation | violation of DeliveryMatches | 16,669 / 4,459 |
+
+**`tree-depth`** (5 cases; job `1e6c460262e24b1a80a133c1dde30778`; claim C34)
+
+| Case | Expected | Result | States generated / distinct |
+|---|---|---|---|
+| `design` | no-violation | no-violation | 552,968 / 55,296 |
+| `mutant_direct_child_count` | violation | violation of DeliveryMatches | 865 / 279 |
+| `mutant_grandchild_edit_keeps_confirmation` | violation | violation of ConfirmationMatches | 157 / 84 |
+| `reach_delivered_soft_middle` | violation | violation of NeverDeliveredSoftMiddle | 1,545 / 421 |
+| `unreach_delivered_soft_middle_never_confirmed` | no-violation | no-violation | 32,840 / 3,456 |
+
+### Run 179 — every state again, with a new list for the intent model
+
+2026-12-29. The same comparison as runs 142 to 177, rerun by Argo (`self`) after [decision 0107](../decisions/0107-an-agreement-belongs-to-a-wording-and-an-exception-to-its-agreement.md): an agreement belongs to a wording, and an exception to its agreement. The intent model says so now, so it has another list of states, which [run 178](#run-178--the-intent-and-tree-models-after-decision-0107) wrote. The evidence model's list is the retained one of the runs before (Model checks run 49077509117; its digest verified against run 177's provenance).
+
+The new list is shorter, 47,466 states where there were 78,894. It asks the kernels nothing new and leaves out nothing: put as questions, both lists hold the same 2,754, because several states of the model lead to the same question. Whether an intent is confirmed and which gates are in force is handed to the kernel with each state, so this comparison doesn't judge the new rule. The kit's scenarios and planted defects do.
+
+Both unchanged kernels agreed with the model on every state of both models: 71,744 in the evidence model and 47,466 in the intent model, with 0 differences. All ten listed planted defects were caught, by this many differing states:
+- **first kernel:** 15,104, 6,773, 260, 20,412 and 2,916;
+- **second kernel:** 34,064, 6,773, 260, 20,412 and 2,916.
+
+It binds what decision 0058 computes: the 56 files the `states` path depends on, and the ten listed defects by content in `listed_defects`. Of those 56, these differ from run 177: `kernel/src/intent.rs`, `kernel/src/tree.rs`, `kernel2/intent.js`, `kernel2/tree.js`, `tools/check_states.py`. The first kernel was built with the CI-pinned Rust 1.100.0, the second ran on Node v24.23.0, and the checker on Python 3.12.3. The record is in [`runs/run-179`](runs/run-179/every-state/complete.txt).

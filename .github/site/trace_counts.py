@@ -13,6 +13,8 @@ a trace, so there has to be one before it.
 
 from __future__ import annotations
 
+from fnmatch import fnmatchcase
+
 # The script judges these criterion by criterion. The score of 0001 takes in its children's, and 0002 also rests on model cases.
 ONE_BY_ONE = {"0001", "0002"}
 DEFERRED = "as its gate allows"
@@ -23,6 +25,12 @@ COUNTED = {
     "0005": {"1": "sampled", "2": "sampled", "3": "sampled"},
     "0006": {"1": MODELS_ONLY, "2": "sampled", "3": "sampled"},
 }
+
+
+def all_model_cases_once(credited: list[str], model_cases: set[str], patterns: tuple[str, ...]) -> bool:
+    """Compare with the protected model inventory. Even a passing case may be missing or counted twice in the links."""
+    expected = sorted(name for name in model_cases if any(fnmatchcase(name, pattern) for pattern in patterns))
+    return bool(expected) and sorted(credited) == expected
 
 
 def shown_for_models(intent: dict, criterion: str) -> str | None:

@@ -1,0 +1,112 @@
+{
+  "kind": "intent",
+  "name": "the_later_of_two_exceptions_holds",
+  "claim": "C25",
+  "covers": [],
+  "why": "The owner may grant one exception after another for the same criterion, all under one wording. The latest one says which gate is in force, also when it is the gate that is written.",
+  "policy": {
+    "exception_separation": "apart",
+    "min_hard_gates": 1
+  },
+  "criteria": {
+    "c1": {
+      "gate": "hard"
+    },
+    "c2": {
+      "gate": "hard"
+    }
+  },
+  "steps": [
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "open"
+      }
+    },
+    {
+      "do": {
+        "check": {
+          "criterion": "c2",
+          "status": "passed"
+        }
+      },
+      "expect": {
+        "status": "open"
+      }
+    },
+    {
+      "do": {
+        "amend": {
+          "criterion": "c1",
+          "to": "soft",
+          "by": "owner",
+          "claims": "apart",
+          "source": "attested"
+        }
+      },
+      "expect": {
+        "status": "fulfilled",
+        "amendment": {
+          "takes_effect": true,
+          "level": "apart"
+        }
+      }
+    },
+    {
+      "do": {
+        "amend": {
+          "criterion": "c1",
+          "to": "deferred",
+          "by": "owner",
+          "claims": "apart",
+          "source": "attested"
+        }
+      },
+      "expect": {
+        "status": "delivered",
+        "amendment": {
+          "takes_effect": true,
+          "level": "apart"
+        }
+      }
+    },
+    {
+      "do": {
+        "amend": {
+          "criterion": "c1",
+          "to": "hard",
+          "by": "owner",
+          "claims": "apart",
+          "source": "attested"
+        }
+      },
+      "expect": {
+        "status": "open",
+        "amendment": {
+          "takes_effect": true,
+          "level": "apart"
+        }
+      }
+    },
+    {
+      "do": {
+        "amend": {
+          "criterion": "c1",
+          "to": "soft",
+          "by": "owner",
+          "claims": "apart",
+          "source": "attested"
+        }
+      },
+      "expect": {
+        "status": "fulfilled",
+        "amendment": {
+          "takes_effect": true,
+          "level": "apart"
+        }
+      }
+    }
+  ]
+}

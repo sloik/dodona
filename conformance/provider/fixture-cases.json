@@ -1,5 +1,5 @@
 {
-  "about": "Judges `run_provider_kit.py --fixture`. Each case is `fixture` with the values of `set` put in, the keys of `drop` taken out and the files of `files` and `remove` changed, or `text` as the whole file. `breaks` names every rule that must be reported broken, and no other may be.",
+  "about": "Judges `run_provider_kit.py --fixture`. Each case is `fixture` with the values of `set` put in, the keys of `drop` taken out and the files of `files` and `remove` changed, or `text` as the whole file. With `comparing` it is first changed as `comparing` says at the top of this file: then it is the fixture of a provider that also compares code with a specification. `breaks` names every rule that must be reported broken, and no other may be.",
   "fixture": {
     "format": "0.1",
     "project": "project",
@@ -44,6 +44,51 @@
     "project/wide.txt": "a line that is much too long\n",
     "changed/wide.txt": "short now\n",
     "changed/not-text.txt": "the tool gives up\n"
+  },
+  "comparing": {
+    "set": {
+      "files": [
+        "cell.txt",
+        "limit.txt",
+        "narrow.txt",
+        "wide.txt"
+      ],
+      "obligations/3": {
+        "name": "narrow-conforms",
+        "verdict": "passed"
+      },
+      "obligations/4": {
+        "name": "narrow-conforms::defect:long-line",
+        "verdict": "passed",
+        "defect_of": "narrow-conforms"
+      },
+      "obligations/5": {
+        "name": "wide-conforms",
+        "verdict": "failed"
+      },
+      "conformance": {
+        "obligation": "narrow-conforms",
+        "specified_by": {
+          "input": "limit.txt",
+          "becomes": "changed/limit.txt"
+        },
+        "mapping": {
+          "input": "cell.txt",
+          "becomes": "changed/cell.txt"
+        },
+        "targets": {
+          "input": "narrow.txt",
+          "becomes": "changed/too-long.txt"
+        }
+      }
+    },
+    "files": {
+      "project/cell.txt": "1\n",
+      "project/limit.txt": "10\n",
+      "changed/limit.txt": "4\n",
+      "changed/cell.txt": "3\n",
+      "changed/too-long.txt": "a line of more than ten characters\n"
+    }
   },
   "cases": [
     {
@@ -420,6 +465,110 @@
       ],
       "files": {
         "changed/not-text.txt": "short\n"
+      }
+    },
+    {
+      "name": "a change to each list of a conformance check",
+      "why": "The control for a provider that compares code with a specification (decision 0105).",
+      "breaks": [],
+      "comparing": true
+    },
+    {
+      "name": "no change to the mapping of a conformance check",
+      "why": "A provider that never reads its mapping would go unnoticed.",
+      "breaks": [
+        "shape"
+      ],
+      "comparing": true,
+      "set": {
+        "conformance": {
+          "obligation": "narrow-conforms",
+          "specified_by": {
+            "input": "limit.txt",
+            "becomes": "changed/limit.txt"
+          },
+          "targets": {
+            "input": "narrow.txt",
+            "becomes": "changed/too-long.txt"
+          }
+        }
+      }
+    },
+    {
+      "name": "no bytes for the change to a mapping",
+      "why": "The files of these changes are looked for like the others.",
+      "breaks": [
+        "files"
+      ],
+      "comparing": true,
+      "remove": [
+        "changed/cell.txt"
+      ]
+    },
+    {
+      "name": "changes to the lists of a check that fails",
+      "why": "It is `failed` before and after, so a provider that never looks would agree.",
+      "breaks": [
+        "changes"
+      ],
+      "comparing": true,
+      "set": {
+        "conformance/obligation": "wide-conforms"
+      }
+    },
+    {
+      "name": "changes to the lists of a check that ends in error",
+      "why": "A check without an answer shows nothing about its lists.",
+      "breaks": [
+        "changes"
+      ],
+      "comparing": true,
+      "set": {
+        "obligations/3/verdict": "error"
+      }
+    },
+    {
+      "name": "changes to the lists of a planted defect",
+      "why": "A planted defect is `failed` when its mistake goes unnoticed, so it says nothing about the three lists.",
+      "breaks": [
+        "changes"
+      ],
+      "comparing": true,
+      "set": {
+        "conformance/obligation": "narrow-conforms::defect:long-line"
+      }
+    },
+    {
+      "name": "changes to the lists of an unknown check",
+      "why": "Nothing could be asked again.",
+      "breaks": [
+        "changes"
+      ],
+      "comparing": true,
+      "set": {
+        "conformance/obligation": "other"
+      }
+    },
+    {
+      "name": "a change to a mapping in a file the provider is not given",
+      "why": "The provider could not see it.",
+      "breaks": [
+        "changes"
+      ],
+      "comparing": true,
+      "set": {
+        "conformance/mapping/input": "other.txt"
+      }
+    },
+    {
+      "name": "a change to a mapping that changes nothing",
+      "why": "The check would rightly pass again.",
+      "breaks": [
+        "changes"
+      ],
+      "comparing": true,
+      "set": {
+        "conformance/mapping/becomes": "project/cell.txt"
       }
     }
   ]

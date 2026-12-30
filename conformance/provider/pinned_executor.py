@@ -227,7 +227,7 @@ def watch(command: list[str], folder: pathlib.Path, *, wall_ms: int | None, outp
     try:
         tree = provider_host.Tree(command, cwd=folder, env=env)
     except OSError as err:
-        raise NotRun("unavailable", f"{pathlib.Path(command[0]).name} could not be started: {type(err).__name__}") from err
+        raise NotRun("unavailable", f"{pathlib.Path(command[0]).name} could not be started: {type(err).__name__}: {err.strerror}") from err
     too_much = threading.Event()
     said = [bytearray(), bytearray()]
 

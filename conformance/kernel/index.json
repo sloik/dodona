@@ -13,6 +13,7 @@
     "kernel/assumption_flaky_provider": "About a provider giving a wrong verdict. A kernel cannot detect that; the conflict scenario covers what the kernel does when verdicts disagree.",
     "intent/design_three_criteria": "A search of the whole state space, not a behaviour.",
     "intent/design_two_criteria": "As above.",
+    "intent/design_two_wordings": "As above.",
     "planner/design_definition": "A search of the whole state space, not a behaviour.",
     "planner/design_file": "As above.",
     "planner/design_file_chain_edit_other": "One partition of the whole model search.",

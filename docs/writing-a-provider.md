@@ -215,7 +215,7 @@ These apply to `obligation.check`, `artifact.build` and `conformance.check`.
 - **Name a planted defect after its check.** Call it `CHECK::defect:NAME`, where `CHECK` is the obligation in its `defect_of`. Then every report, and every goal that an owner confirms, says what it is by the name alone. Any other name works too: what the owner confirms then also holds which check it is planted in ([decision 0104](../decisions/0104-a-confirmation-covers-what-each-check-is-and-not-only-its-name.md)). Whatever its name, a check that turns into a planted defect, stops being one or moves to another check ends the confirmation of each goal that rests on it.
 - **How a planted defect reaches the tool.** A planted defect is its own obligation, enumerated beside the check it guards, and its `config` describes the defect: the kernel hashes `config` into the key, so a different defect is a different check. Its inputs are the original files, at their original identities — no mutated copy is staged as an input, because a run may name only the inputs the request gave it, and the source files are never changed. The run plants it: either an input the tool reads already selects the defect (a mutant configuration among the inputs), or the run copies the inputs and changes the copy before the tool sees it ([how, for a tool that only reads files](#planting-a-defect-for-a-tool-that-only-reads-files)). A mutant configuration is a file of the project that selects the defect, and is listed like any other input. A second copy of a checked file with the defect already in it may not stand in for the original: list the original, and let the run make the change. Enumerating a defect is not mandatory for a check to pass; but where the policy sets `minimum.non_vacuity`, a passed check with no planted defect caught does not count toward its criterion, and everywhere else its assurance is reported `none-planted` rather than `shown`.
 - **Builds** answer `final` with `outputs`: each output file by relative path and identity, and whether the build is `deterministic`. A build's kind is `build`.
-- **Conformance checks** say whether code behaves as a specification says ([decision 0100](../decisions/0100-a-conformance-check-ties-code-to-its-specification-and-names-its-mapping.md)). An obligation of the kind `conformance` is put to `conformance.check`, and one of the kind `check` or `specification` to `obligation.check`. It names a third list, `mapping`: the files that say which part of the code stands for which part of the specification. No other kind may have it (`bad-answer`). At least one file has to stand in each of the three lists, and none in two of them (`bad-inputs`). The `class` in your `strength` is the method you use, such as trace replay. Its rank says how much you compared. If your check only looks whether the mapping is complete, nobody has compared any behavior, and the rank is `documented`. A report names the files of all three lists, because your result is worth no more than the specification and the mapping are. Say in your `trusted_base` what you take from them. If you only compare the code with the specification, say that too: whether the specification asks for the right thing is then somebody's word.
+- **Conformance checks** say whether code behaves as a specification says ([decision 0100](../decisions/0100-a-conformance-check-ties-code-to-its-specification-and-names-its-mapping.md)). An obligation of the kind `conformance` is put to `conformance.check`, and one of the kind `check` or `specification` to `obligation.check`. It names a third list, `mapping`: the files that say which part of the code stands for which part of the specification. No other kind may have it (`bad-answer`). At least one file has to stand in each of the three lists, and none in two of them (`bad-inputs`). The `class` in your `strength` is the method you use, such as trace replay. Its rank says how much you compared. If your check only looks whether the mapping is complete, nobody has compared any behavior, and the rank is `documented`. A report names the files of all three lists, because your result is worth no more than the specification and the mapping are. Say in your `trusted_base` what you take from them. If you only compare the code with the specification, say that too: whether the specification asks for the right thing is then somebody's word. The provider kit changes one file of each list and wants to see the check fail, so [your fixture](#the-fixture-you-ship) says how.
 
 The [conformance kit](../conformance/README.md#host-checks-rules-a-schema-cannot-express) requires a host to apply these limits. The code in brackets is the refusal the host records.
 
@@ -399,7 +399,7 @@ The kernel returns the executor's report under the original check ID. The builde
 
 ## Conformance check example
 
-This draft exchange replays one `activate` transition from an initial value of `false`. The files and tool are synthetic. The provider declares `trace-replay` at the `sampled` rank in its manifest.
+A provider that does this for a whole model is in [providers/replay](../providers/README.md), and [its page](replaying-a-model.md) shows a project that uses it. This draft exchange replays one `activate` transition from an initial value of `false`. The files and tool are synthetic. The provider declares `trace-replay` at the `sampled` rank in its manifest.
 
 ### Mapping files
 
@@ -489,12 +489,12 @@ gets the same name:
 | `no-test-ran` | node-test final `reason` | No test ran in the file, or all that did are marked |
 | `result-and-exit-disagree` | node-test final `reason` | The reported result and the exit status disagree |
 | `did-not-complete` | tlc final `reason` | The tool did not complete |
-| `defects-malformed` | node-test `rejected` | A sidecar that is not one JSON array, or repeats a name, rejected whole |
-| `defect-malformed` | node-test `rejected` | A sidecar entry that is not well-formed |
+| `defects-malformed` | node-test and replay `rejected` | A sidecar that is not one JSON array, or repeats a name, rejected whole |
+| `defect-malformed` | node-test and replay `rejected` | A sidecar entry that is not well-formed |
 | `defects-of-two-files` | node-test `rejected` | A sidecar beside two test files, such as `X.defects.json` beside `X.js` and `X.mjs` |
 | `defect-test-unknown` | node-test `rejected`, node-test final `reason` | A sidecar entry naming no top-level test of the file, or a name that not exactly one of them has |
 | `defect-file-outside` | node-test `rejected` | A sidecar entry naming a file outside the binding |
-| `stale-defect` | node-test final `reason` | A planted defect's `find` no longer occurs exactly once |
+| `stale-defect` | node-test and replay final `reason` | A planted defect's `find` no longer occurs exactly once |
 | `defect-broke-loading` | node-test final `reason` | With the defect planted, the test or a case could not load or parse something |
 | `not-the-tests-own-failure` | node-test final `reason` | Something failed that is not the test's own code or a case's: a hook, for example, or a time limit |
 | `failure-untraceable` | node-test final `reason` | The test failed, and nothing shows whose failure it was |
@@ -502,6 +502,25 @@ gets the same name:
 | `package-not-found` | node-test final `reason` | Node found no package of a name that the test or its code asks for. What Node printed names it |
 | `installed-files-claimed` | node-test final `reason` | The binding matches `node_modules` itself or files in it, in upper or lower case, where the link to the installed packages has to stand |
 | `no-nameable-package` | node-test final `reason` | The folder of installed packages holds neither a file at its top nor a package with a `package.json` that a run could name |
+| `replay-malformed` | replay `rejected` | A description that isn't JSON, lacks a field, has one that nobody knows, or holds a value that no replay can use |
+| `steps-malformed` | replay `rejected` | The list of steps isn't one that `steps_from_tlc.py` writes |
+| `replay-file-outside` | replay `rejected` | The list, the mapping or a file of the model isn't among the binding's files |
+| `variables-not-told` | replay `rejected` | `compared` and `not_compared` together don't name each variable of the model once |
+| `action-is-replayed` | replay `rejected` | `not_replayed` names an action that the list of steps has |
+| `no-code` | replay `rejected` | Every file of the binding belongs to a model or a mapping, so none is left to be the code |
+| `defects-without-a-replay` | replay `rejected` | A list of planted mistakes whose description isn't there |
+| `defect-outside-the-code` | replay `rejected` | A mistake planted in a file that isn't the code: the model, the list or the mapping, for example |
+| `steps-of-another-model` | replay final `reason` | A file of the model has changed since the list of steps was made from it. Make the list again |
+| `too-many-ways` | replay final `reason` | The replay would have to go more than 10,000 ways. Give a smaller `length`, or `schedules` |
+| `no-such-way` | replay final `reason` | `schedules` names a way that the model doesn't have |
+| `clean-copy-differs` | replay final `reason` | The code differs from the model before anything is planted, so nobody can tell whether the planted mistake was noticed |
+| `mapping-does-not-load` | replay final `reason` | The mapping or the code that it loads can't be loaded, or it exports no `actions` |
+| `action-not-mapped` | replay final `reason` | The mapping has no function for an action that the list of steps or `not_replayed` names |
+| `action-not-in-the-model` | replay final `reason` | The mapping has a function for an action that neither the list of steps nor `not_replayed` names |
+| `mapping-shows-other-variables` | replay final `reason` | `seen` gives back other variables than `compared` names |
+| `replay-stopped` | replay final `reason` | The code or the mapping threw an error, or `seen` gave back a value that no model has. What the run printed says which |
+| `replay-cut-short` | replay final `reason` | The replay ended before it had gone every way, or it was cut off. The code ended the process, for example, the time was up, or more than 8 MB were printed |
+| `another-step-of-the-model` | replay final `reason` | The code shows what the model says after another step of the same name than this way asks for. The code may be right. Let the mapping steer it by `after` |
 
 ## Where to look for the exact shape
 
@@ -533,7 +552,7 @@ The kit starts your provider many times, each time in a private folder that is n
 - **The session** and **the wire** are the rules in the table. They are about how your provider talks, not whether it is right.
 - **Your answers**, judged for a verifier only: your verdicts are compared with those [the fixture you ship](#the-fixture-you-ship) expects, through both seed kernels. It is run when you give it `--fixture` and `--site`. Without them the report says `"fixture": "not-run"` and `"passes_the_kit": false`, and `session and wire judged; answers not judged`.
 
-Only a provider that passes all three parts passes the kit. One that offers no `obligation.check` never does, also not if it offers `conformance.check`: its answers are judged by nothing yet. If you offer both, your conformance checks are judged like the others: your fixture says what the right answer to each is, and both kernels ask for them under their own capability.
+Only a provider that passes all three parts passes the kit. One that offers neither `obligation.check` nor `conformance.check` never does, because nothing judges the answers of an indexer or a builder yet. Both kernels ask for each check under the capability of its kind. If you offer both capabilities, your fixture has to show both kinds of check.
 
 | Rule | Part | What it requires |
 |---|---|---|
@@ -550,13 +569,14 @@ Only a provider that passes all three parts passes the kit. One that offers no `
 | `same-id` | wire | The answer carries the request's `id`. The kit's ids are not a count from 1 |
 | `in-time` | wire | The answer comes within the request's `deadline_ms` |
 | `unsupported` | wire | A request for a capability your manifest does not offer gets an `error` with the code `unsupported` |
-| `fixture` | answers | Your fixture keeps [every rule of a fixture](#the-fixture-you-ship), and names the tools of your manifest |
-| `enumerated` | answers | You enumerate exactly the obligations your fixture lists, once each, with `defect_of` where it says so. You reject nothing, and each list of files is as the rule `answer` asks |
+| `fixture` | answers | Your fixture keeps [every rule of a fixture](#the-fixture-you-ship) and fits your manifest. It names the manifest's tools. For each of `obligation.check` and `conformance.check` that you offer it has a check that passes and one that fails, neither of them a planted defect. It has the field `conformance` if you offer `conformance.check`, and only then |
+| `enumerated` | answers | You enumerate exactly the obligations your fixture lists, once each, with `defect_of` where it says so. You reject nothing, and each list of files is as the rule `answer` asks. You offer the capability that each check's kind needs, or no project could run it. The files that the fixture's field `conformance` names stand in the lists it says |
 | `verdicts` | answers | Each obligation gets the expected verdict through each kernel. A run a kernel refuses is no verdict. If a kernel refuses your answer for its shape, the kit names the field or the place |
 | `reach` | answers | Every `passed` and `failed` says how far the check looked, in the final's `reach` ([the rules for checks](#rules-for-checks-that-need-tools) say what to put there). The kit judges that it is there, not whether it is true |
-| `without-a-tool` | answers | Asked again without one of the tools that its runs used, your provider asks for no run with that tool and gives no false verdict. The answer to give is `unsupported` ([rules for checks](#rules-for-checks-that-need-tools)). `error` is taken too, and so is the expected verdict if you reach it in another way. If the tool stands in the project, `failed` is taken as well: a test may rightly fail in a project that lacks what it loads |
+| `without-a-tool` | answers | Asked again without one of the tools that its runs used, your provider asks for no run with that tool and gives no false verdict. Among the checks whose runs used the tool, the kit asks one that should pass and one that should fail, of each kind you offer. The answer to give is `unsupported` ([rules for checks](#rules-for-checks-that-need-tools)). `error` is taken too, and so is the expected verdict if you reach it in another way. If the tool stands in the project, `failed` is taken as well: a test may rightly fail in a project that lacks what it loads |
 | `unanswered` | answers | When the tool exits without answering, you answer `error`, after a run. A fixture that says why its tool always answers leaves this out, and the result quotes the reason |
 | `follows-change` | answers | After the declared change the verdict is the one stated, and with the bytes back it is the first one again |
+| `each-list` | answers, if you offer `conformance.check` | The conformance check that your fixture names is `failed` after a change to its specification, to its mapping or to its code, each made alone. If it still passes, it never looked at that list. `error` is no answer here either. It has to be the same check after the change: of the kind `conformance`, no planted defect, and with the same three lists |
 | `unlisted` | answers | The verdict and the runs you ask for stay the same when a fixture file outside this check's inputs disappears or its bytes change |
 | `undeclared` | only with `--undeclared` | After a change your fixture does not declare, the verdict is the one stated by whoever made it |
 
@@ -598,9 +618,9 @@ If you have no executor, use the kit's own: `["python", "conformance/provider/pi
 
 They take the verdict from the tool's own output, never from your provider. It must be `passed` or `failed`, and another verdict than your fixture expects before the change. The bytes must be none that your fixture already gives that file. A file that breaks this leaves the rule `NOT RUN` and says why: it is their mistake, not yours. The result says under `undeclared_change` whether the rule held, or `not asked for`. If it was asked for and did not hold, your provider does not pass the kit.
 
-Each rule ends `held`, `BROKEN` with the reason, or `NOT RUN`. The exit status is 0 when every rule of the parts asked for held, 1 when your provider broke one, and 2 when it broke none but something was not run. What is not yours is never told as yours. A run that did not take place, a run that keeps a folder (the kit cannot read one yet), a report that leaves out a file your run declared and that is not `optional`, or a kernel that stopped, leaves the rule `NOT RUN`. A line starting `KERNELS DISAGREE` means that the two kernels gave another verdict or took another number of runs. The kit does not ask again to see which answer holds, so this is a finding against the kernels unless your provider or its tool does not answer the same question the same way twice: run the kit again before you report it. A line starting `KIT DEFECT` is a finding against the kit; please report it.
+Each rule ends `held`, `BROKEN` with the reason, or `NOT RUN`. A rule about something that you don't offer is `n/a`: the kit doesn't ask it and says why. The exit status is 0 when every rule that was asked held, 1 when your provider broke one, and 2 when it broke none but something was not run. What is not yours is never told as yours. A run that did not take place, a run that keeps a folder (the kit cannot read one yet), a report that leaves out a file your run declared and that is not `optional`, or a kernel that stopped, leaves the rule `NOT RUN`. A line starting `KERNELS DISAGREE` means that the two kernels gave another verdict or took another number of runs. The kit does not ask again to see which answer holds, so this is a finding against the kernels unless your provider or its tool does not answer the same question the same way twice: run the kit again before you report it. A line starting `KIT DEFECT` is a finding against the kit; please report it.
 
-The last line is the result, as JSON. Beside the rules it names the kit's commit, the protocol version, the platform, and your provider: the name and version of its manifest and the digest of each file its command names. When your answers were judged it also names the kernels, the executor and who supplied it, the fixture's files and the tools, each with its digest. `asked_without` names each tool that was left out once, with the checks that were asked again. A tool that no run used isn't there. Keep it whole when you record a run, and say who wrote the fixture. The kit's `commit` is `null` when its files are a copy and not a checkout: then write down yourself which commit they are from.
+The last line is the result, as JSON. Beside the rules it names the kit's commit, the protocol version, the platform, and your provider: the name and version of its manifest and the digest of each file its command names. When your answers were judged it also names the kernels, the executor and who supplied it, the fixture's files and the tools, each with its digest. `asked_without` names each tool that was left out once, with the checks that were asked again. A tool that no run used isn't there. `not_asked` names each rule about something that you don't offer, with the reason. Keep the result whole when you record a run, and say who wrote the fixture. The kit's `commit` is `null` when its files are a copy and not a checkout: then write down yourself which commit they are from.
 
 **Files outside the inputs.** If the limit for `wide.txt` comes from `limit.txt`, put both files in the fixture and list both in that check's `inputs`. Otherwise changing the limit can leave an old pass in force. Omitting `inputs` includes every file given to your provider.
 
@@ -655,6 +675,18 @@ A verifier can keep every rule above and still be always wrong. So its author sh
 - `tools` names each tool of your manifest. One that [stands in the project](#what-the-manifest-fields-do-today) may be left out, because a project may lack it. If you name it, the kit copies it to its place in the fixture's project. That place has to be in the project, and neither a file of yours nor another such tool may stand there.
 - `change` gives one input other bytes, those of the file `becomes` names. The verdict on the obligation must then be the one stated, and must come back when the bytes are restored. This shows that your verdict follows the bytes the check was given. The kit asks your provider to enumerate again after every change, and the obligation must still be there.
 - `unanswered` shows a tool that exits without answering the question, which must end in `error`. Leave it out if an obligation of the list already does. If your tool has no such ending, write `{"impossible_because": "..."}` and say why. If your tool writes its report only when it has an answer, declare that file `optional` and answer `error` yourself when it is missing. A file that is not `optional` and does not come back leaves the rule `NOT RUN`.
+- `conformance` is for a provider that offers `conformance.check`, and no other fixture may have it. It names one [conformance check](#rules-for-checks-that-need-tools) that is expected `passed`, and for each of its three lists one file and the bytes that make the check fail.
+
+Say that the specification `limit.txt` gives the number of cells a line may take, and the mapping `cell.txt` says how many cells one character takes. Then `narrow-conforms` compares the code `narrow.txt` with that limit, and its fixture has:
+
+```text
+"conformance": {"obligation": "narrow-conforms",
+                "specified_by": {"input": "limit.txt", "becomes": "changed/limit.txt"},
+                "mapping": {"input": "cell.txt", "becomes": "changed/cell.txt"},
+                "targets": {"input": "narrow.txt", "becomes": "changed/too-long.txt"}}
+```
+
+The kit makes each change alone, and the check has to be `failed` after each ([decision 0105](../decisions/0105-the-provider-kit-judges-checks-that-tie-code-to-a-specification.md)). Without this, a provider could look at the code alone, hold it against a limit of its own, and still give every verdict that its fixture expects. So choose bytes with which your check really finds a difference: a lower limit, wider characters, a longer line. A mapping that no longer loads ends in `error`, and shows only that you read it.
 
 Judge the file with:
 
@@ -673,7 +705,7 @@ python conformance/provider/run_provider_kit.py --fixture my_fixture/fixture.jso
 | `one-failed` | An obligation that is not a planted defect is expected `failed` |
 | `one-unanswered` | An obligation or the second change is expected `error`, or the file says why none can be, and not both |
 | `shown-to-fail` | Each obligation expected `passed` has a planted defect of its own that is expected caught. One for the whole fixture is not enough |
-| `changes` | Each change names a listed file and a listed obligation, gives other bytes than those already there, and expects another verdict than before. `change` leads to `passed` or `failed` |
+| `changes` | Each change names a listed file and a listed obligation, gives other bytes than those already there, and expects another verdict than before. `change` leads to `passed` or `failed`. The check that `conformance` names is expected `passed` and is no planted defect |
 
 The exit status is 0 when every rule held and 1 when one was broken. A complete fixture is reported as `fixture complete; no provider was run`: nothing was started, and it says nothing about your provider. The fixture is your own claim. The kit cannot tell whether the verdicts you expect are the right ones for your tool.
 

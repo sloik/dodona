@@ -158,8 +158,8 @@ def kernel_answer(result: dict) -> dict:
 
 def intent_case(state: dict) -> tuple[dict, dict]:
     amendments = sorted(state["amendments"], key=lambda a: json.dumps(a, sort_keys=True))
-    case = {"confirmed": state["confirmed"],
-            "criteria": {c: {"gate": g, "check": state["chk"][c]} for c, g in state["effGate"].items()},
+    case = {"confirmed": state["report"]["confirmed"],
+            "criteria": {c: {"gate": g, "check": state["chk"][c]} for c, g in state["report"]["gates"].items()},
             "amendments": [dict({"by": a["by"], "source": a["source"]},
                                 **({} if a["recorded"] == "missing" else {"claims": a["recorded"]})) for a in amendments]}
     want = {"delivered": state["report"]["delivered"], "fulfilled": state["report"]["fulfilled"],

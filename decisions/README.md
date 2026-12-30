@@ -140,3 +140,6 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0102](0102-a-planted-defect-is-of-a-check-in-its-own-providers-answer.md) | A planted defect is of a check in its own provider's answer | accepted |
 | [0103](0103-a-field-that-nobody-knows-in-a-providers-message-is-refused.md) | A field that nobody knows in a provider's message is refused | accepted |
 | [0104](0104-a-confirmation-covers-what-each-check-is-and-not-only-its-name.md) | A confirmation covers what each check is, and not only its name | accepted |
+| [0105](0105-the-provider-kit-judges-checks-that-tie-code-to-a-specification.md) | The provider kit judges checks that tie code to a specification | accepted |
+| [0106](0106-a-provider-replays-a-models-steps-on-the-code.md) | A provider replays a model's steps on the code | accepted |
+| [0107](0107-an-agreement-belongs-to-a-wording-and-an-exception-to-its-agreement.md) | An agreement belongs to a wording, and an exception to its agreement | accepted |

@@ -171,9 +171,89 @@
       "name": "edit keeps confirmation",
       "model_case": "intent/mutant_edit_keeps_confirmation",
       "file": "src/intent.rs",
-      "find": "                confirmed = false;",
-      "replace": "                let _ = confirmed;",
+      "find": "            exceptions.is_some(),\n",
+      "replace": "            !agreed.is_empty(),\n",
       "witness": "intent/edit_returns_to_draft"
+    },
+    {
+      "name": "the first of two exceptions holds",
+      "model_case": null,
+      "witness": "intent/the_later_of_two_exceptions_holds",
+      "file": "src/intent.rs",
+      "find": "                        under.insert(name.into(), to.into());\n",
+      "replace": "                        under.entry(name.into()).or_insert_with(|| to.into());\n"
+    },
+    {
+      "name": "another agreement ends the exceptions of an earlier one",
+      "model_case": "intent/mutant_other_agreement_ends_amendments",
+      "witness": "intent/a_later_agreement_takes_no_exception_from_an_earlier_one",
+      "file": "src/intent.rs",
+      "find": "            agreed.entry(wording(&criteria)).or_default();\n",
+      "replace": "            let now = wording(&criteria);\n            agreed.iter_mut().filter(|(says, _)| **says != now).for_each(|(_, under)| under.clear());\n            agreed.entry(wording(&criteria)).or_default();\n"
+    },
+    {
+      "name": "an edit ends every agreement",
+      "model_case": "intent/mutant_edit_ends_agreement",
+      "witness": "intent/an_agreement_comes_back_with_its_wording",
+      "file": "src/intent.rs",
+      "find": "                c.gate = to.into();\n",
+      "replace": "                if c.gate != to {\n                    agreed.clear();\n                }\n                c.gate = to.into();\n"
+    },
+    {
+      "name": "only the last agreement counts",
+      "model_case": "intent/mutant_last_agreement_only",
+      "witness": "intent/a_later_agreement_takes_nothing_from_an_earlier_one",
+      "file": "src/intent.rs",
+      "find": "            agreed.entry(wording(&criteria)).or_default();\n",
+      "replace": "            agreed.retain(|says, _| *says == wording(&criteria));\n            agreed.entry(wording(&criteria)).or_default();\n"
+    },
+    {
+      "name": "an edit ends the exceptions",
+      "model_case": "intent/mutant_edit_ends_amendments",
+      "witness": "intent/an_exception_comes_back_with_its_wording",
+      "file": "src/intent.rs",
+      "find": "                c.gate = to.into();\n",
+      "replace": "                if c.gate != to {\n                    agreed.values_mut().for_each(BTreeMap::clear);\n                }\n                c.gate = to.into();\n"
+    },
+    {
+      "name": "agreeing again ends the exceptions",
+      "model_case": "intent/mutant_agreeing_again_ends_amendments",
+      "witness": "intent/agreeing_again_keeps_the_exceptions",
+      "file": "src/intent.rs",
+      "find": "            agreed.entry(wording(&criteria)).or_default();\n",
+      "replace": "            agreed.insert(wording(&criteria), BTreeMap::new());\n"
+    },
+    {
+      "name": "an exception outlives its wording",
+      "model_case": "intent/mutant_amendment_outlives_its_wording",
+      "witness": "intent/an_exception_ends_with_its_wording",
+      "file": "src/intent.rs",
+      "find": "            agreed.entry(wording(&criteria)).or_default();\n",
+      "replace": "            let before = agreed.values().flatten().map(|(name, to)| (name.clone(), to.clone())).collect();\n            agreed.entry(wording(&criteria)).or_insert(before);\n"
+    },
+    {
+      "name": "an exception takes effect in a draft",
+      "model_case": null,
+      "witness": "intent/an_exception_needs_an_agreement",
+      "file": "src/intent.rs",
+      "find": "                    let effective = under.is_some();\n",
+      "replace": "                    let effective = allowed;\n"
+    },
+    {
+      "name": "an edit is held against the gate in force",
+      "model_case": null,
+      "witness": "intent/an_edit_is_held_against_what_is_written",
+      "file": "src/intent.rs",
+      "find": "            if let (Some(c), Some(to)) = (named(&mut criteria, a), gate(a)) {\n                c.gate = to.into();\n            }\n",
+      "replace": "            let under = agreed.get(&wording(&criteria)).and_then(|under| under.get(a.text(\"criterion\")?)).cloned();\n            if let (Some(c), Some(to)) = (named(&mut criteria, a), gate(a)) {\n                if under.as_deref() != Some(to) {\n                c.gate = to.into();\n                }\n            }\n"
+    },
+    {
+      "name": "an edit to the gate that is written ends the exception",
+      "model_case": null,
+      "witness": "intent/an_edit_is_held_against_what_is_written",
+      "file": "src/intent.rs",
+      "find": "            if let (Some(c), Some(to)) = (named(&mut criteria, a), gate(a)) {\n                c.gate = to.into();\n            }\n",
+      "replace": "            if let (Some(under), Some(name)) = (agreed.get_mut(&wording(&criteria)), a.text(\"criterion\")) {\n                under.remove(name);\n            }\n            if let (Some(c), Some(to)) = (named(&mut criteria, a), gate(a)) {\n                c.gate = to.into();\n            }\n"
     },
     {
       "name": "worker's exception takes effect",
@@ -288,16 +368,16 @@
       "name": "remove keeps confirmation",
       "model_case": "tree/mutant_remove_keeps_confirmation",
       "file": "src/tree.rs",
-      "find": "if r.text(\"child\")\n                    .is_some_and(|child| remove_branch(&mut children, child))\n                {\n                    confirmed = false;",
-      "replace": "if r.text(\"child\")\n                    .is_some_and(|child| remove_branch(&mut children, child))\n                {\n                    let _ = confirmed;",
+      "find": "                remove_branch(&mut children, child);\n",
+      "replace": "                let was = wordings(&root, &children).iter().all(|goal| agreed.contains(goal));\n                remove_branch(&mut children, child);\n                if was {\n                    agreed.extend(wordings(&root, &children));\n                }\n",
       "witness": "tree/removing_a_child_returns_to_draft"
     },
     {
       "name": "add keeps confirmation",
       "model_case": "tree/mutant_add_keeps_confirmation",
       "file": "src/tree.rs",
-      "find": "children.insert(\n                            child.into(),\n                            Child {\n                                parent: parent.into(),\n                                criterion: Criterion::new(gate),\n                            },\n                        );\n                        confirmed = false;",
-      "replace": "children.insert(\n                            child.into(),\n                            Child {\n                                parent: parent.into(),\n                                criterion: Criterion::new(gate),\n                            },\n                        );\n                        let _ = confirmed;",
+      "find": "                        children.insert(\n                            child.into(),\n                            Child {\n                                parent: parent.into(),\n                                criterion: Criterion::new(gate),\n                            },\n                        );\n",
+      "replace": "                        let was = wordings(&root, &children).iter().all(|goal| agreed.contains(goal));\n                        children.insert(\n                            child.into(),\n                            Child {\n                                parent: parent.into(),\n                                criterion: Criterion::new(gate),\n                            },\n                        );\n                        if was {\n                    agreed.extend(wordings(&root, &children));\n                }\n",
       "witness": "tree/adding_a_child_returns_to_draft"
     },
     {
@@ -627,8 +707,8 @@
       "witness": "intent/floor_above_apart",
       "model_case": null,
       "file": "src/intent.rs",
-      "find": "    let floor = rank(policy.get(\"exception_separation\").str());\n    let min = hard_gate_floor(policy)?;\n    let mut confirmed",
-      "replace": "    let floor = rank(policy.get(\"exception_separation\").str()).min(2);\n    let min = hard_gate_floor(policy)?;\n    let mut confirmed"
+      "find": "    let floor = rank(policy.get(\"exception_separation\").str());\n    let min = hard_gate_floor(policy)?;\n    // Each wording",
+      "replace": "    let floor = rank(policy.get(\"exception_separation\").str()).min(2);\n    let min = hard_gate_floor(policy)?;\n    // Each wording"
     },
     {
       "name": "unclaimed attestation earns cap",
@@ -2891,17 +2971,57 @@
       "name": "editing a grandchild keeps the tree confirmed",
       "model_case": "tree-depth/mutant_grandchild_edit_keeps_confirmation",
       "file": "src/tree.rs",
-      "find": "node.gate = to;\n                        confirmed = false;",
-      "replace": "node.gate = to;\n                        if e.text(\"node\").is_some_and(|name| name == \"root\" || children[name].parent == \"root\") {\n                            confirmed = false;\n                        }",
+      "find": "            if let Some(e) = a.opt(\"edit\") {\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    node.gate = to;\n                }\n",
+      "replace": "            if let Some(e) = a.opt(\"edit\") {\n                let was = wordings(&root, &children).iter().all(|goal| agreed.contains(goal));\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    node.gate = to;\n                }\n                if was && e.text(\"node\").and_then(|name| children.get(name)).is_some_and(|child| child.parent != \"root\") {\n                    agreed.extend(wordings(&root, &children));\n                }\n",
       "witness": "tree/a_hard_gate_held_by_a_grandchild"
     },
     {
       "name": "tree confirmation survives a gate edit",
       "model_case": "tree/mutant_edit_keeps_confirmation",
       "file": "src/tree.rs",
-      "find": "node.gate = to;\n                        confirmed = false;",
-      "replace": "node.gate = to;",
+      "find": "            if let Some(e) = a.opt(\"edit\") {\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    node.gate = to;\n                }\n",
+      "replace": "            if let Some(e) = a.opt(\"edit\") {\n                let was = wordings(&root, &children).iter().all(|goal| agreed.contains(goal));\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    node.gate = to;\n                }\n                if was {\n                    agreed.extend(wordings(&root, &children));\n                }\n",
       "witness": "tree/a_soft_child_is_never_delivered"
+    },
+    {
+      "name": "an edit ends the agreement to the tree",
+      "model_case": "tree/mutant_edit_ends_agreement",
+      "witness": "tree/an_agreement_comes_back_with_the_gate",
+      "file": "src/tree.rs",
+      "find": "                    node.gate = to;\n",
+      "replace": "                    if node.gate != to {\n                        agreed.clear();\n                    }\n                    node.gate = to;\n"
+    },
+    {
+      "name": "a removal ends the agreement to the tree",
+      "model_case": "tree/mutant_removal_ends_agreement",
+      "witness": "tree/an_agreement_comes_back_with_the_child",
+      "file": "src/tree.rs",
+      "find": "                remove_branch(&mut children, child);\n",
+      "replace": "                if children.contains_key(child) {\n                    agreed.clear();\n                }\n                remove_branch(&mut children, child);\n"
+    },
+    {
+      "name": "only the last agreement to a goal counts",
+      "model_case": "tree/mutant_last_agreement_only",
+      "witness": "tree/a_later_agreement_takes_nothing_from_an_earlier_one",
+      "file": "src/tree.rs",
+      "find": "                agreed.extend(wordings(&root, &children));\n",
+      "replace": "                let says = wordings(&root, &children);\n                agreed.retain(|(name, ..): &Wording| says.iter().all(|(goal, ..)| goal != name));\n                agreed.extend(says);\n"
+    },
+    {
+      "name": "the agreement is to the tree as one piece",
+      "model_case": "tree/mutant_agreed_only_as_a_whole",
+      "witness": "tree/goals_agreed_to_at_different_times_make_a_confirmed_tree",
+      "file": "src/tree.rs",
+      "find": "            below.map(|child| (*child).to_owned()).collect(),\n",
+      "replace": "            below.map(|child| (*child).to_owned()).chain([root.gate.to_owned()]).chain(children.iter().map(|(each, child)| format!(\"{each} {} {}\", child.parent, child.criterion.gate))).collect(),\n"
+    },
+    {
+      "name": "a goal says how many children it has and not which",
+      "model_case": null,
+      "witness": "tree/children_that_change_places_need_a_new_agreement",
+      "file": "src/tree.rs",
+      "find": "            below.map(|child| (*child).to_owned()).collect(),\n",
+      "replace": "            below.map(|_| String::new()).collect(),\n"
     },
     {
       "name": "unconfirmed tree status ignores confirmation",
@@ -2915,16 +3035,16 @@
       "name": "a child's gate edit leaves the ancestor hard count stale",
       "model_case": "tree/mutant_count_misses_child_edit",
       "file": "src/tree.rs",
-      "find": "    let min = intent::hard_gate_floor(input.get(\"policy\"))?;\n    let mut confirmed = false;\n    Ok(input\n        .get(\"steps\")\n        .array()\n        .iter()\n        .map(|step| {\n            let a = step.get(\"do\");\n            if a.opt(\"confirm\").is_some() {\n                confirmed = true;\n            }\n            if let Some(c) = a.opt(\"check\") {\n                // A check of a child that is not there has nothing to act on.\n                let status = c.text(\"status\").filter(|s| intent::CHECKS.contains(s));\n                let node = c\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(status)) = (node, status) {\n                    node.check = status.into();\n                }\n            }\n            if let Some(e) = a.opt(\"edit\") {\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    if node.gate != to {\n                        node.gate = to;",
-      "replace": "    let mut min = intent::hard_gate_floor(input.get(\"policy\"))?;\n    let mut confirmed = false;\n    Ok(input\n        .get(\"steps\")\n        .array()\n        .iter()\n        .map(|step| {\n            let a = step.get(\"do\");\n            if a.opt(\"confirm\").is_some() {\n                confirmed = true;\n            }\n            if let Some(c) = a.opt(\"check\") {\n                // A check of a child that is not there has nothing to act on.\n                let status = c.text(\"status\").filter(|s| intent::CHECKS.contains(s));\n                let node = c\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(status)) = (node, status) {\n                    node.check = status.into();\n                }\n            }\n            if let Some(e) = a.opt(\"edit\") {\n                let child = e.text(\"node\").is_some_and(|name| name != \"root\");\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    if node.gate != to {\n                        if child {\n                            min += i64::from(to == \"hard\") - i64::from(node.gate == \"hard\");\n                        }\n                        node.gate = to;",
+      "find": "    let min = intent::hard_gate_floor(input.get(\"policy\"))?;\n    // What the owner has agreed to: each goal by itself, for as long as it says the same.\n    let mut agreed = BTreeSet::new();\n    Ok(input\n        .get(\"steps\")\n        .array()\n        .iter()\n        .map(|step| {\n            let a = step.get(\"do\");\n            if a.opt(\"confirm\").is_some() {\n                agreed.extend(wordings(&root, &children));\n            }\n            if let Some(c) = a.opt(\"check\") {\n                // A check of a child that is not there has nothing to act on.\n                let status = c.text(\"status\").filter(|s| intent::CHECKS.contains(s));\n                let node = c\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(status)) = (node, status) {\n                    node.check = status.into();\n                }\n            }\n            if let Some(e) = a.opt(\"edit\") {\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    node.gate = to;\n                }\n            }\n            if let Some(child) = a.opt(\"remove\").and_then(|r| r.text(\"child\")) {\n                remove_branch(&mut children, child);\n",
+      "replace": "    let mut min = intent::hard_gate_floor(input.get(\"policy\"))?;\n    // What the owner has agreed to: each goal by itself, for as long as it says the same.\n    let mut agreed = BTreeSet::new();\n    Ok(input\n        .get(\"steps\")\n        .array()\n        .iter()\n        .map(|step| {\n            let a = step.get(\"do\");\n            if a.opt(\"confirm\").is_some() {\n                agreed.extend(wordings(&root, &children));\n            }\n            if let Some(c) = a.opt(\"check\") {\n                // A check of a child that is not there has nothing to act on.\n                let status = c.text(\"status\").filter(|s| intent::CHECKS.contains(s));\n                let node = c\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(status)) = (node, status) {\n                    node.check = status.into();\n                }\n            }\n            if let Some(e) = a.opt(\"edit\") {\n                let child = e.text(\"node\").is_some_and(|name| name != \"root\");\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    if child {\n                        min += i64::from(to == \"hard\") - i64::from(node.gate == \"hard\");\n                    }\n                    node.gate = to;\n                }\n            }\n            if let Some(child) = a.opt(\"remove\").and_then(|r| r.text(\"child\")) {\n                remove_branch(&mut children, child);\n",
       "witness": "tree/a_child_edit_changes_its_parents_count"
     },
     {
       "name": "a removed branch leaves the ancestor hard count stale",
       "model_case": "tree/mutant_count_kept_on_remove",
       "file": "src/tree.rs",
-      "find": "    let min = intent::hard_gate_floor(input.get(\"policy\"))?;\n    let mut confirmed = false;\n    Ok(input\n        .get(\"steps\")\n        .array()\n        .iter()\n        .map(|step| {\n            let a = step.get(\"do\");\n            if a.opt(\"confirm\").is_some() {\n                confirmed = true;\n            }\n            if let Some(c) = a.opt(\"check\") {\n                // A check of a child that is not there has nothing to act on.\n                let status = c.text(\"status\").filter(|s| intent::CHECKS.contains(s));\n                let node = c\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(status)) = (node, status) {\n                    node.check = status.into();\n                }\n            }\n            if let Some(e) = a.opt(\"edit\") {\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    if node.gate != to {\n                        node.gate = to;\n                        confirmed = false;\n                    }\n                }\n            }\n            if let Some(r) = a.opt(\"remove\") {\n                if r.text(\"child\")\n                    .is_some_and(|child| remove_branch(&mut children, child))\n                {\n                    confirmed = false;",
-      "replace": "    let mut min = intent::hard_gate_floor(input.get(\"policy\"))?;\n    let mut confirmed = false;\n    Ok(input\n        .get(\"steps\")\n        .array()\n        .iter()\n        .map(|step| {\n            let a = step.get(\"do\");\n            if a.opt(\"confirm\").is_some() {\n                confirmed = true;\n            }\n            if let Some(c) = a.opt(\"check\") {\n                // A check of a child that is not there has nothing to act on.\n                let status = c.text(\"status\").filter(|s| intent::CHECKS.contains(s));\n                let node = c\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(status)) = (node, status) {\n                    node.check = status.into();\n                }\n            }\n            if let Some(e) = a.opt(\"edit\") {\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    if node.gate != to {\n                        node.gate = to;\n                        confirmed = false;\n                    }\n                }\n            }\n            if let Some(r) = a.opt(\"remove\") {\n                let removed = r.text(\"child\").filter(|child| children.contains_key(*child))\n                    .map(|child| subtree(child, &child_links(&children)).into_iter()\n                        .filter(|name| children[*name].criterion.gate == \"hard\").count() as i64)\n                    .unwrap_or(0);\n                if r.text(\"child\")\n                    .is_some_and(|child| remove_branch(&mut children, child))\n                {\n                    min -= removed;\n                    confirmed = false;",
+      "find": "    let min = intent::hard_gate_floor(input.get(\"policy\"))?;\n    // What the owner has agreed to: each goal by itself, for as long as it says the same.\n    let mut agreed = BTreeSet::new();\n    Ok(input\n        .get(\"steps\")\n        .array()\n        .iter()\n        .map(|step| {\n            let a = step.get(\"do\");\n            if a.opt(\"confirm\").is_some() {\n                agreed.extend(wordings(&root, &children));\n            }\n            if let Some(c) = a.opt(\"check\") {\n                // A check of a child that is not there has nothing to act on.\n                let status = c.text(\"status\").filter(|s| intent::CHECKS.contains(s));\n                let node = c\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(status)) = (node, status) {\n                    node.check = status.into();\n                }\n            }\n            if let Some(e) = a.opt(\"edit\") {\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    node.gate = to;\n                }\n            }\n            if let Some(child) = a.opt(\"remove\").and_then(|r| r.text(\"child\")) {\n                remove_branch(&mut children, child);\n",
+      "replace": "    let mut min = intent::hard_gate_floor(input.get(\"policy\"))?;\n    // What the owner has agreed to: each goal by itself, for as long as it says the same.\n    let mut agreed = BTreeSet::new();\n    Ok(input\n        .get(\"steps\")\n        .array()\n        .iter()\n        .map(|step| {\n            let a = step.get(\"do\");\n            if a.opt(\"confirm\").is_some() {\n                agreed.extend(wordings(&root, &children));\n            }\n            if let Some(c) = a.opt(\"check\") {\n                // A check of a child that is not there has nothing to act on.\n                let status = c.text(\"status\").filter(|s| intent::CHECKS.contains(s));\n                let node = c\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(status)) = (node, status) {\n                    node.check = status.into();\n                }\n            }\n            if let Some(e) = a.opt(\"edit\") {\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    node.gate = to;\n                }\n            }\n            if let Some(child) = a.opt(\"remove\").and_then(|r| r.text(\"child\")) {\n                if children.contains_key(child) {\n                    min -= subtree(child, &child_links(&children)).into_iter()\n                        .filter(|name| children[*name].criterion.gate == \"hard\").count() as i64;\n                }\n                remove_branch(&mut children, child);\n",
       "witness": "tree/the_count_follows_every_change"
     },
     {
@@ -8980,6 +9100,22 @@
       "file": "src/status.rs",
       "find": "!live_schedule && no_look_at_code(checked_by, &obligations);",
       "replace": "!live_schedule && i.get(\"criteria\").object().iter().all(|(_, c)| no_look_at_code(c.get(\"checked_by\").array(), &obligations));"
+    },
+    {
+      "name": "status: an exception ends for good once another wording was agreed to",
+      "model_case": null,
+      "witness": "status/an_exception_comes_back_with_its_wording",
+      "file": "src/status.rs",
+      "find": "        if !had_confirmation {\n",
+      "replace": "        if !had_confirmation\n            || agreed(&ledger[index + 1..], \"confirm-baseline\")\n                .any(|record| sub(record, \"lineage\", \"intent\") == Some(name) && text(record, \"target\") != Some(base))\n        {\n"
+    },
+    {
+      "name": "status: an agreement from before an older exception settles it",
+      "model_case": null,
+      "witness": "status/an_exception_for_an_earlier_wording_waits_for_one_more_agreement",
+      "file": "src/status.rs",
+      "find": "agreed(&ledger[index + 1..], \"confirm-baseline\").any(|record| {\n                text(record, \"target\") == Some(base)",
+      "replace": "agreed(&ledger[..], \"confirm-baseline\").any(|record| {\n                text(record, \"target\") == Some(base)"
     }
   ],
   "unit_defects": [

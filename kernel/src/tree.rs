@@ -2,7 +2,7 @@ use crate::{
     intent,
     json::{self, Value},
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 struct Criterion {
     gate: &'static str,
@@ -146,9 +146,31 @@ fn read_tree(input: &Value) -> Result<(Criterion, Children), String> {
     Ok((Criterion::new(root), children))
 }
 
-fn remove_branch(children: &mut Children, name: &str) -> bool {
+/// What a goal of the tree says: its name, its gate as it counts and the names of its children (decision 0107).
+type Wording = (String, &'static str, Vec<String>);
+
+fn wordings(root: &Criterion, children: &Children) -> Vec<Wording> {
+    let links = child_links(children);
+    let says = |name: &str, node: &Criterion| {
+        let below = links.get(name).into_iter().flatten();
+        (
+            name.to_owned(),
+            node.gate,
+            below.map(|child| (*child).to_owned()).collect(),
+        )
+    };
+    let mut goals = vec![says("root", root)];
+    goals.extend(
+        children
+            .iter()
+            .map(|(name, child)| says(name, &child.criterion)),
+    );
+    goals
+}
+
+fn remove_branch(children: &mut Children, name: &str) {
     if !children.contains_key(name) {
-        return false;
+        return;
     }
     let names: Vec<_> = subtree(name, &child_links(children))
         .into_iter()
@@ -157,13 +179,13 @@ fn remove_branch(children: &mut Children, name: &str) -> bool {
     for child in names {
         children.remove(&child);
     }
-    true
 }
 
 pub fn run(input: &Value) -> Result<Vec<Value>, String> {
     let (mut root, mut children) = read_tree(input)?;
     let min = intent::hard_gate_floor(input.get("policy"))?;
-    let mut confirmed = false;
+    // What the owner has agreed to: each goal by itself, for as long as it says the same.
+    let mut agreed = BTreeSet::new();
     Ok(input
         .get("steps")
         .array()
@@ -171,7 +193,7 @@ pub fn run(input: &Value) -> Result<Vec<Value>, String> {
         .map(|step| {
             let a = step.get("do");
             if a.opt("confirm").is_some() {
-                confirmed = true;
+                agreed.extend(wordings(&root, &children));
             }
             if let Some(c) = a.opt("check") {
                 // A check of a child that is not there has nothing to act on.
@@ -188,18 +210,11 @@ pub fn run(input: &Value) -> Result<Vec<Value>, String> {
                     .text("node")
                     .and_then(|n| node(&mut root, &mut children, n));
                 if let (Some(node), Some(to)) = (node, gate(e, "to")) {
-                    if node.gate != to {
-                        node.gate = to;
-                        confirmed = false;
-                    }
+                    node.gate = to;
                 }
             }
-            if let Some(r) = a.opt("remove") {
-                if r.text("child")
-                    .is_some_and(|child| remove_branch(&mut children, child))
-                {
-                    confirmed = false;
-                }
+            if let Some(child) = a.opt("remove").and_then(|r| r.text("child")) {
+                remove_branch(&mut children, child);
             }
             if let Some(add) = a.opt("add") {
                 if let (Some(child), Some(gate), Some(parent)) =
@@ -216,10 +231,12 @@ pub fn run(input: &Value) -> Result<Vec<Value>, String> {
                                 criterion: Criterion::new(gate),
                             },
                         );
-                        confirmed = false;
                     }
                 }
             }
+            let confirmed = wordings(&root, &children)
+                .iter()
+                .all(|goal| agreed.contains(goal));
             json::object(vec![(
                 "status",
                 json::string(status(confirmed, &root, &children, min)),
