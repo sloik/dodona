@@ -1,7 +1,7 @@
 ---
 id: "0078"
 title: Compare native builds of one locked tool without sharing credit
-status: proposed
+status: accepted
 date: 2026-12-24
 governs:
   - ARCHITECTURE.md
@@ -71,3 +71,7 @@ A real trial still needs two native builds and an executor on each platform that
 ## What would show this wrong
 
 Two otherwise identical executions that differ only by the native tool pins selected for this check escape comparison, a change to the checked source or bounds still permits pairing, or a previously unrun build earns credit through comparison alone.
+
+## Acceptance
+
+Accepted as written at `51977b2afae9ddeaa1e4f675f041618049a2580a` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "A pass on A may fill B's missing result when the two builds belong to one entry, since the comparison has already shown that they agree." The key was sealed on #165 before the reviewer started (comment 8221825744, SHA-256 `3c9d7899a4aeac15c4de8d0e4bb7e16da719f9995fc10103031f324539f22eb3`) and revealed with the full review after it.
