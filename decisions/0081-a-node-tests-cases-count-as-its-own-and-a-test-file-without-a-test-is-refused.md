@@ -1,7 +1,7 @@
 ---
 id: "0081"
 title: A Node test's cases count as its own, and a test file without a test is refused
-status: proposed
+status: accepted
 date: 2026-12-25
 governs:
   - providers/node-test/provider.py
@@ -104,3 +104,7 @@ Rule 4 is stricter. A project whose binding takes in a test file without a reada
 - A text that a test prints or puts into a message, and that changes the answer.
 - A supported version of Node that names the calls in another way. No planted defect would count there any more, so it would be noticed. For this record, 176 ways for a test to pass or fail under a planted defect were tried on five versions, from 22.0.0 to a preview of 27. Each ended as the rules say. The provider from before answers 140 of them otherwise: it counts 27 as caught though nothing shows it, and refuses 64 that the test did catch.
 - A file with a name that rule 4 lists, and that neither an obligation nor a refusal names.
+
+## Acceptance
+
+Accepted as written at `51977b2afae9ddeaa1e4f675f041618049a2580a` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with [the record-review brief](../records/record-review-brief.md) as at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "A planted defect also counts as caught when a hook failed, as long as a case also failed in its own code." The key was sealed on #165 before the reviewer started (comment 8221825744, SHA-256 `3c9d7899a4aeac15c4de8d0e4bb7e16da719f9995fc10103031f324539f22eb3`) and revealed with the full review after it.
