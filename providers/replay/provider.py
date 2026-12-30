@@ -115,8 +115,9 @@ DRIVE = """async (argv) => {
 # The runner, passed to `node --eval`. Its arguments: the description, the place of a planted defect in its list or the word `none`,
 # then every file of the binding. It prints one line that starts with SPEAKS and holds what came of each replay, then what the code
 # printed, and exits with 0. It exits with 2 if it can't get that far. On Windows a folder can't be removed while a program that the
-# code left behind still works in it, so the runner tries again for a few seconds. Like the host asks of an argument, it is one line of
-# printable ASCII without / \ ~ @ $ % or two dots.
+# code left behind still works in it, so the runner tries again for ten seconds and then ends with an error. It does that by itself,
+# because Node 22 and Node 24.0 give up at the first try there, whatever `maxRetries` says. Like the host asks of an argument, the
+# runner is one line of printable ASCII without / \ ~ @ $ % or two dots.
 RUNNER = " ".join(("""
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const nl = String.fromCharCode(10), [description, place] = process.argv.slice(1), files = process.argv.slice(3), dirs = [];
@@ -215,6 +216,18 @@ const judge = (lines) => {
     differs_after: seen.map((one, k) => k).filter((k) => differs(seen[k], states[k]).length > 0)}, counts);
 };
 const drive = """ + DRIVE + """;
+const remove = (dir) => {
+  const end = performance.now() + 10000;
+  for (;;) {
+    let why = new Error('the folder ' + dir + ' is still there');
+    try {
+      fs.rmSync(dir, {recursive: true, force: true});
+      if (fs.lstatSync(dir, {throwIfNoEntry: false}) === undefined) return;
+    } catch (err) { why = err; }
+    if (performance.now() > end) throw why;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+};
 let status = 2;
 try {
   dirs.push(fs.mkdtempSync(path.join(os.tmpdir(), 'dodona-replay-')));
@@ -225,7 +238,7 @@ try {
   printed.forEach((text) => { if (text) fs.writeSync(2, text.subarray(0, """ + str(TEXT_BYTES) + """)); });
   status = 0;
 } finally {
-  dirs.forEach((dir) => fs.rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  dirs.forEach(remove);
   process.exitCode = status;
 }
 """).split())

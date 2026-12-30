@@ -676,15 +676,25 @@ class Verdicts(unittest.TestCase):
 class Running(Project):
     """The runner that the provider describes, run for real on the project."""
 
-    def came(self, name: str = CHECK) -> dict:
-        """The final answer. `printed` then holds what the run printed after the runner's first line, line by line."""
+    def ran(self, name: str = CHECK, preload: str = "") -> tuple[dict, subprocess.CompletedProcess, list[pathlib.Path]]:
+        """The check, its run once that has ended, and what it left in the folder for temporary files. Node loads the code `preload` before the runner."""
         check, answer = self.start(name)
-        run, temporary, before = answer["next"], self.tmp / "temporary", {path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
+        temporary, code, before = self.tmp / "temporary", self.tmp / "preload.js", {path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
         temporary.mkdir(exist_ok=True)
-        done = subprocess.run(["node", *run["args"]], cwd=self.root, stdin=subprocess.DEVNULL, capture_output=True, timeout=120, check=False,
-                              env={**os.environ, **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(temporary))})
-        self.assertEqual(list(temporary.iterdir()), [])  # every copy is gone, with all that was written there
-        self.assertEqual({path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}, before)  # and the project is as it was
+        code.write_text(preload, encoding="utf-8")
+        done = subprocess.run(["node", *answer["next"]["args"]], cwd=self.root, stdin=subprocess.DEVNULL, capture_output=True, timeout=120, check=False,
+                              env={**os.environ, **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(temporary)), "NODE_OPTIONS": f"--require {json.dumps(str(code))}"})
+        self.assertEqual({path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}, before)  # the project is as it was
+        return check, done, list(temporary.iterdir())
+
+    def came(self, name: str = CHECK, preload: str = "") -> dict:
+        """The final answer. `printed` then holds what the run printed after the runner's first line, line by line."""
+        check, done, left = self.ran(name, preload)
+        # Every copy is gone, with all that was written there. If one isn't, the runner may have said why.
+        self.assertEqual(left, [], f"exit status {done.returncode}, {done.stderr[-2000:].decode('utf-8', errors='replace')}")
+        return self.verdict(check, done)
+
+    def verdict(self, check: dict, done: subprocess.CompletedProcess) -> dict:
         captured = self.tmp / "captured.txt"
         captured.write_bytes(done.stdout + done.stderr)
         self.said = done.stdout + done.stderr
@@ -809,8 +819,9 @@ class Replays(Running):
         self.assertEqual(self.came()["verdict"], "failed")
 
     def test_what_the_code_prints_stands_behind_the_runners_words_and_is_no_verdict(self):
-        # writeSync, because on some systems the end of a process cuts off what console.error has still to write.
-        self.files[CODE] = "console.log(" + json.dumps(Verdicts().line("same")) + ");\nrequire('fs').writeSync(2, 'x'.repeat(2 * 1024 * 1024));\n" + FIXTURE["jammed.js"]
+        # writeSync, because on some systems the end of a process cuts off what console.error has still to write. It stands first, because after a console.log
+        # Node 22.0.0 writes only a part of so much at once.
+        self.files[CODE] = "require('fs').writeSync(2, 'x'.repeat(2 * 1024 * 1024));\nconsole.log(" + json.dumps(Verdicts().line("same")) + ");\n" + FIXTURE["jammed.js"]
         self.assertEqual(self.outcome(self.came()), ("failed", "different"))
         self.assertTrue(self.printed[1].startswith(provider.SPEAKS))
         self.assertEqual(self.said.count(b"xxxxxxxx") * 8, provider.TEXT_BYTES)
@@ -826,6 +837,20 @@ class Replays(Running):
             with self.subTest(what):
                 self.files[CODE] = code + DOOR[CODE]
                 self.assertEqual(self.outcome(self.came()), ("error", "replay-cut-short"))
+
+    def test_a_folder_that_is_still_in_use_is_removed_a_little_later(self):
+        # On Windows a folder can't be removed while a program that the code left behind works in it. Here it can't be at first on any system.
+        for what, instead in (("the removal fails", "throw Object.assign(new Error('in use'), { code: 'EBUSY' })"), ("the removal does nothing and doesn't say so", "return")):
+            with self.subTest(what):
+                late = f"const fs = require('fs'), remove = fs.rmSync;\nlet tries = 0;\nfs.rmSync = (...given) => {{\n  tries += 1;\n  if (tries < 4) {instead};\n  remove(...given);\n}};\n"
+                self.assertEqual(self.outcome(self.came(preload=late)), ("passed", "same"))
+
+    def test_a_folder_that_stays_behind_ends_the_run_with_an_error(self):
+        # The clock of the runner goes fast here, so nobody waits.
+        never = "require('fs').rmSync = () => { throw new Error('in use for ever'); };\nlet now = 0;\nperformance.now = () => (now += 5000);\n"
+        check, done, left = self.ran(preload=never)
+        self.assertEqual((self.outcome(self.verdict(check, done)), len(left)), (("error", "replay-cut-short"), 1))
+        self.assertIn(b"in use for ever", done.stderr)
 
     def test_code_that_takes_another_step_of_the_model_was_not_followed(self):
         # A coin that falls on either side: one action, two next states. The code always shows the same side.
