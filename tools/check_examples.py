@@ -253,13 +253,15 @@ def evidence_strength_problems(validator) -> list[str]:
         "origin": {"writer": "fixture"}, "runs": [{"exit_status": 0, "output": digest, "tools_ran": []}],
     }
     problems = []
+    key = validator.evolve(schema={"$ref": validator.schema["$id"] + "#/$defs/core_key_preimage"})
     lists = {name: digest for name in ("specified_by", "targets", "closure")}  # one digest for each list (decision 0086)
     stated = dict(record, kind="check", strength={"class": "test", "rank": "sampled"})
     for label, inputs, valid in (("one digest for each list", lists, True), ("a cut digest for its targets", {"targets": digest[:-1]}, False)):
         if validator.is_valid(dict(stated, inputs=dict(stated["inputs"], **inputs))) != valid:
             problems.append(f"evidence with {label}: {'refused' if valid else 'accepted'} by evidence-record.schema.json")
     for kind, needs_strength in (("check", True), ("specification", True), ("conformance", True), ("build", False)):
-        without_strength = dict(record, kind=kind)
+        inputs = right_lists(kind, record["inputs"], digest)
+        without_strength = dict(record, kind=kind, inputs=inputs)
         with_strength = dict(without_strength, strength={"class": "test", "rank": "sampled"})
         invalid, valid = ((without_strength, with_strength) if needs_strength else (with_strength, without_strength))
         errors = list(validator.iter_errors(valid))
@@ -268,7 +270,33 @@ def evidence_strength_problems(validator) -> list[str]:
         if validator.is_valid(invalid):
             wrong = "without strength" if needs_strength else "with strength"
             problems.append(f"evidence {kind}: accepts a record {wrong}")
+        for label, wrong_inputs in wrong_lists(kind, inputs, digest):
+            if validator.is_valid(dict(valid, inputs=wrong_inputs)):
+                problems.append(f"evidence {kind} {label}: accepted by evidence-record.schema.json")
+            if key.is_valid({"obligation": digest, "kind": kind, "inputs": wrong_inputs, "provider": record["provider"]}):
+                problems.append(f"the key of the kind `{kind}` {label}: accepted by evidence-record.schema.json")
+    vectors = json.loads((ROOT / "conformance/vectors/core-key.json").read_text(encoding="utf-8"))["accept"]
+    problems.extend(f"the key vector `{one['name']}`: refused by evidence-record.schema.json" for one in vectors if not key.is_valid(one["preimage"]))
+    if not {"check", "conformance"} <= {one["preimage"]["kind"] for one in vectors}:
+        problems.append("the key vectors: none of them is a conformance check, or none is a check")
     return problems
+
+
+IN_A_CONFORMANCE_KEY = ("specified_by", "targets", "mapping", "closure")
+
+
+def right_lists(kind: str, inputs: dict, digest: str) -> dict:
+    """The inputs of a key of this kind. An older key holds its lists themselves. A conformance check has only the newer form, and a mapping (decision 0100, rule 5)."""
+    return {**inputs, **dict.fromkeys(IN_A_CONFORMANCE_KEY, digest)} if kind == "conformance" else inputs
+
+
+def wrong_lists(kind: str, inputs: dict, digest: str) -> list[tuple[str, dict]]:
+    """What the right inputs of a key turn into when a list doesn't fit the kind: a mapping in another kind, or anything but one digest in a conformance check."""
+    if kind != "conformance":
+        return [("with a mapping", dict(inputs, mapping=digest))]
+    others = (("a list", [digest]), ("an empty list", []), ("a cut digest", digest[:-1]), ("null", None))
+    return [(f"without `{name}`", {field: value for field, value in inputs.items() if field != name}) for name in IN_A_CONFORMANCE_KEY] + [
+        (f"whose `{name}` is {said}", {**inputs, name: value}) for name in IN_A_CONFORMANCE_KEY for said, value in others]
 
 
 def check_evidence_ledger(path: pathlib.Path, validators: dict) -> int:
@@ -324,6 +352,39 @@ def executor_recovery_problems(messages) -> list[str]:
         if not messages.is_valid({"type": "error", "id": "r", "code": code}):
             problems.append(f"executor recovery: wire schema refused {code}")
     return problems
+
+
+def mapping_problems(messages) -> list[str]:
+    """Each kind of check is started under one capability, and only a conformance check names a mapping, in its obligation (decision 0100).
+    No list of an obligation names a file twice."""
+    digest = "sha256:" + "0" * 64
+    homes = {"check": "obligation.check", "specification": "obligation.check", "build": "artifact.build", "conformance": "conformance.check"}
+    mapped = {"mapping": ["map/m"]}
+
+    def fitting(kind: str) -> dict:
+        return mapped if kind == "conformance" else {}
+
+    def obligation(kind: str, more: dict) -> dict:
+        return {"name": "one", "kind": kind, "specified_by": ["spec/s"], "targets": ["src/t"], "expect": "holds", "config": {}, **more}
+
+    def start(capability: str, kind: str, more: dict, **beside) -> dict:
+        body = {"op": "start", "obligation": dict(obligation(kind, more), binding="b"), "tools": [], "platform": {"os": "linux", "arch": "x86_64"},
+                "inputs": [{"path": path, "identity": digest} for path in ("map/m", "spec/s", "src/t")], **beside}
+        return {"type": "request", "id": "1", "deadline_ms": 1000, "capability": capability, "body": body}
+
+    def answer(kind: str, more: dict) -> dict:
+        return {"type": "result", "id": "1", "capability": "obligation.enumerate", "body": {"obligations": [obligation(kind, more)]}}
+
+    cases = [(f"the start of the kind `{kind}` under {capability}", start(capability, kind, fitting(kind)), capability == home)
+             for kind, home in homes.items() for capability in sorted(set(homes.values()))]
+    cases.append(("a start with a mapping beside its obligation", start("conformance.check", "conformance", mapped, mapping=[{"path": "map/m", "identity": digest}]), False))
+    for kind, home in homes.items():
+        wrong = [("a mapping", mapped)] if kind != "conformance" else [("no mapping", {}), ("an empty mapping", {"mapping": []}), ("a mapping that names a file twice", {"mapping": ["map/m"] * 2})]
+        wrong += [(f"a file twice in {field}", dict(fitting(kind), **{field: ["src/t"] * 2})) for field in ("specified_by", "targets")]
+        cases.append((f"an answer with the kind `{kind}`", answer(kind, fitting(kind)), True))
+        for label, more in wrong:
+            cases += [(f"the start of the kind `{kind}` with {label}", start(home, kind, more), False), (f"an answer with the kind `{kind}` and {label}", answer(kind, more), False)]
+    return [f"{label}: {'refused' if valid else 'accepted'} by messages.schema.json" for label, message, valid in cases if messages.is_valid(message) != valid]
 
 
 def scoped_criterion_problems(criterion) -> list[str]:
@@ -500,10 +561,9 @@ def worked_run_problems(examples: list[dict]) -> list[str]:
             problems.append(f"docs/writing-a-provider.md: {capability} next has no matching start ({request})")
             continue
         tools = {item["name"]: item["digest"] for item in start["tools"]}
-        mapping = start.get("mapping", [])
-        inputs = {item["path"]: item["identity"] for item in start["inputs"] + mapping}
+        inputs = {item["path"]: item["identity"] for item in start["inputs"]}
         obligation = start["obligation"]
-        named = set(obligation["specified_by"] + obligation["targets"]) | {item["path"] for item in mapping}
+        named = set(obligation["specified_by"] + obligation["targets"] + obligation.get("mapping", []))
         offers = [manifest for manifest in manifests if
                   any(item["capability"] == capability for item in manifest["capabilities"])]
         if capability == "obligation.check" and len(offers) != 1:
@@ -669,6 +729,7 @@ def main() -> int:
     messages = jsonschema.Draft202012Validator(schemas["messages.schema.json"], registry=registry)
     problems.extend(executor_recovery_problems(messages))
     problems.extend(definition_index_problems(messages))
+    problems.extend(mapping_problems(messages))
     criterion_id = schemas["messages.schema.json"]["$id"] + "#/$defs/criterion"
     problems.extend(scoped_criterion_problems(jsonschema.Draft202012Validator({"$ref": criterion_id}, registry=registry)))
     guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
@@ -768,9 +829,14 @@ def native_evidence_problems(validator, stage0) -> list[str]:
     for verdict in ("passed", "failed"):
         if not validator.is_valid(dict(body, verdict=verdict)):
             problems.append(f"native evidence {verdict}: rejected by project-evidence.schema.json")
-    for kind, known in (("specification", True), ("conformance", True), ("build", True), ("model", False)):  # decision 0099
-        if validator.is_valid(dict(body, preimage=dict(body["preimage"], kind=kind))) != known:
+    bare = body["preimage"]["inputs"]
+    for kind, known in (("check", True), ("specification", True), ("conformance", True), ("build", True), ("model", False)):  # decision 0099
+        said = right_lists(kind, bare, digest)
+        if validator.is_valid(dict(body, preimage=dict(body["preimage"], kind=kind, inputs=said))) != known:
             problems.append(f"native evidence of the kind `{kind}`: {'refused' if known else 'accepted'} by project-evidence.schema.json")
+        for label, wrong in wrong_lists(kind, said, digest):
+            if validator.is_valid(dict(body, preimage=dict(body["preimage"], kind=kind, inputs=wrong))):
+                problems.append(f"native evidence of the kind `{kind}` {label}: accepted by project-evidence.schema.json")
     lists = {name: digest for name in ("specified_by", "targets", "closure")}  # one digest for each list (decision 0086)
     digests = dict(body, preimage=dict(body["preimage"], inputs=dict(body["preimage"]["inputs"], **lists)))
     if not validator.is_valid(digests):
@@ -905,6 +971,13 @@ def native_status_problems(validator) -> list[str]:
     ):
         if intent_status.is_valid(dict(intent, criterion_levels=levels)) != valid:
             problems.append(f"native status schema disagrees on {name}")
+    for name, reached, valid in (  # what each check reaches for its criterion (decision 0100)
+        ("a criterion with a check and one without", {"1": {"unit": "bounded"}, "2": {}}, True), ("no criterion that a check could give a level", {}, True),
+        ("a check with an invented level", {"1": {"unit": "unknown"}}, False), ("checks without their levels", {"1": ["unit"]}, False),
+        ("a level without its check", {"1": "bounded"}, False), ("checks without their criteria", [{"unit": "bounded"}], False),
+    ):
+        if intent_status.is_valid(dict(intent, check_levels=reached)) != valid:
+            problems.append(f"native status: {name} is {'refused' if valid else 'accepted'} by project-status.schema.json")
     held = {"level": "sampled", "asked": "bounded", "checks": {"unit": "sampled"}, "capped_by": ["varying"]}
     for name, below, valid in (  # what keeps a criterion below the level that policy asks for (decision 0097)
         ("a criterion below its minimum", {"1": held}, True), ("no criterion below its minimum", {}, False),

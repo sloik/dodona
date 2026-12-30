@@ -33,11 +33,14 @@ const strongestIsolation = (words) => ISOLATION[Math.max(...words.map(isolationR
 // How strong a result of its class is, the weakest rank first (decision 0012).
 const RANKS = ['documented', 'sampled', 'bounded', 'exhaustive'];
 
-// What the answer of an obligation is about (decision 0099). A `check` and a `conformance` looked at code. Only a `check` and
-// a `specification` are put to `obligation.check`.
+// What the answer of an obligation is about (decision 0099). A `check` and a `conformance` looked at code.
 const KINDS = ['check', 'specification', 'build', 'conformance'];
 const CODE_KINDS = ['check', 'conformance'];
-const CHECKED_KINDS = ['check', 'specification'];
+// The capability under which each kind is checked (decision 0100, rule 1). Nobody puts a build to a check yet.
+const CHECKED_UNDER = new Map([['check', 'obligation.check'], ['specification', 'obligation.check'], ['conformance', 'conformance.check']]);
+const CHECKING = [...new Set(CHECKED_UNDER.values())];
+// What a file can be to an obligation that names it: part of the specification, of what ties the two sides, or of what is judged.
+const ROLES = ['specified_by', 'mapping', 'targets'];
 // The evidence links that a criterion can declare not applicable. The first is the only one that a status rule reads.
 const LINKS = ['specification-code', 'code-runs', 'runs-world'];
 
@@ -53,7 +56,9 @@ module.exports = {
   RANKS,
   KINDS,
   CODE_KINDS,
-  CHECKED_KINDS,
+  CHECKED_UNDER,
+  CHECKING,
+  ROLES,
   LINKS,
   GATES: ['hard', 'soft', 'deferred'],
   CHECKS: ['unknown', 'passed', 'failed', 'conflict'],

@@ -58,6 +58,7 @@ import argparse
 import ast
 import concurrent.futures
 import contextlib
+import copy
 import hashlib
 import json
 import os
@@ -88,6 +89,7 @@ AT_ONCE = max(1, min(3, (os.cpu_count() or 1) - 1))  # cases of part 3 at a time
 PROTOCOL, NOBODYS = "0.2", "9999.0"  # the version the kernels offer, and one no provider speaks
 MAX_LINE = 1 << 20  # what a kernel announces unless told otherwise
 LEAST_LINE = 1024  # the smallest limit the schema lets a hello announce
+FEWEST = 3  # files in a request of the kit: a conformance check names one of its specification, one of its mapping and one of its code
 GRACE_SECONDS = 1.0  # the one second the guide gives (docs/writing-a-provider.md, "The session")
 PLATFORM = {"os": "linux", "arch": "x86_64"}  # named in requests only: nothing is run
 NEEDS_ENUMERATE = ("obligation.check", "artifact.build", "conformance.check")
@@ -198,14 +200,17 @@ def manifest_fault(message: dict) -> Broken | None:
     return None
 
 
-def index_fault(capability: str, body: dict) -> tuple[str, str] | None:
-    """What a host refuses in an index that fits its schema, as a reason and in words. It takes comparing two parts of the index,
-    or looking at a name that is data, and no schema here does either. The reference's own functions decide."""
+def index_fault(capability: str, body: dict, files: list[dict]) -> tuple[str, str] | None:
+    """What a host refuses in an index that fits its schema, as a reason and in words. `files` are those of the request. It takes
+    comparing two parts of the index, or the index with its request, or looking at a name that is data, and no schema here does
+    any of it. The reference's own functions decide."""
     if capability == "definition.index":
         names = [one["name"] for one in body["definitions"]]
         if len(set(names)) != len(names):
             return "definition-twice", f"{next(name for number, name in enumerate(names) if name in names[:number])!r} is listed twice"
     if capability == "obligation.enumerate":
+        if fault := project_status.take_lists(copy.deepcopy(body["obligations"]), [file["path"] for file in files]):
+            return fault if fault[0] != "unknown-file" else (fault[0], f"{fault[1]} names a file that is not among its inputs")
         if words := project_status.planted_in_another_kind({one["name"]: (one["kind"], one.get("defect_of")) for one in body["obligations"]}):
             return "defect-of-another-kind", words
     for intent in body["intents"] if capability == "intent.index" else ():
@@ -225,11 +230,12 @@ def index_fault(capability: str, body: dict) -> tuple[str, str] | None:
     return None
 
 
-def answer_fault(asked: str, message: dict) -> Broken | None:
-    """What a host would refuse in the answer to a request for `asked`, whatever it was asked about."""
+def answer_fault(asked: str, message: dict, files: list[dict]) -> Broken | None:
+    """What a host would refuse in the answer to a request for `asked` that gave these files. An answer for another capability is
+    not judged against them: that it is another one says enough."""
     if wrong := misfits(message):
         return Broken("answer", "not-schema-valid", f"{asked}: {wrong[0]}")
-    fault = index_fault(message["capability"], message["body"]) if message["type"] == "result" else None
+    fault = index_fault(asked, message["body"], files) if message["type"] == "result" and message["capability"] == asked else None
     return fault and Broken("answer", fault[0], f"{asked}: {fault[1]}")
 
 
@@ -367,7 +373,7 @@ class Conversation(host.Session):
         self.say({"type": "request", "id": ident, "deadline_ms": deadline_ms, "capability": capability, "body": body}, deadline_ms)
         message = self.hear("in-time")
         self.unasked(message)
-        if fault := answer_fault(capability, message):
+        if fault := answer_fault(capability, message, body.get("files", [])):
             raise fault
         if message["id"] != ident:
             raise Broken("same-id", "wrong-id", f"asked {capability} as {ident!r}, answered {message['id']!r}")
@@ -439,7 +445,7 @@ def ask_body(capability: str, files: list[dict], tools: list[str]) -> dict:
     if capability == "artifact.build":
         return {**start, "obligation": {**start["obligation"], "kind": "build"}}
     if capability == "conformance.check":
-        return {**start, "obligation": {**start["obligation"], "kind": "conformance"}, "mapping": files[:1]}
+        return {**start, "obligation": {**start["obligation"], "kind": "conformance", "mapping": paths[2:3]}}
     if capability == "run.submit":
         return {"op": "poll", "handle": "kit-no-such-run"}
     if capability == "tool.resolve":
@@ -540,7 +546,12 @@ class Judge:
         """What the provider enumerates in `folder`, or the code of its error."""
         with Conversation(self.provider, folder, MAX_LINE, self.hello_ms) as talk:
             talk.open()
-            message = talk.request("obligation.enumerate", body, self.request_ms, "obligation.enumerate" in self.offered())
+            try:
+                message = talk.request("obligation.enumerate", body, self.request_ms, "obligation.enumerate" in self.offered())
+            except Broken as err:
+                if err.reason not in ("bad-inputs", "unknown-file"):
+                    raise
+                raise provider_answers.Wrong("enumerated", "inputs", err.detail) from None  # part 3 has a rule of its own for it
             self.broke(*talk.leave("exit-after-shutdown"))
         return message["body"] if message["type"] == "result" else {"code": message["code"]}
 
@@ -592,7 +603,7 @@ class Judge:
 
     def under_a_small_limit(self) -> None:
         """Twice what the manifest needs, or the least the schema allows, and requests as large as that lets them be."""
-        self.converse(self.offered(), max(LEAST_LINE, 2 * self.manifest_bytes, *(self.length(name, 2) for name in self.offered())))
+        self.converse(self.offered(), max(LEAST_LINE, 2 * self.manifest_bytes, *(self.length(name, FEWEST) for name in self.offered())))
 
     def length(self, capability: str, count: int) -> int:
         return len(compact({"type": "request", "id": "kit-00", "deadline_ms": self.request_ms, "capability": capability,
@@ -619,7 +630,7 @@ class Judge:
                         self.report.missed.setdefault(rule, f"the exchange for {asked} ended first ({err})")
 
     def exchange(self, talk: Conversation, capability: str) -> None:
-        count = 2
+        count = FEWEST
         while talk.max_line < MAX_LINE and count < len(self.files) and self.length(capability, count + 1) <= talk.max_line:
             count += 1
         offered = capability in self.offered()

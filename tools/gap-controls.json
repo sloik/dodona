@@ -29,6 +29,13 @@
    "says": "no longer matches its files"
   },
   {
+   "check": "gap_a_conformance_level_is_never_shown_bare",
+   "file": "tools/check_repo.py",
+   "find": "        self.assertEqual(crowd, f\"bounded (criterion 1, {'; '.join([by(), *(by(f's{number}', files='n.tla') for number in range(4))])}; and 3 more)\")\n",
+   "replace": "",
+   "says": "does not notice that a headline is cut without a word"
+  },
+  {
    "check": "gap_a_defect_guards_something_whatever_its_name",
    "file": "spec/assurance/design.cfg",
    "find": "WeakestLink",
@@ -671,9 +678,9 @@
   {
    "check": "gap_full_qualification_job_limit",
    "file": ".github/workflows/checks.yml",
-   "find": "    timeout-minutes: 60\n    steps: &platform_steps\n",
-   "replace": "    timeout-minutes: 61\n    steps: &platform_steps\n",
-   "says": "checks.yml: full qualification must set a 60-minute job limit"
+   "find": "    timeout-minutes: 90\n    steps: &platform_steps\n",
+   "replace": "    timeout-minutes: 91\n    steps: &platform_steps\n",
+   "says": "checks.yml: full qualification must set a 90-minute job limit"
   },
   {
    "check": "gap_gate_diagnostics_are_actionable",
@@ -856,6 +863,13 @@
    "find": "a held lock refuses an append",
    "replace": "a held lock refuses an appenq",
    "says": "ledger judge: did not record the expected held lock result when"
+  },
+  {
+   "check": "gap_light_route_job_limit",
+   "file": ".github/workflows/checks.yml",
+   "find": "    timeout-minutes: 30\n    outputs:\n      route: ${{ steps.classify.outputs.route }}\n",
+   "replace": "    timeout-minutes: 29\n    outputs:\n      route: ${{ steps.classify.outputs.route }}\n",
+   "says": "must allow at least 30 minutes for the repository check on the light route"
   },
   {
    "check": "gap_lint_aggregate_needs_every_job",

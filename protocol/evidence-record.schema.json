@@ -44,6 +44,31 @@
           "required": ["strength"]
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "conformance"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "inputs": {
+            "$ref": "#/$defs/conformance_lists"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "inputs": {
+            "not": {
+              "required": ["mapping"]
+            }
+          }
+        }
+      }
     }
   ],
   "patternProperties": {
@@ -160,11 +185,8 @@
           "description": "What the obligation expects. Part of the core key."
         },
         "mapping": {
-          "type": "array",
-          "items": {
-            "$ref": "common.schema.json#/$defs/identity"
-          },
-          "description": "For conformance: the files that say which part of the implementation answers to which part of the specification. A set, sorted."
+          "$ref": "common.schema.json#/$defs/identity",
+          "description": "For a conformance check, and only there: the files that say which part of the code stands for which part of the specification. In such a key this digest and those of specified_by and targets are made from the path and the content of each file, as closure is (decision 0100, rule 5)."
         }
       }
     },
@@ -341,6 +363,29 @@
       ],
       "description": "One digest: the identity of a list of identities, sorted as the canonical encoding sorts keys, by UTF-16 code units, with no member repeated (decision 0086). An entry from before that decision holds the list itself, sorted in the same way."
     },
+    "conformance_lists": {
+      "description": "In the key of a conformance check each of these is one digest. No entry from before decision 0086 is of this kind, so none holds the lists themselves (decision 0100, rule 5).",
+      "required": [
+        "specified_by",
+        "targets",
+        "mapping",
+        "closure"
+      ],
+      "properties": {
+        "specified_by": {
+          "$ref": "common.schema.json#/$defs/identity"
+        },
+        "targets": {
+          "$ref": "common.schema.json#/$defs/identity"
+        },
+        "mapping": {
+          "$ref": "common.schema.json#/$defs/identity"
+        },
+        "closure": {
+          "$ref": "common.schema.json#/$defs/identity"
+        }
+      }
+    },
     "core_key_preimage": {
       "type": "object",
       "description": "The exact object whose identity is the core key. Every array in it is a set, sorted as the canonical encoding sorts keys, that is by UTF-16 code units, with no member repeated, except where order is stated to matter. A field this definition does not have, such as `platform`, is refused.",
@@ -351,6 +396,31 @@
         "provider"
       ],
       "additionalProperties": false,
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "conformance"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "inputs": {
+            "$ref": "#/$defs/conformance_lists"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "inputs": {
+            "not": {
+              "required": [
+                "mapping"
+              ]
+            }
+          }
+        }
+      },
       "properties": {
         "obligation": {
           "$ref": "common.schema.json#/$defs/identity"
@@ -365,6 +435,7 @@
           ]
         },
         "inputs": {
+          "type": "object",
           "description": "The record's `inputs` object, whole, without `platform`."
         },
         "provider": {

@@ -839,10 +839,10 @@ test('the session and check commands give the answers of the functions behind th
 });
 
 test('the host\'s own input and a checking manifest have their shapes', () => {
-  const good = { root: 'r', provider: ['p'], executor: ['e'], obligation: { specified_by: ['a'], targets: [] }, inputs: [A],
+  const good = { root: 'r', provider: ['p'], executor: ['e'], obligation: { kind: 'check', specified_by: ['a'], targets: [] }, inputs: [A],
     tools: [{ name: 'checker', digest: 'd' }], platform: PLATFORM, deadline_ms: 1 };
   assert.equal(hostRules.inputProblem(good), null);
-  for (const broken of [{ root: 1 }, { provider: [] }, { executor: [1] }, { obligation: { specified_by: ['a'] } }, { inputs: [{ path: 'a' }] },
+  for (const broken of [{ root: 1 }, { provider: [] }, { executor: [1] }, { obligation: { kind: 'check', specified_by: ['a'] } }, { inputs: [{ path: 'a' }] },
     { tools: [{ name: 'c' }] }, { platform: [] }, { deadline_ms: 0 }, { deadline_ms: 1.5 }]) {
     assert.equal(hostRules.inputProblem({ ...good, ...broken }), 'bad-input', JSON.stringify(broken));
   }
@@ -857,9 +857,38 @@ test('the host\'s own input and a checking manifest have their shapes', () => {
   for (const broken of [{ protocol: '0.3' }, { protocol: undefined }, { capabilities: {} }, { capabilities: ['obligation.check'] }, { capabilities: [{ capability: 'x' }, { capability: 'x' }] },
     { capabilities: [{ capability: 'obligation.check', strength: { class: 'test', rank: 'certain' } }] },
     { capabilities: [{ capability: 'obligation.check', strength: { rank: 'bounded' } }] },
+    { capabilities: [...manifest.capabilities, { capability: 'conformance.check', strength: { class: 'test', rank: 'certain' } }] },
+    { capabilities: [{ capability: 'conformance.check', strength: null }] },
     { tools: ['checker'] }, { tools: [{ name: 'a/b' }] }, { tools: undefined },
     { trusted_base: undefined }, { trusted_base: null }, { trusted_base: 't' }, { trusted_base: ['t', 1] }, { trusted_base: [''] }]) {
     assert.equal(hostRules.manifestProblem({ ...manifest, ...broken }), 'bad-manifest', JSON.stringify(broken));
+  }
+});
+
+test('an obligation names its files in lists that fit its kind (decision 0100)', () => {
+  const asked = (obligation) => hostRules.inputProblem({ root: 'r', provider: ['p'], executor: ['e'], obligation, inputs: [A],
+    tools: [{ name: 'checker', digest: 'd' }], platform: PLATFORM, deadline_ms: 1 });
+  const check = { kind: 'check', specified_by: ['a', 'b'], targets: ['b', 'c'] }; // an ordinary check may name one file on both sides
+  const compares = { kind: 'conformance', specified_by: ['a'], mapping: ['b'], targets: ['c', 'd'] };
+  for (const right of [check, { ...check, kind: 'specification' }, { ...check, specified_by: [], targets: [] }, compares]) assert.equal(asked(right), null, JSON.stringify(right));
+  assert.deepEqual(hostRules.namedFiles(compares), ['a', 'b', 'c', 'd']);
+  const refused = [
+    ...['build', 'unknown', 'constructor', undefined].map((kind) => [{ ...check, kind }, null]),
+    [{ ...check, mapping: ['a'] }, null], [{ ...check, mapping: undefined }, null],
+    [{ ...compares, mapping: [] }, null], [{ ...compares, mapping: 'b' }, null], [{ ...compares, mapping: ['b', 1] }, null], [{ kind: 'conformance', specified_by: ['a'], targets: ['c'] }, null],
+    ...[check, compares].flatMap((good) => ['specified_by', 'targets'].flatMap((role) => [['y', 'x'], ['x', 'x'], ['w', 'z', 'x', 'a']]
+      .map((files) => [{ ...good, [role]: files }, `\`${role}\` is not sorted, or holds a file twice: x is the first out of place`]))),
+    [{ ...compares, mapping: ['y', 'x'] }, '`mapping` is not sorted, or holds a file twice: x is the first out of place'],
+    // Sorted by code point, and not by UTF-16.
+    [{ ...compares, specified_by: ['\u{e000}', '\u{10000}'] }, '`specified_by` is not sorted, or holds a file twice: \u{10000} is the first out of place'],
+    [{ ...compares, specified_by: [] }, '`specified_by` holds no file'], [{ ...compares, targets: [] }, '`targets` holds no file'],
+    [{ ...compares, mapping: ['a', 'b'] }, '`specified_by` and `mapping` both hold a'], [{ ...compares, targets: ['a', 'c'] }, '`specified_by` and `targets` both hold a'],
+    [{ ...compares, targets: ['b', 'c'] }, '`mapping` and `targets` both hold b'],
+  ];
+  for (const [obligation, fault] of refused) {
+    assert.equal(asked(obligation), 'bad-input', JSON.stringify(obligation));
+    if (fault === null) assert.ok(!['check', 'conformance'].includes(obligation.kind) || !hostRules.mappingFitsTheKind(obligation), JSON.stringify(obligation));
+    else assert.equal(hostRules.faultOfLists(obligation), fault);
   }
 });
 

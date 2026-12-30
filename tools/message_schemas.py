@@ -111,7 +111,8 @@ def faults(value, shape: dict, known: dict, here: str, where: tuple = ()):
     if "if" in shape:
         yield from faults(value, shape.get("then" if fits(shape["if"]) else "else", {}), known, here, where)
     if "not" in shape and fits(shape["not"]):
-        yield where, None, "it matches a shape the schema forbids"
+        only = shape["not"].get("required", []) if len(shape["not"]) == 1 else []
+        yield where, None, f"'{only[0]}' is not allowed here" if len(only) == 1 else "it matches a shape the schema forbids"
     for branch in shape.get("allOf", []):
         yield from faults(value, branch, known, here, where)
     if "oneOf" in shape:

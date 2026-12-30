@@ -574,7 +574,9 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   // After all of that, one that nobody looked at code for shows `none`, unless its owner has confirmed that it is about
   // the specification itself. The report names it with the level that it has otherwise (decision 0099).
   const noCodeChecked = {};
-  const reachedBy = new Map(); // For each criterion the level that each of its obligations reaches for it.
+  // What each obligation reaches for its criterion, before anything allows the criterion less (decision 0100, rule 9). An
+  // observation gives a deferred criterion its level, so none stands here.
+  const checkLevels = {};
   const belowMatchFloor = (name) => (matchByCriterion.get(name) ?? []).some((pairing) => rank(pairing) < rank(matchFloor));
   const criterionLevels = Object.keys(intent.criteria).sort().map((name) => {
     const criterion = effects.criteria.get(name) ?? intent.criteria[name];
@@ -588,7 +590,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
       if (needsSample(criterion, obligation)) return varyingSamples[name]?.[obligation]?.verdict === 'passed' ? 'sampled' : 'none';
       return Object.hasOwn(levels, obligation) ? levels[obligation] : 'none';
     });
-    reachedBy.set(name, own);
+    if (!deferred(criterion)) put(checkLevels, name, Object.fromEntries(criterion.checked_by.map((obligation, i) => [obligation, own[i]])));
     const level = Object.hasOwn(scheduledReports, name) && scheduledReports[name].state === 'observed' ? 'asserted'
       : (own.length === 0 ? 'none' : weakestOf(own));
     const capped = effects.criteria.has(name) ? weakestOf([level, 'asserted']) : level;
@@ -618,9 +620,9 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
     const criterion = effects.criteria.get(name) ?? intent.criteria[name];
     const closed = deferred(criterion);
     const checks = {};
-    criterion.checked_by.forEach((obligation, i) => {
-      if (!closed && isBelow(reachedBy.get(name)[i], asked)) put(checks, obligation, reachedBy.get(name)[i]);
-    });
+    for (const [obligation, reached] of closed ? [] : Object.entries(checkLevels[name])) {
+      if (isBelow(reached, asked)) put(checks, obligation, reached);
+    }
     const rules = [
       ['exception', 'asserted', effects.criteria.has(name)],
       ['match-check', 'asserted', belowMatchFloor(name)],
@@ -678,7 +680,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   // A failed or conflicting check behind a hard or a deferred gate fails the project; one
   // behind a soft gate does not (decision 0050 row 1).
   const failed = all.some((c) => (c.gate === 'hard' || c.gate === 'deferred') && c.failing);
-  return { baseline, gates, score, shown, levelsByCriterion, noCodeChecked, belowMinimum, exceptions, separation, confirmed, uncovered, open, failed, amendmentsResolved: effects.resolved, varyingSamples, varyingUnresolved, scheduledReports, deferredKnown, deferredUnresolved, amendedCriteria: effects.criteria,
+  return { baseline, gates, score, shown, levelsByCriterion, checkLevels, noCodeChecked, belowMinimum, exceptions, separation, confirmed, uncovered, open, failed, amendmentsResolved: effects.resolved, varyingSamples, varyingUnresolved, scheduledReports, deferredKnown, deferredUnresolved, amendedCriteria: effects.criteria,
     overdue: Object.values(scheduledReports).some((item) => item.state === 'overdue'), unguarded: false, complete: false };
 }
 
@@ -797,6 +799,7 @@ function report(state, ledger) {
     put(shown, id, {
       status: judged.status, baseline: judged.baseline, gates: judged.gates, score: judged.score, shown: judged.shown, exceptions: judged.exceptions, separation: judged.separation,
       criterion_levels: judged.levelsByCriterion,
+      check_levels: judged.checkLevels,
       ...(Object.keys(judged.noCodeChecked).length ? { no_code_checked: judged.noCodeChecked } : {}),
       ...(Object.keys(judged.belowMinimum).length ? { below_minimum: judged.belowMinimum } : {}),
       ...(judged.amendedCriteria.size ? { amended_criteria: Object.fromEntries(judged.amendedCriteria) } : {}),

@@ -50,7 +50,7 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0009](0009-platform-order-and-portability-rules.md) | Platform order, and portability rules that apply from day one | proposed, owner direction |
 | [0010](0010-agents-are-the-primary-user.md) | Agents are the primary user | proposed, owner direction |
 | [0011](0011-self-hosting-through-a-verified-seed.md) | Self-hosting through a verified seed; no implementation language is fixed | proposed, owner direction |
-| [0012](0012-spec-to-code-conformance-is-an-explicit-seam.md) | Specification-to-code conformance is an explicit seam | proposed |
+| [0012](0012-spec-to-code-conformance-is-an-explicit-seam.md) | Specification-to-code conformance is an explicit seam | accepted |
 | [0013](0013-initial-binding-for-kernel-models.md) | TLA+ is the initial binding for dodona's own kernel models | proposed |
 | [0014](0014-policy-is-separate-from-configuration.md) | Policy is separate from configuration | proposed |
 | [0015](0015-ledger-integrity-and-record-trust.md) | Ledger integrity, and trust in records from elsewhere | proposed |
@@ -135,6 +135,7 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0096](0096-a-planted-defect-is-judged-by-the-cases-it-names.md) | A planted defect is judged by the cases it names | accepted |
 | [0097](0097-a-policy-asks-for-a-level-by-gate-and-a-report-shows-where-each-level-comes-from.md) | A policy asks for a level by gate, and a report shows where each level comes from | accepted |
 | [0099](0099-a-check-says-whether-it-judged-a-specification-or-code.md) | A check says whether it judged a specification or code, and a model alone gives the code no level | accepted |
+| [0100](0100-a-conformance-check-ties-code-to-its-specification-and-names-its-mapping.md) | A conformance check ties code to its specification, and names the files that map them | accepted |
 | [0101](0101-two-bindings-may-check-the-same-file.md) | Two bindings may check the same file | accepted |
 | [0102](0102-a-planted-defect-is-of-a-check-in-its-own-providers-answer.md) | A planted defect is of a check in its own provider's answer | accepted |
 | [0103](0103-a-field-that-nobody-knows-in-a-providers-message-is-refused.md) | A field that nobody knows in a provider's message is refused | accepted |

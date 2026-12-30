@@ -33,6 +33,13 @@ def ident(text: str) -> str:
 
 
 # --------------------------------------------------------------- core keys
+def in_their_roles(roles: dict, beside: list) -> dict:
+    """The lists of files in the key of a conformance check (decision 0100, rule 5): each is made from path and content, and each is one digest.
+    A role is given as its files, each with its path and its text, and `beside` holds the files that only the closure has."""
+    lists = dict(roles, closure=[file for files in roles.values() for file in files] + beside)
+    return {name: canonical.identity(canonical.sort_set([canonical.identity({"path": path, "identity": ident(text)}) for path, text in files])) for name, files in lists.items()}
+
+
 def core_keys() -> None:
     base = {"obligation": ident("ob/check-sort"), "kind": "check",
             "inputs": {"specified_by": [ident("spec a")], "targets": [ident("code a")],
@@ -45,11 +52,15 @@ def core_keys() -> None:
     def one_digest_each(p):
         for name in ("specified_by", "targets", "closure"):
             p["inputs"][name] = canonical.identity(p["inputs"][name])
+
+    def each_file_in_its_role(p):
+        p["kind"] = "conformance"
+        p["inputs"].update(in_their_roles({"specified_by": [("a.spec", "spec a")], "mapping": [("m.map", "map m")], "targets": [("a.code", "code a")]}, [("b.lib", "lib b")]))
     for name, change in [("the same with a different tool", lambda p: p["inputs"]["tools"].__setitem__(0, {"name": "checker", "digest": ident("checker 2")})),
                          ("the same expecting a violation", lambda p: p["inputs"].__setitem__("expect", "violated")),
                          ("the same from a newer provider", lambda p: p["provider"].__setitem__("version", "1.0.1")),
                          ("the same with one digest for each of its lists", one_digest_each),
-                         ("a conformance check with a mapping", lambda p: (p.__setitem__("kind", "conformance"), p["inputs"].__setitem__("mapping", [ident("map m")])))]:
+                         ("a conformance check with a mapping", each_file_in_its_role)]:
         variant = copy.deepcopy(base)
         change(variant)
         accept.append((name, variant))
@@ -641,8 +652,9 @@ def what_a_confirmed_check_is(scenario, policy: dict) -> None:
              intents={"i1": three}, obligations=project(checks))
 
 
-# What the scenarios of decisions 0099 and 0097 are made of. The intent is always i1.
+# What the scenarios of decisions 0099, 0097 and 0100 are made of. The intent is always i1.
 ITSELF, LEFT_OUT = ["specification-code"], object()
+DATED = {"condition": "See the live result.", "limit_days": 2}
 
 
 def goal(**criteria) -> dict:
@@ -658,6 +670,8 @@ def project(kinds: dict, planted: dict | None = None) -> dict:
     checks = {}
     for n, (name, kind) in enumerate(kinds.items(), 1):
         pre = dict(preimage(f"code{n} x"), kind=kind)
+        if kind == "conformance":
+            pre["inputs"].update(in_their_roles({"specified_by": [("a.spec", "spec")], "mapping": [("m.map", f"map{n}")], "targets": [("a.code", f"code{n} x")]}, []))
         if kind is LEFT_OUT:
             del pre["kind"]
         checks[name] = {"preimage": pre, **({"defect_of": planted[name]} if planted and name in planted else {})}
@@ -674,6 +688,51 @@ def ran(checks: dict, name: str, level: str = "bounded", verdict: str = "passed"
 def confirmed(intent: dict, vouched: bool = False, **said) -> dict:
     record = confirm("i1", intent, **said)
     return {"append": {"kind": "act", "body": attest(record) if vouched else record}}
+
+
+def handed_over(intent: dict, **said) -> dict:
+    return {"intent": "i1", "baseline": baseline(intent, **said), "confirmation": canonical.identity(confirm("i1", intent, **said)), "delivered_at": 100}
+
+
+def seen(intent: dict, criterion: str, at: int = 500, now: dict | None = None, grant: str | None = None, **said) -> dict:
+    """An observation of the criterion. `now` is the criterion as the exception `grant` has changed it."""
+    handed = handed_over(intent, **said)
+    return {"append": {"kind": "act", "body": {
+        **confirm("i1", intent, **said), "kind": "close-deferred", "lineage": {"intent": "i1", "kind": "close-deferred"}, "observed_at": at,
+        "target": canonical.identity({"intent": "i1", "baseline": handed["baseline"], "criterion": criterion,
+                                      "criterion_identity": canonical.identity(as_confirmed(now or intent["criteria"][criterion])),
+                                      "delivery": canonical.identity(handed), "grant": grant, "observed_at": at})}}}
+
+
+def exception(intent: dict, moved: dict, **said) -> dict:
+    """The act by which the owner puts criteria behind another gate: for each the gate it had and the one it gets."""
+    changes = []
+    for criterion, (before, after) in moved.items():
+        changes.append({"what": f"criteria/{criterion}/gate", "from": before, "to": after})
+        for gate, one, other in ((after, "from", "to"), (before, "to", "from")):  # the schedule comes with the deferred gate, and goes with it
+            if gate == "deferred":
+                changes += [{"what": f"criteria/{criterion}/{field}", one: "null", other: json.dumps(value)} for field, value in DATED.items()]
+    delta = {"name": "regate", "intent": "i1", "ticket": "gate-1", "granted_by": "owner-1", "reason": "What the release needs has changed.", "changes": changes}
+    return {**confirm("i1", intent, **said), "kind": "grant-amendment", "ticket": "gate-1", "lineage": {"intent": "i1", "kind": "grant-amendment"},
+            "target": canonical.identity({"baseline": baseline(intent, **said), "amendment": delta}), "amendment": delta}
+
+
+def tests(criterion: str, obligation: str) -> dict:
+    return {"append": {"kind": "act", "body": attest(act(target=link("i1", criterion, obligation), lineage={"intent": "i1", "criterion": criterion, "kind": "match-check"}))}}
+
+
+def sampled(intent: dict, checks: dict, criterion: str, check: str, now: dict | None = None, grant: str | None = None, **said) -> list[dict]:
+    """The entries that fill every slot of this criterion's sample with a pass."""
+    judged = now or intent["criteria"][criterion]
+    target = canonical.identity({"intent": "i1", "baseline": baseline(intent, **said), "criterion": criterion, "criterion_identity": canonical.identity(as_confirmed(judged)),
+                                 "obligation": check, "core_key": canonical.identity(checks[check]["preimage"]), "platform": "p1",
+                                 "confirmation": canonical.identity(confirm("i1", intent, **said)), "grant": grant})
+    entries = []
+    for slot in range(1, judged["varying"][check]["runs"] + 1):
+        given = {"target": target, "slot": slot, "writer": "kernel-a"}
+        entries += [{"append": {"kind": "sample-assignment", "body": given}},
+                    {"append": {"kind": "sample-result", "body": {"assignment": canonical.identity(given), "writer": "kernel-a", "receipt": ident(f"run {slot} for {criterion}"), "verdict": "passed"}}}]
+    return entries
 
 
 def whether_code_was_looked_at(scenario, policy: dict) -> None:
@@ -731,6 +790,20 @@ def whether_code_was_looked_at(scenario, policy: dict) -> None:
               (ran(checks, "unit", "sampled"), shows({**nothing, "c1": "sampled", "c2": "sampled", "c4": "sampled"}, {"c5": ("proven", False)}, "unknown", status="open")),
               (ran(checks, "seam"), shows({"c1": "sampled", "c2": "sampled", "c3": "bounded", "c4": "sampled", "c5": "none"}, {"c5": ("proven", False)}, "passed", status="fulfilled")),
               (ran(checks, "unit", "sampled", verdict="failed"), shows({**nothing, "c3": "bounded"}, {"c5": ("proven", False)}, "failed", status="open"))],
+             intents={"i1": intent}, obligations=checks, whole=exactly)
+
+    x = "seam::defect:x"
+    kinds = {"model": "specification", "part": "specification", "seam": "conformance", "look": "conformance", x: "conformance"}
+    checks, intent = project(kinds, {x: "seam"}), goal(c1=by("seam"), c2=by("look"), c3=by("model"), c4=by("model", "seam"), c5=by("model", "look"), c6=by("model", x), c7=by("part", "seam"))
+    nobody = dict.fromkeys(intent["criteria"], "none")
+    whole = {"c1": "bounded", "c2": "asserted", "c3": "none", "c4": "bounded", "c5": "asserted", "c6": "none", "c7": "sampled"}
+    scenario("a_conformance_check_is_a_look_at_code", "C31", "Decision 0100 rules 7 and 8: a conformance check judged code, so a criterion may rest on it alone and shows the level it reached. If it only looked whether the mapping is complete, that is an assertion. Beside a model the weaker level of the two counts, whichever it is. It says nothing about another criterion with the model alone, and a planted defect of it is no look at code.",
+             [(confirmed(intent, kinds=kinds), shows(nobody, {"c3": ("none", False), "c6": ("none", False)}, "unknown", status="open")),
+              (ran(checks, "model", "proven"), shows(nobody, {"c3": ("proven", False), "c6": ("none", False)}, "unknown", status="open")),
+              (ran(checks, "look", "asserted"), shows({**nobody, "c2": "asserted", "c5": "asserted"}, {"c3": ("proven", False), "c6": ("none", False)}, "unknown", status="open")),
+              (ran(checks, x), {}), (ran(checks, "part", "sampled"), shows({**nobody, "c2": "asserted", "c5": "asserted"}, {"c3": ("proven", False), "c6": ("bounded", False)}, "unknown", status="open")),
+              (ran(checks, "seam"), shows(whole, {"c3": ("proven", False), "c6": ("bounded", False)}, "passed", status="fulfilled", shown={"level": "none", "weakest_criterion": "c3"})),
+              (ran(checks, "seam", verdict="failed"), shows({**whole, "c1": "none", "c4": "none", "c7": "none"}, {"c3": ("proven", False), "c6": ("bounded", False)}, "failed", status="open"))],
              intents={"i1": intent}, obligations=checks, whole=exactly)
 
     x, y = "unit::defect:x", "model::defect:y"
@@ -848,7 +921,6 @@ def what_level_a_policy_asks_for(scenario, policy: dict) -> None:
     """Decision 0097: a criterion is met only at the level that the policy asks of its gate, and the report says what keeps one below
     it. What each step expects was worked out by hand from conformance/README.md."""
     exactly = [["intents", "i1", "criterion_levels"], ["intents", "i1", "below_minimum"]]
-    dated = {"condition": "See the live result.", "limit_days": 2}
 
     def asking(floors: dict | None = None, **by_gate) -> dict:
         return dict(policy, min_shown=by_gate, floors={**policy["floors"], **(floors or {})})
@@ -881,6 +953,7 @@ def what_level_a_policy_asks_for(scenario, policy: dict) -> None:
               (ran(checks, "lint", "asserted"), shows("fulfilled", 2, {"c1": "none", "c2": "asserted"}, {}, "passed"))],
              intents={"i1": intent}, obligations=checks, pol=asking(hard="none", soft="asserted"), whole=exactly)
     alone = {"baseline": baseline(intent), "gates": {"hard": 1, "soft": 1, "deferred": 0, "deferred_open": 0}, "shown": {"level": "none", "weakest_criterion": "c1"},
+             "check_levels": {"c1": {"unit": "none"}, "c2": {"lint": "none"}},
              "exceptions": {"counted": 0, "below_floor": 0, "records": []}, "separation": {"weakest": "self", "act": "match-check", "apart_or_better": 0, "of": 3, "independence_verified": False}}
     scenario("a_minimum_that_names_no_gate_asks_for_nothing", "C38", "Decision 0097 rule 1: the policy has a place for minimums and none in it. So no criterion is asked for a level, and the report of the goal holds nothing that it wouldn't hold without that place.",
              [(confirmed(intent), {}), (ran(checks, "unit", "none"), {}), (ran(checks, "lint", "none"), shows("fulfilled", 2, {"c1": "none", "c2": "none"}, {}, "passed", **alone))],
@@ -904,20 +977,8 @@ def what_level_a_policy_asks_for(scenario, policy: dict) -> None:
               (ran(checks, "unit"), {}), (ran(checks, "lint"), shows("fulfilled", 2, {"c1": "bounded", "c2": "bounded"}, {}, "passed"))],
              intents={"i1": intent}, obligations=checks, pol=asking(hard="bounded", soft="none", deferred="none"), whole=exactly)
 
-    def handed_over(intent: dict, **said) -> dict:
-        return {"intent": "i1", "baseline": baseline(intent, **said), "confirmation": canonical.identity(confirm("i1", intent, **said)), "delivered_at": 100}
-
-    def seen(intent: dict, criterion: str, at: int = 500, now: dict | None = None, grant: str | None = None, **said) -> dict:
-        """An observation of the criterion. `now` is the criterion as the exception `grant` has changed it."""
-        handed = handed_over(intent, **said)
-        return {"append": {"kind": "act", "body": {
-            **confirm("i1", intent, **said), "kind": "close-deferred", "lineage": {"intent": "i1", "kind": "close-deferred"}, "observed_at": at,
-            "target": canonical.identity({"intent": "i1", "baseline": handed["baseline"], "criterion": criterion,
-                                          "criterion_identity": canonical.identity(as_confirmed(now or intent["criteria"][criterion])),
-                                          "delivery": canonical.identity(handed), "grant": grant, "observed_at": at})}}}
-
-    intent = goal(c1=by("unit"), c2=by("lint", gate="deferred", **dated), c3=by(gate="deferred", **dated))
-    late = goal(c1=by("unit"), c2=by("lint", gate="deferred", **dated))
+    intent = goal(c1=by("unit"), c2=by("lint", gate="deferred", **DATED), c3=by(gate="deferred", **DATED))
+    late = goal(c1=by("unit"), c2=by("lint", gate="deferred", **DATED))
     counts, waits = {"hard": 1, "soft": 0, "deferred": 2}, {"c1": ("bounded", {"unit": "sampled"})}
     for name, asked, met, says in (("a_minimum_for_deferred_criteria_keeps_none_of_them_open", "observed", 1, "the policy asks observed of them, and a report shows asserted at most. So they stay out of the score, and the report says why"),
                                    ("an_observation_reaches_a_minimum_of_asserted", "asserted", 3, "the policy asks asserted of them, and that is what an observation gives")):
@@ -938,17 +999,6 @@ def what_level_a_policy_asks_for(scenario, policy: dict) -> None:
               (seen(late, "c2", at=100 + 2 * 86400 + 1), shows("overdue", 1, {"c1": "bounded", "c2": "none"}, {}, "unknown", gates={"hard": 1, "soft": 0, "deferred": 1, "deferred_open": 1}))],
              intents={"i1": late}, obligations=checks, pol=asking(hard="bounded", deferred="proven"), as_of=100 + 3 * 86400, whole=exactly)
 
-    def exception(intent: dict, moved: dict, **said) -> dict:
-        """The act by which the owner puts criteria behind another gate: for each the gate it had and the one it gets."""
-        changes = []
-        for criterion, (before, after) in moved.items():
-            changes.append({"what": f"criteria/{criterion}/gate", "from": before, "to": after})
-            if after == "deferred":
-                changes += [{"what": f"criteria/{criterion}/{field}", "from": "null", "to": json.dumps(value)} for field, value in dated.items()]
-        delta = {"name": "regate", "intent": "i1", "ticket": "gate-1", "granted_by": "owner-1", "reason": "What the release needs has changed.", "changes": changes}
-        return {**confirm("i1", intent, **said), "kind": "grant-amendment", "ticket": "gate-1", "lineage": {"intent": "i1", "kind": "grant-amendment"},
-                "target": canonical.identity({"baseline": baseline(intent, **said), "amendment": delta}), "amendment": delta}
-
     intent = goal(c1=by("unit"), c2=by("lint", gate="soft"), c3=by("unit", "lint"))
     weak = ("bounded", {"unit": "sampled"})
     scenario("an_exception_changes_the_level_that_a_criterion_is_asked_for", "C38", "Decision 0097 rule 1: the policy asks bounded of hard criteria and asserted of soft ones. An exception makes c1 soft and c2 hard, and leaves both at asserted at most. That is enough for c1 now, and no longer for c2, although its check is a proof: the report names the exception and no check. c3 has the same two checks and no exception, so only the weak one is named there, until it is strong enough.",
@@ -959,8 +1009,6 @@ def what_level_a_policy_asks_for(scenario, policy: dict) -> None:
               (ran(checks, "unit"), shows("open", 2, {"c1": "asserted", "c2": "asserted", "c3": "bounded"}, {"c2": ("bounded", {}, "exception")}, "unknown"))],
              intents={"i1": intent}, obligations=checks, pol=asking(hard="bounded", soft="asserted"), whole=exactly)
 
-    def tests(criterion: str, obligation: str) -> dict:
-        return {"append": {"kind": "act", "body": attest(act(target=link("i1", criterion, obligation), lineage={"intent": "i1", "criterion": criterion, "kind": "match-check"}))}}
     intent = goal(c1=by("unit", "lint"))
     unmatched = shows("open", 0, {"c1": "asserted"}, {"c1": ("observed", {}, "match-check")}, "unknown")
     scenario("a_match_below_the_policys_floor_keeps_a_criterion_below_its_minimum", "C38", "Decision 0097 rule 6: both checks reach more than the policy asks. But nobody apart from the work has said that they test this criterion, and the policy wants that. So c1 shows asserted, and the report names that and no check, until the last of the two matches is on record.",
@@ -991,19 +1039,6 @@ def what_level_a_policy_asks_for(scenario, policy: dict) -> None:
               (ran(checks, "model", "proven"), shows("open", 1, {"c1": "proven", "c2": "none"}, {"c2": nobody}, "unknown"))],
              intents={"i1": intent}, obligations=checks, pol=asking(hard="bounded"), whole=exactly)
 
-    def sampled(intent: dict, checks: dict, criterion: str, check: str, now: dict | None = None, grant: str | None = None, **said) -> list[dict]:
-        """The entries that fill every slot of this criterion's sample with a pass."""
-        judged = now or intent["criteria"][criterion]
-        target = canonical.identity({"intent": "i1", "baseline": baseline(intent, **said), "criterion": criterion, "criterion_identity": canonical.identity(as_confirmed(judged)),
-                                     "obligation": check, "core_key": canonical.identity(checks[check]["preimage"]), "platform": "p1",
-                                     "confirmation": canonical.identity(confirm("i1", intent, **said)), "grant": grant})
-        entries = []
-        for slot in range(1, judged["varying"][check]["runs"] + 1):
-            given = {"target": target, "slot": slot, "writer": "kernel-a"}
-            entries += [{"append": {"kind": "sample-assignment", "body": given}},
-                        {"append": {"kind": "sample-result", "body": {"assignment": canonical.identity(given), "writer": "kernel-a", "receipt": ident(f"run {slot} for {criterion}"), "verdict": "passed"}}}]
-        return entries
-
     checks = project({"unit": "check", "lint": "check"})
     intent = goal(c1=by("unit", "lint", varying={"unit": {"runs": 2, "agree": 2}}))
     first, second, third, last = sampled(intent, checks, "c1", "unit")
@@ -1025,7 +1060,7 @@ def what_level_a_policy_asks_for(scenario, policy: dict) -> None:
     intent = goal(c1=by("model", "spec", gate="soft", varying=once), c2=by("spec"), c3=by("model", "spec", varying=once))
     grant = exception(intent, {"c1": ("soft", "hard"), "c3": ("hard", "deferred")}, kinds=both)
     given = {"grant": canonical.identity(grant), "kinds": both}
-    now = {"c1": {**intent["criteria"]["c1"], "gate": "hard"}, "c3": {**intent["criteria"]["c3"], "gate": "deferred", **dated}}
+    now = {"c1": {**intent["criteria"]["c1"], "gate": "hard"}, "c3": {**intent["criteria"]["c3"], "gate": "deferred", **DATED}}
     for asked, first, second, third, says in (
             ("proven", ({"model": "sampled", "spec": "bounded"}, "exception", "match-check", "varying", "no-code-checked"), ({"spec": "bounded"}, "match-check", "no-code-checked"), ({}, "exception", "match-check", "observation"),
              "proven, and nothing here reaches it"),
@@ -1117,6 +1152,74 @@ def how_strong_a_pass_is(scenario, policy: dict) -> None:
                                                               "intents": {"i1": {"status": "open", "score": {"met": 1, "of": 2}, "criterion_levels": {"c1": "sampled", "c2": "proven"},
                                                                                  "below_minimum": {"c1": {"level": "sampled", "asked": "bounded", "checks": {"unit": "sampled"}, "capped_by": []}}}}})],
              intents={"i1": intent}, obligations=checks, pol=dict(policy, min_shown={"hard": "bounded", "soft": "bounded"}), whole=[*exactly, ["intents", "i1", "below_minimum"]])
+
+
+def what_each_check_reaches(scenario, policy: dict) -> None:
+    """Decision 0100 rule 9: a report gives each check with the level that it reaches for its criterion, before anything allows the
+    criterion less. What each step expects was worked out by hand from conformance/README.md."""
+    exactly = [["intents", "i1", "criterion_levels"], ["intents", "i1", "check_levels"]]
+
+    def shows(levels: dict, checks: dict) -> dict:
+        """The level of each criterion, and for each that isn't deferred the level of each of its checks."""
+        return {"intents": {"i1": {"criterion_levels": levels, "check_levels": checks}}}
+
+    own = "__proto__"
+    checks = project(dict.fromkeys(["unit", "lint", own], "check"))
+    intent = goal(c1=by("unit", "lint"), c2=by("lint", gate="soft"), c3=by("gone", "lint"), c4=by(), **{own: by(own)})
+
+    def each(unit: str, lint: str, named: str = "none") -> dict:
+        return {"c1": {"unit": unit, "lint": lint}, "c2": {"lint": lint}, "c3": {"gone": "none", "lint": lint}, "c4": {}, own: {own: named}}
+    nothing = dict.fromkeys(intent["criteria"], "none")
+    scenario("each_check_is_given_with_the_level_that_it_reaches", "C24", "Decision 0100 rule 9: a criterion shows the level of its weakest check, and that alone doesn't say which check it is, nor what the others reach. So the report gives the level of each: that of its strongest result, asserted if this one states none, and none for a check that has failed, that hasn't run, or that the project doesn't have. A criterion without a check stands there with nothing in it. A criterion and its check may have a name that a language uses for itself.",
+             [(confirmed(intent), shows(nothing, each("none", "none"))), (ran(checks, "unit", "sampled"), shows(nothing, each("sampled", "none"))),
+              (ran(checks, "lint"), shows({**nothing, "c1": "sampled", "c2": "bounded"}, each("sampled", "bounded"))),
+              (ran(checks, "unit", "proven"), shows({**nothing, "c1": "bounded", "c2": "bounded"}, each("proven", "bounded"))),
+              (ran(checks, "unit", None), shows({**nothing, "c1": "bounded", "c2": "bounded"}, each("proven", "bounded"))),
+              (ran(checks, own, None), shows({**nothing, "c1": "bounded", "c2": "bounded", own: "asserted"}, each("proven", "bounded", "asserted"))),
+              (ran(checks, "lint", verdict="failed"), shows({**nothing, own: "asserted"}, each("proven", "none", "asserted")))],
+             intents={"i1": intent}, obligations=checks, whole=exactly)
+
+    x, apart = "::defect:x", {"isolation": "enforced"}
+    checks = project(dict.fromkeys(["alone", "loose", "good", "loose" + x, "good" + x], "check"), {"loose" + x: "loose", "good" + x: "good"})
+    intent = goal(c1=by("alone", "good"), c2=by("loose"))
+    never, one = {"c1": {"alone": "none", "good": "none"}, "c2": {"loose": "none"}}, {"c1": {"alone": "none", "good": "sampled"}, "c2": {"loose": "none"}}
+    scenario("a_check_that_counts_for_nothing_reaches_nothing", "C24", "Decision 0100 rule 9: the policy wants each check shown able to fail, and its runs isolated. No mistake is planted for alone, and the first proof of loose ran without isolation. Both have passed, count for no criterion, and so reach none for theirs. A proof without isolation adds nothing to good either, whose isolated run reached sampled.",
+             [(confirmed(intent), {}), (ran(checks, "loose" + x, **apart), {}), (ran(checks, "good" + x, "asserted", **apart), {}),
+              (ran(checks, "alone", "proven", **apart), shows({"c1": "none", "c2": "none"}, never)), (ran(checks, "loose", "proven"), shows({"c1": "none", "c2": "none"}, never)),
+              (ran(checks, "good", "sampled", **apart), shows({"c1": "none", "c2": "none"}, one)), (ran(checks, "good", "proven"), shows({"c1": "none", "c2": "none"}, one)),
+              (ran(checks, "loose", **apart), shows({"c1": "none", "c2": "bounded"}, {**one, "c2": {"loose": "bounded"}}))],
+             intents={"i1": intent}, obligations=checks, pol=dict(policy, non_vacuity=True, min_isolation="enforced"), whole=exactly)
+
+    checks = project({"unit": "check", "lint": "check"})
+    intent = goal(c1=by("unit", "lint", varying={"unit": {"runs": 2, "agree": 2}}), c2=by("unit", gate="soft"))
+    first, second, third, last = sampled(intent, checks, "c1", "unit")
+    waits, full = {"c1": {"unit": "none", "lint": "proven"}, "c2": {"unit": "proven"}}, {"c1": {"unit": "sampled", "lint": "proven"}, "c2": {"unit": "proven"}}
+    scenario("a_sampled_check_reaches_what_its_samples_show", "C24", "Decision 0100 rule 9: c1 samples unit, and c2 rests on the same check without a sample. An ordinary proof of unit counts for c2 alone. For c1 it reaches none until the sample is complete, and then sampled. An ordinary failure takes the level from c2, and leaves the sample of c1 as it is.",
+             [(confirmed(intent), {}), (ran(checks, "lint", "proven"), {}), (ran(checks, "unit", "proven"), shows({"c1": "none", "c2": "proven"}, waits)),
+              (first, {}), (second, {}), (third, shows({"c1": "none", "c2": "proven"}, waits)), (last, shows({"c1": "sampled", "c2": "proven"}, full)),
+              (ran(checks, "unit", verdict="failed"), shows({"c1": "sampled", "c2": "none"}, {**full, "c2": {"unit": "none"}}))],
+             intents={"i1": intent}, obligations=checks, whole=exactly)
+
+    checks, of_model = project({"unit": "check", "lint": "check", "model": "specification"}), {"model": "specification"}
+    intent = goal(c1=by("unit", "lint"), c2=by("unit", gate="soft"), c3=by("model"), c4=by("model", not_applicable=ITSELF))
+    reach = {"c1": {"unit": "proven", "lint": "bounded"}, "c2": {"unit": "proven"}, "c3": {"model": "bounded"}, "c4": {"model": "bounded"}}
+    low = {"c1": "asserted", "c2": "asserted", "c3": "none", "c4": "none"}
+    vouched = {**low, "c1": "bounded", "c4": "asserted"}
+    scenario("a_rule_that_allows_a_criterion_less_takes_nothing_from_its_checks", "C24", "Decision 0100 rule 9: three things keep a criterion below its checks here. Until somebody apart from the work has matched them, it shows asserted. So does c2 once the owner has made an exception for it. c3 and c4 rest on the check of a model, so nobody looked at code: c3 shows none, and c4 too until its owner has confirmed that it is about the model. What each check reaches stays the same through all of it.",
+             [(ran(checks, "unit", "proven"), {}), (ran(checks, "lint"), {}), (ran(checks, "model"), shows(low, reach)), (confirmed(intent, kinds=of_model), shows({**low, "c4": "asserted"}, reach)),
+              (tests("c1", "unit"), {}), (tests("c1", "lint"), shows(vouched, reach)), (tests("c2", "unit"), shows({**vouched, "c2": "proven"}, reach)),
+              ({"append": {"kind": "act", "body": exception(intent, {"c2": ("soft", "hard")}, kinds=of_model)}}, shows(vouched, reach))],
+             intents={"i1": intent}, obligations=checks, pol=dict(policy, floors={**policy["floors"], "match-check": "apart"}), whole=exactly)
+
+    checks = project({"unit": "check", "lint": "check"})
+    intent = goal(c1=by("unit"), c2=by("lint", gate="deferred", **DATED), c3=by("unit"))
+    both = {"c1": {"unit": "bounded"}, "c3": {"unit": "bounded"}}
+    scenario("no_check_gives_a_deferred_criterion_its_level", "C24", "Decision 0100 rule 9: a deferred criterion has its level from an observation, whatever its checks reach. So none of them stands in the report for c2, before the observation and after it. Then the owner makes an exception: c1 waits for an observation now, and c2 no longer. The gate in force decides, so the report names the check of c2 and not that of c1.",
+             [(confirmed(intent), {}), (ran(checks, "unit"), {}), (ran(checks, "lint", "proven"), shows({"c1": "bounded", "c2": "none", "c3": "bounded"}, both)),
+              ({"append": {"kind": "delivery", "body": handed_over(intent)}}, {}), (seen(intent, "c2"), shows({"c1": "bounded", "c2": "asserted", "c3": "bounded"}, both)),
+              ({"append": {"kind": "act", "body": exception(intent, {"c1": ("hard", "deferred"), "c2": ("deferred", "hard")})}},
+               shows({"c1": "none", "c2": "asserted", "c3": "bounded"}, {"c2": {"lint": "proven"}, "c3": {"unit": "bounded"}}))],
+             intents={"i1": intent}, obligations=checks, as_of=1000, whole=exactly)
 
 
 def status() -> None:
@@ -1235,6 +1338,7 @@ def status() -> None:
     whether_code_was_looked_at(scenario, policy)
     what_level_a_policy_asks_for(scenario, policy)
     how_strong_a_pass_is(scenario, policy)
+    what_each_check_reaches(scenario, policy)
     scenario("nothing_required_is_never_a_pass", "C32", "A project whose policy requires nothing is reported as requiring nothing, whatever has been delivered.",
              [(act_c, {"project": {"status": "nothing-required"}}),
               (evidence("ob-a", A), {"intents": {"i1": {"status": "delivered"}}, "project": {"status": "nothing-required"}})],

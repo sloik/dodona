@@ -63,6 +63,8 @@ In this repository's whole report it concerns 1 criterion of 19: criterion 1 of 
 
 **7. Only the kinds `check` and `specification` are put to `obligation.check`.** For `build` and `conformance` nobody offers a check yet (`check-not-offered`), and no sample is booked for one. `dodona check`, which judges one obligation that it is given, does what it is told.
 
+[Amended by 0100](0100-a-conformance-check-ties-code-to-its-specification-and-names-its-mapping.md), once that record is accepted and built: an obligation of the kind `conformance` is put to `conformance.check`, by `run` and by `dodona check`.
+
 **8. The doubt goes for one case only:** a list that holds `specification-code` alone, on a criterion that `no_code_checked` names. It goes there also before the declaration is confirmed, because then the intent is a draft and says so. No rule reads the other two links, and beside a check of code this one has no meaning. If another criterion or another field gives cause for the same doubt, it stays.
 
 **9. What an exception or an observation changes counts first.** Which gate a criterion has, and whether an observation has closed it, is settled as before. Rules 3 and 4 are asked after that. A deferred criterion that an observation has closed still shows `asserted`, because somebody looked at the thing itself, and `no_code_checked` names no criterion whose gate is `deferred`.

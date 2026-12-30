@@ -19,13 +19,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const strictJson = require('./strict-json');
 const { plain } = require('./plain');
-const { compareUnits } = require('./canonical');
+const { compareUnits, isSortedSet } = require('./canonical');
 const { identityOf, canonicalText } = require('./identity');
 const ledgerFormat = require('./ledger');
 const processes = require('./processes');
 const { Wire, isObject, MAX_DEPTH } = require('./wire');
 const { validDeclaration, validPolicy } = require('./varying');
-const { ISOLATION, KINDS, LINKS } = require('./vocabulary');
+const { ISOLATION, KINDS, LINKS, CHECKING, ROLES } = require('./vocabulary');
 const { isLevelByGate } = require('./assurance');
 const hostRules = require('./host-rules');
 const { unknownField } = require('./fields');
@@ -100,10 +100,6 @@ function sortedSet(items) {
 function canonicalSet(values) {
   const distinct = new Map(Object.values(values).map((value) => [canonicalText(value), value]));
   return [...distinct.keys()].sort(compareUnits).map((text) => distinct.get(text));
-}
-
-function isSortedSet(list) {
-  return list.every((item, at) => at === 0 || compareUnits(list[at - 1], item) < 0);
 }
 
 function sha256Hex(bytes) {
@@ -514,7 +510,7 @@ function teardownStop(subject, ended) {
 // One session, one request. The session ends here, after its answer or on any rule
 // broken, unless `keep` is given and the answer was read: then `keep` is handed the
 // open session, whose next request takes id 2, and whoever holds it ends it (the run
-// command, for the checks of a binding that lists obligation.check).
+// command, for the checks of a binding that lists a capability to check with).
 // With `record` (the run command's transcript), every message this wire writes to the
 // provider, while its input is still open to take it, and every message read from it
 // that decodes, is handed to `record(to, message)` as it happens: 'provider' or 'kernel'.
@@ -584,11 +580,11 @@ function obligationHasShape(item) {
 
 // The two lists an obligation may leave out, as if its provider had written them (decision
 // 0086): without `inputs` its check may read every file the request listed, and without
-// `targets` it targets each of its inputs that `specified_by` does not name.
+// `targets` it targets each of its inputs that has no other role (decision 0100).
 function fillLists(item, every) {
   if (!Object.hasOwn(item, 'inputs')) item.inputs = every;
   if (!Object.hasOwn(item, 'targets')) {
-    const named = new Set(item.specified_by);
+    const named = new Set(hostRules.namedFiles(item));
     item.targets = isStrings(item.inputs) ? item.inputs.filter((rel) => !named.has(rel)) : []; // no list of paths is refused next
   }
 }
@@ -609,9 +605,9 @@ function toolsGiven(site, binding, manifest, declared, ruledOut) {
   });
 }
 
-// `kept`, given only by the run command, is a list each session of a binding that lists
-// obligation.check is added to as soon as its answer is read, so that whoever holds the
-// list can end it on any later refusal as well as at the end of the run.
+// `kept`, given only by the run command, is a list each session of a binding that lists a
+// capability to check with is added to as soon as its answer is read, so that whoever holds
+// the list can end it on any later refusal as well as at the end of the run.
 async function obligationsOf(root, site, digests, { bindings, tools: declared }, claims, granted, kept = null, record = null) {
   const found = new Map();
   const listed = [];
@@ -623,7 +619,7 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
     const identities = new Map(files.map((file) => [file.path, file.identity]));
     const request = { binding: binding.name, definitions: [], files };
     let session = null;
-    const keep = kept !== null && binding.capabilities.includes('obligation.check') ? (held) => {
+    const keep = kept !== null && CHECKING.some((capability) => binding.capabilities.includes(capability)) ? (held) => {
       session = held;
       kept.push(held);
     } : null;
@@ -634,6 +630,11 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
       || !items.every(obligationHasShape)) {
       throw new Stop('bad-answer', `binding ${binding.name}: the answer does not have the shape the contract gives`);
     }
+    for (const item of items) { // decision 0100
+      if (!hostRules.mappingFitsTheKind(item)) {
+        throw new Stop('bad-answer', `binding ${binding.name}: ${item.name} is of the kind \`${item.kind}\`. An obligation names at least one file in \`mapping\` if it is a \`conformance\` check, and has no such field otherwise`);
+      }
+    }
     for (const item of items) { // decision 0102
       if (item.expect !== (isPlanted(item) ? 'violated' : 'holds')) {
         throw new Stop('bad-answer', `binding ${binding.name}: ${item.name} expects \`${item.expect}\`. It must be \`violated\` with a \`defect_of\`, and \`holds\` without one`);
@@ -642,11 +643,17 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
     const every = files.map((file) => file.path);
     for (const item of items) fillLists(item, every);
     for (const item of items) {
-      if (!isStrings(item.inputs) || !isSortedSet(item.inputs) || !item.inputs.every((rel) => identities.has(rel))) throw new Stop('bad-inputs', item.name);
+      if (!isStrings(item.inputs) || !isSortedSet(item.inputs) || !item.inputs.every((rel) => identities.has(rel))) {
+        throw new Stop('bad-inputs', `${item.name}: \`inputs\` is no sorted list of files that its binding claims, or holds one twice`);
+      }
+    }
+    for (const item of items) { // decision 0100
+      const fault = hostRules.faultOfLists(item);
+      if (fault !== null) throw new Stop('bad-inputs', `${item.name}: ${fault}`);
     }
     for (const item of items) {
       const inputs = new Set(item.inputs);
-      if (![...item.specified_by, ...item.targets].every((rel) => inputs.has(rel))) throw new Stop('unknown-file', item.name);
+      if (!hostRules.namedFiles(item).every((rel) => inputs.has(rel))) throw new Stop('unknown-file', item.name);
     }
     // Decision 0102: a planted defect is of another obligation of this answer. If the answer rejects that one, the defect shows nothing.
     const names = new Set(items.map((item) => item.name));
@@ -669,14 +676,18 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
         throw new Stop('duplicate-obligation', `${item.name} is given ${first === binding.name ? 'twice by ' : `by ${first} and by `}${binding.name}`);
       }
       if (item.inputs === every && everyClosure === null) everyClosure = closureOf(every);
+      // The key of a conformance check names each file in its role, so two files with the same text can't change places unseen (decision 0100, rule 5).
+      const compares = item.kind === 'conformance';
+      const roleOf = compares ? closureOf : contentsOf;
       found.set(item.name, {
         preimage: {
           // A planted defect's key also says whose check it must break (decision 0102).
           obligation: identityOf({ binding: binding.name, name: item.name, ...(isPlanted(item) ? { defect_of: item.defect_of } : {}) }),
           kind: item.kind,
           inputs: {
-            specified_by: contentsOf(item.specified_by),
-            targets: contentsOf(item.targets),
+            specified_by: roleOf(item.specified_by),
+            ...(compares ? { mapping: roleOf(item.mapping) } : {}),
+            targets: roleOf(item.targets),
             closure: item.inputs === every ? everyClosure : closureOf(item.inputs),
             tools: given.map((tool) => ({ name: tool.name, digest: tool.digest })),
             config: identityOf(item.config),
@@ -687,6 +698,8 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
         // Decision 0055 rule 4: a planted defect names the obligation it guards, and the
         // status rules read it from what is judged.
         ...(isPlanted(item) ? { defect_of: item.defect_of } : {}),
+        // Decision 0100 rule 8: which code was compared with which specification, and through what. The key has only digests of these.
+        ...(compares ? Object.fromEntries(ROLES.map((role) => [role, item[role]])) : {}),
       });
       listed.push({ binding: binding.name, name: item.name });
     }
@@ -703,7 +716,7 @@ async function obligationsOf(root, site, digests, { bindings, tools: declared },
         tools: given.map((tool) => ({ name: tool.name, version: tool.version, digest: tool.digest })),
         platform: site.platform,
         deadline_ms: site.deadline_ms,
-        offers_check: manifest.capabilities.some((entry) => entry.capability === 'obligation.check'),
+        checks_under: CHECKING.filter((capability) => binding.capabilities.includes(capability) && manifest.capabilities.some((entry) => entry.capability === capability)),
       });
     }
     // Decision 0082 rule 1: the provider's own words, unchanged. Nothing here reads them.

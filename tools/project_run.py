@@ -447,14 +447,15 @@ def planned_samples(report: dict) -> dict:
 
 
 def checking_session(name: str):
-    """The session that checks this obligation: its binding's, kept open since step 5, if the provider offers `obligation.check` and
-    a check takes an obligation of this kind (decision 0099 rule 7). Otherwise None."""
+    """The session that checks this obligation: its binding's, kept open since step 5, if the binding lists the capability under which
+    this kind is checked and the provider offers it (decision 0100 rule 1). Otherwise None, and always for a build."""
     enumerated = ps.ENUMERATED[name]
-    session = ps.KEEP_OPEN.get(enumerated["binding"]["name"])
-    if session is None or enumerated["item"]["kind"] not in ps.CHECKED_KINDS:
+    binding, capability = enumerated["binding"], host.CHECKED_UNDER.get(enumerated["item"]["kind"])
+    session = ps.KEEP_OPEN.get(binding["name"])
+    if session is None or capability not in binding["capabilities"]:
         return None
     offered = {c.get("capability") for c in session.manifest.get("capabilities", []) if isinstance(c, dict)}
-    return session if "obligation.check" in offered else None
+    return session if capability in offered else None
 
 
 def book_samples(asked: dict, root: pathlib.Path, plan: list[str], samples: dict, writer: str) -> dict:

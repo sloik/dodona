@@ -788,6 +788,129 @@
       "why": "A planted defect shows that its check can fail, so it is about the same thing. No schema can compare the two, and a host refuses the answer (decision 0099)."
     },
     {
+      "mode": "well-behaved-with-conformance",
+      "breaks": [],
+      "exit": 0,
+      "judged": "session and wire judged; answers not judged",
+      "why": "Control: a conformance check with a specification, a mapping and code, and a mistake planted in it (decision 0100)."
+    },
+    {
+      "mode": "conformance-without-a-mapping",
+      "breaks": [
+        [
+          "answer",
+          "not-schema-valid"
+        ]
+      ],
+      "not_run": [
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "names": "'mapping' is a required property",
+      "why": "A conformance check says which files map the code to its specification."
+    },
+    {
+      "mode": "mapping-of-an-ordinary-check",
+      "breaks": [
+        [
+          "answer",
+          "not-schema-valid"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "names": "'mapping' is not allowed here",
+      "why": "Only a conformance check has a mapping. Another check with one would look like more than it is."
+    },
+    {
+      "mode": "side-without-a-file",
+      "breaks": [
+        [
+          "answer",
+          "bad-inputs"
+        ]
+      ],
+      "not_run": [
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "names": "conforms: `targets` holds no file",
+      "why": "It names no code, so nothing was compared. A host refuses it, and no schema here says so."
+    },
+    {
+      "mode": "file-on-two-sides",
+      "breaks": [
+        [
+          "answer",
+          "bad-inputs"
+        ]
+      ],
+      "not_run": [
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "names": "conforms: `specified_by` and `mapping` both hold kit/file-00.txt",
+      "why": "A file that is its own specification proves nothing. No schema can compare two lists."
+    },
+    {
+      "mode": "targets-out-of-order",
+      "breaks": [
+        [
+          "answer",
+          "bad-inputs"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "names": "kit/file-00.txt: `targets` is not sorted, or holds a file twice: kit/file-00.txt is the first out of place",
+      "why": "Each list of files is sorted, for a check of any kind, so that one obligation is written in one way."
+    },
+    {
+      "mode": "inputs-nobody-gave",
+      "breaks": [
+        [
+          "answer",
+          "bad-inputs"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "names": "kit/file-00.txt: `inputs` is no sorted list of files that its binding claims",
+      "why": "The kit compares the inputs with the files that it gave in the request, as a host does."
+    },
+    {
+      "mode": "target-outside-its-inputs",
+      "breaks": [
+        [
+          "answer",
+          "unknown-file"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "names": "kit/file-00.txt names a file that is not among its inputs",
+      "why": "A check about a file that it may not read. No schema can compare two lists."
+    },
+    {
       "mode": "final-with-a-misspelt-verdict",
       "breaks": [
         [

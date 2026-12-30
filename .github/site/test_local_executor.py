@@ -25,6 +25,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
 import host  # noqa: E402
 import canonical  # noqa: E402
+import message_schemas  # noqa: E402
 import provider_host  # noqa: E402
 from resolve_staged_lock import resolve  # noqa: E402
 
@@ -99,6 +100,30 @@ def locked_site(root: pathlib.Path, *, archived: bool = False) -> tuple[pathlib.
                                               "platform": runtime.platform}}), encoding="utf-8")
     pin, = lock["entries"][0]["platforms"]
     return site, artifact, pin, runtime.version
+
+
+def directory_steps(session, run, tools, root, reader):
+    [target] = run["inputs"]
+    obligation = {"binding": "tests", "name": target["path"], "kind": "check", "specified_by": [],
+                  "targets": [target["path"]], "expect": "holds", "config": {}}
+    return host.check_steps(session, obligation, run["inputs"], tools, run["platform"], root, reader=reader)
+
+
+class DirectoryCheck(unittest.TestCase):
+    def test_the_reference_starts_an_ordinary_check_of_the_test_file(self):
+        # Stop at the first request. This part needs neither the runtime nor a directory reader.
+        session = Mock()
+        session.ask.return_value = {"final": {"verdict": "unsupported"}}
+        file = {"path": "k/directory.test.js", "identity": "sha256:" + "0" * 64}
+        run = {"inputs": [file], "platform": {"os": "linux", "arch": "x86_64"}}
+        with self.assertRaises(StopIteration):
+            next(directory_steps(session, run, [], HERE, None))
+        session.ask.assert_called_once()
+        capability, start = session.ask.call_args.args
+        self.assertEqual((capability, start["op"]), ("obligation.check", "start"))
+        self.assertEqual(message_schemas.schema_errors(start, {"$ref": "#/$defs/req_obligation_check"},
+                                                      message_schemas.schemas(), message_schemas.MESSAGES), [])
+        self.assertEqual((start["obligation"]["kind"], start["obligation"]["targets"]), ("check", [file["path"]]))
 
 
 class LocalExecutor(unittest.TestCase):
@@ -341,7 +366,7 @@ class LocalExecutor(unittest.TestCase):
             ]}
             session.last_request = "start"
             session.ask.side_effect = [{"next": run}, {"final": final}]
-            step = host.check_steps(session, {}, run["inputs"], self.node, run["platform"], self.project, reader=reader)
+            step = directory_steps(session, run, self.node, self.project, reader)
             next(step)
             with self.assertRaises(StopIteration) as ended:
                 step.send(report)

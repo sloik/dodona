@@ -1,8 +1,8 @@
 # dodona architecture
 
-Status: **draft 0.5**. This document is the design, and it is wider than what is built. Two seed kernels derive statuses, host providers, run a project's checks and keep a ledger ([kernel/](kernel/README.md), [kernel2/](kernel2/README.md)); a resolver in a kernel (a stage-0 helper drafts a lock from staged releases), the agent commands other than `run` and `status`, and the build, conformance, toolchain, store and decision provider kinds are not built. Draft 0.1 was reviewed by five independent reviewers; what they found and what changed is in [docs/reviews/](docs/reviews/2026-11-17-draft-0.1.md). Where a claim has a formal model, the [claims table](spec/CLAIMS.md) says whether a model checker has actually run on it.
+Status: **draft 0.5**. This document is the design, and it is wider than what is built. Two seed kernels derive statuses, host providers, run a project's checks and keep a ledger ([kernel/](kernel/README.md), [kernel2/](kernel2/README.md)); a resolver in a kernel (a stage-0 helper drafts a lock from staged releases), the agent commands other than `run` and `status`, and the build, toolchain, store and decision provider kinds are not built. Both kernels ask for conformance checks, and no provider offers one yet. Draft 0.1 was reviewed by five independent reviewers; what they found and what changed is in [docs/reviews/](docs/reviews/2026-11-17-draft-0.1.md). Where a claim has a formal model, the [claims table](spec/CLAIMS.md) says whether a model checker has actually run on it.
 
-The decisions behind this document are recorded in [`decisions/`](decisions/README.md). One numbered decision is accepted, [0052](decisions/0052-the-agents-building-dodona-own-it.md); every other is a proposal, and those marked `direction: owner` follow a direction the project owner gave. Once a decision is accepted it overrides this file. Terms are defined in [the data model](MODEL.md).
+The decisions behind this document are recorded in [`decisions/`](decisions/README.md). The index there says which are accepted, and an accepted one overrides this file. Those marked `direction: owner` follow a direction the project owner gave. Terms are defined in [the data model](MODEL.md).
 
 ## 1. What dodona is
 
@@ -67,7 +67,7 @@ A provider implements one or more *capabilities*. Capabilities are the unit of m
 | Language | `artifact.build` | Build outputs as graph nodes, and whether the output is deterministic. Not built |
 | Verifier, language, conformance | `obligation.enumerate` | The obligations a binding gives rise to, each with a stable name. Required of any provider that checks, builds or tests conformance |
 | Verifier | `obligation.check` | A verdict and evidence for one obligation |
-| Conformance | `conformance.check` | Evidence that an implementation matches a specification, with method and trusted base. Not built |
+| Conformance | `conformance.check` | Evidence that an implementation matches a specification, with method and trusted base. Both kernels ask for it, and no provider offers it yet |
 | Executor | `run.submit` | A place for a tool to run: submit, poll, cancel; reports what actually ran and where |
 | Toolchain | `tool.resolve` | An exact tool tree for a platform, with its digest and what it requires. Not built |
 | Store | `store.blob` | Storage for attachments and build outputs. Not built |

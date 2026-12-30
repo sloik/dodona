@@ -21,7 +21,7 @@ const { caselessKey } = require('./unicode');
 const { Wire, isObject, MAX_DEPTH } = require('./wire');
 const rules = require('./host-rules');
 const { ECHO } = require('./session');
-const { VERDICTS } = require('./vocabulary');
+const { VERDICTS, CHECKED_UNDER } = require('./vocabulary');
 
 const PROTOCOL = '0.2';
 const MAX_LINE_BYTES = 1048576;
@@ -54,11 +54,6 @@ function decided(final) {
 // confirmed gone (decision 0051): a fault on the host's side, never a pass.
 function teardown() {
   return { outcome: 'verdict', verdict: 'error', reason: 'teardown' };
-}
-
-// The files the obligation names.
-function namedFiles(obligation) {
-  return [...obligation.specified_by, ...obligation.targets];
 }
 
 // True if `relative` names, from the root, through no symbolic link at any step, a
@@ -107,12 +102,12 @@ function fileIdentity(root, relative, maximumBytes = MAX_ATTACHMENT_BYTES) {
   }
 }
 
-// The reason an answer to request `id` is refused, or null.
-function answerProblem(message, id) {
+// The reason an answer to request `id`, asked under `capability`, is refused, or null.
+function answerProblem(message, id, capability) {
   if (message.id !== id) return 'wrong-id';
   if (message.type === 'error') return 'provider-error';
   if (message.type !== 'result') return 'unexpected';
-  if (message.capability !== 'obligation.check') return 'wrong-capability';
+  if (message.capability !== capability) return 'wrong-capability';
   if (!isObject(message.body)) return 'unexpected';
   return null;
 }
@@ -360,27 +355,28 @@ async function converse(wire, request, reader) {
   if (hello.type !== 'manifest' || hello.echo !== ECHO) return refused('bad-manifest');
   const badManifest = rules.manifestProblem(hello.manifest);
   if (badManifest !== null) return refused(badManifest);
+  const capability = CHECKED_UNDER.get(request.obligation.kind);
   const check = {
     platform: request.platform,
     declared: rules.declaredTools(hello.manifest),
     given: new Map(request.tools.map((tool) => [tool.name, tool.digest])),
     inputs: new Map(request.inputs.map((input) => [input.path, input.identity])),
-    named: namedFiles(request.obligation),
+    named: rules.namedFiles(request.obligation),
     runs: 0,
-    ceiling: rules.ceilingOf(hello.manifest),
+    ceiling: rules.ceilingOf(hello.manifest, capability),
     isRegularFile: (relative) => isRegularFile(request.root, relative),
     identityOf: (relative) => fileIdentity(request.root, relative),
   };
   const checkKey = identityOf({ obligation: request.obligation, inputs: request.inputs });
   let sent = 1;
   const startId = String(sent);
-  const startSent = await send({ type: 'request', id: startId, deadline_ms: deadline, capability: 'obligation.check',
+  const startSent = await send({ type: 'request', id: startId, deadline_ms: deadline, capability,
     body: { op: 'start', obligation: request.obligation, inputs: request.inputs, tools: request.tools, platform: request.platform } });
   if (startSent !== null) return refused(startSent);
   for (;;) {
     const answer = await waitFor();
     if (answer.reason !== undefined) return refused(answer.reason);
-    const wrong = answerProblem(answer.message, String(sent));
+    const wrong = answerProblem(answer.message, String(sent), capability);
     if (wrong !== null) return refused(wrong);
     const body = isObject(answer.message.body) ? answer.message.body : {};
     const shape = shapeProblem(body);
@@ -399,7 +395,7 @@ async function converse(wire, request, reader) {
     const ending = await reportEnding(report, body.next, reader, request.root);
     if (ending !== null) return verdict(ending.verdict);
     sent += 1;
-    const resultSent = await send({ type: 'request', id: String(sent), deadline_ms: deadline, capability: 'obligation.check',
+    const resultSent = await send({ type: 'request', id: String(sent), deadline_ms: deadline, capability,
       body: { op: 'run.result', check: startId, run: number, report } });
     if (resultSent !== null) return refused(resultSent);
   }
@@ -409,7 +405,7 @@ async function runCheck(request) {
   const badInput = rules.inputProblem(request);
   if (badInput !== null) return refused(badInput);
   const given = new Set(request.inputs.map((input) => input.path));
-  if (!namedFiles(request.obligation).every((file) => given.has(file))) return refused('unknown-file');
+  if (!rules.namedFiles(request.obligation).every((file) => given.has(file))) return refused('unknown-file');
   const reader = request.output_reader === undefined ? null : await openOutputReader(request.output_reader, request.root);
   if (request.output_reader !== undefined && reader === null) return refused('output-reader-not-ready');
   let answer;
@@ -435,4 +431,4 @@ async function runCheck(request) {
   return answer;
 }
 
-module.exports = { runCheck, runKey, reportEnding, openOutputReader, answerProblem, shapeProblem, readReport, firstLineReader, isRegularFile, executorWait, fileIdentity, namedFiles };
+module.exports = { runCheck, runKey, reportEnding, openOutputReader, answerProblem, shapeProblem, readReport, firstLineReader, isRegularFile, executorWait, fileIdentity };

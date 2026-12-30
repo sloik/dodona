@@ -268,6 +268,14 @@
               "level": "none",
               "weakest_criterion": "c1"
             },
+            "check_levels": {
+              "c1": {
+                "unit": "none"
+              },
+              "c2": {
+                "lint": "none"
+              }
+            },
             "exceptions": {
               "counted": 0,
               "below_floor": 0,

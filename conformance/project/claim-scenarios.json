@@ -113,6 +113,29 @@
         "path": "conformance/kernel/status/each_rule_that_allows_less_than_proven_is_named.json",
         "scenario": "each_rule_that_allows_less_than_proven_is_named"
       }
+    ],
+    "C39": [
+      {
+        "path": "conformance/project/cases.json",
+        "collection": "cases",
+        "match": {
+          "name": "a pass ends when the code and its specification change places, though both hold the same text"
+        }
+      },
+      {
+        "path": "conformance/project/cases.json",
+        "collection": "cases",
+        "match": {
+          "name": "a pass under a key that leaves the mapping out does not count for a conformance check"
+        }
+      },
+      {
+        "path": "conformance/project/run-cases.json",
+        "collection": "cases",
+        "match": {
+          "name": "a rank that only the other capability allows is refused for a conformance check"
+        }
+      }
     ]
   }
 }

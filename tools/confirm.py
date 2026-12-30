@@ -816,7 +816,7 @@ def files_of_checks(listed: list[Pairing], published: dict, rebuilt: dict, enume
             if check not in enumerated:
                 raise DeliveryRefused(f"the providers did not list the files of {check}")
             item = enumerated[check]["item"]
-            files[pairing].update(item["specified_by"], item["targets"])
+            files[pairing].update(host.named_files(item))
     return files
 
 

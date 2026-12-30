@@ -169,17 +169,9 @@
         "obligation": "sha256:a08cc2e7cd9d217f2888327463da92168c5c29cf62b590c3ecc0eb6f5e241aca",
         "kind": "conformance",
         "inputs": {
-          "specified_by": [
-            "sha256:930cdb46ac8d5c870f6c46dbc31e97af2beb8cb91e74234980dcf0cf3e1ee476"
-          ],
-          "targets": [
-            "sha256:1cb781ea5c85eae8d095acf5fa607d855a1c34f4bd39ff86afc7a79720955291"
-          ],
-          "closure": [
-            "sha256:1cb781ea5c85eae8d095acf5fa607d855a1c34f4bd39ff86afc7a79720955291",
-            "sha256:2367d5304fd8a822f3ba24a53d70f2ae25ca3a020d45a33cd657aa230e6ad060",
-            "sha256:930cdb46ac8d5c870f6c46dbc31e97af2beb8cb91e74234980dcf0cf3e1ee476"
-          ],
+          "specified_by": "sha256:f9cdd76b1d860de7df81ddf209ee0c004ea31dfdb8ef82728de0be1a4aa4c0f8",
+          "targets": "sha256:b901858a664c29287b3f88a1e3cbc9b7e25eb8ce98c52721c89c0046d40e7ffe",
+          "closure": "sha256:6bea8b4f54693efafbd5f56bcfa7ded42322996cd91b85fbb720ee56f6e4516b",
           "tools": [
             {
               "name": "checker",
@@ -188,9 +180,7 @@
           ],
           "config": "sha256:fd98a4211195ab678be53a0b5f89c2daf41a4911a227ebd76ec0e0b38497c953",
           "expect": "holds",
-          "mapping": [
-            "sha256:bdf485ec089bd8d3261ff81fe9f6cbf5ae784522b7a491eae3c86ced527b083b"
-          ]
+          "mapping": "sha256:b44562a0466afcebf98d52b332d21099404ca899f0c967d0771c0e8b0fbbaa1e"
         },
         "provider": {
           "name": "example.checker",
@@ -198,7 +188,7 @@
           "protocol": "0.2"
         }
       },
-      "core_key": "sha256:de2bedfb8b1d0cb35ac700cdf379bc99cd9b42612cbe9851f6b7a305bded572b"
+      "core_key": "sha256:7eae2f3fbd4683e58f3cd526172002d0ce0ace6887b6e55eb05b098a56609b41"
     },
     {
       "name": "an x-note inside the inputs changes the key",

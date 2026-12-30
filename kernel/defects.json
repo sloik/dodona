@@ -76,8 +76,8 @@
       "name": "check accepts a reply to the previous continuation",
       "model_case": null,
       "file": "src/host.rs",
-      "find": "        if let Some(fault) = answer_fault(&answer, &id.to_string(), \"obligation.check\") {",
-      "replace": "        let previous = (id - 1).to_string();\n        let expected = if id > 2 && answer.text(\"id\") == Some(previous.as_str()) { previous } else { id.to_string() };\n        if let Some(fault) = answer_fault(&answer, &expected, \"obligation.check\") {",
+      "find": "        if let Some(fault) = answer_fault(&answer, &id.to_string(), asked.capability) {",
+      "replace": "        let previous = (id - 1).to_string();\n        let expected = if id > 2 && answer.text(\"id\") == Some(previous.as_str()) { previous } else { id.to_string() };\n        if let Some(fault) = answer_fault(&answer, &expected, asked.capability) {",
       "witness": "host-check-judge: replays-a-continuation-id (exited) [38debd36676eeefd]"
     },
     {
@@ -1972,8 +1972,8 @@
       "witness": "host-check-judge: strength-null (exited) [46af9b6ba02d758d]",
       "model_case": null,
       "file": "src/host.rs",
-      "find": "let ceiling = match check.and_then(|c| c.opt(\"strength\")) {",
-      "replace": "let ceiling = match check.and_then(|c| c.opt(\"strength\")).filter(|s| !matches!(s, Value::Null)) {"
+      "find": "let Some(strength) = offered.and_then(|c| c.opt(\"strength\")) else { continue };",
+      "replace": "let Some(strength) = offered.and_then(|c| c.opt(\"strength\")).filter(|s| !matches!(s, Value::Null)) else { continue };"
     },
     {
       "name": "host manifest: tools not required",
@@ -2364,8 +2364,8 @@
       "witness": "status-judge: a specified_by file outside the inputs",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "            if !named.into_iter().all(given) {\n",
-      "replace": "            if !named.into_iter().all(|p| given(p.clone()) || !p.is_empty()) {\n"
+      "find": "            if !host::lists_of(o).iter().all(|(_, files)| files.iter().all(given)) {\n",
+      "replace": "            if !host::lists_of(o).iter().all(|(_, files)| files.iter().all(|p| given(p) || !p.is_empty())) {\n"
     },
     {
       "name": "status step 5: an obligation given twice is taken",
@@ -2572,8 +2572,8 @@
       "witness": "status-judge: a planted defect of nobody beside a file that was not given",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "        for (o, inputs) in items.iter().zip(&read) {\n            let named = strings(o.opt(\"specified_by\"))\n",
-      "replace": "        let names: BTreeSet<&str> = items.iter().chain(rejected).map(|o| o.get(\"name\").str()).collect();\n        if let Some(o) = items.iter().find(|o| o.text(\"defect_of\").is_some_and(|of| !names.contains(of))) {\n            return stop(\"unknown-obligation\", o.get(\"name\").str().to_owned());\n        }\n        for (o, inputs) in items.iter().zip(&read) {\n            let named = strings(o.opt(\"specified_by\"))\n"
+      "find": "        for (o, inputs) in items.iter().zip(&read) {\n            let given = |p: &String|",
+      "replace": "        let names: BTreeSet<&str> = items.iter().chain(rejected).map(|o| o.get(\"name\").str()).collect();\n        if let Some(o) = items.iter().find(|o| o.text(\"defect_of\").is_some_and(|of| !names.contains(of))) {\n            return stop(\"unknown-obligation\", o.get(\"name\").str().to_owned());\n        }\n        for (o, inputs) in items.iter().zip(&read) {\n            let given = |p: &String|"
     },
     {
       "name": "status step 5: a name given twice is judged before the checks that planted defects name",
@@ -2668,8 +2668,8 @@
       "witness": "status-judge: a pattern with many stars that matches nothing is answered at once",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "                            json::string(&canonical::identity(o.get(\"config\"))),\n",
-      "replace": "                            json::string(&canonical::identity(&Value::Null)),\n"
+      "find": "                (\"config\", json::string(&canonical::identity(o.get(\"config\")))),\n",
+      "replace": "                (\"config\", json::string(&canonical::identity(&Value::Null))),\n"
     },
     {
       "name": "status step 6: the key holds every site tool, named by the manifest or not",
@@ -6867,7 +6867,7 @@
       "model_case": null,
       "witness": "status-judge: a field that nobody knows in a check",
       "file": "src/fields.rs",
-      "find": "    (\"obligation.enumerate.obligations[]\", &[\"name\", \"kind\", \"specified_by\", \"targets\", \"expect\", \"defect_of\", \"config\", \"inputs\"]),\n",
+      "find": "    (\"obligation.enumerate.obligations[]\", &[\"name\", \"kind\", \"specified_by\", \"targets\", \"mapping\", \"expect\", \"defect_of\", \"config\", \"inputs\"]),\n",
       "replace": ""
     },
     {
@@ -7906,32 +7906,32 @@
       "model_case": null,
       "witness": "run-receipts-judge: a run puts a specification to a check, and no build and no conformance obligation",
       "file": "src/project_status.rs",
-      "find": "kind.is_some_and(|kind| crate::status::CHECKED_KINDS.contains(&kind))",
-      "replace": "kind.is_some()"
+      "find": "status::checked_under(&check.obligation).filter(",
+      "replace": "status::checked_under(&check.obligation).or(Some(\"obligation.check\")).filter("
     },
     {
       "name": "run: a specification is not put to a check",
       "model_case": null,
       "witness": "run-receipts-judge: a run puts a specification to a check, and no build and no conformance obligation",
-      "file": "src/project_status.rs",
-      "find": "kind.is_some_and(|kind| crate::status::CHECKED_KINDS.contains(&kind))",
-      "replace": "kind == Some(\"check\")"
+      "file": "src/status.rs",
+      "find": "(\"specification\", \"obligation.check\")",
+      "replace": "(\"nothing\", \"obligation.check\")"
     },
     {
       "name": "run: a conformance obligation is put to a check",
       "model_case": null,
       "witness": "run-receipts-judge: a run puts a specification to a check, and no build and no conformance obligation",
-      "file": "src/project_status.rs",
-      "find": "kind.is_some_and(|kind| crate::status::CHECKED_KINDS.contains(&kind))",
-      "replace": "kind != Some(\"build\")"
+      "file": "src/status.rs",
+      "find": "(\"conformance\", \"conformance.check\")",
+      "replace": "(\"conformance\", \"obligation.check\")"
     },
     {
       "name": "run: a sample is booked of a build that nobody puts to a check",
       "model_case": null,
       "witness": "run-receipts-judge: a run books no sample of a build",
       "file": "src/project_status.rs",
-      "find": "|check: &Checkable| lanes.iter().any(|lane| &lane.binding == binding && can_check(Some(lane.offers_check), check));",
-      "replace": "|_: &Checkable| lanes.iter().any(|lane| &lane.binding == binding && lane.offers_check);"
+      "find": "|check: &Checkable| lanes.iter().any(|lane| &lane.binding == binding && asked_under(&lane.checks_under, check).is_some());",
+      "replace": "|_: &Checkable| lanes.iter().any(|lane| &lane.binding == binding && !lane.checks_under.is_empty());"
     },
     {
       "name": "strength: the weakest rank stands first",
@@ -8258,32 +8258,32 @@
       "model_case": null,
       "witness": "status/an_exception_changes_the_level_that_a_criterion_is_asked_for",
       "file": "src/status.rs",
-      "find": "                        .filter(|(_, reached)| !live_schedule && *reached < asked)\n",
-      "replace": "                        .filter(|_| !live_schedule)\n"
+      "find": "                    let weaker = reaches.iter().filter(|(_, reached)| !live_schedule && **reached < asked);\n",
+      "replace": "                    let weaker = reaches.iter().filter(|_| !live_schedule);\n"
     },
     {
       "name": "below its minimum: a check behind a deferred criterion is named",
       "model_case": null,
       "witness": "status/a_minimum_for_deferred_criteria_keeps_none_of_them_open",
       "file": "src/status.rs",
-      "find": "                        .filter(|(_, reached)| !live_schedule && *reached < asked)\n",
-      "replace": "                        .filter(|(_, reached)| *reached < asked)\n"
+      "find": "                    let weaker = reaches.iter().filter(|(_, reached)| !live_schedule && **reached < asked);\n",
+      "replace": "                    let weaker = reaches.iter().filter(|(_, reached)| **reached < asked);\n"
     },
     {
       "name": "below its minimum: a sampled check is given with the level of its ordinary results",
       "model_case": null,
       "witness": "status/a_sample_never_reaches_more_than_sampled",
       "file": "src/status.rs",
-      "find": "(name, json::string(assurance::SCALE[reached]))",
-      "replace": "(name, json::string(assurance::SCALE[statuses.get(name).map_or(reached, |(_, level)| *level)]))"
+      "find": "                            .map(|(name, reached)| (*name, json::string(assurance::SCALE[*reached])))\n",
+      "replace": "                            .map(|(name, reached)| (*name, json::string(assurance::SCALE[statuses.get(*name).map_or(*reached, |(_, level)| *level)])))\n"
     },
     {
       "name": "below its minimum: only the weakest check is named",
       "model_case": null,
       "witness": "status/a_sample_never_reaches_more_than_sampled",
       "file": "src/status.rs",
-      "find": "                        .filter(|(_, reached)| !live_schedule && *reached < asked)\n",
-      "replace": "                        .filter(|(_, reached)| !live_schedule && *reached < asked && Some(*reached) == reaches.iter().map(|(_, level)| *level).min())\n"
+      "find": "                    let weaker = reaches.iter().filter(|(_, reached)| !live_schedule && **reached < asked);\n",
+      "replace": "                    let weaker = reaches.iter().filter(|(_, reached)| !live_schedule && **reached < asked && Some(**reached) == reaches.values().copied().min());\n"
     },
     {
       "name": "below its minimum: an exception isn't named",
@@ -8398,6 +8398,70 @@
       "replace": "                        (\"no-code-checked\", \"none\", no_code),\n"
     },
     {
+      "name": "what its checks reach: the report leaves it out",
+      "model_case": null,
+      "witness": "status/each_check_is_given_with_the_level_that_it_reaches",
+      "file": "src/status.rs",
+      "find": "                    (\"check_levels\", Value::Object(check_levels)),\n",
+      "replace": ""
+    },
+    {
+      "name": "what its checks reach: only the weakest check is given",
+      "model_case": null,
+      "witness": "status/each_check_is_given_with_the_level_that_it_reaches",
+      "file": "src/status.rs",
+      "find": "                if !live_schedule {\n                    check_levels.push((cn.clone(), json::object(reaches.iter()\n",
+      "replace": "                if !live_schedule {\n                    check_levels.push((cn.clone(), json::object(reaches.iter().filter(|(_, reached)| Some(**reached) == reaches.values().copied().min())\n"
+    },
+    {
+      "name": "what its checks reach: a criterion without a check is left out",
+      "model_case": null,
+      "witness": "status/each_check_is_given_with_the_level_that_it_reaches",
+      "file": "src/status.rs",
+      "find": "                if !live_schedule {\n                    check_levels.push((cn.clone(), json::object(reaches.iter()\n",
+      "replace": "                if !live_schedule && !reaches.is_empty() {\n                    check_levels.push((cn.clone(), json::object(reaches.iter()\n"
+    },
+    {
+      "name": "what its checks reach: one that does not count has the level of its results",
+      "model_case": null,
+      "witness": "status/a_check_that_counts_for_nothing_reaches_nothing",
+      "file": "src/status.rs",
+      "find": "                        .map(|(name, reached)| (*name, json::string(assurance::SCALE[*reached])))\n                        .collect())));\n",
+      "replace": "                        .map(|(name, reached)| (*name, json::string(assurance::SCALE[statuses.get(*name).map_or(*reached, |(_, level)| *level)])))\n                        .collect())));\n"
+    },
+    {
+      "name": "what its checks reach: a sampled check has the level of its ordinary results",
+      "model_case": null,
+      "witness": "status/a_sampled_check_reaches_what_its_samples_show",
+      "file": "src/status.rs",
+      "find": "                        .map(|(name, reached)| (*name, json::string(assurance::SCALE[*reached])))\n                        .collect())));\n",
+      "replace": "                        .map(|(name, reached)| (*name, json::string(assurance::SCALE[if needs_sample(c, name) { statuses.get(*name).map_or(*reached, |(_, level)| *level) } else { *reached }])))\n                        .collect())));\n"
+    },
+    {
+      "name": "what its checks reach: a rule that allows the criterion less lowers them",
+      "model_case": null,
+      "witness": "status/a_rule_that_allows_a_criterion_less_takes_nothing_from_its_checks",
+      "file": "src/status.rs",
+      "find": "                        .map(|(name, reached)| (*name, json::string(assurance::SCALE[*reached])))\n                        .collect())));\n",
+      "replace": "                        .map(|(name, reached)| (*name, json::string(assurance::SCALE[if changed.is_some() || match_below { (*reached).min(1) } else { *reached }])))\n                        .collect())));\n"
+    },
+    {
+      "name": "what its checks reach: a deferred criterion stands there too",
+      "model_case": null,
+      "witness": "status/no_check_gives_a_deferred_criterion_its_level",
+      "file": "src/status.rs",
+      "find": "                if !live_schedule {\n                    check_levels.push((cn.clone(), json::object(reaches.iter()\n",
+      "replace": "                if true {\n                    check_levels.push((cn.clone(), json::object(reaches.iter()\n"
+    },
+    {
+      "name": "what its checks reach: the declared gate decides and not the one in force",
+      "model_case": null,
+      "witness": "status/no_check_gives_a_deferred_criterion_its_level",
+      "file": "src/status.rs",
+      "find": "                if !live_schedule {\n                    check_levels.push((cn.clone(), json::object(reaches.iter()\n",
+      "replace": "                if text(original, \"gate\") != Some(\"deferred\") {\n                    check_levels.push((cn.clone(), json::object(reaches.iter()\n"
+    },
+    {
       "name": "level asked: a minimum that nobody can read asks for nothing",
       "model_case": null,
       "witness": "input-judge: a status scenario whose min_shown is a rank is refused",
@@ -8484,6 +8548,438 @@
       "file": "src/project_status.rs",
       "find": "                        (\"strength\", strength.clone()),\n",
       "replace": "                        (\"strength\", json::object(vec![(\"class\", strength.get(\"class\").clone()), (\"rank\", json::string(\"bounded\"))])),\n"
+    },
+    {
+      "name": "two sides: an obligation of another kind may name a mapping",
+      "model_case": null,
+      "witness": "status-judge: a mapping on an obligation of the kind check",
+      "file": "src/host.rs",
+      "find": "        mapping.is_none()\n",
+      "replace": "        true\n"
+    },
+    {
+      "name": "two sides: only an ordinary check may not name a mapping",
+      "model_case": null,
+      "witness": "status-judge: a mapping on an obligation of the kind build",
+      "file": "src/host.rs",
+      "find": "        mapping.is_none()\n",
+      "replace": "        mapping.is_none() || obligation.text(\"kind\") != Some(\"check\")\n"
+    },
+    {
+      "name": "two sides: an empty mapping is refused like an empty side",
+      "model_case": null,
+      "witness": "status-judge: a conformance check whose mapping is an empty list",
+      "file": "src/host.rs",
+      "find": "        all_strings(mapping) && !strings(mapping).is_empty()\n",
+      "replace": "        all_strings(mapping)\n"
+    },
+    {
+      "name": "two sides: a mapping that is one text is taken for a list",
+      "model_case": null,
+      "witness": "status-judge: a conformance check whose mapping is a text",
+      "file": "src/host.rs",
+      "find": "        all_strings(mapping) && !strings(mapping).is_empty()\n",
+      "replace": "        matches!(mapping, Some(Value::String(_))) || all_strings(mapping) && !strings(mapping).is_empty()\n"
+    },
+    {
+      "name": "two sides: what is no text in a mapping is passed over",
+      "model_case": null,
+      "witness": "status-judge: a conformance check whose mapping holds something that is no text",
+      "file": "src/host.rs",
+      "find": "        all_strings(mapping) && !strings(mapping).is_empty()\n",
+      "replace": "        !strings(mapping).is_empty()\n"
+    },
+    {
+      "name": "two sides: a mapping that is missing is told as a fault of the lists",
+      "model_case": null,
+      "witness": "status-judge: a conformance check without a mapping",
+      "file": "src/project_status.rs",
+      "find": "            return bad(&format!(\n                \"{name} is of the kind",
+      "replace": "            return stop(\"bad-inputs\", format!(\n                \"{name} is of the kind"
+    },
+    {
+      "name": "two sides: a mapping is judged after what its obligation expects",
+      "model_case": null,
+      "witness": "status-judge: a mapping on a check beside a planted defect that expects to hold",
+      "file": "src/project_status.rs",
+      "find": "items.iter().find(|o| !host::mapping_fits_the_kind(o))",
+      "replace": "items.iter().find(|o| !host::mapping_fits_the_kind(o)).filter(|_| items.iter().all(|o| (o.text(\"expect\") == Some(\"violated\")) == o.opt(\"defect_of\").is_some()))"
+    },
+    {
+      "name": "two sides: a mapping is judged after the inputs",
+      "model_case": null,
+      "witness": "status-judge: a mapping on a check beside unsorted inputs",
+      "file": "src/project_status.rs",
+      "find": "items.iter().find(|o| !host::mapping_fits_the_kind(o))",
+      "replace": "items.iter().find(|o| !host::mapping_fits_the_kind(o)).filter(|_| items.iter().all(|o| strings(o.opt(\"inputs\")).is_none_or(|inputs| sorted_once(&inputs))))"
+    },
+    {
+      "name": "two sides: a list need not be sorted",
+      "model_case": null,
+      "witness": "status-judge: `specified_by` unsorted in an obligation of the kind check",
+      "file": "src/host.rs",
+      "find": "lists.iter().find(|(_, files)| !json::sorted_once(files))",
+      "replace": "lists.iter().find(|(_, files)| files.iter().collect::<HashSet<_>>().len() != files.len())"
+    },
+    {
+      "name": "two sides: a list may hold a file twice",
+      "model_case": null,
+      "witness": "status-judge: `targets` with a file twice in an obligation of the kind check",
+      "file": "src/host.rs",
+      "find": "lists.iter().find(|(_, files)| !json::sorted_once(files))",
+      "replace": "lists.iter().find(|(_, files)| files.windows(2).any(|pair| json::key_order(&pair[0], &pair[1]).is_gt()))"
+    },
+    {
+      "name": "two sides: only a conformance check's lists have to be sorted",
+      "model_case": null,
+      "witness": "status-judge: `targets` unsorted in an obligation of the kind build",
+      "file": "src/host.rs",
+      "find": "lists.iter().find(|(_, files)| !json::sorted_once(files))",
+      "replace": "lists.iter().find(|(_, files)| compares(obligation) && !json::sorted_once(files))"
+    },
+    {
+      "name": "two sides: a mapping need not be sorted",
+      "model_case": null,
+      "witness": "status-judge: `mapping` unsorted in an obligation of the kind conformance",
+      "file": "src/host.rs",
+      "find": "lists.iter().find(|(_, files)| !json::sorted_once(files))",
+      "replace": "lists.iter().find(|(role, files)| *role != \"mapping\" && !json::sorted_once(files))"
+    },
+    {
+      "name": "two sides: a list is sorted by code points",
+      "model_case": null,
+      "witness": "status-judge: a list sorted by code point and not by code unit",
+      "file": "src/host.rs",
+      "find": "lists.iter().find(|(_, files)| !json::sorted_once(files))",
+      "replace": "lists.iter().find(|(_, files)| !files.windows(2).all(|pair| pair[0] < pair[1]))"
+    },
+    {
+      "name": "two sides: the refusal names the last file out of place",
+      "model_case": null,
+      "witness": "status-judge: `targets` with two files out of place",
+      "file": "src/host.rs",
+      "find": "files.windows(2).find(|pair| !json::sorted_once(pair))",
+      "replace": "files.windows(2).rfind(|pair| !json::sorted_once(pair))"
+    },
+    {
+      "name": "two sides: the refusal names the file before the one out of place",
+      "model_case": null,
+      "witness": "status-judge: `targets` with two files out of place",
+      "file": "src/host.rs",
+      "find": ".map_or(\"\", |pair| &pair[1])",
+      "replace": ".map_or(\"\", |pair| &pair[0])"
+    },
+    {
+      "name": "two sides: one without a file is taken",
+      "model_case": null,
+      "witness": "status-judge: a conformance check without a specification",
+      "file": "src/host.rs",
+      "find": "lists.iter().find(|(_, files)| files.is_empty())",
+      "replace": "lists.iter().find(|(_, files)| files.is_empty() && lists.is_empty())"
+    },
+    {
+      "name": "two sides: a conformance check may name no code",
+      "model_case": null,
+      "witness": "status-judge: a conformance check without code",
+      "file": "src/host.rs",
+      "find": "lists.iter().find(|(_, files)| files.is_empty())",
+      "replace": "lists.iter().find(|(role, files)| *role != \"targets\" && files.is_empty())"
+    },
+    {
+      "name": "two sides: one file may stand on both",
+      "model_case": null,
+      "witness": "status-judge: a conformance check with one file as its specification and its code",
+      "file": "src/host.rs",
+      "find": "lists[at + 1..].iter().find_map(",
+      "replace": "lists[at + 1..].iter().take(1).find_map("
+    },
+    {
+      "name": "two sides: a mapping may hold a file of the specification",
+      "model_case": null,
+      "witness": "status-judge: a conformance check with one file as its specification and its mapping",
+      "file": "src/host.rs",
+      "find": "files.iter().find(|file| theirs.contains(file))",
+      "replace": "files.iter().find(|file| *other != \"mapping\" && theirs.contains(file))"
+    },
+    {
+      "name": "two sides: a mapping may hold a file of the code",
+      "model_case": null,
+      "witness": "status-judge: a conformance check with one file as its mapping and its code",
+      "file": "src/host.rs",
+      "find": "files.iter().find(|file| theirs.contains(file))",
+      "replace": "files.iter().find(|file| *one != \"mapping\" && theirs.contains(file))"
+    },
+    {
+      "name": "two sides: every kind needs them",
+      "model_case": null,
+      "witness": "status-judge: a check may have no specification, and one file on both sides",
+      "file": "src/host.rs",
+      "find": "    if !compares(obligation) {\n        return None;\n    }\n",
+      "replace": ""
+    },
+    {
+      "name": "two sides: the lists are judged after the files that a check may not read",
+      "model_case": null,
+      "witness": "status-judge: an unsorted list beside a file outside the inputs",
+      "file": "src/project_status.rs",
+      "find": "host::fault_of_lists(o, &lists_of(o, inputs))",
+      "replace": "host::fault_of_lists(o, &lists_of(o, inputs)).filter(|_| items.iter().zip(&read).all(|(each, given)| host::lists_of(each).iter().all(|(_, files)| files.iter().all(|file| given.iter().any(|(path, _)| path == file)))))"
+    },
+    {
+      "name": "two sides: a refusal does not say which list it is about",
+      "model_case": null,
+      "witness": "status-judge: `specified_by` unsorted in an obligation of the kind check",
+      "file": "src/project_status.rs",
+      "find": "format!(\"{}: {fault}\", o.get(\"name\").str())",
+      "replace": "format!(\"{}{}\", o.get(\"name\").str(), &fault[..0])"
+    },
+    {
+      "name": "two sides: a refusal does not say that it is about the inputs",
+      "model_case": null,
+      "witness": "status-judge: an input repeated",
+      "file": "src/project_status.rs",
+      "find": "format!(\"{name}: `inputs` is no sorted list of files that its binding claims, or holds one twice\")",
+      "replace": "format!(\"{name}\")"
+    },
+    {
+      "name": "two sides: a mapping that its check may not read is taken",
+      "model_case": null,
+      "witness": "status-judge: a mapping outside the inputs",
+      "file": "src/project_status.rs",
+      "find": "if !host::lists_of(o).iter().all(|(_, files)| files.iter().all(given))",
+      "replace": "if !host::lists_of(o).iter().all(|(role, files)| *role == \"mapping\" || files.iter().all(given))"
+    },
+    {
+      "name": "two sides: targets left out hold the mapping too",
+      "model_case": null,
+      "witness": "status-judge: a conformance check that leaves its targets out targets what neither other list names",
+      "file": "src/project_status.rs",
+      "find": "let named: BTreeSet<String> = host::lists_of(o).into_iter()",
+      "replace": "let named: BTreeSet<String> = host::lists_of(o).into_iter().filter(|(role, _)| *role != \"mapping\")"
+    },
+    {
+      "name": "status step 6: the key of a conformance check leaves its mapping out",
+      "model_case": null,
+      "witness": "status-judge: a conformance check counts under a key that gives each file its role",
+      "file": "src/project_status.rs",
+      "find": "lists.iter().map(|(role, files)| (*role, in_its_role(files))).collect()",
+      "replace": "lists.iter().filter(|(role, _)| *role != \"mapping\").map(|(role, files)| (*role, in_its_role(files))).collect()"
+    },
+    {
+      "name": "status step 6: the key of a conformance check says `check`",
+      "model_case": null,
+      "witness": "status-judge: a conformance check counts under a key that gives each file its role",
+      "file": "src/project_status.rs",
+      "find": "                (\"kind\", o.get(\"kind\").clone()),\n",
+      "replace": "                (\"kind\", if compares { json::string(\"check\") } else { o.get(\"kind\").clone() }),\n"
+    },
+    {
+      "name": "status step 6: the key of a conformance check holds its lists by content alone",
+      "model_case": null,
+      "witness": "status-judge: a pass ends when the code and its specification change places, though both hold the same text",
+      "file": "src/project_status.rs",
+      "find": "                if compares {\n                    closure_of(",
+      "replace": "                if compares && paths.is_empty() {\n                    closure_of("
+    },
+    {
+      "name": "status step 6: the key of a conformance check holds its mapping by content alone",
+      "model_case": null,
+      "witness": "status-judge: a conformance check counts under a key that gives each file its role",
+      "file": "src/project_status.rs",
+      "find": "lists.iter().map(|(role, files)| (*role, in_its_role(files))).collect()",
+      "replace": "lists.iter().map(|(role, files)| (*role, if *role == \"mapping\" { contents(files) } else { in_its_role(files) })).collect()"
+    },
+    {
+      "name": "status step 6: the key of every kind gives each file its role",
+      "model_case": null,
+      "witness": "status-judge: a key holds one digest for each list of files",
+      "file": "src/project_status.rs",
+      "find": "                if compares {\n                    closure_of(",
+      "replace": "                if compares || !paths.is_empty() {\n                    closure_of("
+    },
+    {
+      "name": "beside the key: the files of the mapping are left out",
+      "model_case": null,
+      "witness": "status-judge: a conformance check counts under a key that gives each file its role",
+      "file": "src/project_status.rs",
+      "find": "found.extend(lists.iter().map(|(role, files)| (*role, texts(files))));",
+      "replace": "found.extend(lists.iter().filter(|(role, _)| *role != \"mapping\").map(|(role, files)| (*role, texts(files))));"
+    },
+    {
+      "name": "beside the key: targets that the provider left out are not named",
+      "model_case": null,
+      "witness": "status-judge: a conformance check that leaves its targets out targets what neither other list names",
+      "file": "src/project_status.rs",
+      "find": "found.extend(lists.iter().map(|(role, files)| (*role, texts(files))));",
+      "replace": "found.extend(host::lists_of(o).iter().map(|(role, files)| (*role, texts(files))));"
+    },
+    {
+      "name": "beside the key: every kind has the names of its files",
+      "model_case": null,
+      "witness": "status-judge: only a conformance check names its files beside its key",
+      "file": "src/project_status.rs",
+      "find": "            if compares {\n                found.extend(",
+      "replace": "            if compares || o.opt(\"config\").is_some() {\n                found.extend("
+    },
+    {
+      "name": "asked under: the check command asks for every kind under one capability",
+      "model_case": null,
+      "witness": "host-check-judge: compares (exited) [301c967e3573ac5b]",
+      "file": "src/host.rs",
+      "find": "    let capability = checked_under(obligation)?;\n",
+      "replace": "    let capability = checked_under(obligation).map(|_| \"obligation.check\")?;\n"
+    },
+    {
+      "name": "asked under: the check command gives a report back under the other capability",
+      "model_case": null,
+      "witness": "host-check-judge: compares (exited) [301c967e3573ac5b]",
+      "file": "src/host.rs",
+      "find": "        (\"capability\", json::string(asked.capability)),\n",
+      "replace": "        (\"capability\", json::string(if id == 1 { asked.capability } else { \"obligation.check\" })),\n"
+    },
+    {
+      "name": "asked under: the check command takes an answer under the other capability",
+      "model_case": null,
+      "witness": "host-check-judge: comparison-answered-as-a-check (exited) [2abc1af0a6518824]",
+      "file": "src/host.rs",
+      "find": "answer_fault(&answer, &id.to_string(), asked.capability)",
+      "replace": "answer_fault(&answer, &id.to_string(), checking().into_iter().find(|under| answer.text(\"capability\") == Some(under)).unwrap_or(asked.capability))"
+    },
+    {
+      "name": "asked under: the check command reads the strength given for the other capability",
+      "model_case": null,
+      "witness": "host-check-judge: checks-more-than-it-compares (exited) [580c37bf341ecdce]",
+      "file": "src/host.rs",
+      "find": "strengths.get(asked.capability).cloned()",
+      "replace": "strengths.get(\"obligation.check\").cloned()"
+    },
+    {
+      "name": "asked under: a capability without a strength borrows the other one's",
+      "model_case": null,
+      "witness": "host-check-judge: compares-without-a-strength (exited) [5f68628429e7a4af]",
+      "file": "src/host.rs",
+      "find": "strengths.get(asked.capability).cloned()",
+      "replace": "strengths.get(asked.capability).or_else(|| strengths.values().next()).cloned()"
+    },
+    {
+      "name": "asked under: nobody judges the strength given for conformance checks",
+      "model_case": null,
+      "witness": "host-check-judge: comparison-of-an-unknown-rank (exited) [fdfd7a0a0faf99c4]",
+      "file": "src/host.rs",
+      "find": "    for capability in checking() {\n",
+      "replace": "    for capability in [\"obligation.check\"] {\n"
+    },
+    {
+      "name": "asked under: a build is put to an ordinary check",
+      "model_case": null,
+      "witness": "host-check-judge: well-behaved (exited) [857718161617e9e3]",
+      "file": "src/status.rs",
+      "find": "3] = [(\"check\", \"obligation.check\"), (\"specification\", \"obligation.check\"), ",
+      "replace": "4] = [(\"build\", \"obligation.check\"), (\"check\", \"obligation.check\"), (\"specification\", \"obligation.check\"), "
+    },
+    {
+      "name": "asked under: an obligation without a kind is an ordinary check",
+      "model_case": null,
+      "witness": "host-check-judge: well-behaved (exited) [d1f2bd73d5a76594]",
+      "file": "src/host.rs",
+      "find": "    let capability = checked_under(obligation)?;\n",
+      "replace": "    let capability = checked_under(obligation).or_else(|| obligation.opt(\"kind\").is_none().then_some(\"obligation.check\"))?;\n"
+    },
+    {
+      "name": "host input: nobody asks whether the mapping fits the kind",
+      "model_case": null,
+      "witness": "host-check-judge: compares (exited) [2d074d1963c9bd53]",
+      "file": "src/host.rs",
+      "find": "if !mapping_fits_the_kind(obligation) || fault_of_lists(obligation, &lists_of(obligation)).is_some() {",
+      "replace": "if fault_of_lists(obligation, &lists_of(obligation)).is_some() {"
+    },
+    {
+      "name": "host input: the lists of an obligation are not judged",
+      "model_case": null,
+      "witness": "host-check-judge: well-behaved (exited) [600cd6dcd8ca7184]",
+      "file": "src/host.rs",
+      "find": "if !mapping_fits_the_kind(obligation) || fault_of_lists(obligation, &lists_of(obligation)).is_some() {",
+      "replace": "if !mapping_fits_the_kind(obligation) {"
+    },
+    {
+      "name": "host input: a mapping that was not given is taken",
+      "model_case": null,
+      "witness": "host-check-judge: compares (exited) [e23165ea831b34fb]",
+      "file": "src/host.rs",
+      "find": ".any(|n| !g.inputs.iter().any(|(p, _)| p == n))",
+      "replace": ".any(|n| !strings(g.obligation.opt(\"mapping\")).contains(&n.as_str()) && !g.inputs.iter().any(|(p, _)| p == n))"
+    },
+    {
+      "name": "a run may leave the mapping out",
+      "model_case": null,
+      "witness": "host-check-judge: leaves-out-the-mapping (exited) [8a7d31ff72fd3440]",
+      "file": "src/host.rs",
+      "find": "        lists_of(&self.obligation).into_iter().flat_map(|(_, files)| files).collect()\n",
+      "replace": "        lists_of(&self.obligation).into_iter().filter(|(role, _)| *role != \"mapping\").flat_map(|(_, files)| files).collect()\n"
+    },
+    {
+      "name": "run: a check is asked for although its binding does not list the capability of its kind",
+      "model_case": null,
+      "witness": "run-receipts-judge: a binding that does not list the conformance check",
+      "file": "src/project_status.rs",
+      "find": "|capability: &&str| binding.serves(capability) && offered.iter().any(|c| c.text(\"capability\") == Some(*capability))",
+      "replace": "|capability: &&str| (binding.serves(capability) || !binding.name.is_empty()) && offered.iter().any(|c| c.text(\"capability\") == Some(*capability))"
+    },
+    {
+      "name": "run: a check is asked for although its provider does not offer the capability of its kind",
+      "model_case": null,
+      "witness": "run-receipts-judge: a binding that lists a conformance check its provider does not offer",
+      "file": "src/project_status.rs",
+      "find": "|capability: &&str| binding.serves(capability) && offered.iter().any(|c| c.text(\"capability\") == Some(*capability))",
+      "replace": "|capability: &&str| binding.serves(capability) && offered.iter().any(|c| c.text(\"capability\").is_some())"
+    },
+    {
+      "name": "run: a binding that lists conformance checks alone gets no session",
+      "model_case": null,
+      "witness": "run-receipts-judge: a provider that offers conformance checks alone",
+      "file": "src/project_status.rs",
+      "find": "status::checking().into_iter().any(|capability| binding.serves(capability))",
+      "replace": "binding.serves(\"obligation.check\")"
+    },
+    {
+      "name": "run: a report goes back under the other capability",
+      "model_case": null,
+      "witness": "run-receipts-judge: a run asks for each check under the capability of its kind",
+      "file": "src/project_status.rs",
+      "find": "ch.send_check(check.capability, body)",
+      "replace": "ch.send_check(\"obligation.check\", body)"
+    },
+    {
+      "name": "run: an answer under the other capability is taken",
+      "model_case": null,
+      "witness": "run-receipts-judge: a conformance check answered under the capability of an ordinary one breaks the session",
+      "file": "src/project_status.rs",
+      "find": "answer_fault(&a, &check.awaited, check.capability)",
+      "replace": "answer_fault(&a, &check.awaited, status::checking().into_iter().find(|under| a.text(\"capability\") == Some(under)).unwrap_or(check.capability))"
+    },
+    {
+      "name": "run: a check is held to the strength given for the other capability",
+      "model_case": null,
+      "witness": "run-receipts-judge: a rank that only the other capability allows is refused for a conformance check",
+      "file": "src/project_status.rs",
+      "find": "lane.strengths.get(capability).cloned()",
+      "replace": "lane.strengths.get(\"obligation.check\").cloned()"
+    },
+    {
+      "name": "run: a conformance check gets no slot of a sample",
+      "model_case": null,
+      "witness": "run-receipts-judge: a conformance check that has to agree with itself is sampled under its own capability",
+      "file": "src/project_status.rs",
+      "find": "&lane.binding == binding && asked_under(&lane.checks_under, check).is_some());",
+      "replace": "&lane.binding == binding && asked_under(&lane.checks_under, check) == Some(\"obligation.check\"));"
+    },
+    {
+      "name": "no look at code: one in another criterion of the goal is enough",
+      "model_case": null,
+      "witness": "status/a_conformance_check_is_a_look_at_code",
+      "file": "src/status.rs",
+      "find": "!live_schedule && no_look_at_code(checked_by, &obligations);",
+      "replace": "!live_schedule && i.get(\"criteria\").object().iter().all(|(_, c)| no_look_at_code(c.get(\"checked_by\").array(), &obligations));"
     }
   ],
   "unit_defects": [

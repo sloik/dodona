@@ -22,13 +22,31 @@ const SCHEDULE_FIELDS: [&str; 2] = ["condition", "limit_days"];
 const SCOPE_FIELDS: [&str; 2] = ["configuration", "scopes"];
 /// In a check's name: what stands before the last one is the check that it is planted in (decision 0104 rule 2).
 const DEFECT_MARK: &str = "::defect:";
-/// What the answer of an obligation is about (decision 0099). A `check` and a `conformance` looked at code. Only a `check`
-/// and a `specification` are put to `obligation.check`.
+/// What the answer of an obligation is about (decision 0099). A `check` and a `conformance` looked at code.
 pub(crate) const KINDS: [&str; 4] = ["check", "specification", "build", "conformance"];
 const CODE_KINDS: [&str; 2] = ["check", "conformance"];
-pub(crate) const CHECKED_KINDS: [&str; 2] = ["check", "specification"];
+/// The capability under which each kind is checked (decision 0100, rule 1). Nobody puts a build to a check yet.
+const CHECKED_UNDER: [(&str, &str); 3] = [("check", "obligation.check"), ("specification", "obligation.check"), ("conformance", "conformance.check")];
+/// What a file can be to an obligation that names it: part of the specification, of what ties the two sides, or of what is judged.
+pub(crate) const ROLES: [&str; 3] = ["specified_by", "mapping", "targets"];
 /// The evidence links that a criterion can declare not applicable. The first is the only one that a status rule reads.
 pub(crate) const LINKS: [&str; 3] = ["specification-code", "code-runs", "runs-world"];
+
+/// The capabilities under which a check can be asked for, each once.
+pub(crate) fn checking() -> BTreeSet<&'static str> {
+    CHECKED_UNDER.iter().map(|(_, capability)| *capability).collect()
+}
+
+/// The capability under which this obligation is checked, if its kind is checked at all.
+pub(crate) fn checked_under(obligation: &Value) -> Option<&'static str> {
+    let kind = text(obligation, "kind")?;
+    CHECKED_UNDER.iter().find(|(checked, _)| *checked == kind).map(|(_, capability)| *capability)
+}
+
+/// Whether an obligation compares code with its specification.
+pub(crate) fn compares(obligation: &Value) -> bool {
+    text(obligation, "kind") == Some("conformance")
+}
 
 fn criterion_view(criterion: &Value, gate: Option<&str>) -> Value {
     let mut fields = vec![
@@ -1068,6 +1086,7 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
             )];
             let mut criteria = Vec::new();
             let mut shown = Vec::new();
+            let mut check_levels = Vec::new();
             let mut no_code_checked = Vec::new();
             let mut below_minimum = Vec::new();
             let mut varying_samples = Vec::new();
@@ -1222,10 +1241,16 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                     },
                     below: false,
                 };
-                // The level that each of its checks reaches for it.
-                let reaches: Vec<(&str, usize)> = checked_by.iter().map(|o| (o.str(), of(o).1)).collect();
+                // The level that each of its checks reaches for it, before anything below allows the criterion less (decision 0100,
+                // rule 9). An observation gives a deferred criterion its level, so the report says it of none of those.
+                let reaches: BTreeMap<&str, usize> = checked_by.iter().map(|o| (o.str(), of(o).1)).collect();
+                if !live_schedule {
+                    check_levels.push((cn.clone(), json::object(reaches.iter()
+                        .map(|(name, reached)| (*name, json::string(assurance::SCALE[*reached])))
+                        .collect())));
+                }
                 let level = if observed { assurance::rank("asserted").unwrap_or(0) }
-                    else { criterion_level(reaches.iter().map(|(_, level)| *level)) };
+                    else { criterion_level(reaches.values().copied()) };
                 let reached = if changed.is_some() || match_below {
                     level.min(1)
                 } else {
@@ -1251,9 +1276,7 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                 let asked = levels_asked.get(gate).copied().unwrap_or(0);
                 criterion.below = shows < asked;
                 if criterion.passing() && criterion.below {
-                    let weaker: BTreeMap<&str, usize> = reaches.iter().copied()
-                        .filter(|(_, reached)| !live_schedule && *reached < asked)
-                        .collect();
+                    let weaker = reaches.iter().filter(|(_, reached)| !live_schedule && **reached < asked);
                     let sampled = !live_schedule && checked_by.iter().any(|o| needs_sample(c, o.str()));
                     let rules = [
                         ("exception", "asserted", changed.is_some()),
@@ -1268,8 +1291,8 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                     below_minimum.push((cn.clone(), json::object(vec![
                         ("level", json::string(assurance::SCALE[shows])),
                         ("asked", json::string(assurance::SCALE[asked])),
-                        ("checks", json::object(weaker.into_iter()
-                            .map(|(name, reached)| (name, json::string(assurance::SCALE[reached])))
+                        ("checks", json::object(weaker
+                            .map(|(name, reached)| (*name, json::string(assurance::SCALE[*reached])))
                             .collect())),
                         ("capped_by", Value::Array(capped_by.collect())),
                     ])));
@@ -1323,6 +1346,7 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                     ("criterion_levels", json::object(shown.iter().map(|(id, _, level)| {
                         (*id, json::string(assurance::SCALE[*level]))
                     }).collect())),
+                    ("check_levels", Value::Object(check_levels)),
                     (
                         "shown",
                         json::object(vec![

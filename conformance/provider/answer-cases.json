@@ -1305,6 +1305,78 @@
       }
     },
     {
+      "mode": "compares-code-with-a-specification",
+      "why": "The control for a provider that offers both kinds of check. Its conformance checks are judged by the same rules (decision 0100).",
+      "breaks": [],
+      "exit": 0,
+      "whole": true,
+      "edit": {
+        "set": {
+          "files": [
+            "cell.txt",
+            "limit.txt",
+            "narrow.txt",
+            "wide.txt"
+          ],
+          "obligations/3": {
+            "name": "narrow-conforms",
+            "verdict": "passed"
+          },
+          "obligations/4": {
+            "name": "narrow-conforms::defect:long-line",
+            "verdict": "passed",
+            "defect_of": "narrow-conforms"
+          },
+          "obligations/5": {
+            "name": "wide-conforms",
+            "verdict": "failed"
+          }
+        },
+        "files": {
+          "project/cell.txt": "1\n",
+          "project/limit.txt": "10\n"
+        }
+      }
+    },
+    {
+      "mode": "calls-all-code-conforming",
+      "why": "It answers `passed` for code that breaks its specification, and misses the mistake planted in the other.",
+      "breaks": [
+        [
+          "verdicts",
+          "another-verdict"
+        ]
+      ],
+      "exit": 1,
+      "edit": {
+        "set": {
+          "files": [
+            "cell.txt",
+            "limit.txt",
+            "narrow.txt",
+            "wide.txt"
+          ],
+          "obligations/3": {
+            "name": "narrow-conforms",
+            "verdict": "passed"
+          },
+          "obligations/4": {
+            "name": "narrow-conforms::defect:long-line",
+            "verdict": "passed",
+            "defect_of": "narrow-conforms"
+          },
+          "obligations/5": {
+            "name": "wide-conforms",
+            "verdict": "failed"
+          }
+        },
+        "files": {
+          "project/cell.txt": "1\n",
+          "project/limit.txt": "10\n"
+        }
+      }
+    },
+    {
       "mode": "right",
       "name": "a change its author did not declare",
       "why": "The control for such a change. The result must say that it was judged.",
