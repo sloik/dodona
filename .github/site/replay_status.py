@@ -86,28 +86,42 @@ def every_check(planted: dict[str, list[str]]) -> list[str]:
     return sorted(name for path, mistakes in planted.items() for name in (path, *mistakes))
 
 
-def exchanges(trace: list) -> dict[str, dict]:
-    """What the replay provider was asked and what it said, for each check: the check, the report of its one run, and the verdict."""
+def exchanges(trace: list, names: list[str]) -> dict[str, dict]:
+    """What the replay provider was asked and what it said, for each of these checks: the check, the report of its one run, and the verdict on
+    that run. Nothing else keeps where a planted mistake showed, so a transcript that says more than this, or less, is refused."""
     started, asked, found = {}, {}, {}
     for event in trace:
         message = event["message"]
         if message.get("capability") != "conformance.check":
             continue
         body, number = message["body"], message["id"]
+        if event["to"] == "provider" and (number in started or number in asked):
+            raise ValueError(f"the transcript has two requests with the number {number}")
         if event["to"] == "provider" and body["op"] == "start":
-            name = body["obligation"]["name"]
-            if number in started or name in found:
-                raise ValueError(f"the transcript starts {name} twice, or two checks under one number")
-            started[number], found[name] = name, {"check": body["obligation"]}
+            check, config = body["obligation"], body["obligation"]["config"]
+            name = started[number] = check["name"]
+            if name in found:
+                raise ValueError(f"the transcript starts {name} twice")
+            path, _, mistake = name.partition("::defect:")
+            runs_as = config["replay"], config.get("defect", {}).get("name", "")
+            if runs_as != (path, mistake):
+                raise ValueError(f"the transcript starts {name} as the replay {runs_as[0]} with {runs_as[1] or 'nothing'} planted")
+            found[name] = {"check": check}
         elif event["to"] == "provider":
             name = asked[number] = started[body["check"]]
             if "report" in found[name]:
                 raise ValueError(f"the transcript has two runs of {name}")
             found[name]["report"] = body["report"]
-        elif "final" in body and number in asked:
+        elif "final" in body:
+            if number not in asked:
+                raise ValueError(f"the transcript has a verdict on {started.get(number, 'no check')} without a run")
+            if "final" in found[asked[number]]:
+                raise ValueError(f"the transcript has two verdicts on {asked[number]}")
             found[asked[number]]["final"] = body["final"]
     if silent := sorted(name for name, one in found.items() if "final" not in one):
         raise ValueError(f"{len(silent)} checks have no verdict on a run, the first of them {silent[0]}")
+    if other := sorted(found.keys() ^ {*names}):
+        raise ValueError(f"the transcript is about other checks than the staged ones, the first of them {other[0]}")
     return found
 
 
@@ -141,7 +155,7 @@ def record_replays(root: Path, status: dict, kernel: Path, output: Path, *, ledg
     run, native, peer = run_and_judge(root, status, kernel, ledger=ledger, transcript=transcript, timeout=BATCH_SECONDS + 300,
                                       batch_wait_floor_ms=BATCH_SECONDS * 1000)
     not_refused(run)
-    replayed = exchanges(host.strict_load((root / transcript).read_bytes(), limit=None))
+    replayed = exchanges(host.strict_load((root / transcript).read_bytes(), limit=None), every_check(planted))
     rows = run_replays.rows_of(host.strict_load((root / run_replays.TABLE).read_bytes()))
     # First what a replay itself says of a difference: neither the ledger nor a kernel's report keeps it.
     if wrong := [f"{name}: {why}" for name, one in replayed.items() for why in run_replays.wrong(one["check"], one["final"], rows)]:

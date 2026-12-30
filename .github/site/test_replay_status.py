@@ -69,6 +69,10 @@ class ReplayStatusTests(unittest.TestCase):
         number = NAMES.index(name) + (0 if op == "start" else 100)
         return [event["message"]["body"] for event in self.trace if event["message"]["id"] == number and (event["message"]["body"].get("op") == op or op in event["message"]["body"])][-1]
 
+    def forget(self, name: str) -> None:
+        """Take everything out of the transcript that was said about this check."""
+        self.trace = [event for event in self.trace if event["message"]["id"] % 100 != NAMES.index(name)]
+
     def record(self) -> dict:
         if not self.refused:  # a run that is refused leaves no transcript
             write(self.root / "trace.json", json.dumps([{"to": "provider", "message": {"type": "shutdown"}}, *self.trace]).encode())
@@ -137,6 +141,7 @@ class ReplayStatusTests(unittest.TestCase):
             self.status["judged"]["obligations"][PLANTED[ONE][0]]["preimage"]["inputs"]["expect"] = "holds"
         with self.refuses("a replay without a planted mistake", "at least one planted defect"):
             write(self.root / TWO.replace(".json", ".defects.json"), b"[]")
+            self.forget(PLANTED[TWO][0])
         with self.refuses("no replay at all", "no replay is staged"):
             for path in MISTAKES:
                 (self.root / path).unlink()
@@ -184,19 +189,48 @@ class ReplayStatusTests(unittest.TestCase):
             self.torn = True
 
     def test_the_transcript_gives_each_check_one_run_and_one_verdict(self):
-        with self.refuses("a check that starts twice", f"the transcript starts {ONE} twice, or two checks under one number"):
+        with self.refuses("a check that starts twice", f"the transcript starts {ONE} twice"):
             self.say("provider", 50, op="start", obligation=self.said(ONE, "start")["obligation"])
-        with self.refuses("two checks under one number", "twice, or two checks under one number"):
-            self.say("provider", 0, op="start", obligation={"name": "another", "config": {"replay": ONE}})
+        with self.refuses("two checks under one number", "the transcript has two requests with the number 0"):
+            self.say("provider", 0, op="start", obligation={"name": "another", "config": {"replay": "another"}})
+        with self.refuses("a run under the number of a check", "the transcript has two requests with the number 0"):
+            self.say("provider", 0, **self.said(ONE, "run.result"))
         with self.refuses("two runs of a check", f"the transcript has two runs of {ONE}"):
             self.say("provider", 50, **self.said(ONE, "run.result"))
-        with self.refuses("a verdict without a run", "1 checks have no verdict on a run, the first of them another"):
-            self.say("provider", 50, op="start", obligation={"name": "another", "config": {"replay": ONE}})
+        with self.refuses("a verdict before any run", f"the transcript has a verdict on {ONE} without a run"):
+            self.say("kernel", 0, final={"verdict": "passed"})
+        with self.refuses("a verdict on nothing", "the transcript has a verdict on no check without a run"):
             self.say("kernel", 50, final={"verdict": "passed"})
         with self.refuses("a run without a verdict", f"1 checks have no verdict on a run, the first of them {TWO}"):
             del self.said(TWO, "final")["final"]
         with self.refuses("a report that the ledger's receipt isn't of", "differs from the native report or retained test output"):
             self.said(TWO, "run.result")["report"]["exit_status"] = 1
+
+    def test_no_second_verdict_covers_up_the_first(self):
+        """The one that a row is held against has to be the only one."""
+        for what, first in (("the same again", {}), ("a failure before it", {"verdict": "failed"}), ("another place before it", {"summary": {"outcome": "different", "found": "elsewhere"}})):
+            with self.refuses(what, f"the transcript has two verdicts on {PLANTED[ONE][1]}"):
+                last = self.said(PLANTED[ONE][1], "final")["final"]
+                self.say("kernel", 100 + NAMES.index(PLANTED[ONE][1]), final=dict(last))
+                last.update(first)
+
+    def test_each_check_ran_under_its_own_name(self):
+        """A planted mistake that ran as a plain replay, or as its neighbour, says nothing about its own row."""
+        for what, name, config, runs_as in (("a mistake that wasn't planted", PLANTED[ONE][1], {"replay": ONE}, f"{ONE} with nothing planted"),
+                                            ("a mistake that only the path names", PLANTED[ONE][1], {"replay": PLANTED[ONE][1]}, f"{PLANTED[ONE][1]} with nothing planted"),
+                                            ("another mistake", PLANTED[ONE][1], {"replay": ONE, "defect": {"name": "x"}}, f"{ONE} with x planted"),
+                                            ("another replay", ONE, {"replay": TWO}, f"{TWO} with nothing planted")):
+            with self.refuses(what, f"the transcript starts {name} as the replay {runs_as}"):
+                self.said(name, "start")["obligation"]["config"] = config
+
+    def test_the_transcript_is_about_the_staged_checks_and_no_others(self):
+        others = "the transcript is about other checks than the staged ones, the first of them "
+        with self.refuses("a check that nobody staged", others + "another"):
+            self.say("provider", 50, op="start", obligation={"name": "another", "config": {"replay": "another"}})
+            self.say("provider", 150, op="run.result", check=50, report=self.said(ONE, "run.result")["report"])
+            self.say("kernel", 150, final={"verdict": "passed"})
+        with self.refuses("a staged check that it leaves out", others + TWO):
+            self.forget(TWO)
 
     def test_what_a_replay_printed_is_what_its_receipt_names(self):
         with self.refuses("a changed output", "differs from the native report or retained test output"):

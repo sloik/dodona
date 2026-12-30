@@ -10836,15 +10836,28 @@ ONE_RUN_EACH, IN_THE_LEDGER = "test_the_transcript_gives_each_check_one_run_and_
 OF_ITS_CRITERION, NOTHING_BESIDE = "test_the_criterion_rests_on_exactly_the_replays_at_their_level", "test_nothing_else_is_counted_beside_the_replays"
 AS_STAGED, SAYS_WHAT_IT_COUNTED = "test_the_staged_project_holds_what_the_replays_need_and_nothing_that_would_count_as_code", "test_the_command_says_what_it_counted_and_writes_over_nothing"
 SAID_ALIKE = "test_the_run_and_both_kernels_say_the_same_of_exactly_these_checks"
-STARTS_TWICE, NOT_ONE_EACH = "'the transcript starts replays/goal/a.replay.json twice", "'the ledger does not hold one finished replay for each check' not found in "
+NOT_ONE_EACH, COUNTED = "'the ledger does not hold one finished replay for each check' not found in ", " not found in 'nothing, and it was counted'"
+NO_SECOND_VERDICT, UNDER_ITS_NAME = "test_no_second_verdict_covers_up_the_first", "test_each_check_ran_under_its_own_name"
+AS_ANOTHER = "'the transcript starts replays/goal/a.replay.json::defect:y as the replay "
+ONLY_THE_STAGED, OTHER_CHECKS = "test_the_transcript_is_about_the_staged_checks_and_no_others", "'the transcript is about other checks than the staged ones, the first of them "
 AND_NOTHING_ELSE, SOMETHING_ELSE = "and nothing else' not found in ", "'counts something else here than criterion 4 on its replays' not found in "
 
 REPLAY_STATUS_PLANTS = {
-    "a check may start twice": ("if number in started or name in found:", "if number in started:", ONE_RUN_EACH, STARTS_TWICE),
-    "two checks may share a number": ("if number in started or name in found:", "if name in found:", ONE_RUN_EACH, "'twice, or two checks under one number' not found in "),
+    "a check may start twice": ("            if name in found:\n", "            if False:\n", ONE_RUN_EACH, "'the transcript starts replays/goal/a.replay.json twice' not found in "),
+    "two checks may share a number": ("(number in started or number in asked)", "number in asked", ONE_RUN_EACH, "'the transcript has two requests with the number 0' not found in "),
+    "a planted mistake may run as the plain replay": ("if runs_as != (path, mistake):", "if runs_as[0] != path or runs_as[1] not in (mistake, ''):", UNDER_ITS_NAME,
+                                                      AS_ANOTHER + "replays/goal/a.replay.json with nothing planted'" + COUNTED),
+    "a planted mistake may run as its neighbour": ("if runs_as != (path, mistake):", "if runs_as[0] != path or bool(runs_as[1]) != bool(mistake):", UNDER_ITS_NAME,
+                                                   AS_ANOTHER + "replays/goal/a.replay.json with x planted'" + COUNTED),
+    "a label is as good as a replay and its mistake": ("if runs_as != (path, mistake):", 'if "::defect:".join(filter(None, runs_as)) != name:', UNDER_ITS_NAME,
+                                                       AS_ANOTHER + "replays/goal/a.replay.json::defect:y with nothing planted'" + COUNTED),
     "a second run of a check is taken for its first": ('if "report" in found[name]:', "if False:", ONE_RUN_EACH, "'the transcript has two runs of replays/goal/a.replay.json' not found in "),
-    "a verdict without a run counts": ('elif "final" in body and number in asked:', 'elif "final" in body:', ONE_RUN_EACH, "the first of them another' not found in "),
-    "a run without a verdict is passed over": ('for name, one in found.items() if "final" not in one)', "for name in ())", ONE_RUN_EACH, "the first of them another' not found in "),
+    "a verdict without a run is passed over": ('elif "final" in body:', 'elif "final" in body and number in asked:', ONE_RUN_EACH,
+                                               "'the transcript has a verdict on replays/goal/a.replay.json without a run'" + COUNTED),
+    "the last verdict of several counts": ('if "final" in found[asked[number]]:', "if False:", NO_SECOND_VERDICT, "'the transcript has two verdicts on replays/goal/a.replay.json::defect:y'" + COUNTED),
+    "a run without a verdict is passed over": ('for name, one in found.items() if "final" not in one)', "for name in ())", ONE_RUN_EACH, "the first of them replays/tree/b.replay.json' not found in "),
+    "a check that nobody staged is passed over": ("sorted(found.keys() ^ {*names})", "sorted({*names} - found.keys())", ONLY_THE_STAGED, OTHER_CHECKS + "another'" + COUNTED),
+    "a staged check that didn't run is passed over": ("sorted(found.keys() ^ {*names})", "sorted(found.keys() - {*names})", ONLY_THE_STAGED, OTHER_CHECKS + "replays/tree/b.replay.json' not found in "),
     "a ledger that ends in the middle will do": ('if read["torn"] or sorted(', "if sorted(", IN_THE_LEDGER, NOT_ONE_EACH + "'nothing, and it was counted'"),
     "nobody looks which checks the ledger has": ('sorted(entry["body"].get("obligation", "") for entry in entries) != names or any(', "any(", IN_THE_LEDGER, NOT_ONE_EACH),
     "an entry of another kind counts": ('entry["kind"] != "evidence" or ', "", IN_THE_LEDGER, NOT_ONE_EACH + "'nothing, and it was counted'"),
