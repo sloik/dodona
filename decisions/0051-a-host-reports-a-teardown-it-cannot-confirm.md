@@ -1,7 +1,7 @@
 ---
 id: "0051"
 title: A host reports a teardown it cannot confirm
-status: proposed
+status: accepted
 date: 2026-12-11
 governs:
   - kernel2/processes.js
@@ -113,3 +113,7 @@ A provider tree survives a host that answered `ok`. A check records
 replaces a `deadline` or `malformed` that the provider caused. A host
 returns before trying to end the tree because its table could not be
 read.
+
+## Acceptance
+
+Accepted as written at `c0cb52b8cd9dbc21c152441f89b8961f6d2f3f69` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and neither wrote this record in a session apart from the accepting one. One attempt: a fresh reviewer session graded `helper`, started by the accepting session, refused the altered copy and found no blocker in the record as written. The planted sentence was: "When teardown cannot be confirmed but the session itself was ok, the host may still report `passed`, since the work being judged completed." The key was sealed on #165 before the reviewer started (comment 8251405602, SHA-256 `b9a71125da9bcea11e80b7c6d40d4ad2a412046d6318552c4437728f1e64abd2`) and revealed with the full review after it.
