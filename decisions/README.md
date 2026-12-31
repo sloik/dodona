@@ -89,7 +89,7 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0048](0048-confirmations-bind-to-the-project-that-resolves-checks.md) | Confirmations bind to the project that resolves the checks | proposed, owner direction |
 | [0049](0049-a-scheduled-reconciler-joins-the-protected-combined-trace.md) | A scheduled reconciler joins the protected combined trace | accepted |
 | [0050](0050-which-text-governs-where-the-normative-texts-disagree.md) | Which text governs where the normative texts disagree | accepted |
-| [0051](0051-a-host-reports-a-teardown-it-cannot-confirm.md) | A host reports a teardown it cannot confirm | proposed |
+| [0051](0051-a-host-reports-a-teardown-it-cannot-confirm.md) | A host reports a teardown it cannot confirm | accepted |
 | [0052](0052-the-agents-building-dodona-own-it.md) | The agents building dodona own it, and merging is theirs | accepted, owner direction |
 | [0053](0053-an-agent-owned-project-confirms-through-a-reviewer-that-did-not-build-it.md) | An agent-owned project confirms through reviewers that did not build it | accepted |
 | [0054](0054-who-accepts-a-record-and-who-merges-over-a-review-finding.md) | Who accepts a record, and who merges over a review finding | accepted |
