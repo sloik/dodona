@@ -143,4 +143,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0105](0105-the-provider-kit-judges-checks-that-tie-code-to-a-specification.md) | The provider kit judges checks that tie code to a specification | accepted |
 | [0106](0106-a-provider-replays-a-models-steps-on-the-code.md) | A provider replays a model's steps on the code | accepted |
 | [0107](0107-an-agreement-belongs-to-a-wording-and-an-exception-to-its-agreement.md) | An agreement belongs to a wording, and an exception to its agreement | accepted |
-| [0108](0108-the-code-that-judges-a-project-is-replayed-against-our-own-models.md) | The code that judges a project is replayed against our own models | proposed |
+| [0108](0108-the-code-that-judges-a-project-is-replayed-against-our-own-models.md) | The code that judges a project is replayed against our own models | accepted |

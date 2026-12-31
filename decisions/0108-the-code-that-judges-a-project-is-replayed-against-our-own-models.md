@@ -1,7 +1,7 @@
 ---
 id: "0108"
 title: The code that judges a project is replayed against our own models
-status: proposed
+status: accepted
 date: 2026-12-30
 governs:
   - kernel2/status.js
