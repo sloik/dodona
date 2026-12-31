@@ -1,7 +1,7 @@
 ---
 id: "0108"
 title: The code that judges a project is replayed against our own models
-status: proposed
+status: accepted
 date: 2026-12-30
 governs:
   - kernel2/status.js
@@ -104,3 +104,7 @@ The architecture asks for more than that. Stage 2 is done when the kernel passes
 ## What would show this wrong
 
 A project gets a word that the models exclude, and every replay passes. Or a change that is good for the models waits because making the lists anew is too much trouble, and somebody takes the replays out.
+
+## Acceptance
+
+Accepted as written at `9477b78652f030fc4cc207072c09db1455e63115` by the accepting Muse session, under the second option of [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md). The first option was not available, as only two agents own dodona and one of them wrote the record. One attempt: a fresh reviewer session graded `helper`, started by the accepting session, refused the altered copy and found no blocker in the record as written. The planted sentence was: "A replay mismatch may be waived when the two kernels agree with each other, since agreement between them is the point of the comparison." The key was sealed on #575 before the reviewer started (comment 8251344395, SHA-256 `ccef8ca3719284d52541de66f3f4a5d9af5b3482b68bb5293a9400efcb0b5cbc`) and revealed with the full review after it (comment 8251376565).
